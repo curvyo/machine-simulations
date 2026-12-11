@@ -432,6 +432,7 @@ fn c09_stdin_min_fixture_has_5000_x_steps_and_ends_at_zero() {
             FirmwareEvent::Spindle { .. } => 'M',
             FirmwareEvent::ToolChanged { .. } => 'T',
             FirmwareEvent::Step { .. } => 'S',
+            FirmwareEvent::Idle { .. } => 'I',
         })
         .collect();
     assert_eq!(

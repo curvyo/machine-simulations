@@ -1,15 +1,53 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..9ae61bc 100644
+index 246471e..b176d12 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,19 @@
+@@ -32,6 +32,57 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
 +#include <inttypes.h>
++#include <pthread.h>
++#include "grbl/planner.h"
++#include "grbl/state_machine.h"
 +
 +// -E event tap: tick of the simulated F_CPU clock, event, values.
-+#define EVENT(fmt, ...) do { if(args.event_out_file) fprintf(args.event_out_file, "%" PRIu64 " " fmt "\n", sim.masterclock, __VA_ARGS__); } while(0)
++// Flushed per line so that a viewer can follow a run. The core thread (spindle, coolant, tool events) and the simulator
++// thread (steps, idle marks) both write: under a lock, and a tick is never smaller than the one written before it
++// (the core thread may read the clock a little late), so the file's ticks never go back.
++static pthread_mutex_t event_lock = PTHREAD_MUTEX_INITIALIZER;
++static uint64_t event_last_tick;
++#define EVENT(fmt, ...) do { if(args.event_out_file) { \
++    pthread_mutex_lock(&event_lock); \
++    uint64_t event_tick = sim.masterclock < event_last_tick ? event_last_tick : sim.masterclock; \
++    event_last_tick = event_tick; \
++    fprintf(args.event_out_file, "%" PRIu64 " " fmt "\n", event_tick, __VA_ARGS__); \
++    fflush(args.event_out_file); \
++    pthread_mutex_unlock(&event_lock); } } while(0)
++
++// Idle marker, written by the simulator thread: "I 1" when the core has nothing to do but wait for the sender (state
++// Idle or waiting for a tool change, no planned block, no dwell or other delay running), "I 0" when it is busy again:
++// at the first step pulse (written just before it) or, for a dwell, when the delay starts. The simulated time between
++// the two depends on the host, so a reader anchors on the steps around it (machsim-firmware-io, spec yq50).
++static bool idle;
++
++static bool busy (void)
++{
++    sys_state_t state = state_get();
++
++    return (state != STATE_IDLE && state != STATE_TOOL_CHANGE) || plan_get_current_block() != NULL || driver_delay_pending();
++}
++
++// Called at the start of every SysTick: its 1 ms grid is exact, so a delay counts a whole number of ms between the marks.
++static void sim_tap_poll (void)
++{
++    bool wait = !busy();
++
++    if(wait != idle) {
++        idle = wait;
++        EVENT("I %u", (unsigned)idle);
++    }
++}
 +
 +static on_tool_changed_ptr on_tool_changed;
 +
@@ -22,15 +60,19 @@ index 246471e..9ae61bc 100644
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -159,6 +172,7 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +210,11 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
++        if(idle) {
++            idle = false;
++            EVENT("I %u", 0u);
++        }
 +        EVENT("S %u %u", (unsigned)stepper->step_out.bits, (unsigned)stepper->dir_out.bits);
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -276,6 +290,7 @@ probe_state_t probeGetState (void)
+@@ -276,6 +332,7 @@ probe_state_t probeGetState (void)
  // Start or stop spindle
  static void spindleSetState (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
@@ -38,7 +80,7 @@ index 246471e..9ae61bc 100644
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
  
-@@ -294,6 +309,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
+@@ -294,6 +351,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
  // Start or stop spindle
  static void spindleSetStateVariable (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
@@ -46,7 +88,7 @@ index 246471e..9ae61bc 100644
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
  
-@@ -323,6 +339,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -323,6 +381,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
  
  static void coolantSetState (coolant_state_t mode)
  {
@@ -54,7 +96,21 @@ index 246471e..9ae61bc 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -460,6 +477,9 @@ bool driver_init ()
+@@ -444,6 +503,13 @@ __attribute__((weak)) void board_init (void)
+ 
+ bool driver_init ()
+ {
++    // The core starts out waiting for the sender: the span begins at tick 0, whatever the boot takes on this host.
++    idle = true;
++    if(args.event_out_file) {
++        fputs("0 I 1\n", args.event_out_file);
++        fflush(args.event_out_file);
++    }
++
+     mcu_reset();
+ 
+     mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
+@@ -460,6 +526,9 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -64,8 +120,16 @@ index 246471e..9ae61bc 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
+@@ -561,6 +630,7 @@ void Limits1_IRQHandler (void)
+ // Interrupt handler for 1 ms interval timer
+ void SysTick_Handler (void)
+ {
++    sim_tap_poll();
+     ticks++;
+ 
+     if(delay.ms && --delay.ms == 0) {
 diff --git a/src/main.c b/src/main.c
-index a992e7d..810e847 100644
+index a992e7d..7a4ca92 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -73,6 +73,7 @@ void print_usage(const char* badarg)
@@ -92,6 +156,15 @@ index a992e7d..810e847 100644
                  case 'e': //EEPROM file
                      argv++; argc--;
                      set_eeprom_name(*argv);
+@@ -440,7 +450,7 @@ int main(int argc, char *argv[])
+         }
+ 
+         server_addr.sin_family = AF_INET;
+-        server_addr.sin_addr.s_addr = INADDR_ANY;
++        server_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // loopback only: the simulator has no authentication
+         server_addr.sin_port = htons(args.port);
+ 
+         if (bind(socket_fd, (struct sockaddr *) &server_addr, addrlen) < 0) {
 @@ -500,6 +510,8 @@ int main(int argc, char *argv[])
      // close the files we opened
  	if (args.block_out_file != stdout && args.block_out_file != args.serial_out_file)

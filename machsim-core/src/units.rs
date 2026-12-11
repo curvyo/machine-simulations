@@ -52,6 +52,12 @@ impl ClockRate {
     pub fn from_hz(hz: u32) -> Self {
         ClockRate(hz.max(1))
     }
+
+    /// Ticks per second.
+    #[must_use]
+    pub fn hz(self) -> u32 {
+        self.0
+    }
 }
 
 impl Ticks {
