@@ -158,3 +158,5 @@ status report (that report is the cross-check of epic criterion 1). Wire form an
 3. The spindle rpm reaching the driver stayed 1000 after `$30=24000`; the tap may need
    `grbl.on_spindle_programmed` instead.
 4. LinuxCNC and QEMU are unverified on this host; both need packages the customer installs.
+
+**Frage yw06 (TAP)** (asked on issue #2, 2026-12-11): A: accept with changes (grblHAL with the `-E` patch, grbl-sim dropped, LinuxCNC via HAL sampler, QEMU later); B: keep grbl-sim as a second GRBL target. Default A; the factory builds on A.
