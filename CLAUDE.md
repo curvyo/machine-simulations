@@ -48,12 +48,15 @@ One folder per feature, `specs/<id>-<slug>/`, `<id>` a random 4-character id fro
 1. **Ready**: spec, adrs and UX notes exist; open questions have defaults.
 2. **Build**: `plan.md` first, tests first for core logic.
 3. **Verify**: tester writes acceptance tests from the spec, runs the gate.
-4. **Done**: customer accepts.
+4. **Done**: the lead merges once CI is green and comments on the issue.
 
-**Git:** the customer allows direct pushes to `main` in this repo (2026-12-11), while it is
-being set up and its first slices are built. The gate (§6) still runs before every push; every
-commit is signed off (`git commit -s`, DCO). Conventional Commits, scope = crate. One checkout,
-one branch at a time; no worktrees.
+**Input and merging (software factory, customer 2026-12-11):** GitHub issues are the only input;
+the lead triages, specs, builds, verifies and merges them with subagents, the customer neither
+reviews nor merges. The process, states and labels: `docs/factory.md`. One PR per issue
+(`Closes #n`), rebase-merged by the lead once CI is green; small docs fixes may go straight to
+`main`. The gate (§6) runs before every push; every commit is signed off (`git commit -s`, DCO).
+Conventional Commits, scope = crate. Branches `issue-<n>-<slug>`, `spike/<topic>` (never merged).
+One checkout, one building branch at a time; no worktrees.
 
 Request economy: few large steps, run the gate once into a file and search that.
 
