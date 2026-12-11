@@ -1,0 +1,38 @@
+# cargo-deny: permissive licences only (CLAUDE.md §3: a copyleft dependency is the customer's
+# decision, not a waiver). Modelled on Curvyo's deny.toml without its project-specific exceptions.
+[graph]
+targets = [
+    { triple = "x86_64-unknown-linux-gnu" },
+    { triple = "wasm32-unknown-unknown" },
+]
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+]
+confidence-threshold = 0.9
+
+# This workspace's own crates are AGPL-3.0-or-later (ADR ad4v), which is not in the allow-list:
+# that list vets third-party dependencies, not our own licence.
+[licenses.private]
+ignore = true
+
+[advisories]
+ignore = []
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = []

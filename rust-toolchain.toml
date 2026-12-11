@@ -8,3 +8,5 @@
 # its own reviewable PR.
 channel = "1.100.1"
 components = ["rustfmt", "clippy"]
+# The portable core must keep building for the browser (ADR 0nvx, CI job `core-wasm32`).
+targets = ["wasm32-unknown-unknown"]
