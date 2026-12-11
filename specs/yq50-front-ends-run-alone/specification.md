@@ -1,6 +1,6 @@
 # Front ends for grblHAL and `machsim-ctl run`
 
-Status: Ready
+Status: In progress (branch issue-7-front-ends)
 Priority: Must
 Origin: Customer (epic mw9q, slice 6)
 
