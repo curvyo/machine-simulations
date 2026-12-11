@@ -1,0 +1,15 @@
+# ADRs for "Simulation server and 3D view of a 3-axis machine"
+
+- [0nvx](../../docs/adr/0nvx-crate-layout-core-io-app.md): creates `machsim-server` (binary, depends on `machsim-core` and `machsim-firmware-io`) and `machsim-app` (depends on `machsim-core` only); the stream messages are types in `machsim-core`; "the state stream needs `format_version` from its first slice" is this slice. Proposed; the factory builds on it.
+- [p789](../../docs/adr/p789-3d-ui-framework.md): Bevy with `bevy_egui` in `machsim-app` only, pinned to one version; its fallback (wgpu + egui) applies only if the stock mesh of slice 4 fights Bevy, not here. Accepted.
+- [whf1](../../docs/adr/whf1-machine-config-and-stock-model.md): machine axes and travel stay Rust values (`generic-3axis`) and are sent in `Hello`; TOML files and glTF models come with slice 5. Proposed.
+- [aafb](../../docs/adr/aafb-reuse-real-firmware-tap-at-the-step-layer.md): the live source is the patched grblHAL simulator as a child process of the server; the server never links it. Proposed.
+- [ad4v](../../docs/adr/ad4v-licence-and-firmware-boundary.md): the firmware boundary stays at the process; the new Bevy, egui, serde dependencies are MIT/Apache-2.0 and must pass `cargo deny`. Accepted.
+- Specs: [w51j](../w51j-core-step-events-position/specification.md) (events, `Machine`, `position_at`), [yq50](../yq50-front-ends-run-alone/specification.md) part A (live source, stand-in process).
+
+Dated notes (2026-12-11, Proposal; reversible in one PR, no new ADR):
+- Stream format 1: JSON lines (one message per line, `serde` and `serde_json` in `machsim-core`, both pure, so w51j criterion 13 (no I/O, clock, thread, random dependency) still holds). Chosen over a binary format (postcard, length-prefixed) because it can be read with `nc -U` and by a web client; at 10 ms simulated sampling the volume is small (3axis-fast-a is about 50 000 `Position` lines at most). A change of encoding or any field raises `format_version`; the app refuses other versions.
+- The server owns the clock; `machsim_core::playback` takes time as a value (wall delta in, simulated time out), so tests use a fake clock and no wall time. The server has a small `Clock` trait with the real clock and the test double (the double is used, CLAUDE.md §5).
+- Unix domain socket via `std::os::unix::net` (no async runtime, no new crate); threads, as in yq50. If Frage 8k64 turns out B, the same code runs over `TcpStream`.
+- Bevy: pinned version, `default-features = false` with only the features the app uses (no audio, no gamepad); Linux needs system libraries (X11 or Wayland, udev); the CI image installs them. The gate builds `machsim-app` but renders nothing; render tests are `#[ignore]` (criterion 27). The architect reviews the Bevy feature list and `cargo deny` result in the PR.
+- Scene logic (message to entity transforms, trail, camera maths, control intents) lives in plain functions and Bevy systems that run under `MinimalPlugins`, so it needs no window; egui only draws widgets and returns intents.
