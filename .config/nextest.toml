@@ -9,3 +9,16 @@ slow-timeout = { period = "30s", terminate-after = 3 }
 
 [profile.nightly]
 slow-timeout = { period = "120s" }
+
+# The live tests run the real simulator and compare timing between runs: one at a time, so that host load from the
+# others does not show up as jitter in the step clock (spec yq50).
+[test-groups.firmware-live]
+max-threads = 1
+
+[[profile.default.overrides]]
+filter = "test(live)"
+test-group = "firmware-live"
+
+[[profile.nightly.overrides]]
+filter = "test(live)"
+test-group = "firmware-live"

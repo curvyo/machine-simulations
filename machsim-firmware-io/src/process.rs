@@ -1,0 +1,302 @@
+//! Spawns the firmware simulator in a fresh directory, waits until it listens, and stops it cleanly.
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::Error;
+use crate::broker::Broker;
+
+const READY_TIMEOUT: Duration = Duration::from_secs(15);
+const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
+const SHUTDOWN: u8 = 0x06;
+
+/// Where the build script puts the simulator, relative to the repository root.
+const BUILT: &str = "firmware/grblhal-sim/build/grblHAL_sim";
+
+/// The simulator binary: `given` if set, else the one `scripts/build_grblhal.sh` builds.
+///
+/// # Errors
+/// [`Error::FirmwareMissing`] when the file does not exist.
+pub fn locate(given: Option<&Path>) -> Result<PathBuf, Error> {
+    let path = if let Some(path) = given {
+        path.to_path_buf()
+    } else if Path::new(BUILT).exists() {
+        PathBuf::from(BUILT)
+    } else {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(BUILT)
+    };
+    if path.is_file() {
+        Ok(path)
+    } else {
+        Err(Error::FirmwareMissing(path))
+    }
+}
+
+/// How to start a run.
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// The simulator binary, see [`locate`].
+    pub executable: PathBuf,
+    /// Absolute path of the event file the simulator writes (`-E`).
+    pub events: PathBuf,
+    /// Time factor (`-t`): 0 as fast as possible, 1 real time.
+    pub speed: f64,
+    /// Lines sent to the firmware before any sender is let in; each must be answered `ok`.
+    pub setup: Vec<String>,
+}
+
+/// How [`Simulator::stop`] ended the process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopOutcome {
+    /// The firmware shut down on Ctrl-F and flushed its files.
+    Clean,
+    /// It did not within the timeout and was killed.
+    Killed,
+}
+
+/// A running firmware simulator with its front ends. Dropping it kills the process and removes its directory.
+pub struct Simulator {
+    process: Process,
+    broker: Broker,
+}
+
+/// The child process and its directory; whatever happens, neither outlives it.
+struct Process {
+    child: Child,
+    workdir: PathBuf,
+}
+
+impl Simulator {
+    /// Starts the simulator and sends the setup lines.
+    ///
+    /// # Errors
+    /// The binary is missing, the process exits early or never listens, or a setup line is rejected.
+    pub fn start(config: &Config) -> Result<Simulator, Error> {
+        if !config.executable.is_file() {
+            return Err(Error::FirmwareMissing(config.executable.clone()));
+        }
+        let workdir = fresh_dir()?;
+        let port = free_port()?;
+        let child = Command::new(&config.executable)
+            .args([
+                "-n",
+                "-t",
+                &config.speed.to_string(),
+                "-p",
+                &port.to_string(),
+                "-E",
+            ])
+            .arg(&config.events)
+            .current_dir(&workdir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        let child = match child {
+            Ok(child) => child,
+            Err(source) => {
+                drop(std::fs::remove_dir_all(&workdir));
+                return Err(Error::Io {
+                    what: "start firmware",
+                    source,
+                });
+            }
+        };
+        let mut process = Process { child, workdir };
+        let mut upstream = process.connect(port)?;
+        send_setup(&mut upstream, &config.setup)?;
+        Ok(Simulator {
+            process,
+            broker: Broker::start(upstream)?,
+        })
+    }
+
+    /// Lets senders in on `127.0.0.1:port` (0 picks a free port); returns the address.
+    ///
+    /// # Errors
+    /// [`Error::PortTaken`] when the port cannot be bound.
+    pub fn listen_tcp(&self, port: u16) -> Result<SocketAddr, Error> {
+        self.broker.listen_tcp(port)
+    }
+
+    /// Lets senders in through a pty; returns the slave device they open as a serial port.
+    ///
+    /// # Errors
+    /// [`Error::Pty`] when no pty can be opened.
+    pub fn listen_pty(&self) -> Result<PathBuf, Error> {
+        self.broker.listen_pty()
+    }
+
+    /// `Some(status)` once the process has ended.
+    ///
+    /// # Errors
+    /// The system cannot tell.
+    pub fn exited(&mut self) -> Result<Option<ExitStatus>, Error> {
+        self.process.exited()
+    }
+
+    /// Whether a sender or this process asked the firmware to shut down, so that its end is expected.
+    #[must_use]
+    pub fn shutdown_requested(&self) -> bool {
+        self.broker.shutdown_sent()
+    }
+
+    /// A sender is connected and has written something.
+    #[must_use]
+    pub fn has_sender(&self) -> bool {
+        self.broker.has_sender()
+    }
+
+    /// How many senders that wrote something have left again.
+    #[must_use]
+    pub fn senders_done(&self) -> u32 {
+        self.broker.senders_done()
+    }
+
+    /// Asks `?` until the firmware reports `Idle` or `timeout` is over; true when it is idle.
+    #[must_use]
+    pub fn wait_idle(&self, timeout: Duration) -> bool {
+        let end = Instant::now() + timeout;
+        loop {
+            self.broker.send(b"?");
+            thread::sleep(Duration::from_millis(100));
+            if self.broker.machine_state().as_deref() == Some("Idle") {
+                return true;
+            }
+            if Instant::now() >= end {
+                return false;
+            }
+        }
+    }
+
+    /// Shuts the firmware down with Ctrl-F so that it flushes its files; kills it after `timeout`.
+    ///
+    /// # Errors
+    /// The system cannot wait for the process.
+    pub fn stop(&mut self, timeout: Duration) -> Result<StopOutcome, Error> {
+        if self.process.exited()?.is_none() {
+            self.broker.mark_shutdown();
+            self.broker.send(&[SHUTDOWN]);
+        }
+        let end = Instant::now() + timeout;
+        while Instant::now() < end {
+            if self.process.exited()?.is_some() {
+                return Ok(StopOutcome::Clean);
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        self.process.kill();
+        Ok(StopOutcome::Killed)
+    }
+}
+
+impl Process {
+    fn exited(&mut self) -> Result<Option<ExitStatus>, Error> {
+        self.child
+            .try_wait()
+            .map_err(Error::io("wait for firmware"))
+    }
+
+    fn kill(&mut self) {
+        drop(self.child.kill());
+        drop(self.child.wait());
+    }
+
+    fn connect(&mut self, port: u16) -> Result<TcpStream, Error> {
+        let end = Instant::now() + READY_TIMEOUT;
+        while Instant::now() < end {
+            if let Some(status) = self.exited()? {
+                return Err(Error::ExitedEarly(status));
+            }
+            if let Ok(stream) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)) {
+                return Ok(stream);
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        Err(Error::NotReady)
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        self.kill();
+        drop(std::fs::remove_dir_all(&self.workdir));
+    }
+}
+
+fn free_port() -> Result<u16, Error> {
+    let listener =
+        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(Error::io("find a free port"))?;
+    Ok(listener
+        .local_addr()
+        .map_err(Error::io("find a free port"))?
+        .port())
+}
+
+fn fresh_dir() -> Result<PathBuf, Error> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!("machsim-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(Error::io("create working directory"))?;
+    Ok(dir)
+}
+
+/// Synchronises with the firmware, then sends each setup line and reads until it answers `ok`.
+///
+/// A freshly started simulator may print a stray `error:7` (no settings stored yet) before it has seen any input; an
+/// empty line, which the firmware answers with `ok`, separates that from the replies that matter.
+fn send_setup(stream: &mut TcpStream, lines: &[String]) -> Result<(), Error> {
+    stream
+        .set_read_timeout(Some(SETUP_TIMEOUT))
+        .map_err(Error::io("set read timeout"))?;
+    let mut reader = BufReader::new(stream.try_clone().map_err(Error::io("clone connection"))?);
+    stream
+        .write_all(b"\n")
+        .map_err(Error::io("send first line"))?;
+    loop {
+        let mut reply = String::new();
+        if reader
+            .read_line(&mut reply)
+            .map_err(Error::io("read first reply"))?
+            == 0
+        {
+            return Err(Error::NotReady);
+        }
+        if reply.trim() == "ok" {
+            break;
+        }
+    }
+    for line in lines {
+        stream
+            .write_all(format!("{line}\n").as_bytes())
+            .map_err(Error::io("send setup line"))?;
+        loop {
+            let mut reply = String::new();
+            if reader
+                .read_line(&mut reply)
+                .map_err(Error::io("read setup reply"))?
+                == 0
+            {
+                return Err(Error::NotReady);
+            }
+            let reply = reply.trim();
+            if reply == "ok" {
+                break;
+            }
+            if reply.starts_with("error") {
+                return Err(Error::SetupRejected {
+                    line: line.clone(),
+                    reply: reply.to_owned(),
+                });
+            }
+        }
+    }
+    stream
+        .set_read_timeout(None)
+        .map_err(Error::io("set read timeout"))
+}

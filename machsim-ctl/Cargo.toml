@@ -1,0 +1,17 @@
+[package]
+name = "machsim-ctl"
+description = "Command line of the machine simulator: machsim-ctl run starts a firmware simulator without a UI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+machsim-core = { path = "../machsim-core", version = "0.1.0" }
+machsim-firmware-io = { path = "../machsim-firmware-io", version = "0.1.0" }
+signal-hook.workspace = true
+
+[lints]
+workspace = true
