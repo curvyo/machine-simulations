@@ -5,6 +5,7 @@
 // Helpers in integration tests are not `#[test]` functions, so clippy.toml does not cover them.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod acceptance_w51j;
 mod dependencies;
 mod fixtures;
 mod live_grblhal;
