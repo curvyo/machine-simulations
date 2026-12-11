@@ -26,7 +26,7 @@ for line in open(path):
     prev_tick = tick
     first = tick if first is None else first
     last = tick
-    if parts[1] == "S":
+    if parts[1] == "S" and len(parts) >= 4:
         step, dirs = int(parts[2]), int(parts[3])
         for i in range(3):
             if step & (1 << i):
@@ -36,7 +36,7 @@ for line in open(path):
                     dt = tick - last_step[i]
                     min_dt[i] = dt if min_dt[i] is None else min(min_dt[i], dt)
                 last_step[i] = tick
-    else:
+    elif parts[1] != "S":
         others.append((tick, " ".join(parts[1:]), [p / spm for p in pos]))
 print(f"events file: {path}")
 print(f"span: ticks {first}..{last} = {(last - first) / hz:.3f} s simulated; non-monotonic ticks: {nonmono}")

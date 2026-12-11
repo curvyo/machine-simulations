@@ -1,0 +1,92 @@
+events file: firmware/run-hal/a/events.txt
+span: ticks 460705001..16869819941 = 1025.570 s simulated; non-monotonic ticks: 0
+X: 33000 steps, final 0 steps = 0.000 mm, min step interval 434.1 us
+Y: 20498 steps, final 0 steps = 0.000 mm, min step interval 438.6 us
+Z: 19250 steps, final 1250 steps = 5.000 mm, min step interval 440.8 us
+  t=   28.7941 s  C 0 0          at X0.000 Y0.000 Z0.000
+  t=   28.8455 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=   28.8627 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=   28.8651 s  C 0 0          at X0.000 Y0.000 Z0.000
+  t=   28.9590 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=   28.9616 s  C 0 0          at X0.000 Y0.000 Z0.000
+  t=  365.9822 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=  884.7519 s  T 1            at X0.000 Y0.000 Z0.000
+  t=  884.7546 s  M 1 0 1000     at X0.000 Y0.000 Z0.000
+  t=  884.7647 s  C 1 0          at X0.000 Y0.000 Z0.000
+  t=  933.2860 s  C 0 0          at X30.000 Y20.000 Z5.000
+  t=  933.3286 s  M 0 0 0        at X30.000 Y20.000 Z5.000
+  t= 1049.8972 s  T 2            at X30.000 Y20.000 Z5.000
+  t= 1049.8997 s  M 1 0 1000     at X30.000 Y20.000 Z5.000
+  t= 1054.3477 s  M 0 0 0        at X0.000 Y0.000 Z5.000
+  t= 1054.3637 s  M 0 0 0        at X0.000 Y0.000 Z5.000
+  t= 1054.3637 s  C 0 0          at X0.000 Y0.000 Z5.000
+
+events file: firmware/run-hal/b/events.txt
+span: ticks 292801781..16862747441 = 1035.622 s simulated; non-monotonic ticks: 0
+X: 33000 steps, final 0 steps = 0.000 mm, min step interval 434.1 us
+Y: 20498 steps, final 0 steps = 0.000 mm, min step interval 438.6 us
+Z: 19250 steps, final 1250 steps = 5.000 mm, min step interval 440.8 us
+  t=   18.3001 s  C 0 0          at X0.000 Y0.000 Z0.000
+  t=   18.3251 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=   18.3365 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=   18.3383 s  C 0 0          at X0.000 Y0.000 Z0.000
+  t=   18.4009 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=   18.4026 s  C 0 0          at X0.000 Y0.000 Z0.000
+  t=  362.1684 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=  883.7606 s  T 1            at X0.000 Y0.000 Z0.000
+  t=  883.7629 s  M 1 0 1000     at X0.000 Y0.000 Z0.000
+  t=  883.7790 s  C 1 0          at X0.000 Y0.000 Z0.000
+  t=  932.3012 s  C 0 0          at X30.000 Y20.000 Z5.000
+  t=  932.3436 s  M 0 0 0        at X30.000 Y20.000 Z5.000
+  t= 1049.4165 s  T 2            at X30.000 Y20.000 Z5.000
+  t= 1049.4182 s  M 1 0 1000     at X30.000 Y20.000 Z5.000
+  t= 1053.8704 s  M 0 0 0        at X0.000 Y0.000 Z5.000
+  t= 1053.9216 s  M 0 0 0        at X0.000 Y0.000 Z5.000
+  t= 1053.9217 s  C 0 0          at X0.000 Y0.000 Z5.000
+
+events file: firmware/run-hal/rt/events.txt
+span: ticks 160000..927027701 = 57.929 s simulated; non-monotonic ticks: 0
+X: 33000 steps, final 0 steps = 0.000 mm, min step interval 434.1 us
+Y: 20498 steps, final 0 steps = 0.000 mm, min step interval 438.6 us
+Z: 19250 steps, final 1250 steps = 5.000 mm, min step interval 440.8 us
+  t=    0.0100 s  C 0 0          at X0.000 Y0.000 Z0.000
+  t=    0.0100 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=    0.0100 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=    0.0100 s  C 0 0          at X0.000 Y0.000 Z0.000
+  t=    0.0100 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=    0.0100 s  C 0 0          at X0.000 Y0.000 Z0.000
+  t=    1.5172 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=    4.2703 s  T 1            at X0.000 Y0.000 Z0.000
+  t=    4.2728 s  M 1 0 1000     at X0.000 Y0.000 Z0.000
+  t=    4.2910 s  C 1 0          at X0.000 Y0.000 Z0.000
+  t=   52.8276 s  C 0 0          at X30.000 Y20.000 Z5.000
+  t=   52.8367 s  M 0 0 0        at X30.000 Y20.000 Z5.000
+  t=   53.4553 s  T 2            at X30.000 Y20.000 Z5.000
+  t=   53.4566 s  M 1 0 1000     at X30.000 Y20.000 Z5.000
+  t=   57.9144 s  M 0 0 0        at X0.000 Y0.000 Z5.000
+  t=   57.9390 s  M 0 0 0        at X0.000 Y0.000 Z5.000
+  t=   57.9392 s  C 0 0          at X0.000 Y0.000 Z5.000
+
+events file: firmware/run-hal/tp/events.txt
+span: ticks 179948141..20861033300 = 1292.568 s simulated; non-monotonic ticks: 0
+X: 1000000 steps, final 0 steps = 0.000 mm, min step interval 436.8 us
+Y: 500000 steps, final 0 steps = 0.000 mm, min step interval 928.4 us
+Z: 0 steps, final 0 steps = 0.000 mm, min step interval -
+  t=   11.2468 s  C 0 0          at X0.000 Y0.000 Z0.000
+  t=   11.2632 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=   11.2722 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=   11.2741 s  C 0 0          at X0.000 Y0.000 Z0.000
+  t=   11.3354 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+  t=   11.3364 s  C 0 0          at X0.000 Y0.000 Z0.000
+  t=  375.1791 s  M 0 0 0        at X0.000 Y0.000 Z0.000
+
+== compare fast a vs fast b
+step events: 71983 vs 71983; same bit sequence: True
+gaps below 0.05 s: 71971 identical, 10 different (max 0.1 us)
+idle gaps (>= 0.05 s in either run): 1
+motion time without idle gaps: a 52.954 s
+== compare fast a vs realtime
+step events: 71983 vs 71983; same bit sequence: True
+gaps below 0.05 s: 71966 identical, 15 different (max 0.1 us)
+idle gaps (>= 0.05 s in either run): 1
+motion time without idle gaps: a 52.954 s

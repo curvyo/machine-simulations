@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Runs the patched grblHAL simulator with `-p <port> -E <events>` in a fresh directory, applies
-setup lines (e.g. `$30=24000`), streams a G-code file with send_tcp.py, then ends the simulator
+setup lines (e.g. `$30=24000`), streams a G-code file with sender.py, then ends the simulator
 cleanly with Ctrl-F over TCP (SIGTERM would lose buffered events) so the event file is flushed. Usage:
-run_grblhal_tcp.py <grblHAL_sim> <workdir> <file.nc> <port> [time_factor] [send_tcp args...]"""
+run_grblhal_tcp.py <grblHAL_sim> <workdir> <file.nc> <port> [time_factor] [sender options...]"""
 import pathlib
 import subprocess
 import sys
@@ -23,8 +23,8 @@ proc = subprocess.Popen(
     cwd=work, stdin=subprocess.PIPE, stdout=open(work / "sim-stdout.txt", "w"), stderr=subprocess.STDOUT,
 )
 with open(work / "transcript.txt", "w") as out:
-    subprocess.run([sys.executable, str(here / "send_tcp.py"), port, str(setup.resolve())], stdout=out, check=True)
-    subprocess.run([sys.executable, str(here / "send_tcp.py"), port, str(pathlib.Path(gcode).resolve()), *extra, "--exit"],
+    subprocess.run([sys.executable, str(here / "sender.py"), "tcp", port, str(setup.resolve())], stdout=out, check=True)
+    subprocess.run([sys.executable, str(here / "sender.py"), "tcp", port, str(pathlib.Path(gcode).resolve()), *extra, "--exit"],
                    stdout=out, check=True)
 try:
     proc.wait(timeout=30)

@@ -1,0 +1,8 @@
+error:7
+
+GrblHAL 1.1f ['$' or '$HELP' for help]
+ok
+ok
+ok
+ok
+<Tool|MPos:0.000,0.000,0.000|Bf:100,672|FS:0,0|Ov:100,100,100|A:|Sc:|T:0|TLR:0>

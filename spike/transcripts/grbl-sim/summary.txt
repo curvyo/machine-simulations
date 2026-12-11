@@ -1,0 +1,30 @@
+events file: firmware/run-grbl/events-t1.txt
+span: ticks 16392899..793118201 = 48.545 s simulated; non-monotonic ticks: 0
+X: 25500 steps, final 7500 steps = 30.000 mm, min step interval 437.2 us
+Y: 15498 steps, final 5000 steps = 20.000 mm, min step interval 439.4 us
+Z: 19250 steps, final 1250 steps = 5.000 mm, min step interval 440.8 us
+  t=    1.0246 s  M 1 0 pwm=255  at X0.000 Y0.000 Z0.000
+  t=    1.0246 s  C 1 0          at X0.000 Y0.000 Z0.000
+  t=   49.5699 s  C 0 0          at X30.000 Y20.000 Z5.000
+
+events file: firmware/run-grbl/events-t5.txt
+span: ticks 16517309..793236395 = 48.545 s simulated; non-monotonic ticks: 0
+X: 25500 steps, final 7500 steps = 30.000 mm, min step interval 436.1 us
+Y: 15498 steps, final 5000 steps = 20.000 mm, min step interval 439.4 us
+Z: 19250 steps, final 1250 steps = 5.000 mm, min step interval 440.6 us
+  t=    1.0323 s  M 1 0 pwm=255  at X0.000 Y0.000 Z0.000
+  t=    1.0323 s  C 1 0          at X0.000 Y0.000 Z0.000
+  t=   49.5773 s  C 0 0          at X30.000 Y20.000 Z5.000
+  t=   49.5773 s  M 0 0 pwm=255  at X30.000 Y20.000 Z5.000
+  t=   49.5773 s  M 1 0 pwm=255  at X30.000 Y20.000 Z5.000
+
+== compare -t 1 vs -t 5 (sequential runs)
+step events: 59496 vs 59496; same bit sequence: True
+gaps below 0.05 s: 7758 identical, 51737 different (max 599.8 us)
+idle gaps (>= 0.05 s in either run): 0
+motion time without idle gaps: a 48.525 s
+== compare two parallel -t 1 runs with delayed EOF (both killed by timeout; truncated)
+step events: 50354 vs 48426; same bit sequence: False
+gaps below 0.05 s: 3807 identical, 44618 different (max 292.4 us)
+idle gaps (>= 0.05 s in either run): 0
+motion time without idle gaps: a 41.339 s

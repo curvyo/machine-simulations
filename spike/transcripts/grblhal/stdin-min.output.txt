@@ -1,0 +1,7 @@
+error:7
+
+GrblHAL 1.1f ['$' or '$HELP' for help]
+ok
+2500, 0, 0, 0.000000
+0, 0, 0, 0.000000
+ok
