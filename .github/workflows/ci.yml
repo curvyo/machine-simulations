@@ -1,0 +1,66 @@
+# The code gate of CLAUDE.md §6 on every pull request and push to main, one job per concern.
+# Docs-only pull requests run docs.yml instead (paths-ignore); dco.yml is separate.
+# Every job reads the exact toolchain pinned in rust-toolchain.toml via `rustup show`
+# (the pin is the compiler the local gate uses, so CI never floats to a newer clippy).
+# The live firmware test of spec w51j is `#[ignore]` and never runs here (no firmware, no network).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "specs/**"
+      - "**/*.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  gate:
+    name: fmt, clippy, nextest, doc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --message-format=short -- -D warnings
+      - run: cargo nextest run --workspace --status-level fail
+      - run: cargo doc -q --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain
+        run: rustup show
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - run: cargo deny check
+
+  core-wasm32:
+    name: machsim-core for wasm32
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain (with the wasm32 target)
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -q --target wasm32-unknown-unknown -p machsim-core
