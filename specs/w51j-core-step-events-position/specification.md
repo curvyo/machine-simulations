@@ -1,6 +1,6 @@
 # Core: step events to machine position
 
-Status: In progress (branch issue-3-core-step-events)
+Status: Done (PR #13)
 Priority: Must
 Origin: Customer (epic mw9q, slice 2)
 
