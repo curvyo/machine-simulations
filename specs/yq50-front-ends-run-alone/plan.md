@@ -18,19 +18,19 @@ Frage k8mr: A (idle marker `I` in the tap, rebased in `machsim-firmware-io`). Nu
 ## Tasks
 
 Part A
-- [ ] T1 Tests for the stand-in-driven run: start, port line, `$I`, `?` unchanged, job with `ok` handshake and `~`, clean stop, event file parses and sums. [1, 2, 3, 4, 11]
-- [ ] T2 `Firmware::start` / stop, `locate`, errors (missing binary, port taken, early exit), no orphan. [1, 4, 7]
-- [ ] T3 `Broker` with the TCP front end; clients may leave and come back. [2, 8]
-- [ ] T4 `machsim-ctl run` (`--tcp`, `--events`, `--firmware`, `--speed`, `--setup`, `--exit-when-idle`), SIGINT/SIGTERM. [1, 4, 7, 8, 9]
-- [ ] T5 Tap patch: flush per line. [6]
-- [ ] T6 `#[ignore]` live tests against the built simulator: handshake job, 500 s at `--speed 0`, 1x real time, determinism of two runs. [3, 5, 6, 10]
+- [x] T1 Tests for the stand-in-driven run: start, port line, `$I`, `?` unchanged, job with `ok` handshake and `~`, clean stop, event file parses and sums. [1, 2, 3, 4, 11]
+- [x] T2 `Firmware::start` / stop, `locate`, errors (missing binary, port taken, early exit), no orphan. [1, 4, 7]
+- [x] T3 `Broker` with the TCP front end; clients may leave and come back. [2, 8]
+- [x] T4 `machsim-ctl run` (`--tcp`, `--events`, `--firmware`, `--speed`, `--setup`, `--exit-when-idle`), SIGINT/SIGTERM. [1, 4, 7, 8, 9]
+- [x] T5 Tap patch: flush per line. [6]
+- [x] T6 `#[ignore]` live tests against the built simulator: handshake job, 500 s at `--speed 0`, 1x real time, determinism of two runs. [3, 5, 6, 10]
 
 Part B
-- [ ] T7 Core: tag `I`, `Idle` event; ADR note and format note. [14-17 via the format]
-- [ ] T8 Tap patch: `I` marker. [14-17]
-- [ ] T9 `rebase_idle` and `--idle-gap`, `--rebased`; tests with the stand-in (pauses, dwell, tool wait). [14, 15, 16, 17]
-- [ ] T10 pty front end and one sender at a time. [12, 13]
-- [ ] T11 Live check of the pty and of the rebased stream. [12, 14, 15, 16, 17]
+- [x] T7 Core: tag `I`, `Idle` event; ADR note and format note. [14-17 via the format]
+- [x] T8 Tap patch: `I` marker. [14-17]
+- [x] T9 `rebase_idle` and `--idle-gap`, `--rebased`; tests with the stand-in (pauses, dwell, tool wait). [14, 15, 16, 17]
+- [x] T10 pty front end and one sender at a time. [12, 13]
+- [x] T11 Live check of the pty and of the rebased stream. [12, 14, 15, 16, 17]
 
 ## Validation
 
@@ -42,6 +42,8 @@ live tests once with `cargo nextest run --workspace --run-ignored only` after `s
 - One broker for every front end: the simulator keeps a single connection from `machsim-firmware-io` for the whole run,
   clients (TCP, pty) are bridged to it. That is what makes "one sender at a time" and "client leaves, another comes" work and
   keeps the simulator's own TCP port (all interfaces upstream) private on loopback.
-- Idle marker: the tap writes `<tick> I 1` when the simulator polls the sender and finds nothing while the core is idle
-  (or waits for a tool change) with no dwell running, and `<tick> I 0` when the next byte arrives.
+- Idle marker (final form, see adrs.md): `0 I 1` at start-up, `I 1` when the core has nothing to do but wait, `I 0` just before
+  the first step or when a delay starts, marked on the 1 ms SysTick; `rebase_idle` anchors on the steps around an idle group
+  (the first design, marking when a byte arrives, left 12 ms of host latency per line in the stream).
+- `--rebased <file>` and `--idle-gap <s>` of `machsim-ctl run` write the processed stream at stop (criteria 14-17 need a consumer).
 - Wall-time instead of thread CPU time in the live speed tests: the work happens in a child process.

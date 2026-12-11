@@ -58,13 +58,13 @@ Part A:
    `Idle`.
 4. Given the same run, when `machsim-ctl run` is told to stop (a client sends Ctrl-F or `machsim-ctl` receives SIGINT/SIGTERM while idle), then the event file is complete (it ends with a full line), parses with `machsim-core`'s parser (spec w51j) and its summed steps give the final position of criterion 3 within one step.
 5. Given `--speed 0`, then a job of 500 s simulated motion completes in under 30 s wall time (spike: 3.5 s); given `--speed 1`, then the same
-   time is simulated in real time, within 10 percent (the spike: 58 s in 59 s). The tests measure thread CPU time for the former
-   and are `#[ignore]`d for the latter (nightly).
+   time is simulated in real time, within 10 percent (the spike: 58 s in 59 s). The tests measure the CPU time of the simulator process (getrusage of the waited child) for the former,
+   not wall time; the latter is `#[ignore]`d (nightly) and keeps a wall-clock bound, because the speed factor is a wall-clock claim.
 6. Given the event file while a job runs, then lines appear within 1 s of the step (the tap flushes per line; one more line in the patch file, `fflush`), so a viewer can follow a run.
 7. Given the simulator binary is missing, a port is taken, or the process exits early, then `machsim-ctl run` exits with a non-zero code and a one-line message naming the cause (and, for the missing binary, the script to build it); no orphan simulator process remains.
 8. Given an open client connection that is closed without a Ctrl-F, then the simulator keeps running and a new client can connect (`machsim-ctl` stays up until told to stop or its `--exit-when-idle` is set).
 9. Given `--exit-when-idle` and a client that has finished a job, then `machsim-ctl` stops the simulator cleanly and exits 0 after the event file is complete.
-10. Given two runs of the same program with the `--speed 0`, then the step events are equal in count, axes and directions and the intervals within motion are equal except for at most 0.1 percent of them that differ by at most 2 ticks (spike result: 15-17 of 71 971).
+10. Given two runs of the same program with the `--speed 0`, then the step events are equal in count, axes and directions and the intervals within motion are equal except for at most 0.1 percent of them that differ by at most 2 ticks (spike result: 15-17 of 71 971). *Lead note 2026-12-11: this holds for the rebased stream (`--rebased`, criteria 14-15); the raw `--speed 0` file carries host-dependent idle gaps by design (Frage k8mr A). Measured on the rebased stream: 15 to 61 of 71 982 differ, each by 1 or 2 ticks.*
 11. Given the gate (`cargo nextest run --workspace`), then tests that need the built firmware are `#[ignore]` (nightly) and the rest use a stand-in process that answers like the simulator (a small script or test binary that listens on the TCP port and replays a recorded transcript).
 
 Part B:
@@ -72,7 +72,7 @@ Part B:
 13. Given both a pty and a TCP client at the same time, then the second one that sends is refused with a one-line message on its stream (`[MSG:busy]`-like text, not a firmware reply), and the first is not disturbed (one sender at a time, as on a real machine).
 14. Given a run with `--speed 0` where the sender waits 5 s wall time between two lines, then the idle gap between the last step before and the first step after the wait is the same fixed length in the processed event stream as in a run without the wait (default 1.000 s simulated, `--idle-gap`), and all in-motion intervals are unchanged.
 15. Given two `--speed 0` runs with different sender pauses and different host load, then the processed event streams are equal in `at` of every event except for the 2-tick differences of criterion 10.
-16. Given a dwell `G4 P2` (2 s with no step), then the processed stream keeps its 2 s gap (a dwell is time the firmware spends, an idle gap is time the host spends).
+16. Given a dwell `G4 P2` (2 s with no step), then the processed stream keeps its 2 s gap (a dwell is time the firmware spends, an idle gap is time the host spends). *Lead note 2026-12-11: within ±1 ms of the firmware clock (16 000 ticks), the granularity of the idle marks, which are made on the 1 ms SysTick.*
 17. Given the tool-change wait (state `Tool`) of the spike's program, then it counts as an idle gap and the stream is identical for a sender that acknowledges at once and one that waits 3 s.
 
 ## Open problems of the spike and how this spec treats them
