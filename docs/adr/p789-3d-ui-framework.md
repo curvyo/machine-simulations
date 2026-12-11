@@ -1,6 +1,6 @@
 # ADR p789: 3D UI framework
 
-**Status:** Proposed (needs-customer, Frage 32hw in the spec of the epic)
+**Status:** Accepted (customer 2026-12-11: Frage 32hw A; the UI is a client of the simulation server, ADR 0nvx)
 
 ## Context
 

@@ -11,13 +11,14 @@ Order and parallelism:
 
 ## First steps (this week)
 
-1. Answer Fragen 32hw, 64nm, vv2z, fce1 (defaults apply if not).
+1. Fragen answered 2026-12-11 (32hw A, 64nm A, vv2z A with LinuxCNC next); fce1 default A.
 2. Slice 1, a spike on `spike/firmware-tap`, never merged: result goes into ADR aafb.
    - Build the grblHAL Simulator and grbl-sim from upstream (pinned commit) into `firmware/`.
    - Run a 3-axis test program (a pocket, a drill cycle, an arc) through each, stdin and `-p`.
    - Find where step/dir pulses appear: log, driver hook, or a small patch to the simulated driver.
      Record cost of a patch and the effect of "approximate real time".
    - Same question for LinuxCNC in sim mode: HAL `stepgen` outputs through `halcmd`/a HAL component.
+   - And QEMU: does `qemu-system-avr` run a GRBL image, can the step/dir pins be read; what do STM32/RP2040/ESP32 boards give.
 3. Write the specs of slices 2, 3, 6 from the spike's answer.
 
 ## Open technical questions
@@ -32,6 +33,7 @@ Order and parallelism:
 
 | Need | Reuse |
 |---|---|
+| MCU images as shipped | QEMU (AVR, STM32, ESP32 fork) |
 | GRBL behaviour | grbl-sim, grblHAL Simulator (separate process) |
 | LinuxCNC behaviour | LinuxCNC sim configs, HAL stepgen |
 | Stock removal reference | CAMotics results as golden checks; heightmap/dexel algorithms from the literature |

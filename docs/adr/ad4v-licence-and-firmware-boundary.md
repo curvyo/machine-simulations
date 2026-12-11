@@ -1,6 +1,6 @@
 # ADR ad4v: Licence and the firmware boundary
 
-**Status:** Proposed (needs-customer, Frage 64nm in the spec of the epic)
+**Status:** Accepted (customer 2026-12-11: Frage 64nm A)
 
 ## Context
 

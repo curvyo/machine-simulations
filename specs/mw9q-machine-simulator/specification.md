@@ -1,6 +1,6 @@
 # Machine simulator (epic)
 
-Status: Draft (customer request 2026-12-11; waits for the answers to the Fragen below and the result of slice 1)
+Status: Draft (customer request 2026-12-11; Fragen answered the same day; waits for the result of slice 1)
 
 ## Goal
 
@@ -29,16 +29,17 @@ beyond stock and machine limits, hardware-in-the-loop (kept possible by the step
 |---|---|---|---|
 | 1 | Firmware tap spike | Build grblHAL Simulator (and grbl-sim); run a G-code file through it; capture step/dir/spindle events with timestamps; answer: where do the pulses come out, how fast does it run, what does a patch cost. Result into ADR aafb. | nothing |
 | 2 | Core: step events to machine position | `machsim-core`: units, `StepEvent`, machine limits, position over simulated time, deterministic; golden transcripts from slice 1. | 1 |
-| 3 | 3D view of a generic 3-axis machine | `machsim-app`: window, camera, machine model (glTF), tool at the live position, playback of a transcript. | 2, ADR p789 |
+| 3 | 3D view of a generic 3-axis machine | `machsim-server` serves the state stream, `machsim-app` (a client of it): window, camera, machine model (glTF), tool at the live position, playback of a transcript. | 2, ADR p789 |
 | 4 | Stock removal (3-axis) | `Stock` (heightmap), tools (end mill, ball, V), live cutting in the view. | 3, ADR whf1 |
 | 5 | Configuration | `machines/*.toml`, `tools/*.toml`, `materials/*.toml`, tool table, magazine and changer (M6 event), UI panels to pick them. | 4 |
 | 6 | Front ends | Virtual serial port (pty) and TCP port for GRBL-family firmware; run alone (`machsim-ctl`); a sender (Curvyo connector, ioSender, UGS) connects and runs a job. | 1 |
 | 7 | LinuxCNC target | LinuxCNC in sim mode with a HAL tap on `stepgen` outputs, same event stream, same view. | 2, spike |
 | 8 | More controllers | FluidNC protocol check, Marlin native, Smoothieware, g2core, RepRapFirmware: one spike each, in the order the customer picks. | 6 |
 | 9 | Curvyo integration | Curvyo's CNC output and connector run in CI against slice 6. | 6, Curvyo specs |
-| 10 | 4/5-axis and lathe | Kinematics enum, dexel stock. | 4, new spec |
+| 10 | Firmware images in QEMU | Run an unmodified firmware binary (AVR GRBL, STM32/ESP32 grblHAL/FluidNC) in QEMU and tap the pin outputs into the same step stream (customer idea 2026-12-11; the spike of slice 1 says how far QEMU gets). | 2, spike |
+| 11 | 4/5-axis and lathe | Kinematics enum, dexel stock. | 4, new spec |
 
-Slices 1 and 6 can run in parallel to 2 to 4 once slice 1's result is in. Slices 7 and 8 need only the
+The customer's order: slices 1 to 6 (GRBL family), then LinuxCNC (7) directly. Slices 1 and 6 can run in parallel to 2 to 4 once slice 1's result is in. Slices 7 and 8 need only the
 step-event interface of slice 2.
 
 ## Acceptance criteria (epic level; slice specs refine them)
@@ -60,16 +61,16 @@ step-event interface of slice 2.
 
 ## Fragen
 
-**Frage 32hw (UI)**: 3D UI framework. A: Bevy with `bevy_egui` (recommended, ADR p789). B: `wgpu` +
+**Frage 32hw (UI)** (answered A, 2026-12-11): 3D UI framework. A: Bevy with `bevy_egui` (recommended, ADR p789). B: `wgpu` +
 `egui` directly. C: Tauri + three.js like Curvyo. Default if unanswered: A.
 
-**Frage 64nm (LIZENZ)**: Licence of this repo. A: AGPL-3.0-or-later like Curvyo, firmware only as
+**Frage 64nm (LIZENZ)** (answered A, 2026-12-11): Licence of this repo. A: AGPL-3.0-or-later like Curvyo, firmware only as
 separate processes (recommended, ADR ad4v). B: GPL-3.0-or-later. C: MIT/Apache-2.0. Default: A.
 
-**Frage vv2z (REIHENFOLGE)**: What comes first end to end. A: GRBL family, 3 axes, view and stock
+**Frage vv2z (REIHENFOLGE)** (answered: A, LinuxCNC directly after, 2026-12-11): What comes first end to end. A: GRBL family, 3 axes, view and stock
 (slices 1 to 6; recommended: smallest, firmware reuse proven early). B: LinuxCNC first (slices 1,
 2, 7, 3). Default: A.
 
-**Frage fce1 (CURVYO)**: May this repo depend on Curvyo's CNC crates and material data
+**Frage fce1 (CURVYO)** (unanswered, default A applies): May this repo depend on Curvyo's CNC crates and material data
 (`curvyo-cnc-core`) or must it stay independent? A: independent, import Curvyo data later
 (recommended, ADR whf1). B: depend on `curvyo-cnc-core` by git tag. Default: A.
