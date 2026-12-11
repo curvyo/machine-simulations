@@ -1,0 +1,11 @@
+//! Acceptance tests of spec yq50 for the library. The gate runs them against the stand-in in
+//! `tests/stand-in/`; the tests against the real simulator are `#[ignore]` (`live.rs`).
+//! Criterion numbers in the names refer to `specs/yq50-front-ends-run-alone/specification.md`.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod live;
+mod pty;
+mod rebase;
+mod run;
+mod support;

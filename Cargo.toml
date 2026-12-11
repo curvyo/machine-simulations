@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["machsim-core"]
+members = ["machsim-core", "machsim-firmware-io", "machsim-ctl"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +15,14 @@ publish = false
 thiserror = "2"
 # Test-only: reads the gzip fixtures in tests/fixtures/ (spec w51j). MIT OR Apache-2.0.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+# Binary errors (CLAUDE.md §5). MIT OR Apache-2.0.
+anyhow = "1"
+# Safe pty (openpt, grantpt, unlockpt, ptsname) and termios calls for the serial front end (spec yq50 part B);
+# MIT OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception.
+rustix = { version = "1", default-features = false, features = ["std", "pty", "termios"] }
+# SIGINT and SIGTERM as a flag in `machsim-ctl` without unsafe code; MIT OR Apache-2.0.
+signal-hook = { version = "0.3", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

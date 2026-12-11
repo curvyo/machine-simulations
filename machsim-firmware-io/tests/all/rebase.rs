@@ -1,0 +1,85 @@
+//! Criteria 14 to 17 at the level of the text: what `rebase_idle` does to an event file.
+
+use machsim_firmware_io::{RebaseError, rebase_idle};
+
+#[test]
+fn c14_the_steps_around_an_idle_group_end_up_exactly_the_gap_apart() {
+    let text = "100 S 1 0\n200 I 1\n5000 I 0\n5100 S 1 0\n5200 S 1 0\n";
+    assert_eq!(
+        rebase_idle(text, 1000).unwrap(),
+        "100 S 1 0\n1100 S 1 0\n1200 S 1 0\n"
+    );
+}
+
+#[test]
+fn c15_groups_of_any_length_and_any_start_latency_give_the_same_text() {
+    let short = "100 S 1 0\n200 I 1\n300 I 0\n360 S 1 0\n460 S 1 0\n";
+    let long = "100 S 1 0\n9000 I 1\n999999999 I 0\n1000000059 S 1 0\n1000000159 S 1 0\n";
+    assert_eq!(
+        rebase_idle(short, 500).unwrap(),
+        rebase_idle(long, 500).unwrap()
+    );
+}
+
+#[test]
+fn c14_the_start_of_the_file_is_anchored_at_tick_zero() {
+    let text = "0 I 1\n50 C 0 0\n900 M 0 0 0\n7000 S 1 0\n";
+    assert_eq!(
+        rebase_idle(text, 1000).unwrap(),
+        "0 C 0 0\n0 M 0 0 0\n1000 S 1 0\n"
+    );
+}
+
+#[test]
+fn c14_events_in_the_group_move_to_the_step_before_it_in_file_order() {
+    let text = "100 S 1 0\n150 I 1\n160 M 1 0 12000\n170 C 1 0\n900 I 0\n950 S 1 0\n";
+    assert_eq!(
+        rebase_idle(text, 1000).unwrap(),
+        "100 S 1 0\n100 M 1 0 12000\n100 C 1 0\n1100 S 1 0\n"
+    );
+}
+
+#[test]
+fn c16_a_dwell_keeps_its_length_however_long_the_sender_waits() {
+    // I 0 .. I 1 is the firmware busy without a step: the 32 000 000 ticks of G4 P2.
+    let quick = "100 S 1 0\n200 I 1\n300 I 0\n32000300 I 1\n32001000 I 0\n32001500 S 1 0\n";
+    let slow = "100 S 1 0\n200 I 1\n300 I 0\n32000300 I 1\n9000000000 I 0\n9000000500 S 1 0\n";
+    let expected = "100 S 1 0\n32001100 S 1 0\n";
+    assert_eq!(rebase_idle(quick, 1000).unwrap(), expected);
+    assert_eq!(rebase_idle(slow, 1000).unwrap(), expected);
+}
+
+#[test]
+fn c17_a_tool_change_wait_is_part_of_the_idle_group() {
+    let a = "10 S 1 0\n20 I 1\n25 T 1\n30 S 1 0\n";
+    let b = "10 S 1 0\n20 I 1\n48000025 T 1\n48000030 S 1 0\n";
+    assert_eq!(rebase_idle(a, 100).unwrap(), rebase_idle(b, 100).unwrap());
+}
+
+#[test]
+fn files_without_markers_and_blank_lines_pass_through() {
+    assert_eq!(
+        rebase_idle("1 C 1 0\n\n2 S 1 0\n", 5).unwrap(),
+        "1 C 1 0\n2 S 1 0\n"
+    );
+}
+
+#[test]
+fn a_group_still_open_at_the_end_keeps_its_events_at_the_last_step() {
+    assert_eq!(
+        rebase_idle("1 S 1 0\n9 I 1\n12 C 0 0\n", 5).unwrap(),
+        "1 S 1 0\n1 C 0 0\n"
+    );
+}
+
+#[test]
+fn bad_lines_are_errors_with_their_number() {
+    assert_eq!(
+        rebase_idle("1 S 1 0\nx S 1 0\n", 5).unwrap_err(),
+        RebaseError {
+            line: 2,
+            reason: "tick is not a number"
+        }
+    );
+    assert_eq!(rebase_idle("1 I 2\n", 5).unwrap_err().line, 1);
+}

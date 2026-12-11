@@ -1,0 +1,77 @@
+//! The command line of `machsim-ctl run`.
+
+use std::path::PathBuf;
+
+/// What `machsim-ctl run` was asked to do.
+#[derive(Debug)]
+pub struct Run {
+    pub events: PathBuf,
+    pub tcp: Option<u16>,
+    pub pty: bool,
+    pub firmware: Option<PathBuf>,
+    pub speed: f64,
+    pub setup: Vec<String>,
+    pub exit_when_idle: bool,
+    pub idle_gap: f64,
+    pub rebased: Option<PathBuf>,
+}
+
+const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port>] [--pty] [--firmware <path>] [--speed <factor>] \
+[--setup <line>]... [--exit-when-idle] [--idle-gap <seconds>] [--rebased <file>]";
+
+/// Parses the arguments after the program name.
+pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
+    let mut args = args;
+    if args.next().as_deref() != Some("run") {
+        return Err(USAGE.to_owned());
+    }
+    let mut run = Run {
+        events: PathBuf::new(),
+        tcp: None,
+        pty: false,
+        firmware: None,
+        speed: 0.0,
+        setup: Vec::new(),
+        exit_when_idle: false,
+        idle_gap: 1.0,
+        rebased: None,
+    };
+    let mut have_events = false;
+    while let Some(flag) = args.next() {
+        let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
+        match flag.as_str() {
+            "--events" => {
+                run.events = PathBuf::from(value("--events")?);
+                have_events = true;
+            }
+            "--tcp" => run.tcp = Some(number(&value("--tcp")?, "--tcp")?),
+            "--pty" => run.pty = true,
+            "--firmware" => run.firmware = Some(PathBuf::from(value("--firmware")?)),
+            "--speed" => run.speed = non_negative(&value("--speed")?, "--speed")?,
+            "--setup" => run.setup.push(value("--setup")?),
+            "--exit-when-idle" => run.exit_when_idle = true,
+            "--idle-gap" => run.idle_gap = non_negative(&value("--idle-gap")?, "--idle-gap")?,
+            "--rebased" => run.rebased = Some(PathBuf::from(value("--rebased")?)),
+            other => return Err(format!("unknown argument `{other}`; {USAGE}")),
+        }
+    }
+    if !have_events {
+        return Err(format!("--events is required; {USAGE}"));
+    }
+    if run.tcp.is_none() && !run.pty {
+        run.tcp = Some(0);
+    }
+    Ok(run)
+}
+
+fn number(text: &str, name: &str) -> Result<u16, String> {
+    text.parse()
+        .map_err(|_| format!("{name} `{text}` is not a port"))
+}
+
+fn non_negative(text: &str, name: &str) -> Result<f64, String> {
+    match text.parse::<f64>() {
+        Ok(value) if value.is_finite() && value >= 0.0 => Ok(value),
+        _ => Err(format!("{name} `{text}` is not a number of 0 or more")),
+    }
+}
