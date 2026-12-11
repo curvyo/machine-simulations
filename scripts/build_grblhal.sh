@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Fetches grblHAL Simulator at a pinned commit into the gitignored firmware/ directory, applies our
+# event-tap patch (firmware-patches/grblhal-sim-event-tap.patch) and builds
+# firmware/grblhal-sim/build/grblHAL_sim. Needs git, gcc, make and python3 (cmake is taken from the
+# PATH, or installed from PyPI into firmware/venv). Safe to run twice: the second run changes nothing.
+# The firmware is a separate GPL program that we only run, never link or vendor (ADR ad4v).
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+FW=$ROOT/firmware
+PATCH=$ROOT/firmware-patches/grblhal-sim-event-tap.patch
+SIM_COMMIT=63fd4109cb8205078382fd70d048650e753e7799
+CORE_COMMIT=ed377feb8f359de214d093a75f0f84a84b86cc8e
+SRC=$FW/grblhal-sim
+
+mkdir -p "$FW"
+if command -v cmake > /dev/null; then
+    CMAKE=cmake
+else
+    [ -x "$FW/venv/bin/cmake" ] || { python3 -m venv "$FW/venv"; "$FW/venv/bin/pip" install -q cmake; }
+    CMAKE=$FW/venv/bin/cmake
+fi
+
+[ -d "$SRC/.git" ] || git clone -q https://github.com/grblHAL/Simulator "$SRC"
+cd "$SRC"
+if [ "$(git rev-parse HEAD)" != "$SIM_COMMIT" ]; then
+    git checkout -q "$SIM_COMMIT"
+fi
+git submodule update --init -q
+if [ "$(git -C src/grbl rev-parse HEAD)" != "$CORE_COMMIT" ]; then
+    echo "error: core submodule is not $CORE_COMMIT" >&2
+    exit 1
+fi
+
+# Apply the patch once: when it applies in reverse, it is already there.
+if git apply --reverse --check "$PATCH" 2> /dev/null; then
+    echo "event tap already applied"
+else
+    git apply "$PATCH"
+    echo "event tap applied"
+fi
+
+mkdir -p build
+cd build
+# -include math.h: stepper2.c uses powf before including math.h, which GCC 14+ rejects.
+"$CMAKE" .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="-include math.h" > /dev/null
+make -j"$(nproc)" > /dev/null
+echo "built $SRC/build/grblHAL_sim"
