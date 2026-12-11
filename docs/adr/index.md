@@ -4,7 +4,7 @@ Format: `docs/guides/adr-format.md`. New ids: `python3 scripts/new_id.py`.
 
 | ADR | Title | Status |
 |---|---|---|
-| [aafb](aafb-reuse-real-firmware-tap-at-the-step-layer.md) | Reuse the real firmware and tap it at the step layer | Proposed (needs-customer; QEMU option added) |
+| [aafb](aafb-reuse-real-firmware-tap-at-the-step-layer.md) | Reuse the real firmware and tap it at the step layer | Proposed (needs-customer; spike recommends Accepted with changes) |
 | [0nvx](0nvx-crate-layout-core-io-app.md) | Crate layout, core, io, server and app | Proposed |
 | [ad4v](ad4v-licence-and-firmware-boundary.md) | Licence and the firmware boundary | Accepted |
 | [p789](p789-3d-ui-framework.md) | 3D UI framework | Accepted |
