@@ -42,6 +42,15 @@ pub enum FirmwareEvent {
         /// The new tool.
         tool: ToolNumber,
     },
+    /// The core starts (`idle`) or stops waiting for the sender or a tool-change acknowledgement.
+    /// Simulated time spent between the two depends on the host, not on the machine; callers that
+    /// need a reproducible stream rebase it (spec yq50 part B). It does not change the machine.
+    Idle {
+        /// When the wait began or ended.
+        at: Ns,
+        /// The wait begins (`true`) or ends (`false`).
+        idle: bool,
+    },
 }
 
 impl FirmwareEvent {
@@ -52,7 +61,8 @@ impl FirmwareEvent {
             FirmwareEvent::Step { at, .. }
             | FirmwareEvent::Spindle { at, .. }
             | FirmwareEvent::Coolant { at, .. }
-            | FirmwareEvent::ToolChanged { at, .. } => at,
+            | FirmwareEvent::ToolChanged { at, .. }
+            | FirmwareEvent::Idle { at, .. } => at,
         }
     }
 }

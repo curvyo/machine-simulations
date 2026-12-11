@@ -8,6 +8,7 @@
 mod acceptance_w51j;
 mod dependencies;
 mod fixtures;
+mod idle_marker;
 mod live_grblhal;
 mod machine;
 mod parse;

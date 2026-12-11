@@ -107,6 +107,7 @@ impl MachineState {
                 self.coolant = CoolantState { flood, mist }
             }
             FirmwareEvent::ToolChanged { tool, .. } => self.tool = Some(tool),
+            FirmwareEvent::Idle { .. } => {}
         }
         Ok(reports)
     }

@@ -6,7 +6,7 @@ Recorded once by the spike of issue #2 (branch `spike/firmware-tap`, `spike/READ
 - Simulator: [grblHAL Simulator](https://github.com/grblHAL/Simulator) `63fd410`, core `ed377fe`, with
   `firmware-patches/grblhal-sim-event-tap.patch` (the spike's `-E` tap, unchanged).
 - Event line: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <rpm>`, `<tick> C <flood> <mist>`,
-  `<tick> T <tool>`; 16 MHz tick; bit 0 = X, 1 = Y, 2 = Z; direction bit set = negative.
+  `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50; none of the fixtures below has it); 16 MHz tick; bit 0 = X, 1 = Y, 2 = Z; direction bit set = negative.
 - Expected values in the tests are written by hand from the spike's `summary.txt` and the `?` replies
   in the `*.transcript.txt` files here (default machine: 250 steps/mm).
 
