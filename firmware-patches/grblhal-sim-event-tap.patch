@@ -1,0 +1,115 @@
+diff --git a/src/driver.c b/src/driver.c
+index 246471e..9ae61bc 100644
+--- a/src/driver.c
++++ b/src/driver.c
+@@ -32,6 +32,19 @@
+ #include "platform.h"
+ 
+ #include "grbl/hal.h"
++#include <inttypes.h>
++
++// -E event tap: tick of the simulated F_CPU clock, event, values.
++#define EVENT(fmt, ...) do { if(args.event_out_file) fprintf(args.event_out_file, "%" PRIu64 " " fmt "\n", sim.masterclock, __VA_ARGS__); } while(0)
++
++static on_tool_changed_ptr on_tool_changed;
++
++static void onToolChanged (tool_data_t *tool)
++{
++    EVENT("T %" PRIu32, (uint32_t)tool->tool_id);
++    if(on_tool_changed)
++        on_tool_changed(tool);
++}
+ 
+ #ifndef SQUARING_ENABLED
+ #define SQUARING_ENABLED 0
+@@ -159,6 +172,7 @@ static void stepperPulseStart (stepper_t *stepper)
+     }
+ 
+     if(stepper->step_out.bits) {
++        EVENT("S %u %u", (unsigned)stepper->step_out.bits, (unsigned)stepper->dir_out.bits);
+         set_step_outputs(stepper->step_out);
+     }
+ }
+@@ -276,6 +290,7 @@ probe_state_t probeGetState (void)
+ // Start or stop spindle
+ static void spindleSetState (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
+ {
++    EVENT("M %u %u %.0f", (unsigned)state.on, (unsigned)state.ccw, rpm);
+     mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
+ }
+ 
+@@ -294,6 +309,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
+ // Start or stop spindle
+ static void spindleSetStateVariable (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
+ {
++    EVENT("M %u %u %.0f", (unsigned)state.on, (unsigned)state.ccw, rpm);
+     mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
+ }
+ 
+@@ -323,6 +339,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+ 
+ static void coolantSetState (coolant_state_t mode)
+ {
++    EVENT("C %u %u", (unsigned)mode.flood, (unsigned)mode.mist);
+     mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
+ }
+ 
+@@ -460,6 +477,9 @@ bool driver_init ()
+     hal.delay_ms = driver_delay_ms;
+     grbl.on_settings_changed = settings_changed;
+ 
++    on_tool_changed = grbl.on_tool_changed;
++    grbl.on_tool_changed = onToolChanged;
++
+     on_execute_realtime = grbl.on_execute_realtime;
+     grbl.on_execute_realtime = sim_process_realtime;
+ 
+diff --git a/src/main.c b/src/main.c
+index a992e7d..810e847 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -73,6 +73,7 @@ void print_usage(const char* badarg)
+       "    -g <response file> : file to report responses from grbl.  default = stdout\n"
+       "    -b <block file>    : file to report each block executed.  default = stdout\n"
+       "    -s <step file>     : file to report each step executed.  default = stderr\n"
++      "    -E <event file>    : file to report each step pulse and spindle/coolant/tool event with its clock tick.\n"
+       "    -e <EEPROM file>   : file containing grblHAL settings.  default = EEPROM.DAT\n"
+       "    -p <port>          : port to open raw telnet communication.\n"
+ 	  "    -d <directory>     : directory to mount as local filing system.\n"
+@@ -285,6 +286,15 @@ int main(int argc, char *argv[])
+                     }
+                     break;
+ 
++                case 'E': //Event file
++                    argv++; argc--;
++                    args.event_out_file = fopen(*argv,"w");
++                    if (!args.event_out_file) {
++                        printf("Error opening : %s\n",*argv);
++                        exit(-1);
++                    }
++                    break;
++
+                 case 'e': //EEPROM file
+                     argv++; argc--;
+                     set_eeprom_name(*argv);
+@@ -500,6 +510,8 @@ int main(int argc, char *argv[])
+     // close the files we opened
+ 	if (args.block_out_file != stdout && args.block_out_file != args.serial_out_file)
+ 		fclose(args.block_out_file);
++	if (args.event_out_file)
++		fclose(args.event_out_file);
+ 	if (args.step_out_file != stderr)
+ 		fclose(args.step_out_file);
+ 	if (args.serial_out_file != stdout && args.serial_out_file != args.block_out_file)
+diff --git a/src/simulator.h b/src/simulator.h
+index 6f9f3e6..231813f 100644
+--- a/src/simulator.h
++++ b/src/simulator.h
+@@ -62,6 +62,7 @@ typedef struct arg_vars {
+     FILE *block_out_file;
+     FILE *step_out_file;
+     FILE *serial_out_file;
++    FILE *event_out_file;   // -E: one line per step pulse and output change, stamped with the master clock tick
+     float speedup;          // desired factor how much faster/slower sim time is compared to real time. 0 means "a fast at possible"
+     double step_time;       // Minimum time step for printing stepper values, in sim time. Given by user via command line
+     uint8_t comment_char;   // Char to prefix comments; default  '#' 
