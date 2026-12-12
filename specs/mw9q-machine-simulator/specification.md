@@ -33,7 +33,7 @@ beyond stock and machine limits, hardware-in-the-loop (kept possible by the step
 | 4 | Stock removal (3-axis) | `Stock` (heightmap), tools (end mill, ball, V), live cutting in the view. Spec: [m585](../m585-stock-removal-3axis/specification.md). | 3, ADR whf1 |
 | 5 | Configuration | `machines/*.toml`, `tools/*.toml`, `materials/*.toml`, tool table, magazine and changer (M6 event), UI panels to pick them. Spec: [ed3f](../ed3f-configuration-files-and-tool-changer/specification.md). | 4 |
 | 6 | Front ends | Virtual serial port (pty) and TCP port for GRBL-family firmware; run alone (`machsim-ctl`); a sender (Curvyo connector, ioSender, UGS) connects and runs a job. | 1 |
-| 7 | LinuxCNC target | LinuxCNC in sim mode with a HAL tap on `stepgen` outputs, same event stream, same view. | 2, spike |
+| 7 | LinuxCNC target | LinuxCNC in sim mode with a HAL tap on `stepgen` outputs, same event stream, same view. Spec: [td2h](../td2h-linuxcnc-target/specification.md). | 2, spike |
 | 8 | More controllers | FluidNC protocol check, Marlin native, Smoothieware, g2core, RepRapFirmware: one spike each, in the order the customer picks. | 6 |
 | 9 | Curvyo integration | Curvyo's CNC output and connector run in CI against slice 6. | 6, Curvyo specs |
 | 10 | Firmware images in QEMU | Run an unmodified firmware binary (AVR GRBL, STM32/ESP32 grblHAL/FluidNC) in QEMU and tap the pin outputs into the same step stream (customer idea 2026-12-11; the spike of slice 1 says how far QEMU gets). | 2, spike |
