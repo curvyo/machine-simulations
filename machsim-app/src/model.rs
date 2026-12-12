@@ -64,6 +64,8 @@ pub struct Info {
     pub material: Option<MaterialInfo>,
     /// The tool setter and the touch plate.
     pub probes: Probes,
+    /// How many program lines `Hello` announced; `None` when the run has no program (spec 8s5x).
+    pub program: Option<u32>,
 }
 
 /// A tool change the machine is waiting for.
@@ -197,6 +199,14 @@ pub struct Sim {
     pub probe: bool,
     /// Warnings, newest first, at most [`WARNINGS_CAP`].
     pub warnings: VecDeque<WarningShown>,
+    /// The program lines received so far (spec 8s5x); line `n` is `program[n - 1]`.
+    pub program: Vec<String>,
+    /// The program line the firmware is at; 0 for none.
+    pub line: u32,
+    /// A `Line` message came since the last `Hello`.
+    pub line_seen: bool,
+    /// Counts the `Error no_motion` answers, so that the G-code panel notices a new one.
+    pub no_motion: u32,
 }
 
 impl Sim {
@@ -222,6 +232,10 @@ impl Sim {
             change: None,
             probe: false,
             warnings: VecDeque::new(),
+            program: Vec::new(),
+            line: 0,
+            line_seen: false,
+            no_motion: 0,
         }
     }
 
@@ -316,6 +330,7 @@ impl Sim {
             material,
             warnings,
             probes,
+            program,
             ..
         } = message
         else {
@@ -333,6 +348,9 @@ impl Sim {
         self.probe = false;
         self.tool = None;
         self.warnings.clear();
+        self.program.clear();
+        self.line = 0;
+        self.line_seen = false;
         for warning in warnings {
             self.warn(Ns(0), warning.text);
         }
@@ -348,6 +366,7 @@ impl Sim {
             changer,
             material,
             probes,
+            program: program.map(|program| program.lines),
         });
     }
 
@@ -369,6 +388,8 @@ impl Sim {
                 self.probe = false;
                 // The replay from 0 announces the tool again; before its first change there is none.
                 self.tool = None;
+                // The `Line` that follows the `Reset` says where the run is.
+                self.line = 0;
             }
             ServerMessage::OutOfTravel { .. } => self.out_of_travel = true,
             ServerMessage::State {
@@ -415,6 +436,20 @@ impl Sim {
                 });
             }
             ServerMessage::Probe { triggered, .. } => self.probe = triggered,
+            ServerMessage::Program { first, lines } => {
+                // `first` is 1-based; a message that does not continue the program replaces what follows it.
+                let at = usize::try_from(first).map_or(0, |first| first.saturating_sub(1));
+                self.program.truncate(at);
+                self.program.extend(lines);
+            }
+            ServerMessage::Line { line, .. } => {
+                self.line = line;
+                self.line_seen = true;
+            }
+            ServerMessage::Error {
+                code: ErrorCode::NoMotion,
+                ..
+            } => self.no_motion += 1,
             ServerMessage::Warning { at_ns, text, .. } => self.warn(at_ns, text),
             ServerMessage::Error {
                 code: ErrorCode::Config,

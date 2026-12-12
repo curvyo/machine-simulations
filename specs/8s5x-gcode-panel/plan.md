@@ -21,18 +21,18 @@ numbers are those of `specification.md`.
 
 ## Tasks (part A)
 
-- [ ] A1 Core: event, program, parser, state, line over time, seek (criteria 1, 2, 6).
-- [ ] A2 Stream format 5 and playback messages (criteria 7, 8, 9, 10, 11, 12).
-- [ ] A3 Sender with numbering and limits; program block; rebasing (criteria 3, 14, 15).
-- [ ] A4 Tap patch, build script, stand-in (criteria 4, 5, 16).
-- [ ] A5 Fixture `3axis-lines` recorded (criteria 4, 5, 6).
-- [ ] A6 Server: recorded and live program, `SeekLine`; `machsim-ctl run --gcode` (criteria 8 to 14).
+- [x] A1 Core: event, program, parser, state, line over time, seek (criteria 1, 2, 6).
+- [x] A2 Stream format 5 and playback messages (criteria 7, 8, 9, 10, 11, 12).
+- [x] A3 Sender with numbering and limits; program block; rebasing (criteria 3, 14, 15).
+- [x] A4 Tap patch, build script, stand-in (criteria 4, 5, 16).
+- [x] A5 Fixture `3axis-lines` recorded (criteria 4, 5, 6).
+- [x] A6 Server: recorded and live program, `SeekLine`; `machsim-ctl run --gcode` (criteria 8 to 14).
 
 ## Tasks (part B)
 
-- [ ] B1 Panel logic: rows, highlight, follow, status line (criteria 17, 18, 19, 21, 22).
-- [ ] B2 Wiring: click seeks, errors, live tooltip, key `G`, readout, panel stacking (criteria 20, 23).
-- [ ] B3 Screenshot test (criterion 24).
+- [x] B1 Panel logic: rows, highlight, follow, status line (criteria 17, 18, 19, 21, 22).
+- [x] B2 Wiring: click seeks, errors, live tooltip, key `G`, readout, panel stacking (criteria 20, 23).
+- [x] B3 Screenshot test (criterion 24).
 
 ## Validation
 

@@ -5,6 +5,7 @@ use machsim_core::stream::{Control, SpeedFactor};
 
 use crate::camera::View;
 use crate::controls::{Intent, SPEED_STEPS, needs};
+use crate::gcode_panel::GcodePanel;
 use crate::model::{Sim, Trail};
 use crate::readout;
 use crate::setup_panel::LIVE_ONLY;
@@ -130,5 +131,19 @@ fn view_buttons(
     }
     if button(ui, sim, "readout", Intent::TogglePanel, "Tab").clicked() {
         ask(Intent::TogglePanel);
+    }
+    gcode_button(ui, sim, ask);
+}
+
+/// The button that shows or hides the G-code panel; disabled for a run without a program.
+fn gcode_button(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Intent)) {
+    let has_program = GcodePanel::available(sim);
+    let response = ui
+        .add_enabled(has_program, egui::Button::new("G-code"))
+        .on_hover_text("G");
+    if !has_program {
+        response.on_disabled_hover_text("this run has no program");
+    } else if response.clicked() {
+        ask(Intent::ToggleGcode);
     }
 }

@@ -159,11 +159,8 @@ fn c2_parsing_twice_gives_equal_results_and_lines_do_not_move_the_tool() {
     assert_eq!(file(), file());
     let with = run();
     assert_eq!(with.line_at(Ns(4_999_999)), 1);
-    let without: String = TEXT
-        .lines()
-        .filter(|line| !line.contains(" L "))
-        .map(|line| format!("{line}\n"))
-        .collect();
+    let kept: Vec<&str> = TEXT.lines().filter(|line| !line.contains(" L ")).collect();
+    let without = kept.join("\n") + "\n";
     let plain = Run::new(
         Machine::generic_3axis(),
         parse_events(&without, CLOCK).unwrap(),

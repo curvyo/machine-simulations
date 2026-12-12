@@ -60,7 +60,7 @@ fn without_line_number(text: &str) -> &str {
         return text;
     };
     let rest = rest.trim_start();
-    let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
     if digits == 0 {
         return text;
     }
@@ -169,11 +169,15 @@ fn changes_tool(line: &str) -> bool {
 /// The `G` lines of the event file's program block: `0 G <n> <text>` for every physical line, blank ones included.
 #[must_use]
 pub fn program_block(program: &str) -> String {
-    program
-        .lines()
-        .enumerate()
-        .map(|(index, text)| format!("0 G {} {text}\n", index + 1))
-        .collect()
+    let mut block = String::new();
+    for (index, text) in program.lines().enumerate() {
+        block.push_str("0 G ");
+        block.push_str(&(index + 1).to_string());
+        block.push(' ');
+        block.push_str(text);
+        block.push('\n');
+    }
+    block
 }
 
 #[cfg(test)]

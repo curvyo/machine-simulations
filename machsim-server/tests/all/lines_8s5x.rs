@@ -132,10 +132,8 @@ fn c8_hello_program_state_line_zero_then_the_lines_in_order_before_their_positio
 
 /// An event file of `count` program lines and a few steps on lines 1 and `count`.
 fn long_program_file(dir: &std::path::Path, count: usize) -> std::path::PathBuf {
-    let mut text = String::new();
-    for n in 1..=count {
-        text.push_str(&format!("0 G {n} G1 X{n}\n"));
-    }
+    let block: Vec<String> = (1..=count).map(|n| format!("0 G {n} G1 X{n}")).collect();
+    let mut text = block.join("\n") + "\n";
     text.push_str("0 L 0\n16000 L 1\n16000 S 1 0\n32000 L 2\n32000 S 1 0\n");
     let path = dir.join("long.events.txt");
     std::fs::write(&path, text).unwrap();
@@ -212,7 +210,7 @@ fn c10_seek_line_resets_to_the_line_and_errors_leave_the_run_alone() {
     // The run is not disturbed: a plain seek into line 24 (between the first L 24 and L 27) is followed by Line 24.
     let (from, _) = core.first_event_of(24).unwrap();
     let (to, _) = core.first_event_of(27).unwrap();
-    let middle = (from.0 + to.0) / 2;
+    let middle = u64::midpoint(from.0, to.0);
     client.send(&ClientMessage::Seek {
         at_ns: i64::try_from(middle).unwrap(),
     });
@@ -245,7 +243,7 @@ fn c11_pause_stops_the_line_messages_and_a_replay_is_byte_identical() {
     let (from, _) = core.first_event_of(29).unwrap();
     let (to, _) = core.first_event_of(30).unwrap();
     client.send(&ClientMessage::Seek {
-        at_ns: i64::try_from((from.0 + to.0) / 2).unwrap(),
+        at_ns: i64::try_from(u64::midpoint(from.0, to.0)).unwrap(),
     });
     drop(until_state(&mut client));
     client.send(&ClientMessage::Pause);
@@ -272,11 +270,8 @@ fn rewritten(dir: &std::path::Path, keep: impl Fn(&str) -> bool) -> std::path::P
         .unwrap();
         text
     };
-    let kept: String = text
-        .lines()
-        .filter(|line| keep(line))
-        .map(|line| format!("{line}\n"))
-        .collect();
+    let kept: Vec<&str> = text.lines().filter(|line| keep(line)).collect();
+    let kept = kept.join("\n") + "\n";
     let path = dir.join("rewritten.events.txt");
     std::fs::write(&path, kept).unwrap();
     path

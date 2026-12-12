@@ -15,6 +15,7 @@ use crate::camera::{Drag, DragState, OrbitCamera};
 use crate::controls::{Intent, Intents, PanelShown, SetupShown, key_intent, messages};
 use crate::cutter::{Holder, spin_rate};
 use crate::framing::{Framing, with_cutter, work_box};
+use crate::gcode_panel::{GcodePanel, follow_gcode};
 use crate::machine_shape::{MachineShape, ShapeInput};
 use crate::model::{Connection, Sim, Trail};
 use crate::net::NetEvent;
@@ -151,6 +152,7 @@ impl Plugin for ScenePlugin {
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<AccumulatedMouseMotion>()
             .init_resource::<AccumulatedMouseScroll>()
+            .init_resource::<GcodePanel>()
             .insert_resource(PanelShown(true))
             .insert_resource(SetupShown(true))
             .insert_resource(ViewAspect(16.0 / 10.0))
@@ -159,6 +161,7 @@ impl Plugin for ScenePlugin {
                 Update,
                 (
                     drain_inbox,
+                    follow_gcode,
                     sync_rack,
                     highlight_rack,
                     follow_stock,
@@ -430,7 +433,7 @@ fn apply_intents(
     machine: Res<Machine>,
     aspect: Res<ViewAspect>,
     mut trail: ResMut<Trail>,
-    mut panels: (ResMut<PanelShown>, ResMut<SetupShown>),
+    mut panels: (ResMut<PanelShown>, ResMut<SetupShown>, ResMut<GcodePanel>),
     mut camera: (ResMut<OrbitCamera>, ResMut<Framing>),
     mut stock: ResMut<StockView>,
     mut frame: ResMut<FrameShown>,
@@ -446,6 +449,12 @@ fn apply_intents(
             Intent::TogglePanel => panels.0.0 = !panels.0.0,
             Intent::ToggleSetup => panels.1.0 = !panels.1.0,
             Intent::ToggleFrame => frame.0 = !frame.0,
+            Intent::ToggleGcode => {
+                // Nothing to show or hide in a run without a program.
+                if GcodePanel::available(&sim) {
+                    panels.2.shown = !panels.2.shown;
+                }
+            }
             Intent::Frame => {
                 if let Some(shape) = &machine.0 {
                     let (min, max) = shape.bounds(frame.0);
@@ -461,6 +470,12 @@ fn apply_intents(
                 }
             }
             other => {
+                match other {
+                    // `Play` brings the panel back to the running line.
+                    Intent::PlayPause => panels.2.follow = true,
+                    Intent::SeekLine(line) => panels.2.clicked = Some(line),
+                    _ => {}
+                }
                 for message in messages(&sim, other) {
                     // The link only ends with the app.
                     drop(outbox.0.send(message));

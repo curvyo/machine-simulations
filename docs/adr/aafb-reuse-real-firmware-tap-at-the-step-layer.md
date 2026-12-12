@@ -191,3 +191,11 @@ stops while idle (FluidNC) needs its idle markers to carry the gap, like the yq5
 one per feasible controller (FluidNC, g2core, Marlin).
 
 **Frage yw06 (TAP)** (asked on issue #2, 2026-12-11): A: accept with changes (grblHAL with the `-E` patch, grbl-sim dropped, LinuxCNC via HAL sampler, QEMU later); B: keep grbl-sim as a second GRBL target. Default A; the factory builds on A.
+
+## Update (2026-12-12, spec 8s5x): the tap's `L` event
+
+The tap gained a program-line event, `<tick> L <line>`, written in `stepperPulseStart` just before the first step of a
+block whose line number differs from the last one written. The number is a field the tap adds to the core's `st_block_t`
+(copied from `plan_block_t.line_number` when a block is prepped); the patch file therefore also changes `stepper.h` and
+`stepper.c` of the grbl core submodule, and the build script applies it to both trees. The core is still not vendored.
+`-E` is opened for appending so that a sender can write the program block first.

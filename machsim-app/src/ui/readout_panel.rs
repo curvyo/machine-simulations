@@ -3,6 +3,7 @@
 use bevy_egui::egui;
 
 use super::ACTIVE;
+use crate::gcode_panel;
 use crate::model::Sim;
 use crate::readout;
 use crate::setup_panel;
@@ -34,6 +35,9 @@ pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, stock: &StockView) {
         ui.label(readout::stock(stock));
         ui.end_row();
     });
+    if let Some(line) = gcode_panel::readout_line(sim) {
+        ui.label(line);
+    }
     if let Some(line) = readout::probe(sim) {
         ui.label(line);
     }

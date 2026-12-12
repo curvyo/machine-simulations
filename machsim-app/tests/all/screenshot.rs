@@ -215,6 +215,35 @@ fn n030_c23_the_probe_router_run_shows_the_setter_the_plate_and_the_green_pads_a
     }
 }
 
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s8s5x_c24_the_panel_shows_the_program_with_the_running_line_highlighted_after_a_click_seek() {
+    // Speed max and Play to the end, then `SeekLine 22`: the picture shows the panel with row 22 highlighted. The
+    // highlight is egui's selection colour (0, 92, 128); the tester views the PNG for the readable code.
+    let (pixels, channels, picture) = shoot(
+        "app-shot-8s5x",
+        &["--events", "tests/fixtures/3axis-lines.events.txt.gz"],
+        &["--screenshot-line", "22"],
+    );
+    let width = pixels.len() / channels / 800;
+    let close = |p: &[u8]| p[0] <= 12 && (80..=104).contains(&p[1]) && (116..=140).contains(&p[2]);
+    let strip = pixels
+        .chunks(width * channels)
+        .map(|row| {
+            row[..(600 * channels).min(row.len())]
+                .chunks(channels)
+                .filter(|p| close(p))
+                .count()
+        })
+        .max()
+        .unwrap();
+    assert!(
+        strip >= 200,
+        "{strip} highlight-coloured pixels in the widest row of the panel"
+    );
+    println!("picture: {}", picture.display());
+}
+
 mod no_server {
     //! Issue 22: a screenshot run without a server ends with an error instead of waiting for it.
 
