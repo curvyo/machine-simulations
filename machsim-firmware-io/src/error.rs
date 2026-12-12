@@ -22,6 +22,15 @@ pub enum Error {
     /// The firmware never accepted a connection.
     #[error("firmware did not accept a connection within 15 s")]
     NotReady,
+    /// The firmware emptied the event file that holds the program block: it was built before the patch that appends.
+    #[error(
+        "the firmware at {} overwrote the program block of the event file; rebuild it with scripts/build_grblhal.sh",
+        .0.display()
+    )]
+    StaleFirmware(PathBuf),
+    /// The program was not sent to its end because the run was stopped.
+    #[error("the run was stopped before the program was sent")]
+    Cancelled,
     /// The firmware answered a setup line with an error.
     #[error("firmware rejected setup line `{line}`: {reply}")]
     SetupRejected {

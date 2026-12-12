@@ -59,18 +59,7 @@ fn execute(run: &Run) -> Result<()> {
         }
         return execute_linuxcnc(run, &events, &signalled);
     }
-    // A program the firmware cannot take is refused before it starts, naming the line.
-    let program = run
-        .gcode
-        .as_ref()
-        .map(|path| {
-            std::fs::read_to_string(path)
-                .with_context(|| format!("cannot read the G-code file {}", path.display()))
-        })
-        .transpose()?;
-    if let Some(program) = &program {
-        number_lines(program)?;
-    }
+    let program = read_program(run)?;
     let mut simulator = Simulator::start(&Config {
         executable: locate(run.firmware.as_deref())?,
         events: events.clone(),
@@ -92,11 +81,7 @@ fn execute(run: &Run) -> Result<()> {
     out.flush()?;
 
     if let (Some(program), Some(address)) = (&program, address) {
-        // The program is sent here, numbered line by line; the run ends when the firmware has nothing left to do.
-        send_program(address, program)?;
-        let _idle = simulator.wait_idle(IDLE_WAIT);
-        simulator.stop(STOP_WAIT)?;
-        return rebase(run, &events);
+        return send_and_stop(run, simulator, (address, &events), program, &signalled);
     }
     loop {
         if let Some(status) = simulator.exited()? {
@@ -117,6 +102,35 @@ fn execute(run: &Run) -> Result<()> {
     }
 
     rebase(run, &events)
+}
+
+/// Reads the `--gcode` file, if any; a program the firmware cannot take is refused here, naming the line.
+fn read_program(run: &Run) -> Result<Option<String>> {
+    let Some(path) = &run.gcode else {
+        return Ok(None);
+    };
+    let program = std::fs::read_to_string(path)
+        .with_context(|| format!("cannot read the G-code file {}", path.display()))?;
+    number_lines(&program)?;
+    Ok(Some(program))
+}
+
+/// Sends the program, numbered line by line, and ends the run when the firmware has nothing left to do. SIGINT or
+/// SIGTERM stop the sending; the job is then let finish for a while, as without a program.
+fn send_and_stop(
+    run: &Run,
+    mut simulator: Simulator,
+    (address, events): (std::net::SocketAddr, &std::path::Path),
+    program: &str,
+    signalled: &AtomicBool,
+) -> Result<()> {
+    match send_program(address, program, signalled) {
+        Ok(()) | Err(machsim_firmware_io::Error::Cancelled) => {}
+        Err(error) => return Err(error.into()),
+    }
+    let _idle = simulator.wait_idle(IDLE_WAIT);
+    simulator.stop(STOP_WAIT)?;
+    rebase(run, events)
 }
 
 /// Runs LinuxCNC headless: starts it, prints the `linuxcncrsh` address, sends `--gcode` (or waits for a sender, until

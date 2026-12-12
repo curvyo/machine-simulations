@@ -18,6 +18,14 @@ const SHUTDOWN: u8 = 0x06;
 /// Where the build script puts the simulator, relative to the repository root.
 const BUILT: &str = "firmware/grblhal-sim/build/grblHAL_sim";
 
+/// Whether the file no longer starts with `block`.
+fn block_overwritten(events: &Path, block: &str) -> bool {
+    use std::io::Read;
+    let mut start = vec![0; block.len()];
+    let read = std::fs::File::open(events).and_then(|mut file| file.read_exact(&mut start));
+    read.is_err() || start != block.as_bytes()
+}
+
 /// The simulator binary: `given` if set, else the one `scripts/build_grblhal.sh` builds.
 ///
 /// # Errors
@@ -93,7 +101,7 @@ impl Simulator {
             .program
             .as_deref()
             .map_or_else(String::new, program_block);
-        std::fs::write(&config.events, block).map_err(Error::io("start the event file"))?;
+        std::fs::write(&config.events, &block).map_err(Error::io("start the event file"))?;
         let workdir = fresh_dir()?;
         let port = free_port()?;
         let mut command = Command::new(&config.executable);
@@ -135,6 +143,10 @@ impl Simulator {
         };
         let mut process = Process { child, workdir };
         let mut upstream = process.connect(port)?;
+        // The firmware opens the event file before it listens: by now it has either appended or truncated.
+        if block_overwritten(&config.events, &block) {
+            return Err(Error::StaleFirmware(config.executable.clone()));
+        }
         send_setup(&mut upstream, &config.setup)?;
         Ok(Simulator {
             process,
