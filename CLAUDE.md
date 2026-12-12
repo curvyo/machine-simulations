@@ -93,6 +93,7 @@ Docs-only changes need only the last line. CI runs the same (`.github/workflows/
 
 ## 7. Architecture
 
+Remote GPU for the render checks: `docs/guides/remote-gpu.md`.
 Crates (ADR 0nvx): `machsim-core` (step events, machine model, kinematics, tools, stock removal),
 `machsim-firmware-io` (start and tap firmware processes, serial pty, TCP), `machsim-app` (3D UI),
 later `-ctl`. Index of ADRs: `docs/adr/index.md`; format: `docs/guides/adr-format.md`; existing
