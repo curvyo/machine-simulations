@@ -116,3 +116,45 @@ pub fn state(playing: bool, speed: SpeedFactor, at: u64) -> ServerMessage {
         at_ns: Ns(at),
     }
 }
+
+/// The default stock of spec m585: X 0..100, Y 0..60, Z -20..0, 200 x 120 cells of 0.5 mm.
+pub fn default_stock_info() -> machsim_core::stream::StockInfo {
+    machsim_core::stream::StockInfo {
+        x0: Mm(0.0),
+        y0: Mm(0.0),
+        x1: Mm(100.0),
+        y1: Mm(60.0),
+        top_z: Mm(0.0),
+        bottom_z: Mm(-20.0),
+        cell: Mm(0.5),
+        nx: 200,
+        ny: 120,
+    }
+}
+
+/// A recorded `Hello` with a stock and a tool table.
+pub fn stock_hello(
+    stock: Option<machsim_core::stream::StockInfo>,
+    tools: Vec<machsim_core::stream::ToolInfo>,
+) -> ServerMessage {
+    let ServerMessage::Hello {
+        format_version,
+        source,
+        machine,
+        duration_ns,
+        controls,
+        ..
+    } = recorded_hello()
+    else {
+        unreachable!()
+    };
+    ServerMessage::Hello {
+        format_version,
+        source,
+        machine,
+        duration_ns,
+        controls,
+        stock,
+        tools,
+    }
+}

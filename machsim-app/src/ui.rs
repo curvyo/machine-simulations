@@ -9,6 +9,7 @@ use crate::controls::{Intent, Intents, PanelShown, SPEED_STEPS, needs};
 use crate::model::{Sim, Trail};
 use crate::readout;
 use crate::scene::UiHover;
+use crate::stock::StockView;
 
 const LIVE_ONLY: &str = "live run: not available";
 
@@ -25,6 +26,7 @@ pub fn draw(
     mut contexts: EguiContexts,
     sim: Res<Sim>,
     trail: Res<Trail>,
+    stock: Res<StockView>,
     panel: Res<PanelShown>,
     mut intents: ResMut<Intents>,
     mut hover: ResMut<UiHover>,
@@ -120,6 +122,16 @@ pub fn draw(
             if button(ui, trail_text, Intent::ToggleTrail, "T").clicked() {
                 ask(Intent::ToggleTrail);
             }
+            let mut shown = stock.visible;
+            let has_stock = stock.grid.is_some();
+            let toggle = ui
+                .add_enabled(has_stock, egui::Checkbox::new(&mut shown, "stock"))
+                .on_hover_text("S");
+            if !has_stock {
+                toggle.on_disabled_hover_text("the server runs without stock");
+            } else if toggle.changed() {
+                ask(Intent::ToggleStock);
+            }
             if button(ui, "frame", Intent::Frame, "F").clicked() {
                 ask(Intent::Frame);
             }
@@ -155,6 +167,9 @@ pub fn draw(
                     ui.end_row();
                     ui.label("Time");
                     ui.monospace(readout::time_line(&sim));
+                    ui.end_row();
+                    ui.label("Stock");
+                    ui.label(readout::stock(&stock));
                     ui.end_row();
                 });
                 if sim.out_of_travel {

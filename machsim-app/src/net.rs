@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use machsim_core::stream::{
-    ClientMessage, ServerMessage, StreamError, decode_server, encode_client,
+    ClientMessage, ServerDecoder, ServerMessage, StreamError, encode_client,
 };
 
 /// How often the thread looks at the socket and at the controls to send.
@@ -148,6 +148,7 @@ fn session(
     let mut reader = BufReader::new(stream);
     let mut line = Vec::new();
     let mut number = 0;
+    let mut decoder = ServerDecoder::new();
     while !stop.load(Ordering::Relaxed) {
         while let Ok(message) = outbox.try_recv() {
             let text = format!("{}\n", encode_client(&message));
@@ -161,7 +162,7 @@ fn session(
                 number += 1;
                 let text = String::from_utf8_lossy(&line).into_owned();
                 line.clear();
-                let event = match decode_server(number, &text) {
+                let event = match decoder.decode(number, &text) {
                     Ok(Some(message)) => NetEvent::Message(message),
                     Ok(None) => continue,
                     Err(StreamError::Version {
