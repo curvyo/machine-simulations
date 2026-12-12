@@ -5,13 +5,18 @@ use std::path::PathBuf;
 
 use bevy::math::Vec3;
 use bevy::prelude::Resource;
-use machsim_core::stream::{Control, ServerMessage, Source, SpeedFactor, ToolInfo};
-use machsim_core::{Ns, Rpm};
+use machsim_core::stream::{
+    Available, ChangerInfo, ConfigNames, Control, ErrorCode, MaterialInfo, ServerMessage, Source,
+    SpeedFactor, ToolInfo,
+};
+use machsim_core::{Ns, Rpm, ToolNumber};
 
 use crate::net::NetEvent;
 
 /// The trail keeps at most this many points; the oldest are dropped.
 pub const TRAIL_CAP: usize = 100_000;
+/// The warnings list keeps at most this many lines; the oldest are dropped.
+pub const WARNINGS_CAP: usize = 50;
 /// A `Position` closer than this (mm) to the last trail point did not move the tool.
 const MOVED: f32 = 1e-6;
 
@@ -48,6 +53,36 @@ pub struct Info {
     pub controls: Vec<Control>,
     /// The server's tool table.
     pub tools: Vec<ToolInfo>,
+    /// The configuration files in use.
+    pub config: ConfigNames,
+    /// The configuration files there are.
+    pub available: Available,
+    /// The tool changer.
+    pub changer: ChangerInfo,
+    /// The material of the stock.
+    pub material: Option<MaterialInfo>,
+}
+
+/// A tool change the machine is waiting for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChangeShown {
+    /// The tool before.
+    pub from: Option<ToolNumber>,
+    /// The new tool.
+    pub to: ToolNumber,
+    /// Its magazine slot.
+    pub slot: Option<u32>,
+    /// When the new tool is in the spindle.
+    pub until: Ns,
+}
+
+/// One line of the warnings list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WarningShown {
+    /// Simulated time (0 for the configuration's warnings).
+    pub at: Ns,
+    /// The text.
+    pub text: String,
 }
 
 /// The tool path so far.
@@ -135,8 +170,14 @@ pub struct Sim {
     pub ended: bool,
     /// An axis left its travel at the latest report.
     pub out_of_travel: bool,
-    /// The latest `Error` text.
+    /// The latest `Error` text (other than a configuration error).
     pub error: Option<String>,
+    /// The latest `Error config` text, until the next `Hello`.
+    pub config_error: Option<String>,
+    /// The tool change in progress.
+    pub change: Option<ChangeShown>,
+    /// Warnings, newest first, at most [`WARNINGS_CAP`].
+    pub warnings: VecDeque<WarningShown>,
 }
 
 impl Sim {
@@ -158,7 +199,23 @@ impl Sim {
             ended: false,
             out_of_travel: false,
             error: None,
+            config_error: None,
+            change: None,
+            warnings: VecDeque::new(),
         }
+    }
+
+    /// Whether the configuration can change (a recorded run; a live run keeps its files).
+    #[must_use]
+    pub fn configurable(&self) -> bool {
+        self.info
+            .as_ref()
+            .is_some_and(|info| info.source == Source::Recorded)
+    }
+
+    fn warn(&mut self, at: Ns, text: String) {
+        self.warnings.push_front(WarningShown { at, text });
+        self.warnings.truncate(WARNINGS_CAP);
     }
 
     /// Whether the source accepts this control.
@@ -200,6 +257,11 @@ impl Sim {
                 duration_ns,
                 controls,
                 tools,
+                config,
+                available,
+                changer,
+                material,
+                warnings,
                 ..
             } => {
                 trail.clear();
@@ -208,6 +270,12 @@ impl Sim {
                 self.ended = false;
                 self.out_of_travel = false;
                 self.at = Ns(0);
+                self.config_error = None;
+                self.change = None;
+                self.warnings.clear();
+                for warning in warnings {
+                    self.warn(Ns(0), warning.text);
+                }
                 self.info = Some(Info {
                     source,
                     machine: machine.name,
@@ -215,6 +283,10 @@ impl Sim {
                     duration: duration_ns,
                     controls,
                     tools,
+                    config,
+                    available,
+                    changer,
+                    material,
                 });
             }
             ServerMessage::Position { at_ns, x, y, z } => {
@@ -226,10 +298,30 @@ impl Sim {
             ServerMessage::Reset { .. } => {
                 trail.clear();
                 self.ended = false;
+                // A seek into a wait repeats its `ToolChange` right after.
+                self.change = None;
             }
             ServerMessage::Spindle { on, ccw, rpm, .. } => self.spindle = (on, ccw, rpm),
             ServerMessage::Coolant { flood, mist, .. } => self.coolant = (flood, mist),
-            ServerMessage::Tool { tool, .. } => self.tool = Some(tool.0),
+            ServerMessage::Tool { tool, .. } => {
+                self.tool = Some(tool.0);
+                self.change = None;
+            }
+            ServerMessage::ToolChange {
+                at_ns,
+                from,
+                to,
+                slot,
+                duration_ns,
+            } => {
+                self.change = Some(ChangeShown {
+                    from,
+                    to,
+                    slot,
+                    until: Ns(at_ns.0.saturating_add(duration_ns.0)),
+                });
+            }
+            ServerMessage::Warning { at_ns, text, .. } => self.warn(at_ns, text),
             ServerMessage::OutOfTravel { .. } => self.out_of_travel = true,
             ServerMessage::State {
                 playing,
@@ -246,11 +338,13 @@ impl Sim {
                 self.playing = false;
                 self.ended = true;
             }
+            ServerMessage::Error {
+                code: ErrorCode::Config,
+                text,
+            } => self.config_error = Some(text),
             ServerMessage::Error { text, .. } => self.error = Some(text),
             // The stock is folded by `stock::StockView`.
-            ServerMessage::StockDelta { .. }
-            | ServerMessage::ToolChange { .. }
-            | ServerMessage::Warning { .. } => {}
+            ServerMessage::StockDelta { .. } => {}
         }
     }
 }

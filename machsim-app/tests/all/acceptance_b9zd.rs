@@ -35,8 +35,8 @@ use machsim_core::stream::{ClientMessage, ServerMessage, decode_server, encode_c
 // Adapter.
 // ---------------------------------------------------------------------------------------------
 
-const RECORDED_HELLO: &str = r#"{"t":"Hello","format_version":2,"source":"recorded","machine":{"name":"generic-3axis","axes":[{"min":0.0,"max":300.0},{"min":0.0,"max":200.0},{"min":-100.0,"max":0.0}]},"duration_ns":5000000000,"controls":["Play","Pause","Speed","Seek"],"stock":null,"tools":[]}"#;
-const LIVE_HELLO: &str = r#"{"t":"Hello","format_version":2,"source":"live","machine":{"name":"generic-3axis","axes":[{"min":0.0,"max":300.0},{"min":0.0,"max":200.0},{"min":-100.0,"max":0.0}]},"controls":[],"stock":null,"tools":[]}"#;
+const RECORDED_HELLO: &str = r#"{"t":"Hello","format_version":3,"source":"recorded","machine":{"name":"generic-3axis","axes":[{"min":0.0,"max":300.0},{"min":0.0,"max":200.0},{"min":-100.0,"max":0.0}]},"duration_ns":5000000000,"controls":["Play","Pause","Speed","Seek"],"stock":null,"tools":[],"config":{"machine":null,"tools":null,"material":null},"available":{"machines":[],"tools":[],"materials":[]},"changer":{"kind":"manual","change_time_ns":0,"slots":[],"rack":null},"material":null,"warnings":[]}"#;
+const LIVE_HELLO: &str = r#"{"t":"Hello","format_version":3,"source":"live","machine":{"name":"generic-3axis","axes":[{"min":0.0,"max":300.0},{"min":0.0,"max":200.0},{"min":-100.0,"max":0.0}]},"controls":[],"stock":null,"tools":[],"config":{"machine":null,"tools":null,"material":null},"available":{"machines":[],"tools":[],"materials":[]},"changer":{"kind":"manual","change_time_ns":0,"slots":[],"rack":null},"material":null,"warnings":[]}"#;
 
 fn msg(json: &str) -> ServerMessage {
     decode_server(1, json)
@@ -653,8 +653,8 @@ fn criterion_25_link_stops_at_another_format_version() {
     let listener = UnixListener::bind(&socket).expect("fake server binds");
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("app connects");
-        // Format 2 since spec m585: a version 1 Hello is the other format now.
-        let hello = RECORDED_HELLO.replace("\"format_version\":2", "\"format_version\":1");
+        // Format 3 since spec ed3f: a version 1 Hello is another format.
+        let hello = RECORDED_HELLO.replace("\"format_version\":3", "\"format_version\":1");
         stream.write_all(hello.as_bytes()).unwrap();
         stream.write_all(b"\n").unwrap();
         stream
@@ -672,7 +672,7 @@ fn criterion_25_link_stops_at_another_format_version() {
         event,
         NetEvent::Unsupported {
             found: 1,
-            supported: 2
+            supported: 3
         }
     );
     let deadline = Instant::now() + Duration::from_millis(400);

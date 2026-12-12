@@ -8,7 +8,8 @@
     clippy::float_cmp,
     clippy::assert_is_empty,
     clippy::similar_names,
-    clippy::cast_precision_loss
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation
 )]
 
 mod acceptance_b9zd;
@@ -18,5 +19,6 @@ mod controls;
 mod readout;
 mod scene;
 mod screenshot;
+mod setup_ed3f;
 mod stock_m585;
 mod support;
