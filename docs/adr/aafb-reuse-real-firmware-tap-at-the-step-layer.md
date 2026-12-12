@@ -164,6 +164,8 @@ status report (that report is the cross-check of epic criterion 1). Wire form an
    `-t 0` clock while the core waits for input.
 2. Probe and limit inputs are toggled by keys on stdin, untimed relative to the step clock;
    accurate probing needs the tap to accept "set pin at tick T" (a second small patch).
+   *(2026-12-12: the probe input is decided in [ADR neer](neer-feedback-from-simulation-into-firmware.md):
+   precomputed contact rules evaluated in the tap, not a timed pin from our side.)*
 3. The spindle rpm reaching the driver stayed 1000 after `$30=24000`; the tap may need
    `grbl.on_spindle_programmed` instead.
 4. QEMU is unverified on this host and needs packages the customer installs. LinuxCNC works (table above).

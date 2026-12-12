@@ -9,3 +9,4 @@ Format: `docs/guides/adr-format.md`. New ids: `python3 scripts/new_id.py`.
 | [ad4v](ad4v-licence-and-firmware-boundary.md) | Licence and the firmware boundary | Accepted |
 | [p789](p789-3d-ui-framework.md) | 3D UI framework | Accepted |
 | [whf1](whf1-machine-config-and-stock-model.md) | Machine and tool configuration, stock model | Proposed |
+| [neer](neer-feedback-from-simulation-into-firmware.md) | Feedback from the simulation into the firmware (probe input) | Proposed |
