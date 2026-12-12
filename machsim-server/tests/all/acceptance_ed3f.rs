@@ -650,7 +650,8 @@ fn cases() -> Vec<Case> {
             Kind::Machine,
             mach("travel_max = 300", "travel_max = = 300"),
             &[7],
-            "travel_max",
+            // Lead note 2026-12-12 (spec criterion 4): a syntax error has no key; it names file, line and column.
+            "",
         ),
         c(
             "machine unknown key",

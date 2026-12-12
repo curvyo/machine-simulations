@@ -9,6 +9,8 @@ use machsim_core::Mm3;
 use machsim_core::stock::{CellRect, Stock};
 use machsim_core::stream::ServerMessage;
 
+use crate::stock_mesh::TOP_COLOUR;
+
 /// The received stock and what the mesh still has to follow.
 #[derive(Resource, Debug)]
 pub struct StockView {
@@ -20,6 +22,20 @@ pub struct StockView {
     pub rebuild: bool,
     /// Shown or hidden; the heights stay either way.
     pub visible: bool,
+    /// The colour of the uncut top: the material's (`Hello.material.color`), else [`TOP_COLOUR`].
+    pub colour: [f32; 3],
+}
+
+/// `#rrggbb` as red, green and blue from 0 to 1; `None` for another text.
+#[must_use]
+pub fn material_colour(text: &str) -> Option<[f32; 3]> {
+    let hex = text.strip_prefix('#').filter(|hex| hex.len() == 6)?;
+    let channel = |at: usize| {
+        u8::from_str_radix(hex.get(at..at + 2)?, 16)
+            .ok()
+            .map(|value| f32::from(value) / 255.0)
+    };
+    Some([channel(0)?, channel(2)?, channel(4)?])
 }
 
 impl Default for StockView {
@@ -29,6 +45,7 @@ impl Default for StockView {
             dirty: CellRect::EMPTY,
             rebuild: false,
             visible: true,
+            colour: TOP_COLOUR,
         }
     }
 }
@@ -37,7 +54,13 @@ impl StockView {
     /// Folds one stream message; messages without stock content are ignored.
     pub fn apply(&mut self, message: &ServerMessage) {
         match message {
-            ServerMessage::Hello { stock, .. } => {
+            ServerMessage::Hello {
+                stock, material, ..
+            } => {
+                self.colour = material
+                    .as_ref()
+                    .and_then(|material| material_colour(&material.color))
+                    .unwrap_or(TOP_COLOUR);
                 self.grid = stock.and_then(|info| {
                     let grid = info.flat_stock();
                     if grid.is_none() {

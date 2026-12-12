@@ -12,6 +12,8 @@ use crate::scene::UiHover;
 use crate::setup_panel::{self, LIVE_ONLY, Status};
 use crate::stock::StockView;
 
+/// Width of the Setup panel in points.
+const SETUP_WIDTH: f32 = 300.0;
 const ERROR: egui::Color32 = egui::Color32::LIGHT_RED;
 const WARNING: egui::Color32 = egui::Color32::YELLOW;
 const LOADED: egui::Color32 = egui::Color32::LIGHT_GREEN;
@@ -46,8 +48,10 @@ pub fn draw(
     );
     let mut ask = |intent: Intent| intents.0.push(intent);
 
+    // Right of the Setup panel while it is shown, so that the chip never covers its heading.
+    let chip_x = if panels.1.0 { SETUP_WIDTH + 10.0 } else { 10.0 };
     egui::Area::new("chip".into())
-        .fixed_pos(egui::pos2(10.0, 10.0))
+        .fixed_pos(egui::pos2(chip_x, 10.0))
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.label(readout::status(&sim));
@@ -150,7 +154,7 @@ pub fn draw(
 
     if panels.1.0 {
         egui::Panel::left("setup")
-            .exact_size(300.0)
+            .exact_size(SETUP_WIDTH)
             .show(&mut viewport, |ui| setup(ui, &sim, &mut ask));
     }
 

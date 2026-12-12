@@ -13,6 +13,9 @@ use crate::scene::Outbox;
 
 /// Frames to wait after the end so that the last positions are drawn.
 const SETTLE_FRAMES: u32 = 30;
+/// Wall time to wait as well: a software renderer (lavapipe) compiles the mesh pipelines over seconds while frames
+/// keep coming, and a picture taken earlier misses the machine and the stock.
+const SETTLE_WALL: std::time::Duration = std::time::Duration::from_secs(5);
 /// Frames to wait for the file after asking for the picture.
 const WRITE_FRAMES: u32 = 600;
 
@@ -25,6 +28,7 @@ pub struct ScreenshotJob {
     pub at: Option<Ns>,
     started: bool,
     settled: u32,
+    ready_since: Option<std::time::Instant>,
     requested: Option<u32>,
 }
 
@@ -37,6 +41,7 @@ impl ScreenshotJob {
             at,
             started: false,
             settled: 0,
+            ready_since: None,
             requested: None,
         }
     }
@@ -76,7 +81,8 @@ pub fn drive(
         return;
     }
     job.settled += 1;
-    if job.settled < SETTLE_FRAMES {
+    let since = *job.ready_since.get_or_insert_with(std::time::Instant::now);
+    if job.settled < SETTLE_FRAMES || since.elapsed() < SETTLE_WALL {
         return;
     }
     match job.requested {
