@@ -78,7 +78,7 @@ fn c25_the_status_texts() {
     let mut h = Harness::new();
     assert_eq!(
         readout::status(h.sim()),
-        "Waiting for machsim-server at /run/test/machsim.sock"
+        "No server at /run/test/machsim.sock"
     );
     h.event(NetEvent::Connected);
     h.feed(recorded_hello());

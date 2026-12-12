@@ -89,7 +89,7 @@ pub fn speed(speed: SpeedFactor) -> String {
 #[must_use]
 pub fn status(sim: &Sim) -> String {
     match &sim.connection {
-        Connection::Waiting => format!("Waiting for machsim-server at {}", sim.socket.display()),
+        Connection::Waiting => format!("No server at {}", sim.socket.display()),
         Connection::Disconnected => "Disconnected".to_owned(),
         Connection::Unsupported { found, supported } => {
             format!("stream format {found} not supported, this app speaks {supported}")

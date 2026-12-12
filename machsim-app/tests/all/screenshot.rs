@@ -171,3 +171,76 @@ fn ed3f_c29_the_atc_example_during_a_tool_change_shows_the_rack_and_the_highligh
     assert!(orange >= 50, "{orange} highlight-coloured pixels");
     println!("picture: {}", picture.display());
 }
+
+mod no_server {
+    //! Issue 22: a screenshot run without a server ends with an error instead of waiting for it.
+
+    use std::time::Duration;
+
+    use bevy::prelude::*;
+    use machsim_app::net::NetEvent;
+    use machsim_app::screenshot::{self, ScreenshotJob};
+
+    use crate::support::{Harness, recorded_hello};
+
+    fn harness(no_server_after: Duration) -> Harness {
+        let mut h = Harness::new();
+        let mut job = ScreenshotJob::new("/nonexistent/out.png".into(), None);
+        job.no_server_after = no_server_after;
+        h.app
+            .insert_resource(job)
+            .add_systems(Update, screenshot::drive);
+        h
+    }
+
+    #[test]
+    fn issue22_no_server_within_the_wait_exits_with_an_error() {
+        let mut h = harness(Duration::ZERO);
+        h.app.update();
+        h.app.update();
+        assert!(matches!(h.app.should_exit(), Some(AppExit::Error(_))));
+    }
+
+    #[test]
+    fn issue22_a_server_that_goes_away_exits_with_an_error() {
+        let mut h = harness(Duration::from_secs(3600));
+        h.event(NetEvent::Connected);
+        h.feed(recorded_hello());
+        h.app.update();
+        assert!(h.app.should_exit().is_none());
+        h.event(NetEvent::Closed);
+        h.app.update();
+        assert!(matches!(h.app.should_exit(), Some(AppExit::Error(_))));
+    }
+}
+
+#[test]
+fn issue22_help_prints_the_usage_and_exits_zero() {
+    for flag in ["--help", "-h"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_machsim-app"))
+            .arg(flag)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{flag}: {:?}", output.status);
+        assert!(String::from_utf8_lossy(&output.stdout).starts_with("usage: machsim-app"));
+    }
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan"]
+fn issue22_a_screenshot_without_a_server_exits_non_zero_and_names_the_socket() {
+    let socket = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-server.sock");
+    let output = Command::new(env!("CARGO_BIN_EXE_machsim-app"))
+        .arg("--socket")
+        .arg(&socket)
+        .arg("--screenshot")
+        .arg("/nonexistent/out.png")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(&format!("no server at {}", socket.display())),
+        "{stderr}"
+    );
+}

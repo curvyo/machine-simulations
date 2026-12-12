@@ -8,7 +8,7 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use machsim_core::Ns;
 use machsim_core::stream::{ClientMessage, Control, SpeedFactor};
 
-use crate::model::Sim;
+use crate::model::{Connection, Sim};
 use crate::scene::Outbox;
 
 /// Frames to wait after the end so that the last positions are drawn.
@@ -16,6 +16,8 @@ const SETTLE_FRAMES: u32 = 30;
 /// Wall time to wait as well: a software renderer (lavapipe) compiles the mesh pipelines over seconds while frames
 /// keep coming, and a picture taken earlier misses the machine and the stock.
 const SETTLE_WALL: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long a screenshot run waits for a server to answer before it gives up.
+pub const NO_SERVER_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 /// Frames to wait for the file after asking for the picture.
 const WRITE_FRAMES: u32 = 600;
 
@@ -26,10 +28,13 @@ pub struct ScreenshotJob {
     pub path: PathBuf,
     /// Seek here instead of playing to the end.
     pub at: Option<Ns>,
+    /// Give up when no server has answered within this time.
+    pub no_server_after: std::time::Duration,
     started: bool,
     settled: u32,
     ready_since: Option<std::time::Instant>,
     requested: Option<u32>,
+    waiting_since: Option<std::time::Instant>,
 }
 
 impl ScreenshotJob {
@@ -39,6 +44,8 @@ impl ScreenshotJob {
         ScreenshotJob {
             path,
             at,
+            no_server_after: NO_SERVER_AFTER,
+            waiting_since: None,
             started: false,
             settled: 0,
             ready_since: None,
@@ -55,6 +62,33 @@ pub fn drive(
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
+    if sim.info.is_none() && !matches!(sim.connection, Connection::Connected) {
+        let since = *job
+            .waiting_since
+            .get_or_insert_with(std::time::Instant::now);
+        if since.elapsed() >= job.no_server_after {
+            if job.started {
+                eprintln!(
+                    "machsim-app: the server at {} went away",
+                    sim.socket.display()
+                );
+            } else {
+                eprintln!("machsim-app: no server at {}", sim.socket.display());
+            }
+            exit.write(AppExit::error());
+            return;
+        }
+    } else {
+        job.waiting_since = None;
+    }
+    if job.started && !matches!(sim.connection, Connection::Connected) {
+        eprintln!(
+            "machsim-app: the server at {} went away",
+            sim.socket.display()
+        );
+        exit.write(AppExit::error());
+        return;
+    }
     if !job.started {
         if sim.info.is_some() {
             job.started = true;
