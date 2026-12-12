@@ -520,12 +520,12 @@ fn criterion_25_waiting_then_connected_then_disconnected_keeps_the_last_scene() 
     let mut trail = Trail::default();
     assert_eq!(
         readout::status(&sim),
-        format!("Waiting for machsim-server at {}", socket.display())
+        format!("No server at {}", socket.display())
     );
     sim.apply(NetEvent::Waiting, &mut trail);
     assert_eq!(sim.connection, Connection::Waiting);
     assert!(
-        readout::status(&sim).starts_with("Waiting for machsim-server at "),
+        readout::status(&sim).starts_with("No server at "),
         "{}",
         readout::status(&sim)
     );
