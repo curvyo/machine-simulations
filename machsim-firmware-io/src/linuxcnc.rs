@@ -363,13 +363,9 @@ fn run_halcmd(env_script: &Path, args: &str) -> Result<String, Error> {
 }
 
 fn pick_port(port: u16) -> Result<u16, Error> {
-    // linuxcncrsh binds every interface, so that is the address to test.
-    let address = if port == 0 {
-        Ipv4Addr::LOCALHOST
-    } else {
-        Ipv4Addr::UNSPECIFIED
-    };
-    let listener = TcpListener::bind((address, port)).map_err(|_| Error::PortTaken(port))?;
+    // The patched linuxcncrsh binds 127.0.0.1 only (firmware-patches/linuxcnc-rsh-loopback.patch).
+    let listener =
+        TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|_| Error::PortTaken(port))?;
     Ok(listener
         .local_addr()
         .map_err(Error::io("find a free port"))?

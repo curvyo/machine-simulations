@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+"""Stand-in for `halcmd`: `show comp` lists halsampler, everything else is accepted silently."""
+import sys
+
+if sys.argv[1:3] == ["show", "comp"]:
+    print("Loaded HAL Components:\nID Type Name\n 5 User halsampler")

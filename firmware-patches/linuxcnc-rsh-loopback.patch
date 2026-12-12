@@ -1,0 +1,13 @@
+diff --git a/src/emc/usr_intf/emcrsh.cc b/src/emc/usr_intf/emcrsh.cc
+index 81b387c..aff58fd 100644
+--- a/src/emc/usr_intf/emcrsh.cc
++++ b/src/emc/usr_intf/emcrsh.cc
+@@ -547,7 +547,7 @@ static int initSockets()
+   server_sockfd = socket(AF_INET, SOCK_STREAM, 0);
+   setsockopt(server_sockfd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
+   server_address.sin_family = AF_INET;
+-  server_address.sin_addr.s_addr = htonl(INADDR_ANY);
++  server_address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   server_address.sin_port = htons(port);
+   server_len = sizeof(server_address);
+   err = bind(server_sockfd, (struct sockaddr *)&server_address, server_len);
