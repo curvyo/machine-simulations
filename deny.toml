@@ -17,8 +17,18 @@ allow = [
     "Unicode-3.0",
     "Zlib",
     "CC0-1.0",
+    # Public-domain-like MIT variant (`encase`, a Bevy dependency); more permissive than MIT.
+    "MIT-0",
 ]
 confidence-threshold = 0.9
+
+# egui's built-in fonts (a Bevy/egui dependency of `machsim-app`, spec b9zd) are font files under
+# font licences. The licences cover the font files (embedding them in a programme is allowed; their
+# conditions apply only to modified fonts), not our code. Scoped to this one crate, and open for the
+# customer to confirm (CLAUDE.md §3: nothing copyleft without asking); the fallback is to ship our own font.
+exceptions = [
+    { allow = ["OFL-1.1", "Ubuntu-font-1.0"], crate = "epaint_default_fonts" },
+]
 
 # This workspace's own crates are AGPL-3.0-or-later (ADR ad4v), which is not in the allow-list:
 # that list vets third-party dependencies, not our own licence.

@@ -1,0 +1,108 @@
+//! The texts of the readout, status chip and timeline, as plain functions of the folded state.
+
+use machsim_core::stream::{Source, SpeedFactor};
+use machsim_core::{Ns, Rpm};
+
+use crate::model::{Connection, Sim};
+
+/// `mm:ss.s` for a simulated time.
+#[must_use]
+pub fn clock(at: Ns) -> String {
+    let tenths = at.0 / 100_000_000;
+    format!(
+        "{:02}:{:02}.{}",
+        tenths / 600,
+        tenths / 10 % 60,
+        tenths % 10
+    )
+}
+
+/// `elapsed / total` for a recorded run, `elapsed` alone for a live one.
+#[must_use]
+pub fn time_line(sim: &Sim) -> String {
+    match sim.info.as_ref().and_then(|info| info.duration) {
+        Some(total) => format!("{} / {}", clock(sim.at), clock(total)),
+        None => clock(sim.at),
+    }
+}
+
+/// How far the run is, 0 to 1; 0 for a live run.
+#[must_use]
+#[allow(clippy::cast_precision_loss)]
+pub fn timeline_fraction(sim: &Sim) -> f64 {
+    match sim.info.as_ref().and_then(|info| info.duration) {
+        Some(total) if total.0 > 0 => (sim.at.0 as f64 / total.0 as f64).clamp(0.0, 1.0),
+        _ => 0.0,
+    }
+}
+
+/// `X`, `Y`, `Z` in mm with three decimals.
+#[must_use]
+pub fn axes(sim: &Sim) -> [String; 3] {
+    let p = sim.position;
+    [
+        format!("{:.3}", p.x),
+        format!("{:.3}", p.y),
+        format!("{:.3}", p.z),
+    ]
+}
+
+/// `off`, or `<rpm> rpm cw` / `ccw`.
+#[must_use]
+pub fn spindle(sim: &Sim) -> String {
+    let (on, ccw, Rpm(rpm)) = sim.spindle;
+    if on {
+        format!("{rpm} rpm {}", if ccw { "ccw" } else { "cw" })
+    } else {
+        "off".to_owned()
+    }
+}
+
+/// `off`, `flood`, `mist` or `flood + mist`.
+#[must_use]
+pub fn coolant(sim: &Sim) -> String {
+    match sim.coolant {
+        (false, false) => "off".to_owned(),
+        (true, false) => "flood".to_owned(),
+        (false, true) => "mist".to_owned(),
+        (true, true) => "flood + mist".to_owned(),
+    }
+}
+
+/// The tool number, or `-` before the first change.
+#[must_use]
+pub fn tool(sim: &Sim) -> String {
+    sim.tool
+        .map_or_else(|| "-".to_owned(), |tool| format!("T{tool}"))
+}
+
+/// The speed as the selector shows it: `1x`, `0.25x`, `max`.
+#[must_use]
+pub fn speed(speed: SpeedFactor) -> String {
+    match speed {
+        SpeedFactor::Max => "max".to_owned(),
+        SpeedFactor::Factor(factor) => format!("{factor}x"),
+    }
+}
+
+/// The text of the status chip and of the waiting, disconnected and format messages.
+#[must_use]
+pub fn status(sim: &Sim) -> String {
+    match &sim.connection {
+        Connection::Waiting => format!("Waiting for machsim-server at {}", sim.socket.display()),
+        Connection::Disconnected => "Disconnected".to_owned(),
+        Connection::Unsupported { found, supported } => {
+            format!("stream format {found} not supported, this app speaks {supported}")
+        }
+        Connection::Connected => match &sim.info {
+            Some(info) => {
+                let source = match info.source {
+                    Source::Recorded => "recorded",
+                    Source::Live => "live",
+                };
+                format!("{source}: {}", info.machine)
+            }
+            None => "Connected".to_owned(),
+        },
+    }
+}

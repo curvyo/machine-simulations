@@ -1,0 +1,20 @@
+//! Acceptance tests of spec b9zd part B (criteria 18 to 26): the scene logic under `MinimalPlugins`
+//! with an in-process stream, no window and no GPU. Criterion numbers are in the test names.
+
+// Helpers in integration tests are not `#[test]` functions, so clippy.toml does not cover them.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::float_cmp,
+    clippy::assert_is_empty,
+    clippy::similar_names,
+    clippy::cast_precision_loss
+)]
+
+mod camera;
+mod connection;
+mod controls;
+mod readout;
+mod scene;
+mod screenshot;
+mod support;
