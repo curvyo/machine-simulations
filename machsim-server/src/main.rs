@@ -16,7 +16,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use machsim_core::cut::ToolTable;
 use machsim_core::playback::Playback;
+use machsim_core::stock::Stock;
 use machsim_core::stream::{ErrorCode, ServerMessage, encode_server};
 use machsim_core::{ClockRate, Machine, Run, parse_events};
 
@@ -27,11 +29,14 @@ use crate::live::Live;
 const ACCEPT_POLL: Duration = Duration::from_millis(20);
 /// How long a failed live run may keep its client informed before the server exits.
 const FAILURE_GRACE: Duration = Duration::from_secs(3);
+/// How long the end of the server waits for its sessions to notice the stop.
+const SESSION_GRACE: Duration = Duration::from_secs(2);
 
 /// Where clients get their messages from.
 enum Source {
     Recorded(Box<Playback>),
-    Live(Live),
+    /// The live source and the stock and tools every client's playback starts with.
+    Live(Live, Option<Stock>, ToolTable),
 }
 
 fn main() -> ExitCode {
@@ -62,7 +67,7 @@ fn execute(args: &Args) -> Result<()> {
     // that fails to start or exits early can still tell the client why.
     let (bound, source) = match &args.input {
         Input::Events(events) => {
-            let playback = load(events)?;
+            let playback = load(events)?.with_cutting(args.stock.clone(), args.tools.clone());
             (socket::bind(&path)?, Source::Recorded(Box::new(playback)))
         }
         Input::Live {
@@ -72,7 +77,10 @@ fn execute(args: &Args) -> Result<()> {
         } => {
             let bound = socket::bind(&path)?;
             let live = Live::start(gcode, firmware.as_deref(), *speed, Arc::clone(&stop))?;
-            (bound, Source::Live(live))
+            (
+                bound,
+                Source::Live(live, args.stock.clone(), args.tools.clone()),
+            )
         }
     };
     let busy = Arc::new(AtomicBool::new(false));
@@ -87,18 +95,30 @@ fn execute(args: &Args) -> Result<()> {
             }
             Err(error) => return Err(error).context("accept a client"),
         }
-        if let Source::Live(live) = &*source
+        if let Source::Live(live, ..) = &*source
             && let Some(text) = live.since(usize::MAX).failed
         {
             // A client gets the `Error` first (one that connects within the grace period too), then the server ends.
             let since = *failed_at.get_or_insert_with(Instant::now);
             served |= busy.load(Ordering::Relaxed);
             if since.elapsed() > FAILURE_GRACE || (served && !busy.load(Ordering::Relaxed)) {
+                release(source);
                 anyhow::bail!("{text}");
             }
         }
     }
+    release(source);
     Ok(())
+}
+
+/// Waits briefly for the sessions to end (they watch `stop`) and drops the source, so that a live source stops its
+/// firmware before the process exits instead of leaving it running.
+fn release(source: Arc<Source>) {
+    let end = Instant::now() + SESSION_GRACE;
+    while Arc::strong_count(&source) > 1 && Instant::now() < end {
+        thread::sleep(ACCEPT_POLL);
+    }
+    drop(source);
 }
 
 /// The recorded file as a playback, paused at 0.
@@ -150,8 +170,10 @@ fn serve(stream: UnixStream, source: &Source, stop: &AtomicBool) -> std::io::Res
     let conn = Conn::new(stream)?;
     match source {
         Source::Recorded(playback) => session::recorded(conn, (**playback).clone(), stop),
-        Source::Live(live) => {
-            session::live(conn, Playback::live(Machine::generic_3axis()), live, stop)
+        Source::Live(live, stock, tools) => {
+            let playback =
+                Playback::live(Machine::generic_3axis()).with_cutting(stock.clone(), tools.clone());
+            session::live(conn, playback, live, stop)
         }
     }
 }
