@@ -25,10 +25,10 @@ Part A
   stand-in; one `#[ignore]` test against the real simulator. [15, 16, 17]
 
 Part B
-- [ ] T6 Check which Bevy features build here; pin the version; `cargo deny`; CI packages. [26]
-- [ ] T7 Scene logic under `MinimalPlugins`: travel box, camera framing, tool and axes transforms, trail. [18, 19, 20, 21]
-- [ ] T8 Controls, readout, orbit camera, connection handling (in-process stream, no window). [22, 23, 24, 25]
-- [ ] T9 Window, egui widgets, `--screenshot`; `#[ignore]` screenshot test. [27]
+- [x] T6 Check which Bevy features build here; pin the version; `cargo deny`; CI packages. [26]
+- [x] T7 Scene logic under `MinimalPlugins`: travel box, camera framing, tool and axes transforms, trail. [18, 19, 20, 21]
+- [x] T8 Controls, readout, orbit camera, connection handling (in-process stream, no window). [22, 23, 24, 25]
+- [x] T9 Window, egui widgets, `--screenshot`; `#[ignore]` screenshot test. [27]
 
 ## Validation
 

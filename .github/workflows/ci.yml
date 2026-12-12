@@ -28,6 +28,9 @@ jobs:
   gate:
     name: fmt, clippy, nextest, doc
     runs-on: ubuntu-latest
+    # `machsim-app` (Bevy, spec b9zd) needs no apt package to build or test: no audio and no gamepad
+    # features, and winit loads the X11 libraries at run time (x11-dl, xkbcommon-dl). Its tests run without a
+    # window; the render test is `#[ignore]` and needs a display and a GPU. Checked with pkg-config disabled.
     steps:
       - uses: actions/checkout@v4
       - name: Install the pinned Rust toolchain
