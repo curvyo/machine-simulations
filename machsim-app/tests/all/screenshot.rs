@@ -1,4 +1,5 @@
-//! b9zd criterion 27 and m585 criterion 25: the picture of a whole run with the cut stock. Needs a display and a GPU (or software Vulkan, e.g.
+//! b9zd criterion 27, m585 criterion 25 and ed3f criterion 29: the picture of a whole run with the cut stock, and of
+//! the ATC example during a tool change. Needs a display and a GPU (or software Vulkan, e.g.
 //! lavapipe) and the built `machsim-server`, so it is ignored in the gate.
 //! Run by hand: `cargo build -p machsim-server -p machsim-app && cargo nextest run -p machsim-app --run-ignored only`.
 
@@ -75,5 +76,98 @@ fn c27_the_app_draws_the_whole_run_and_saves_a_picture() {
         })
         .count();
     assert!(wood >= 1_000, "{wood} stock-coloured pixels");
+    println!("picture: {}", picture.display());
+}
+
+/// Starts `machsim-server` with `server_args`, runs the app with `app_args` until it saves `picture`, and returns the
+/// picture's pixels and channel count.
+fn shoot(
+    name: &str,
+    server_args: &[&str],
+    app_args: &[&str],
+) -> (Vec<u8>, usize, std::path::PathBuf) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (socket, picture) = (dir.join("s.sock"), dir.join("out.png"));
+    let mut server = Command::new(root.join("target/debug/machsim-server"))
+        .current_dir(&root)
+        .args(server_args)
+        .arg("--socket")
+        .arg(&socket)
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("build machsim-server first: cargo build -p machsim-server");
+    let end = Instant::now() + Duration::from_secs(20);
+    while !socket.exists() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mut app = Command::new(env!("CARGO_BIN_EXE_machsim-app"))
+        .arg("--socket")
+        .arg(&socket)
+        .arg("--screenshot")
+        .arg(&picture)
+        .args(app_args)
+        .spawn()
+        .unwrap();
+    let end = Instant::now() + Duration::from_secs(300);
+    let status = loop {
+        if let Some(status) = app.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= end {
+            drop(app.kill());
+            drop(app.wait());
+            break app.wait().unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    drop(server.kill());
+    drop(server.wait());
+    assert!(status.success(), "{status}");
+    let decoder = png::Decoder::new(std::io::BufReader::new(
+        std::fs::File::open(&picture).unwrap(),
+    ));
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    pixels.truncate(info.buffer_size());
+    (pixels, info.color_type.samples(), picture)
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn ed3f_c29_the_atc_example_during_a_tool_change_shows_the_rack_and_the_highlighted_slot() {
+    // T2 of `3axis-fast-a` arrives at 1049.897 s firmware time, 1057.897 s after the first 8 s wait; at 1060 s the
+    // machine waits for slot 2.
+    let (pixels, channels, picture) = shoot(
+        "app-shot-atc",
+        &[
+            "--events",
+            "tests/fixtures/3axis-fast-a.events.txt.gz",
+            "--config",
+            "config",
+            "--machine",
+            "atc-router",
+            "--tools",
+            "atc-tools",
+            "--material",
+            "pine",
+        ],
+        &["--screenshot-at", "1060"],
+    );
+    let first = &pixels[..channels];
+    assert!(
+        pixels.chunks(channels).any(|pixel| pixel != first),
+        "a single colour"
+    );
+    // The highlighted slot is orange (1.0, 0.45, 0.0): red high, green clearly below, blue near 0. The tester views
+    // the PNG for the six silhouettes on the rack and the orange one in slot 2.
+    let orange = pixels
+        .chunks(channels)
+        .filter(|p| p[0] > 180 && p[1] < 150 && p[1] > 40 && p[2] < 40)
+        .count();
+    assert!(orange >= 50, "{orange} highlight-coloured pixels");
     println!("picture: {}", picture.display());
 }

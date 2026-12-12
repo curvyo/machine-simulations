@@ -11,6 +11,7 @@ use bevy::window::PrimaryWindow;
 
 use crate::camera::FOV_Y_DEGREES;
 use crate::model::Trail;
+use crate::rack::RackSlot;
 use crate::scene::{
     Base, Bridge, Carriage, Head, MainCamera, StockBlock, StockGeometry, Tool, TravelBox,
     ViewAspect,
@@ -23,6 +24,10 @@ const GRID: Color = Color::srgba(0.5, 0.5, 0.55, 0.35);
 const STEEL: Color = Color::srgb(0.62, 0.64, 0.68);
 const PART: Color = Color::srgb(0.36, 0.45, 0.56);
 const FRAME: Color = Color::srgb(0.28, 0.36, 0.46);
+/// The slot of a running tool change; the trail is the only other orange, and it is thin.
+const HIGHLIGHT: Color = Color::srgb(1.0, 0.45, 0.0);
+/// Size of the bar block under each rack slot, in mm.
+const HOLDER: Vec3 = Vec3::new(30.0, 30.0, 6.0);
 /// Grid cell size in mm.
 const CELL: f32 = 10.0;
 /// The grid lies this far under the base.
@@ -48,6 +53,7 @@ impl Plugin for VisualsPlugin {
                     draw_lines,
                     sync_stock,
                     sync_tool,
+                    sync_rack_slots,
                 ),
             );
     }
@@ -303,6 +309,74 @@ fn sync_stock(
     );
 }
 
+/// The solids of `tool` as meshes with their transforms (tip at the origin, standing along Z).
+fn tool_solids(
+    meshes: &mut Assets<Mesh>,
+    tool: &machsim_core::stock::Tool,
+) -> Vec<(Mesh3d, Transform)> {
+    parts(tool)
+        .into_iter()
+        .map(|part| {
+            // Bevy's solids stand along Y; the tool stands along Z with its cone apex pointing down.
+            let (mesh, rotation) = match part.solid {
+                Solid::Cylinder { radius, height } => (
+                    meshes.add(Cylinder::new(radius, height)),
+                    Quat::from_rotation_x(FRAC_PI_2),
+                ),
+                Solid::Sphere { radius } => (meshes.add(Sphere::new(radius)), Quat::IDENTITY),
+                Solid::Cone { radius, height } => (
+                    meshes.add(Cone { radius, height }),
+                    Quat::from_rotation_x(-FRAC_PI_2),
+                ),
+            };
+            (
+                Mesh3d(mesh),
+                Transform::from_xyz(0.0, 0.0, part.centre_z).with_rotation(rotation),
+            )
+        })
+        .collect()
+}
+
+/// Draws every rack slot that is new or changed: its tool's silhouette on a holder block, orange while highlighted.
+fn sync_rack_slots(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    slots: Query<(Entity, &RackSlot), Changed<RackSlot>>,
+) {
+    for (entity, slot) in &slots {
+        commands.entity(entity).despawn_related::<Children>();
+        let colour = if slot.highlighted { HIGHLIGHT } else { STEEL };
+        let material = materials.add(StandardMaterial {
+            base_color: colour,
+            metallic: 0.6,
+            perceptual_roughness: 0.4,
+            ..default()
+        });
+        let holder = materials.add(StandardMaterial {
+            base_color: FRAME,
+            ..default()
+        });
+        let mut children = vec![
+            commands
+                .spawn((
+                    Mesh3d(meshes.add(Cuboid::new(HOLDER.x, HOLDER.y, HOLDER.z))),
+                    MeshMaterial3d(holder),
+                    Transform::from_xyz(0.0, 0.0, -HOLDER.z / 2.0),
+                ))
+                .id(),
+        ];
+        for (mesh, transform) in tool_solids(&mut meshes, &slot.shape) {
+            children.push(
+                commands
+                    .spawn((mesh, MeshMaterial3d(material.clone()), transform))
+                    .id(),
+            );
+        }
+        commands.entity(entity).add_children(&children);
+    }
+}
+
 /// Rebuilds the drawn tool when its shape changes: diameter and tip from the tool table, tip at the origin.
 fn sync_tool(
     mut commands: Commands,
@@ -326,26 +400,9 @@ fn sync_tool(
         perceptual_roughness: 0.35,
         ..default()
     });
-    for part in parts(&shown.0) {
-        // Bevy's solids stand along Y; the tool stands along Z with its cone apex pointing down.
-        let (mesh, rotation) = match part.solid {
-            Solid::Cylinder { radius, height } => (
-                meshes.add(Cylinder::new(radius, height)),
-                Quat::from_rotation_x(FRAC_PI_2),
-            ),
-            Solid::Sphere { radius } => (meshes.add(Sphere::new(radius)), Quat::IDENTITY),
-            Solid::Cone { radius, height } => (
-                meshes.add(Cone { radius, height }),
-                Quat::from_rotation_x(-FRAC_PI_2),
-            ),
-        };
+    for (mesh, transform) in tool_solids(&mut meshes, &shown.0) {
         let child = commands
-            .spawn((
-                ToolSolid,
-                Mesh3d(mesh),
-                MeshMaterial3d(material.clone()),
-                Transform::from_xyz(0.0, 0.0, part.centre_z).with_rotation(rotation),
-            ))
+            .spawn((ToolSolid, mesh, MeshMaterial3d(material.clone()), transform))
             .id();
         commands.entity(*tool).add_child(child);
     }

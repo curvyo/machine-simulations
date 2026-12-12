@@ -1,7 +1,7 @@
 //! What the user can ask for, the key map, and the control messages each request becomes.
 
 use bevy::prelude::{KeyCode, Resource};
-use machsim_core::stream::{ClientMessage, Control, SpeedFactor};
+use machsim_core::stream::{Available, ClientMessage, ConfigNames, Control, SpeedFactor};
 
 use crate::camera::View;
 use crate::model::Sim;
@@ -19,6 +19,39 @@ pub const SPEED_STEPS: [Option<f64>; 10] = [
     Some(100.0),
     None,
 ];
+
+/// Which configuration file a choice is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigKind {
+    /// The machine file.
+    Machine,
+    /// The tool library.
+    Tools,
+    /// The material.
+    Material,
+}
+
+impl ConfigKind {
+    /// The names of this kind in `Hello.available`.
+    #[must_use]
+    pub fn available(self, available: &Available) -> &[String] {
+        match self {
+            ConfigKind::Machine => &available.machines,
+            ConfigKind::Tools => &available.tools,
+            ConfigKind::Material => &available.materials,
+        }
+    }
+
+    /// The name of this kind in use; `None` for the built-in one.
+    #[must_use]
+    pub fn current(self, config: &ConfigNames) -> Option<&str> {
+        match self {
+            ConfigKind::Machine => config.machine.as_deref(),
+            ConfigKind::Tools => config.tools.as_deref(),
+            ConfigKind::Material => config.material.as_deref(),
+        }
+    }
+}
 
 /// One thing the user asked for, by key or button.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,6 +82,12 @@ pub enum Intent {
     Frame,
     /// A named view.
     View(View),
+    /// Use entry `usize` of `Hello.available` of this kind.
+    Choose(ConfigKind, usize),
+    /// Read the configuration files again.
+    Reload,
+    /// Show or hide the Setup panel.
+    ToggleSetup,
 }
 
 /// The requests of this frame, filled by keys and egui, emptied by the `apply_intents` system.
@@ -58,6 +97,10 @@ pub struct Intents(pub Vec<Intent>);
 /// Whether the readout panel is shown.
 #[derive(Resource, Debug)]
 pub struct PanelShown(pub bool);
+
+/// Whether the Setup panel is shown.
+#[derive(Resource, Debug)]
+pub struct SetupShown(pub bool);
 
 /// The request a key press means; `shift` is held.
 #[must_use]
@@ -74,6 +117,8 @@ pub fn key_intent(key: KeyCode, shift: bool) -> Option<Intent> {
         KeyCode::KeyT => Intent::ToggleTrail,
         KeyCode::KeyS => Intent::ToggleStock,
         KeyCode::Tab => Intent::TogglePanel,
+        KeyCode::KeyR => Intent::Reload,
+        KeyCode::KeyP => Intent::ToggleSetup,
         KeyCode::Digit1 => Intent::View(View::Front),
         KeyCode::Digit3 => Intent::View(View::Side),
         KeyCode::Digit7 => Intent::View(View::Top),
@@ -170,8 +215,34 @@ pub fn messages(sim: &Sim, intent: Intent) -> Vec<ClientMessage> {
         Intent::SpeedStep(step) if supports(Control::Speed) && step < SPEED_STEPS.len() => {
             vec![speed_message(step)]
         }
+        Intent::Choose(kind, index) if sim.configurable() => configure(sim, kind, index),
+        Intent::Reload if sim.configurable() => vec![ClientMessage::Reload],
         _ => Vec::new(),
     }
+}
+
+/// `Configure` with only the chosen name; nothing for the entry in use or an index outside the list.
+fn configure(sim: &Sim, kind: ConfigKind, index: usize) -> Vec<ClientMessage> {
+    let Some(info) = &sim.info else {
+        return Vec::new();
+    };
+    let Some(name) = kind.available(&info.available).get(index) else {
+        return Vec::new();
+    };
+    if kind.current(&info.config) == Some(name.as_str()) {
+        return Vec::new();
+    }
+    let chosen = Some(name.clone());
+    let (machine, tools, material) = match kind {
+        ConfigKind::Machine => (chosen, None, None),
+        ConfigKind::Tools => (None, chosen, None),
+        ConfigKind::Material => (None, None, chosen),
+    };
+    vec![ClientMessage::Configure {
+        machine,
+        tools,
+        material,
+    }]
 }
 
 /// Which stream controls a request needs, to grey out its button on a source that lacks them.

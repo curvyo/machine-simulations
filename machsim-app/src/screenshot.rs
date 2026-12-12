@@ -1,9 +1,11 @@
-//! `--screenshot <png>`: plays the run at full speed to its end, saves one picture and exits.
+//! `--screenshot <png>`: plays the run at full speed to its end (or seeks to `--screenshot-at`), saves one picture
+//! and exits.
 
 use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use machsim_core::Ns;
 use machsim_core::stream::{ClientMessage, Control, SpeedFactor};
 
 use crate::model::Sim;
@@ -19,17 +21,20 @@ const WRITE_FRAMES: u32 = 600;
 pub struct ScreenshotJob {
     /// Where the PNG goes.
     pub path: PathBuf,
+    /// Seek here instead of playing to the end.
+    pub at: Option<Ns>,
     started: bool,
     settled: u32,
     requested: Option<u32>,
 }
 
 impl ScreenshotJob {
-    /// A job that writes `path`.
+    /// A job that writes `path` at the end of the run, or at `at`.
     #[must_use]
-    pub fn new(path: PathBuf) -> Self {
+    pub fn new(path: PathBuf, at: Option<Ns>) -> Self {
         ScreenshotJob {
             path,
+            at,
             started: false,
             settled: 0,
             requested: None,
@@ -48,7 +53,13 @@ pub fn drive(
     if !job.started {
         if sim.info.is_some() {
             job.started = true;
-            if sim.supports(Control::Play) {
+            if let Some(at) = job.at
+                && sim.supports(Control::Seek)
+            {
+                drop(outbox.0.send(ClientMessage::Seek {
+                    at_ns: i64::try_from(at.0).unwrap_or(i64::MAX),
+                }));
+            } else if sim.supports(Control::Play) {
                 drop(outbox.0.send(ClientMessage::Speed {
                     factor: SpeedFactor::Max,
                 }));
@@ -57,7 +68,11 @@ pub fn drive(
         }
         return;
     }
-    if !sim.ended {
+    let ready = match job.at {
+        Some(at) => sim.at >= at,
+        None => sim.ended,
+    };
+    if !ready {
         return;
     }
     job.settled += 1;

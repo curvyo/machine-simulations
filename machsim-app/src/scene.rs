@@ -11,9 +11,10 @@ use machsim_core::stream::ClientMessage;
 use machsim_core::stock::CellRect;
 
 use crate::camera::{Drag, DragState, OrbitCamera};
-use crate::controls::{Intent, Intents, PanelShown, key_intent, messages};
+use crate::controls::{Intent, Intents, PanelShown, SetupShown, key_intent, messages};
 use crate::model::{Connection, Sim, Trail};
 use crate::net::NetEvent;
+use crate::rack::{highlight_rack, sync_rack};
 use crate::stock::StockView;
 use crate::stock_mesh::{SideMesh, TopMesh, touches_border};
 use crate::tool_shape::{ShownTool, current_tool};
@@ -126,12 +127,15 @@ impl Plugin for ScenePlugin {
             .init_resource::<AccumulatedMouseMotion>()
             .init_resource::<AccumulatedMouseScroll>()
             .insert_resource(PanelShown(true))
+            .insert_resource(SetupShown(true))
             .insert_resource(ViewAspect(16.0 / 10.0))
             .add_systems(Startup, spawn_machine)
             .add_systems(
                 Update,
                 (
                     drain_inbox,
+                    sync_rack,
+                    highlight_rack,
                     follow_stock,
                     follow_tool,
                     place_parts,
@@ -322,7 +326,7 @@ fn apply_intents(
     travel: Res<TravelBox>,
     aspect: Res<ViewAspect>,
     mut trail: ResMut<Trail>,
-    mut panel: ResMut<PanelShown>,
+    mut panels: (ResMut<PanelShown>, ResMut<SetupShown>),
     mut camera: ResMut<OrbitCamera>,
     mut stock: ResMut<StockView>,
 ) {
@@ -334,7 +338,8 @@ fn apply_intents(
                     stock.visible = !stock.visible;
                 }
             }
-            Intent::TogglePanel => panel.0 = !panel.0,
+            Intent::TogglePanel => panels.0.0 = !panels.0.0,
+            Intent::ToggleSetup => panels.1.0 = !panels.1.0,
             Intent::Frame => {
                 if let Some((min, max)) = travel.0 {
                     camera.frame(min, max, aspect.0);

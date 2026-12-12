@@ -1,7 +1,7 @@
 //! The 3D view of the machine state stream: a Bevy scene with egui controls, a client of `machsim-server`.
 //!
-//! The scene logic (`scene`, `model`, `camera`, `controls`, `readout`, `stock`, `stock_mesh`, `tool_shape`) runs
-//! without a window;
+//! The scene logic (`scene`, `model`, `camera`, `controls`, `rack`, `readout`, `setup_panel`, `stock`, `stock_mesh`,
+//! `tool_shape`) runs without a window;
 //! `visuals` and `ui` add what needs one.
 
 // Bevy systems take their parameters (`Res`, `Query`, `Commands`) by value, and some need many of them.
@@ -15,9 +15,11 @@ pub mod camera;
 pub mod controls;
 pub mod model;
 pub mod net;
+pub mod rack;
 pub mod readout;
 pub mod scene;
 pub mod screenshot;
+pub mod setup_panel;
 pub mod stock;
 pub mod stock_mesh;
 pub mod tool_shape;
@@ -47,6 +49,8 @@ pub struct AppConfig {
     pub socket: PathBuf,
     /// Play the run to its end, save a picture here and exit.
     pub screenshot: Option<PathBuf>,
+    /// Take the picture at this simulated time instead of at the end.
+    pub screenshot_at: Option<machsim_core::Ns>,
 }
 
 /// `$XDG_RUNTIME_DIR/machsim.sock`, else `/tmp/machsim-<uid>.sock` (the server's default).
@@ -85,7 +89,7 @@ pub fn run(config: AppConfig) -> AppExit {
     .add_plugins((ScenePlugin, visuals::VisualsPlugin))
     .add_systems(EguiPrimaryContextPass, ui::draw);
     if let Some(path) = config.screenshot {
-        app.insert_resource(screenshot::ScreenshotJob::new(path))
+        app.insert_resource(screenshot::ScreenshotJob::new(path, config.screenshot_at))
             .add_systems(Update, screenshot::drive);
     }
     app.run()

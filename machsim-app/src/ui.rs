@@ -5,13 +5,17 @@ use bevy_egui::{EguiContexts, egui};
 use machsim_core::stream::SpeedFactor;
 
 use crate::camera::View;
-use crate::controls::{Intent, Intents, PanelShown, SPEED_STEPS, needs};
+use crate::controls::{ConfigKind, Intent, Intents, PanelShown, SPEED_STEPS, SetupShown, needs};
 use crate::model::{Sim, Trail};
 use crate::readout;
 use crate::scene::UiHover;
+use crate::setup_panel::{self, LIVE_ONLY, Status};
 use crate::stock::StockView;
 
-const LIVE_ONLY: &str = "live run: not available";
+const ERROR: egui::Color32 = egui::Color32::LIGHT_RED;
+const WARNING: egui::Color32 = egui::Color32::YELLOW;
+const LOADED: egui::Color32 = egui::Color32::LIGHT_GREEN;
+const ACTIVE: egui::Color32 = egui::Color32::from_rgb(255, 140, 0);
 
 fn speed_label(step: Option<f64>) -> String {
     readout::speed(step.map_or(SpeedFactor::Max, SpeedFactor::Factor))
@@ -27,7 +31,7 @@ pub fn draw(
     sim: Res<Sim>,
     trail: Res<Trail>,
     stock: Res<StockView>,
-    panel: Res<PanelShown>,
+    panels: (Res<PanelShown>, Res<SetupShown>),
     mut intents: ResMut<Intents>,
     mut hover: ResMut<UiHover>,
 ) -> Result {
@@ -144,7 +148,13 @@ pub fn draw(
         });
     });
 
-    if panel.0 {
+    if panels.1.0 {
+        egui::Panel::left("setup")
+            .exact_size(300.0)
+            .show(&mut viewport, |ui| setup(ui, &sim, &mut ask));
+    }
+
+    if panels.0.0 {
         egui::Panel::right("readout")
             .exact_size(190.0)
             .show(&mut viewport, |ui| {
@@ -175,10 +185,118 @@ pub fn draw(
                 if sim.out_of_travel {
                     ui.colored_label(egui::Color32::LIGHT_RED, "outside the travel");
                 }
+                if let Some(line) = setup_panel::change_line(&sim) {
+                    ui.colored_label(ACTIVE, line);
+                }
             });
     }
 
     hover.pointer = ctx.is_pointer_over_egui() || ctx.egui_wants_pointer_input();
     hover.keyboard = ctx.egui_wants_keyboard_input();
     Ok(())
+}
+
+/// The Setup panel: the three drop-downs and Reload, the status line, the tool table, the magazine and the warnings.
+fn setup(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Intent)) {
+    ui.heading(setup_panel::heading(sim));
+    let enabled = sim.configurable();
+    egui::Grid::new("choices").num_columns(2).show(ui, |ui| {
+        for (label, kind) in [
+            ("Machine", ConfigKind::Machine),
+            ("Tools", ConfigKind::Tools),
+            ("Material", ConfigKind::Material),
+        ] {
+            ui.label(label);
+            let combo = ui.add_enabled_ui(enabled, |ui| {
+                egui::ComboBox::from_id_salt(label)
+                    .selected_text(egui::RichText::new(setup_panel::choice(sim, kind)).strong())
+                    .show_ui(ui, |ui| {
+                        for (index, (name, current)) in
+                            setup_panel::entries(sim, kind).into_iter().enumerate()
+                        {
+                            let text = if current {
+                                egui::RichText::new(name).strong()
+                            } else {
+                                egui::RichText::new(name)
+                            };
+                            if ui.selectable_label(current, text).clicked() {
+                                ask(Intent::Choose(kind, index));
+                            }
+                        }
+                    });
+            });
+            if !enabled {
+                combo.response.on_disabled_hover_text(LIVE_ONLY);
+            }
+            ui.end_row();
+        }
+    });
+    let reload = ui
+        .add_enabled(enabled, egui::Button::new("Reload"))
+        .on_hover_text("R");
+    if !enabled {
+        reload.on_disabled_hover_text(LIVE_ONLY);
+    } else if reload.clicked() {
+        ask(Intent::Reload);
+    }
+    let (status, text) = setup_panel::status(sim);
+    let colour = match status {
+        Status::Loaded => LOADED,
+        Status::Error => ERROR,
+        Status::Warnings => WARNING,
+    };
+    ui.colored_label(colour, text);
+    if let Some(line) = setup_panel::change_line(sim) {
+        ui.colored_label(ACTIVE, line);
+    }
+
+    ui.separator();
+    ui.strong("Tool table");
+    egui::Grid::new("tools")
+        .num_columns(5)
+        .striped(true)
+        .show(ui, |ui| {
+            for row in setup_panel::tool_rows(sim) {
+                let cell = |ui: &mut egui::Ui, text: &str| {
+                    if row.current {
+                        ui.colored_label(ACTIVE, text);
+                    } else {
+                        ui.label(text);
+                    }
+                };
+                for text in [
+                    &row.number,
+                    &row.name,
+                    &row.kind_and_size,
+                    &row.flutes,
+                    &row.length,
+                ] {
+                    cell(ui, text);
+                }
+                ui.end_row();
+            }
+        });
+
+    let magazine = setup_panel::magazine_rows(sim);
+    if !magazine.is_empty() {
+        ui.separator();
+        ui.strong("Magazine");
+        for (text, active) in magazine {
+            if active {
+                ui.colored_label(ACTIVE, text);
+            } else {
+                ui.label(text);
+            }
+        }
+    }
+
+    ui.separator();
+    ui.strong("Warnings");
+    egui::ScrollArea::vertical()
+        .max_height(160.0)
+        .show(ui, |ui| {
+            for line in setup_panel::warning_lines(sim) {
+                ui.colored_label(WARNING, line);
+            }
+        });
 }

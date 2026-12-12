@@ -55,9 +55,13 @@ impl Default for ShownTool {
 /// The tool of the current number in `Hello.tools`; a number without an entry, or none yet, is the flat 6 mm.
 #[must_use]
 pub fn current_tool(sim: &Sim) -> Tool {
-    let Some(number) = sim.tool else {
-        return Tool::default_flat();
-    };
+    sim.tool
+        .map_or_else(Tool::default_flat, |number| tool_of(sim, number))
+}
+
+/// The tool of `number` in `Hello.tools`; a number without an entry is the flat 6 mm.
+#[must_use]
+pub fn tool_of(sim: &Sim, number: u32) -> Tool {
     sim.info
         .as_ref()
         .and_then(|info| {
