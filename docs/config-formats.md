@@ -14,7 +14,7 @@ config/
 
 A name is the file stem. Without a flag the built-in value applies: the machine `generic-3axis` (X 0..300, Y 0..200,
 Z -100..0 mm, 250 steps/mm, manual changer without a wait), no tool library (every tool number is a flat 6 mm end
-mill) and the default stock (X 0..100, Y 0..60, 20 mm thick, cells of 0.5 mm). The flags `--stock`, `--cell`,
+mill) and the default stock (X 0..100, Y 0..60, 20 mm thick, cells of 0.15 mm, issue 33). The flags `--stock`, `--cell`,
 `--tool` and `--no-stock` still work and win over the files: flags, then files, then built-ins.
 
 ## Common rules
@@ -145,7 +145,7 @@ y0 = 0
 x1 = 100
 y1 = 60
 thickness = 20
-cell = 0.5
+cell = 0.15
 ```
 
 ## Known limits

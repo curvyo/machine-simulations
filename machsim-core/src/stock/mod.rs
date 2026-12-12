@@ -11,8 +11,8 @@ pub use tool::{Tool, ToolError, ToolKind};
 use crate::{Mm, Mm3, Um};
 use sweep::{Segment, lowest_surface};
 
-/// The default cell size (Proposal).
-pub const DEFAULT_CELL: Mm = Mm(0.5);
+/// The default cell size (Proposal; 0.15 mm since issue 33, the finest that keeps the m585 ceilings).
+pub const DEFAULT_CELL: Mm = Mm(0.15);
 /// The most cells a stock may have (16 MB of heights).
 pub const MAX_CELLS: u64 = 4_000_000;
 const CELL_MIN: f64 = 0.05;

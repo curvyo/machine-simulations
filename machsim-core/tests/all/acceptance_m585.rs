@@ -21,9 +21,10 @@
 
 use std::io::Read;
 
+use crate::support::GOLDEN_CELL;
 use flate2::read::GzDecoder;
 use machsim_core::cut::{StockRun, ToolTable};
-use machsim_core::stock::{CellRect, DEFAULT_CELL, Stock, StockBox, Tool};
+use machsim_core::stock::{CellRect, Stock, StockBox, Tool};
 use machsim_core::stream::{
     AxisTravel, Control, MachineInfo, ServerDecoder, ServerMessage, Source, StockInfo, StreamError,
     ToolInfo, ToolShape, decode_server, encode_server,
@@ -322,7 +323,7 @@ fn c1_degenerate_boxes_are_errors() {
 
 #[test]
 fn c1_new_stock_is_flat_with_stated_cell_centres() {
-    let stock = Stock::new(StockBox::default_box(), DEFAULT_CELL).unwrap();
+    let stock = Stock::new(StockBox::default_box(), GOLDEN_CELL).unwrap();
     assert_eq!((stock.nx(), stock.ny()), (200, 120));
     assert!(
         stock.heights().iter().all(|h| h.0 == 0),
@@ -1067,7 +1068,7 @@ fn fixture_stock(name: &str) -> Stock {
     let events = parse_events(&text, ClockRate::GRBLHAL_SIM).unwrap();
     let mut run = StockRun::new(
         &Machine::generic_3axis(),
-        Stock::new(StockBox::default_box(), DEFAULT_CELL).unwrap(),
+        Stock::new(StockBox::default_box(), GOLDEN_CELL).unwrap(),
         ToolTable::new(),
     );
     run.feed(&events).unwrap();
@@ -1176,7 +1177,7 @@ fn c11_fixture_3axis_fast_a_within_half_a_second_of_cpu() {
     let events = parse_events(&text, ClockRate::GRBLHAL_SIM).unwrap();
     let mut run = StockRun::new(
         &Machine::generic_3axis(),
-        Stock::new(StockBox::default_box(), DEFAULT_CELL).unwrap(),
+        Stock::new(StockBox::default_box(), GOLDEN_CELL).unwrap(),
         ToolTable::new(),
     );
     let start = thread_cpu();

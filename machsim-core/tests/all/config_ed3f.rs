@@ -159,7 +159,7 @@ fn c3_the_hobby_tools_and_pine() {
     );
     assert_eq!(
         (b.top_z, b.bottom_z, pine.cell),
-        (Mm(0.0), Mm(-20.0), Mm(0.5))
+        (Mm(0.0), Mm(-20.0), Mm(0.15))
     );
     let colour = pine.color.strip_prefix('#').unwrap();
     assert_eq!(colour.len(), 6);

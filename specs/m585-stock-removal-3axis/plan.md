@@ -84,3 +84,20 @@ ignored tests once (`--run-ignored only`; the screenshot test needs a display or
 | `StockDelta` lines of `3axis-fast-a` | 115 411 bytes in 462 deltas | 8 MB |
 | App: top mesh 200 x 120 plus sides, built (thread CPU) | 3.7 ms | 50 ms |
 | App: 32 x 32 delta on the top mesh (thread CPU) | 0.55 ms | 2 ms |
+
+## Issue 33: finer default cell (2026-12-12)
+
+- [x] Measure `StockRun`, delta bytes and server CPU at 0.5, 0.2, 0.15 and 0.1 mm; pick the finest cell that keeps the
+  ceilings (criteria 11, 14): 0.15 mm (dated note in [adrs.md](adrs.md)).
+- [x] `DEFAULT_CELL` 0.15 mm, shipped materials `cell = 0.15`; golden tests keep 0.5 mm explicitly (`GOLDEN_CELL`).
+- [x] App, test first (`machsim-app/tests/all/stock_issue33.rs`): Sobel-weighted vertex normals (criterion 20 still
+  holds), the top mesh uploaded in 64 x 64 chunks, only touched chunks re-uploaded.
+- [x] Screenshots of a hobby-router run (pocket, holes, ball arc, V-carve) before and after, by hand (xvfb, lavapipe).
+
+| What (default stock, 0.15 mm, 667 x 400 cells) | Measured | Ceiling |
+|---|---|---|
+| `StockRun`, `3axis-fast-a` (thread CPU) | 0.082 to 0.092 s | 0.5 s |
+| Server, `3axis-fast-a` at `Speed max` with stock (process CPU) | 0.14 to 0.15 s | 4 s |
+| `StockDelta` lines of `3axis-fast-a` | 3 541 705 bytes | 8 MB |
+| App: top mesh 667 x 400 plus its 77 chunks, built (thread CPU, debug) | 64 to 69 ms | 500 ms |
+| App: one-frame change of the 6 mm tool, 44 x 40 cells, 4 chunks (thread CPU) | 1 ms | 10 ms |

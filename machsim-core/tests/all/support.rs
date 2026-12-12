@@ -3,7 +3,11 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use machsim_core::{AxisMask, FirmwareEvent, Ns};
+use machsim_core::{AxisMask, FirmwareEvent, Mm, Ns};
+
+/// The cell of the m585 golden cuts on the default box (criteria 10, 14, 15, 17): their cell indexes and rectangles
+/// are written for 0.5 mm, whatever the default cell is (issue 33 made it finer).
+pub const GOLDEN_CELL: Mm = Mm(0.5);
 
 /// The repository-root `tests/fixtures/` folder.
 pub fn fixture_dir() -> PathBuf {

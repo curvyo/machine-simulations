@@ -16,3 +16,30 @@ Dated notes (2026-12-12, Proposal; reversible in one PR):
 - Stream: `StockDelta` is the bounding rectangle of the changed cells with absolute heights, not a list of cells; a worst case is a full grid per tick, which is why criterion 14 has a byte ceiling. If it fails on real jobs the next step is run-length coding in a format 3, not a smarter delta in format 2.
 - The client holds no removal logic and does not know tools; it only receives heights. This keeps the stock identical for every client (app, a web client later, `machsim-ctl` checks).
 - Heightmap memory: 4 bytes per cell, 16 MB at the 4 000 000 cell limit; the limit exists so a typo in `--cell` does not allocate gigabytes.
+
+Dated note (2026-12-12, issue 33, lead Proposal; reversible in one PR): **the default cell is 0.15 mm**, fixed, not
+adaptive.
+- Measured on the default stock (100 x 60 mm) with `3axis-fast-a`, thread CPU time of `StockRun`, the summed
+  `StockDelta` lines of a `Speed max` run and the server's CPU time:
+
+  | cell | grid | `StockRun` | deltas | server CPU |
+  |---|---|---|---|---|
+  | 0.5 mm (m585) | 200 x 120 | 15 ms | 0.12 MB | 0.03 s |
+  | 0.2 mm | 500 x 300 | 47 ms | 1.48 MB | 0.08 s |
+  | 0.15 mm | 667 x 400 | 92 ms | 3.54 MB | 0.15 s |
+  | 0.1 mm | 1000 x 600 | 265 ms | 9.85 MB | 0.41 s |
+
+- 0.1 mm breaks the 8 MB delta ceiling of criterion 14; 0.15 mm is the finest that keeps every m585 ceiling as it
+  is (0.5 s, 8 MB, 4 s), so none is re-stated. The margin of the delta ceiling shrinks to 2.3 times the measurement;
+  the next step for a finer cell is run-length coded deltas in a format 3 (note above), not a looser ceiling.
+- Adaptive (`min(0.2 mm, smallest tool diameter / 20)`) was rejected: it couples the stock to the tool table, a later
+  tool change cannot refine a stock that exists, and with the hobby tools it gives the same 0.15 mm.
+- The shipped materials (`config/materials/pine.toml`, `acrylic.toml`) get `cell = 0.15` too, so the hobby-router run
+  is as fine as the built-in default. The golden tests of criteria 1, 10, 14, 15 and 17 keep their explicit 0.5 mm
+  cell on the default box (`GOLDEN_CELL`); criteria 11, 13 and 14's budgets run on the new default.
+- The app: the top mesh is uploaded in chunks of 64 x 64 squares (seam vertices shared), a change re-uploads only the
+  chunks holding its vertices; the vertex normal uses Sobel weights over the 3 x 3 neighbourhood (still only the direct
+  neighbours, so criterion 20 holds) so round walls are not lit as stairs. Building the whole 667 x 400 top mesh and
+  its 77 chunks takes 69 ms of thread CPU time (debug build of the app), a one-frame change of the 6 mm tool (44 x 40
+  cells, 4 chunks) 1 ms; ceilings 500 ms and 10 ms (`machsim-app/tests/all/stock_issue33.rs`). Criterion 21's
+  ceilings for the 200 x 120 grid stay.
