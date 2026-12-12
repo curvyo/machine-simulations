@@ -1200,16 +1200,12 @@ fn edge_empty_and_corrupt_event_files_exit_non_zero() {
         .spawn()
         .unwrap();
     let mut guard = Guard(child);
-    // Spec b9zd is silent on an empty event file. Accepted: exit non-zero with a one-line message, or serve a
-    // zero-length run (duration_ns 0, Ended at once). Anything else (a hang without a socket) is a failure.
-    if let Some(status) = wait_exit(&mut guard.0, Duration::from_secs(3)) {
-        assert!(!status.success(), "empty file exits non-zero, got {status}");
-        assert!(!socket.exists());
-    } else {
-        let (_client, hello) = connect_when_ready(&socket);
-        assert!(
-            hello.contains("\"duration_ns\":0"),
-            "zero-length run: {hello}"
-        );
-    }
+    // Lead note 2026-12-12 in the spec: an empty event file is an error, not a zero-length run.
+    let status = wait_exit(&mut guard.0, Duration::from_secs(5)).expect("the server exits");
+    assert!(!status.success(), "empty file exits non-zero, got {status}");
+    assert!(!socket.exists());
+    let mut text = String::new();
+    std::io::Read::read_to_string(guard.0.stderr.as_mut().unwrap(), &mut text).unwrap();
+    assert_eq!(text.trim().lines().count(), 1, "{text}");
+    assert!(text.contains("no events"), "{text}");
 }

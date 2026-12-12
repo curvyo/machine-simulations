@@ -179,3 +179,23 @@ fn c21_toggling_the_trail_hides_it_without_losing_points() {
     assert!(h.app.world().resource::<Trail>().visible);
     assert_eq!(trail(&h).len(), 2);
 }
+
+#[test]
+fn c19_c20_placement_is_a_pure_function_of_the_position() {
+    use machsim_app::scene::placement;
+    let at = placement(Vec3::new(10.0, 20.0, -5.0));
+    assert_eq!(at.tool_tip, Vec3::new(10.0, 20.0, -5.0));
+    assert_eq!(at.bridge, Vec3::new(0.0, 20.0, 0.0));
+    assert_eq!(at.carriage, Vec3::new(10.0, 20.0, 0.0));
+    assert_eq!(at.head, Vec3::new(10.0, 20.0, -5.0));
+    // Y alone moves the bridge, the carriage and below; X only the carriage and below; Z only the head.
+    let moved_y = placement(Vec3::new(10.0, 50.0, -5.0));
+    assert_eq!(moved_y.bridge.y - at.bridge.y, 30.0);
+    assert_eq!(moved_y.carriage - at.carriage, Vec3::new(0.0, 30.0, 0.0));
+    let moved_x = placement(Vec3::new(40.0, 20.0, -5.0));
+    assert_eq!(moved_x.bridge, at.bridge);
+    assert_eq!(moved_x.carriage - at.carriage, Vec3::new(30.0, 0.0, 0.0));
+    let moved_z = placement(Vec3::new(10.0, 20.0, -9.0));
+    assert_eq!((moved_z.bridge, moved_z.carriage), (at.bridge, at.carriage));
+    assert_eq!(moved_z.head - at.head, Vec3::new(0.0, 0.0, -4.0));
+}

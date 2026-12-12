@@ -67,3 +67,8 @@ all = { level = "deny", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 unwrap_used = "deny"
 expect_used = "deny"
+
+# The acceptance tests replay the 72 000-step fixtures thousands of times (`Run::position_at`);
+# unoptimised that takes over the 90 s test limit. Only the deterministic core is optimised.
+[profile.dev.package.machsim-core]
+opt-level = 3
