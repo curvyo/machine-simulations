@@ -61,6 +61,8 @@ pub struct StockGeometry {
     pub sides: Option<SideMesh>,
     /// Raised whenever the data changes.
     pub revision: u64,
+    /// Raised whenever the top mesh is built anew (a new grid): its chunks are made anew too.
+    pub generation: u64,
     /// The top vertices written by the last change (positions, colours or normals).
     pub last_written: CellRect,
 }
@@ -228,6 +230,7 @@ fn follow_stock(mut view: ResMut<StockView>, mut geometry: ResMut<StockGeometry>
             .as_ref()
             .map_or(CellRect::EMPTY, machsim_core::stock::Stock::full);
         geometry.revision += 1;
+        geometry.generation += 1;
         return;
     }
     let dirty = std::mem::take(&mut view.dirty);
