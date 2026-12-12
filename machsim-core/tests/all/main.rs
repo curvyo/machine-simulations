@@ -12,6 +12,7 @@
     clippy::needless_pass_by_value
 )]
 
+mod acceptance_b9zd;
 mod acceptance_w51j;
 mod dependencies;
 mod fixtures;

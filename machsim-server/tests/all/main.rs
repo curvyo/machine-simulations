@@ -9,6 +9,7 @@
     clippy::cast_precision_loss
 )]
 
+mod acceptance_b9zd;
 mod dependencies;
 mod live;
 mod process;

@@ -11,6 +11,7 @@
     clippy::cast_precision_loss
 )]
 
+mod acceptance_b9zd;
 mod camera;
 mod connection;
 mod controls;
