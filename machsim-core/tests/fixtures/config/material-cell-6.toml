@@ -1,0 +1,11 @@
+format_version = 1
+name = "Test material"
+color = "#aabbcc"
+
+[stock]
+x0 = 0
+y0 = 0
+x1 = 100
+y1 = 60
+thickness = 20
+cell = 6

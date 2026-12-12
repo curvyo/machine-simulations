@@ -65,4 +65,18 @@ impl FirmwareEvent {
             | FirmwareEvent::Idle { at, .. } => at,
         }
     }
+
+    /// The same event at another instant.
+    #[must_use]
+    pub(crate) fn at_time(&self, t: Ns) -> FirmwareEvent {
+        let mut event = *self;
+        match &mut event {
+            FirmwareEvent::Step { at, .. }
+            | FirmwareEvent::Spindle { at, .. }
+            | FirmwareEvent::Coolant { at, .. }
+            | FirmwareEvent::ToolChanged { at, .. }
+            | FirmwareEvent::Idle { at, .. } => *at = t,
+        }
+        event
+    }
 }

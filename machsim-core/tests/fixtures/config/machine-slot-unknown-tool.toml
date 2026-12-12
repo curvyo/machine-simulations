@@ -1,0 +1,33 @@
+format_version = 1
+name = "Test machine"
+
+[axis.x]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 300
+
+[axis.y]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 200
+
+[axis.z]
+steps_per_mm = 250
+travel_min = -100
+travel_max = 0
+
+[changer]
+kind = "magazine"
+change_time_s = 5
+rack_x = 10
+rack_y = 190
+rack_z = -20
+pitch = 40
+
+[[changer.slot]]
+slot = 1
+tool = 1
+
+[[changer.slot]]
+slot = 2
+tool = 7

@@ -14,10 +14,22 @@ const SPACING_SLACK: f64 = 1e-9;
 /// The path may leave the chord from the last vertex by this fraction of the cell before a vertex is set (Proposal).
 const DEVIATION_PER_CELL: f64 = 1.0 / 100.0;
 
+/// What a tool library says about a tool beyond its shape; shown, never simulated.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ToolDetails {
+    /// The tool's name.
+    pub name: String,
+    /// Number of cutting edges.
+    pub flutes: Option<u32>,
+    /// Cutting length.
+    pub length: Option<Mm>,
+}
+
 /// Tool numbers to tools; a number without an entry is [`Tool::default_flat`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ToolTable {
     entries: BTreeMap<ToolNumber, Tool>,
+    details: BTreeMap<ToolNumber, ToolDetails>,
 }
 
 impl ToolTable {
@@ -27,9 +39,33 @@ impl ToolTable {
         ToolTable::default()
     }
 
-    /// Sets the tool of `number`; returns the one it replaces.
+    /// Sets the tool of `number` without details (a `--tool` flag); returns the one it replaces.
     pub fn insert(&mut self, number: ToolNumber, tool: Tool) -> Option<Tool> {
+        self.details.remove(&number);
         self.entries.insert(number, tool)
+    }
+
+    /// Sets the tool of `number` with its library details; returns the one it replaces.
+    pub fn insert_described(
+        &mut self,
+        number: ToolNumber,
+        tool: Tool,
+        details: ToolDetails,
+    ) -> Option<Tool> {
+        self.details.insert(number, details);
+        self.entries.insert(number, tool)
+    }
+
+    /// Whether `number` has an entry.
+    #[must_use]
+    pub fn contains(&self, number: ToolNumber) -> bool {
+        self.entries.contains_key(&number)
+    }
+
+    /// The library details of `number`, if it came from a library.
+    #[must_use]
+    pub fn details(&self, number: ToolNumber) -> Option<&ToolDetails> {
+        self.details.get(&number)
     }
 
     /// The tool for a current tool number (none yet: the default).

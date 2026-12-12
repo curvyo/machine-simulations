@@ -20,6 +20,9 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 serde = { version = "1", default-features = false, features = ["std", "derive"] }
 # JSON lines of the state stream; `float_roundtrip` so that encode then decode is exact. MIT OR Apache-2.0.
 serde_json = { version = "1", default-features = false, features = ["std", "float_roundtrip"] }
+# The configuration files (spec ed3f, ADR whf1): TOML with spans, so errors name the file and line; pure, no I/O.
+# MIT OR Apache-2.0.
+toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }
 
 # The 3D app (ADR p789), pinned to one exact version and bumped on purpose; MIT OR Apache-2.0.
 # No default features: no audio (alsa), no gamepad (udev), no 2D, UI or glTF; X11 only (winit loads

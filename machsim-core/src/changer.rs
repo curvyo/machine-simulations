@@ -1,0 +1,282 @@
+//! The tool changer: the machine stands still for the change time after every `ToolChanged`, which delays the rest of the run.
+//!
+//! A change at firmware time t is a wait from t to t + change time; every event after it (in file order) is moved
+//! later by that time, in integer nanoseconds, so playback, seeking and the run's duration need no special case
+//! (spec ed3f, ADR whf1). The `ToolChanged` itself moves to the end of the wait: the new tool is in the spindle when
+//! the machine continues (Frage bm1h, default A).
+
+use serde::{Deserialize, Serialize};
+
+use crate::cut::ToolTable;
+use crate::stream::WarningCode;
+use crate::{FirmwareEvent, Mm, Ns, ToolNumber};
+
+/// How the machine changes tools.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChangerKind {
+    /// By hand: no magazine, no rack.
+    Manual,
+    /// From a magazine of numbered slots.
+    Magazine,
+}
+
+/// One magazine slot and the tool it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Slot {
+    /// The slot number, from 1.
+    pub slot: u32,
+    /// The tool in it.
+    pub tool: ToolNumber,
+}
+
+/// Where the magazine is drawn: slot n sits at `x + (n - 1) * pitch`, `y`, `z` (mm, machine coordinates).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Rack {
+    /// X of slot 1.
+    pub x: Mm,
+    /// Y of every slot.
+    pub y: Mm,
+    /// Z of every slot.
+    pub z: Mm,
+    /// Distance between two slots along X.
+    pub pitch: Mm,
+}
+
+impl Rack {
+    /// The position of slot `slot` (1-based).
+    #[must_use]
+    pub fn slot_position(&self, slot: u32) -> [Mm; 3] {
+        let index = f64::from(slot.saturating_sub(1));
+        [Mm(self.x.0 + index * self.pitch.0), self.y, self.z]
+    }
+}
+
+/// The machine's tool changer.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Changer {
+    /// Changes by hand, taking `change_time`.
+    Manual {
+        /// How long the machine stands still per change.
+        change_time: Ns,
+    },
+    /// Changes from a magazine, taking `change_time`.
+    Magazine {
+        /// How long the machine stands still per change.
+        change_time: Ns,
+        /// The slots, in slot order.
+        slots: Vec<Slot>,
+        /// Where the magazine is drawn.
+        rack: Rack,
+    },
+}
+
+impl Default for Changer {
+    /// The changer of a machine without a file: manual, no wait (spec m585's behaviour).
+    fn default() -> Self {
+        Changer::Manual { change_time: Ns(0) }
+    }
+}
+
+impl Changer {
+    /// The kind.
+    #[must_use]
+    pub fn kind(&self) -> ChangerKind {
+        match self {
+            Changer::Manual { .. } => ChangerKind::Manual,
+            Changer::Magazine { .. } => ChangerKind::Magazine,
+        }
+    }
+
+    /// How long one change takes.
+    #[must_use]
+    pub fn change_time(&self) -> Ns {
+        match self {
+            Changer::Manual { change_time } | Changer::Magazine { change_time, .. } => *change_time,
+        }
+    }
+
+    /// The magazine slots; none for a manual changer.
+    #[must_use]
+    pub fn slots(&self) -> &[Slot] {
+        match self {
+            Changer::Manual { .. } => &[],
+            Changer::Magazine { slots, .. } => slots,
+        }
+    }
+
+    /// The rack of a magazine.
+    #[must_use]
+    pub fn rack(&self) -> Option<Rack> {
+        match self {
+            Changer::Manual { .. } => None,
+            Changer::Magazine { rack, .. } => Some(*rack),
+        }
+    }
+
+    /// The slot that holds `tool`, if the magazine has it.
+    #[must_use]
+    pub fn slot_of(&self, tool: ToolNumber) -> Option<u32> {
+        self.slots()
+            .iter()
+            .find(|slot| slot.tool == tool)
+            .map(|slot| slot.slot)
+    }
+}
+
+/// Something worth telling about a change; the run goes on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChangeWarning {
+    /// What kind.
+    pub code: WarningCode,
+    /// For people.
+    pub text: String,
+}
+
+/// One tool change on the delayed timeline.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Change {
+    /// When the machine stops for it.
+    pub at: Ns,
+    /// How long it stands still; the new tool is current at `at + duration`.
+    pub duration: Ns,
+    /// The tool before, if any.
+    pub from: Option<ToolNumber>,
+    /// The new tool.
+    pub to: ToolNumber,
+    /// The magazine slot of `to` (`None` for a manual changer or a tool outside the magazine).
+    pub slot: Option<u32>,
+    /// Warnings first raised by this change.
+    pub warnings: Vec<ChangeWarning>,
+}
+
+impl Change {
+    /// When the new tool is current.
+    #[must_use]
+    pub fn end(&self) -> Ns {
+        Ns(self.at.0.saturating_add(self.duration.0))
+    }
+
+    /// Whether the machine is waiting for this change at `t`.
+    #[must_use]
+    pub fn is_running_at(&self, t: Ns) -> bool {
+        self.at <= t && t < self.end()
+    }
+}
+
+/// Firmware events in, the delayed events and the changes out; fed one event at a time, so it serves a live run too.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Timeline {
+    changer: Changer,
+    /// The library's tool numbers, sorted; `None` for the built-in table, where every number is the default tool.
+    known: Option<Vec<ToolNumber>>,
+    offset: Ns,
+    current: Option<ToolNumber>,
+    warned: Vec<(WarningCode, ToolNumber)>,
+}
+
+impl Default for Timeline {
+    fn default() -> Self {
+        Timeline::new(Changer::default(), &ToolTable::new())
+    }
+}
+
+impl Timeline {
+    /// A timeline at 0 for `changer` with the tools of `tools` (an empty table warns about no tool).
+    #[must_use]
+    pub fn new(changer: Changer, tools: &ToolTable) -> Timeline {
+        let known = (tools.entries().len() > 0)
+            .then(|| tools.entries().map(|(number, _)| number).collect());
+        Timeline {
+            changer,
+            known,
+            offset: Ns(0),
+            current: None,
+            warned: Vec::new(),
+        }
+    }
+
+    /// The changer.
+    #[must_use]
+    pub fn changer(&self) -> &Changer {
+        &self.changer
+    }
+
+    /// Moves `event` by the waits so far into `events`; a `ToolChanged` also adds its change to `changes`.
+    pub fn push(
+        &mut self,
+        event: &FirmwareEvent,
+        events: &mut Vec<FirmwareEvent>,
+        changes: &mut Vec<Change>,
+    ) {
+        let at = Ns(event.at().0.saturating_add(self.offset.0));
+        let FirmwareEvent::ToolChanged { tool, .. } = *event else {
+            events.push(event.at_time(at));
+            return;
+        };
+        let duration = self.changer.change_time();
+        let slot = self.changer.slot_of(tool);
+        let mut warnings = Vec::new();
+        if self
+            .known
+            .as_ref()
+            .is_some_and(|known| known.binary_search(&tool).is_err())
+        {
+            self.warn(
+                WarningCode::UnknownTool,
+                tool,
+                format!(
+                    "tool {} is not in the tool library; it cuts as a flat 6 mm end mill",
+                    tool.0
+                ),
+                &mut warnings,
+            );
+        }
+        if self.changer.kind() == ChangerKind::Magazine && slot.is_none() {
+            self.warn(
+                WarningCode::NotInMagazine,
+                tool,
+                format!(
+                    "tool {} is in no magazine slot; it is changed by hand",
+                    tool.0
+                ),
+                &mut warnings,
+            );
+        }
+        changes.push(Change {
+            at,
+            duration,
+            from: self.current,
+            to: tool,
+            slot,
+            warnings,
+        });
+        self.offset = Ns(self.offset.0.saturating_add(duration.0));
+        self.current = Some(tool);
+        events.push(event.at_time(Ns(at.0.saturating_add(duration.0))));
+    }
+
+    fn warn(
+        &mut self,
+        code: WarningCode,
+        tool: ToolNumber,
+        text: String,
+        out: &mut Vec<ChangeWarning>,
+    ) {
+        if !self.warned.contains(&(code, tool)) {
+            self.warned.push((code, tool));
+            out.push(ChangeWarning { code, text });
+        }
+    }
+
+    /// The delayed events and the changes of a whole run.
+    #[must_use]
+    pub fn rebase(mut self, events: &[FirmwareEvent]) -> (Vec<FirmwareEvent>, Vec<Change>) {
+        let mut out = Vec::with_capacity(events.len());
+        let mut changes = Vec::new();
+        for event in events {
+            self.push(event, &mut out, &mut changes);
+        }
+        (out, changes)
+    }
+}

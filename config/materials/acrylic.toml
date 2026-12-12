@@ -1,0 +1,12 @@
+format_version = 1
+name = "Acrylic"
+color = "#9fd3e6"
+
+# The blank in machine coordinates (mm); its top is at Z 0.
+[stock]
+x0 = 0
+y0 = 0
+x1 = 120
+y1 = 80
+thickness = 10
+cell = 0.5

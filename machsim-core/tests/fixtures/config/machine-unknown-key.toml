@@ -1,0 +1,17 @@
+format_version = 1
+name = "Test machine"
+
+[axis.x]
+steps_per_mm = 250
+travel_minimum = 0
+travel_max = 300
+
+[axis.y]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 200
+
+[axis.z]
+steps_per_mm = 250
+travel_min = -100
+travel_max = 0

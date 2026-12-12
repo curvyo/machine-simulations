@@ -1,0 +1,35 @@
+format_version = 1
+name = "Hobby tools"
+
+[[tool]]
+number = 1
+name = "Flat end mill 6 mm"
+kind = "flat"
+diameter = 6
+flutes = 2
+length = 22
+
+[[tool]]
+number = 2
+name = "Flat end mill 3 mm"
+kind = "flat"
+diameter = 3
+flutes = 2
+length = 12
+
+[[tool]]
+number = 3
+name = "Ball end mill 3 mm"
+kind = "ball"
+diameter = 3
+flutes = 2
+length = 12
+
+[[tool]]
+number = 4
+name = "V-bit 60 degrees"
+kind = "v"
+diameter = 10
+angle = 60
+flutes = 2
+length = 10

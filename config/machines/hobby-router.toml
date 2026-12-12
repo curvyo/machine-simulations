@@ -1,0 +1,23 @@
+format_version = 1
+name = "Hobby router"
+
+# 300 x 180 x 60 mm, 250 steps/mm on every axis (grblHAL's $100..$102 must say the same).
+[axis.x]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 300
+
+[axis.y]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 180
+
+[axis.z]
+steps_per_mm = 250
+travel_min = -60
+travel_max = 0
+
+# The operator changes the tool by hand; the simulation does not wait.
+[changer]
+kind = "manual"
+change_time_s = 0
