@@ -1,0 +1,160 @@
+//! Answers the client's control messages, moving the clock of a recorded run.
+
+use crate::stream::{ClientMessage, ErrorCode, ServerMessage, SpeedFactor};
+use crate::{MachineState, Ns};
+
+use super::run::running_change;
+use super::{Last, MAX_CHUNK_NS, Playback, SAMPLE_NS};
+
+impl Playback {
+    /// The first messages after `Hello`: `State` (recorded runs only) and `Position` at 0.
+    pub fn begin(&mut self) -> Vec<ServerMessage> {
+        let mut out = if self.live {
+            Vec::new()
+        } else {
+            vec![self.state_message()]
+        };
+        out.extend(self.run_to(Ns(0), true, Last::Always));
+        out
+    }
+
+    /// Whether the clock runs.
+    #[must_use]
+    pub fn is_playing(&self) -> bool {
+        self.playing
+    }
+
+    /// Playing at speed `max`: the caller should call [`Playback::advance`] again without waiting.
+    #[must_use]
+    pub fn wants_immediate(&self) -> bool {
+        self.playing && self.speed == SpeedFactor::Max
+    }
+
+    fn state_message(&self) -> ServerMessage {
+        ServerMessage::State {
+            playing: self.playing,
+            speed: self.speed,
+            at_ns: self.now,
+        }
+    }
+
+    fn error(code: ErrorCode, text: &str) -> Vec<ServerMessage> {
+        vec![ServerMessage::Error {
+            code,
+            text: text.to_owned(),
+        }]
+    }
+
+    /// Answers one control message.
+    pub fn handle(&mut self, message: &ClientMessage) -> Vec<ServerMessage> {
+        if self.live {
+            let text = match message {
+                ClientMessage::Configure { .. } | ClientMessage::Reload => {
+                    "a live run keeps the configuration it started with"
+                }
+                _ => "a live run cannot be played, paused, sped up or searched",
+            };
+            return Playback::error(ErrorCode::Unsupported, text);
+        }
+        match message {
+            ClientMessage::Play => {
+                self.playing = !self.ended;
+                vec![self.state_message()]
+            }
+            ClientMessage::Pause => {
+                self.playing = false;
+                vec![self.state_message()]
+            }
+            ClientMessage::Speed { factor } => {
+                if let SpeedFactor::Factor(value) = factor
+                    && !(value.is_finite() && *value > 0.0)
+                {
+                    return Playback::error(
+                        ErrorCode::BadMessage,
+                        "speed must be a positive number or \"max\"",
+                    );
+                }
+                self.speed = *factor;
+                vec![self.state_message()]
+            }
+            ClientMessage::Seek { at_ns } => match u64::try_from(*at_ns) {
+                Ok(at) => self.seek(Ns(at)),
+                Err(_) => Playback::error(ErrorCode::BadMessage, "seek time must not be negative"),
+            },
+            ClientMessage::Configure { .. } | ClientMessage::Reload => Playback::error(
+                ErrorCode::Unsupported,
+                "the configuration is changed by the server, not by the playback",
+            ),
+        }
+    }
+
+    /// Replays from 0 to `at` (clamped to the end) and sends the path with a `Reset` in front.
+    fn seek(&mut self, at: Ns) -> Vec<ServerMessage> {
+        let target = at.min(self.duration());
+        self.state = MachineState::new(&self.machine);
+        self.next = 0;
+        self.now = Ns(0);
+        self.sent = None;
+        self.ended = false;
+        self.change_next = 0;
+        let mut out = vec![ServerMessage::Reset { at_ns: target }];
+        if let Some(start) = &self.stock_start {
+            let mut run = start.clone();
+            let count = self.events.partition_point(|event| event.at() <= target);
+            // invariant: a recorded run's events were checked against the machine when it was loaded.
+            let _ = run.feed(&self.events[..count]);
+            run.take_changes();
+            self.stock = Some(run);
+            self.stock_next = count;
+            out.extend(self.full_grid(target));
+        }
+        out.extend(self.run_to(Ns(0), false, Last::Always));
+        if target > Ns(0) {
+            out.extend(self.run_to(target, false, Last::Always));
+        }
+        out.extend(running_change(&self.changes, target));
+        out.push(self.state_message());
+        out
+    }
+
+    /// Lets `wall` nanoseconds of wall time pass: advances simulated time by `wall` times the
+    /// speed (at `max` by a fixed chunk) while playing.
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
+    pub fn advance(&mut self, wall: Ns) -> Vec<ServerMessage> {
+        if !self.playing || self.live {
+            return Vec::new();
+        }
+        let wanted = match self.speed {
+            // Wall deltas are far below 2^53 ns; the product is positive, `as` saturates.
+            SpeedFactor::Factor(factor) => Ns(self.now.0 + (wall.0 as f64 * factor).round() as u64),
+            SpeedFactor::Max => Ns(self.now.0 / SAMPLE_NS * SAMPLE_NS + MAX_CHUNK_NS),
+        };
+        let duration = self.duration();
+        let target = wanted.min(duration);
+        let at_end = target >= duration;
+        let last = if at_end {
+            Last::Always
+        } else if self.speed == SpeedFactor::Max {
+            Last::Skip
+        } else if self
+            .motion
+            .is_some_and(|(first, last)| target >= first && self.now <= last)
+        {
+            // Slow motion stays smooth: one `Position` per tick even between two step pulses.
+            Last::Always
+        } else {
+            Last::IfChanged
+        };
+        let mut out = self.run_to(target, true, last);
+        if at_end {
+            self.ended = true;
+            self.playing = false;
+            out.push(ServerMessage::Ended { at_ns: duration });
+        }
+        out
+    }
+}

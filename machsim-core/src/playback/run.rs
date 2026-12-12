@@ -1,0 +1,182 @@
+//! Sends what the client sees while the events of a run are played up to a time.
+
+use crate::changer::Change;
+use crate::cut::StockRun;
+use crate::stock::{CellRect, Stock};
+
+use super::SAMPLE_NS;
+use crate::stream::ServerMessage;
+use crate::{FirmwareEvent, Mm, Ns};
+
+use super::{Last, Playback};
+
+impl Playback {
+    pub(super) fn full_grid(&self, at: Ns) -> Option<ServerMessage> {
+        let stock = self.stock()?;
+        Some(Playback::delta(stock, stock.full(), at))
+    }
+
+    fn delta(stock: &Stock, rect: CellRect, at: Ns) -> ServerMessage {
+        ServerMessage::StockDelta {
+            at_ns: at,
+            i0: rect.i0,
+            j0: rect.j0,
+            w: rect.w,
+            h: rect.h,
+            // invariant: the rectangles come from the stock itself and fit its grid.
+            heights_um: stock.cells(rect).unwrap_or_default(),
+        }
+    }
+
+    /// Plays from `now` to `target`: the grid points in between and, per `last`, the end.
+    pub(super) fn run_to(
+        &mut self,
+        target: Ns,
+        out_of_travel: bool,
+        last: Last,
+    ) -> Vec<ServerMessage> {
+        let mut out = Vec::new();
+        loop {
+            let grid = Ns((self.now.0 / SAMPLE_NS + 1) * SAMPLE_NS);
+            let busy = self
+                .events
+                .get(self.next)
+                .is_some_and(|event| event.at() <= target);
+            let stop = if busy { grid.min(target) } else { target };
+            self.apply_until(stop, out_of_travel, &mut out);
+            self.now = stop;
+            if stop == target && last == Last::Always {
+                self.position(true, &mut out);
+            } else if stop == grid || (stop == target && last == Last::IfChanged) {
+                self.position(false, &mut out);
+            }
+            if stop >= target {
+                return out;
+            }
+        }
+    }
+
+    fn apply_until(&mut self, stop: Ns, out_of_travel: bool, out: &mut Vec<ServerMessage>) {
+        while let Some(&event) = self.events.get(self.next)
+            && event.at() <= stop
+        {
+            self.announce_changes(event.at(), false, out_of_travel, out);
+            self.next += 1;
+            if let Some(run) = &mut self.stock
+                && self.next > self.stock_next
+            {
+                // invariant: every step's axes were checked against the machine when the events came in.
+                let _ = run.apply(&event);
+                self.stock_next = self.next;
+            }
+            match event {
+                FirmwareEvent::Spindle { at, on, ccw, rpm } => out.push(ServerMessage::Spindle {
+                    at_ns: at,
+                    on,
+                    ccw,
+                    rpm,
+                }),
+                FirmwareEvent::Coolant { at, flood, mist } => out.push(ServerMessage::Coolant {
+                    at_ns: at,
+                    flood,
+                    mist,
+                }),
+                FirmwareEvent::ToolChanged { at, tool } => {
+                    out.push(ServerMessage::Tool { at_ns: at, tool });
+                }
+                FirmwareEvent::Step { .. } | FirmwareEvent::Idle { .. } => {}
+            }
+            // invariant: every step's axes were checked against the machine when the events came in.
+            if let Ok(reports) = self.state.apply(&event)
+                && out_of_travel
+            {
+                out.extend(
+                    reports
+                        .into_iter()
+                        .map(|report| ServerMessage::OutOfTravel {
+                            at_ns: report.at,
+                            axis: report.axis,
+                            position: report.position,
+                        }),
+                );
+            }
+        }
+        self.announce_changes(stop, true, out_of_travel, out);
+    }
+
+    /// The changes that begin before `until` (or at it, if `inclusive`): `ToolChange` while playing (none for a change
+    /// without a wait), and each change's warnings the first time the playback passes it.
+    fn announce_changes(
+        &mut self,
+        until: Ns,
+        inclusive: bool,
+        playing: bool,
+        out: &mut Vec<ServerMessage>,
+    ) {
+        while let Some(change) = self.changes.get(self.change_next)
+            && (change.at < until || (inclusive && change.at == until))
+        {
+            if playing && change.duration > Ns(0) {
+                out.push(tool_change(change, change.at));
+            }
+            if self.change_next >= self.warned {
+                out.extend(
+                    change
+                        .warnings
+                        .iter()
+                        .map(|warning| ServerMessage::Warning {
+                            at_ns: change.at,
+                            code: warning.code,
+                            text: warning.text.clone(),
+                        }),
+                );
+                self.warned = self.change_next + 1;
+            }
+            self.change_next += 1;
+        }
+    }
+
+    /// A `Position` (unless nothing moved and `force` is off), then a `StockDelta` if cells changed since the last one.
+    fn position(&mut self, force: bool, out: &mut Vec<ServerMessage>) {
+        let changed = self
+            .stock
+            .as_mut()
+            .map_or(CellRect::EMPTY, StockRun::take_changes);
+        if !force && changed.is_empty() && self.sent.as_deref() == Some(self.state.steps()) {
+            return;
+        }
+        self.sent = Some(self.state.steps().to_vec());
+        let position = self.state.position();
+        let axis = |index: usize| position.get(index).copied().unwrap_or(Mm(0.0));
+        out.push(ServerMessage::Position {
+            at_ns: self.now,
+            x: axis(0),
+            y: axis(1),
+            z: axis(2),
+        });
+        if let Some(stock) = self.stock()
+            && !changed.is_empty()
+        {
+            out.push(Playback::delta(stock, changed, self.now));
+        }
+    }
+}
+
+/// `ToolChange` for `change`, seen from `at` (its start, or later with the remaining time).
+fn tool_change(change: &Change, at: Ns) -> ServerMessage {
+    ServerMessage::ToolChange {
+        at_ns: at,
+        from: change.from,
+        to: change.to,
+        slot: change.slot,
+        duration_ns: Ns(change.end().0.saturating_sub(at.0)),
+    }
+}
+
+/// `ToolChange` with the remaining time if the machine waits for a change at `at`.
+pub(super) fn running_change(changes: &[Change], at: Ns) -> Option<ServerMessage> {
+    changes
+        .iter()
+        .find(|change| change.is_running_at(at))
+        .map(|change| tool_change(change, at))
+}

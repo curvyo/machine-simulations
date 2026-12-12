@@ -1,0 +1,35 @@
+//! The state stream's message types, re-exported from one module per group.
+//!
+//! Spec b9zd; `format_version` 2 adds the stock, spec m585; 3 the configuration and the tool changer, spec ed3f.
+//!
+//! One JSON object per line, every object has `"t"` (its type). Pure functions: bytes and sockets
+//! belong to the callers.
+
+mod client;
+mod codec;
+mod configuration;
+mod control;
+mod error;
+mod machine;
+mod server;
+mod source;
+mod speed;
+mod tool;
+mod warning;
+
+pub use client::ClientMessage;
+pub use codec::{
+    ServerDecoder, StreamError, decode_client, decode_server, encode_client, encode_server,
+};
+pub use configuration::{Available, ChangerInfo, ConfigNames, MaterialInfo};
+pub use control::Control;
+pub use error::ErrorCode;
+pub use machine::{AxisTravel, MachineInfo, StockInfo};
+pub use server::ServerMessage;
+pub use source::Source;
+pub use speed::SpeedFactor;
+pub use tool::{ToolInfo, ToolShape};
+pub use warning::{WarningCode, WarningLine};
+
+/// The stream format this build speaks; any change of encoding or field raises it.
+pub const FORMAT_VERSION: u32 = 3;

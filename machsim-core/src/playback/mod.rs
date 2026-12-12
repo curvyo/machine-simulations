@@ -1,0 +1,251 @@
+//! The playback of one run or live feed, as stream messages.
+//!
+//! Time is a value: the caller passes the wall time that passed (`advance`) or the events that
+//! arrived (`push`); nothing here reads a clock.
+
+mod control;
+mod live;
+mod run;
+
+use crate::changer::{Change, Changer, Timeline};
+use crate::cut::{StockRun, ToolTable};
+use crate::stock::Stock;
+use crate::stream::{
+    Available, ChangerInfo, ConfigNames, Control, FORMAT_VERSION, MachineInfo, MaterialInfo,
+    ServerMessage, Source, SpeedFactor, StockInfo, ToolInfo, WarningLine,
+};
+use crate::{ApplyError, FirmwareEvent, Machine, MachineState, Ns, Run, Steps};
+
+/// Positions are sampled at most this often in simulated time (10 ms).
+const SAMPLE_NS: u64 = 10_000_000;
+/// Speed `max` advances this much simulated time per call (1 s).
+const MAX_CHUNK_NS: u64 = 1_000_000_000;
+
+/// Why a live feed was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PlaybackError {
+    /// An event does not fit the machine.
+    #[error(transparent)]
+    Apply(#[from] ApplyError),
+    /// An event is earlier than the one before it.
+    #[error("an event is earlier than the event before it")]
+    OutOfOrder,
+}
+
+/// Whether the position at the end of a stretch is sent.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Last {
+    /// Only grid points.
+    Skip,
+    /// Also the end, when the tool moved since the last `Position`.
+    IfChanged,
+    /// Also the end, always.
+    Always,
+}
+
+/// What `Hello` says about the configuration files; the server fills it, the playback only sends it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HelloConfig {
+    /// The files in use.
+    pub config: ConfigNames,
+    /// The files there are.
+    pub available: Available,
+    /// The material of the stock.
+    pub material: Option<MaterialInfo>,
+    /// Warnings about the configuration.
+    pub warnings: Vec<WarningLine>,
+}
+
+/// A run being played to one client, or a live run being followed.
+#[derive(Clone, Debug)]
+pub struct Playback {
+    machine: Machine,
+    events: Vec<FirmwareEvent>,
+    live: bool,
+    state: MachineState,
+    next: usize,
+    now: Ns,
+    playing: bool,
+    speed: SpeedFactor,
+    ended: bool,
+    sent: Option<Vec<Steps>>,
+    /// First and last step of a recorded run: the span in which every wall tick sends a `Position`.
+    motion: Option<(Ns, Ns)>,
+    tools: ToolTable,
+    /// The stock as cut up to `now`, if the run has one.
+    stock: Option<StockRun>,
+    /// The uncut stock, the start of every seek.
+    stock_start: Option<StockRun>,
+    /// Events before this index are already in `stock`.
+    stock_next: usize,
+    /// The changer's timeline: the live feed goes through it (a recorded run went through a copy at the start).
+    timeline: Timeline,
+    /// The changes of the events so far, in time order.
+    changes: Vec<Change>,
+    /// Changes before this index are announced.
+    change_next: usize,
+    /// Changes before this index have sent their warnings (once per playback, also across seeks).
+    warned: usize,
+    /// The firmware time of the last pushed live event (before the changer's delay).
+    raw_last: Option<Ns>,
+    /// What `Hello` says about the configuration.
+    config: HelloConfig,
+}
+
+fn check(machine: &Machine, events: &[FirmwareEvent]) -> Result<(), ApplyError> {
+    for event in events {
+        if let FirmwareEvent::Step { at, axes, .. } = *event
+            && let Some(axis) = axes.axes().find(|axis| machine.axis(*axis).is_none())
+        {
+            return Err(ApplyError::UnknownAxis { at, axis });
+        }
+    }
+    Ok(())
+}
+
+impl Playback {
+    /// Plays a recorded run, paused at 0 at speed 1.
+    ///
+    /// # Errors
+    /// [`ApplyError`] when an event does not fit the machine.
+    pub fn recorded(run: &Run) -> Result<Playback, ApplyError> {
+        check(run.machine(), run.events())?;
+        Ok(Playback::new(
+            run.machine().clone(),
+            run.events().to_vec(),
+            false,
+        ))
+    }
+
+    /// Follows a live run on `machine`; events come in through [`Playback::push`].
+    #[must_use]
+    pub fn live(machine: Machine) -> Playback {
+        Playback::new(machine, Vec::new(), true)
+    }
+
+    fn new(machine: Machine, events: Vec<FirmwareEvent>, live: bool) -> Playback {
+        let state = MachineState::new(&machine);
+        Playback {
+            motion: motion(&events),
+            machine,
+            events,
+            live,
+            state,
+            next: 0,
+            now: Ns(0),
+            playing: false,
+            speed: SpeedFactor::Factor(1.0),
+            ended: false,
+            sent: None,
+            tools: ToolTable::new(),
+            stock: None,
+            stock_start: None,
+            stock_next: 0,
+            timeline: Timeline::default(),
+            changes: Vec::new(),
+            change_next: 0,
+            warned: 0,
+            raw_last: None,
+            config: HelloConfig::default(),
+        }
+    }
+
+    /// The same playback with a tool changer: every event after a tool change waits for the change time (call after
+    /// `with_cutting`, whose tool table tells unknown tools, and before `begin`).
+    #[must_use]
+    pub fn with_changer(mut self, changer: Changer) -> Playback {
+        self.timeline = Timeline::new(changer, &self.tools);
+        if !self.live {
+            let (events, waits) = self.timeline.clone().rebase(&self.events);
+            self.motion = motion(&events);
+            self.events = events;
+            self.changes = waits;
+        }
+        self
+    }
+
+    /// The same playback with what `Hello` says about the configuration files.
+    #[must_use]
+    pub fn with_config(mut self, config: HelloConfig) -> Playback {
+        self.config = config;
+        self
+    }
+
+    /// The speed.
+    #[must_use]
+    pub fn speed(&self) -> SpeedFactor {
+        self.speed
+    }
+
+    /// The same playback with a tool table and, unless `None`, a stock that the run cuts (call before `begin`).
+    #[must_use]
+    pub fn with_cutting(mut self, stock: Option<Stock>, tools: ToolTable) -> Playback {
+        let run = stock.map(|stock| StockRun::new(&self.machine, stock, tools.clone()));
+        self.stock_start.clone_from(&run);
+        self.stock = run;
+        self.stock_next = 0;
+        self.tools = tools;
+        self
+    }
+
+    /// The stock as cut so far, if the run has one.
+    #[must_use]
+    pub fn stock(&self) -> Option<&Stock> {
+        self.stock.as_ref().map(StockRun::stock)
+    }
+
+    /// The `Hello` for this source.
+    #[must_use]
+    pub fn hello(&self) -> ServerMessage {
+        ServerMessage::Hello {
+            format_version: FORMAT_VERSION,
+            source: if self.live {
+                Source::Live
+            } else {
+                Source::Recorded
+            },
+            machine: MachineInfo::from(&self.machine),
+            duration_ns: (!self.live).then(|| self.duration()),
+            controls: if self.live {
+                Vec::new()
+            } else {
+                vec![Control::Play, Control::Pause, Control::Speed, Control::Seek]
+            },
+            stock: self.stock().map(StockInfo::from),
+            tools: self
+                .tools
+                .entries()
+                .map(|(number, tool)| {
+                    ToolInfo::described(number, &tool, self.tools.details(number))
+                })
+                .collect(),
+            config: self.config.config.clone(),
+            available: self.config.available.clone(),
+            changer: ChangerInfo::from(self.timeline.changer()),
+            material: self.config.material.clone(),
+            warnings: self.config.warnings.clone(),
+        }
+    }
+
+    /// The time of the last event of a recorded run; 0 for a live run and an empty one.
+    #[must_use]
+    pub fn duration(&self) -> Ns {
+        self.events.last().map_or(Ns(0), FirmwareEvent::at)
+    }
+
+    /// The simulated time the playback has reached.
+    #[must_use]
+    pub fn now(&self) -> Ns {
+        self.now
+    }
+}
+
+/// The first and last step of `events`: the span in which every wall tick sends a `Position`.
+fn motion(events: &[FirmwareEvent]) -> Option<(Ns, Ns)> {
+    let mut steps = events
+        .iter()
+        .filter(|event| matches!(event, FirmwareEvent::Step { .. }))
+        .map(FirmwareEvent::at);
+    let first = steps.next();
+    first.map(|first| (first, steps.next_back().unwrap_or(first)))
+}

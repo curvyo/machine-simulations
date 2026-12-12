@@ -1,0 +1,99 @@
+//! Facts about the machine, announced in `Hello`.
+
+use serde::{Deserialize, Serialize};
+
+use crate::stock::{Stock, StockBox};
+use crate::{Axis, Machine, Mm};
+
+/// The travel of one axis.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AxisTravel {
+    /// Lowest position.
+    pub min: Mm,
+    /// Highest position.
+    pub max: Mm,
+}
+
+/// What the client needs to know about the machine.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MachineInfo {
+    /// The machine's name.
+    pub name: String,
+    /// Travel per axis in the order X, Y, Z, ...
+    pub axes: Vec<AxisTravel>,
+}
+
+impl From<&Machine> for MachineInfo {
+    fn from(machine: &Machine) -> Self {
+        let axes = (0..machine.axis_count())
+            .filter_map(|index| u8::try_from(index).ok())
+            .filter_map(|index| machine.axis(Axis(index)))
+            .map(|axis| AxisTravel {
+                min: axis.travel_min,
+                max: axis.travel_max,
+            })
+            .collect();
+        MachineInfo {
+            name: machine.name().to_owned(),
+            axes,
+        }
+    }
+}
+
+/// The stock grid of a run: box, cell size and cell counts.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StockInfo {
+    /// Lowest X.
+    pub x0: Mm,
+    /// Lowest Y.
+    pub y0: Mm,
+    /// Highest X.
+    pub x1: Mm,
+    /// Highest Y.
+    pub y1: Mm,
+    /// The uncut top.
+    pub top_z: Mm,
+    /// The bottom.
+    pub bottom_z: Mm,
+    /// Cell size.
+    pub cell: Mm,
+    /// Cells along X.
+    pub nx: u32,
+    /// Cells along Y.
+    pub ny: u32,
+}
+
+impl From<&Stock> for StockInfo {
+    fn from(stock: &Stock) -> Self {
+        let bounds = stock.bounds();
+        StockInfo {
+            x0: bounds.x0,
+            y0: bounds.y0,
+            x1: bounds.x1,
+            y1: bounds.y1,
+            top_z: bounds.top_z,
+            bottom_z: bounds.bottom_z,
+            cell: stock.cell(),
+            nx: stock.nx(),
+            ny: stock.ny(),
+        }
+    }
+}
+
+impl StockInfo {
+    /// A flat stock of this grid, or `None` when the values do not make the announced grid.
+    #[must_use]
+    pub fn flat_stock(&self) -> Option<Stock> {
+        let bounds = StockBox {
+            x0: self.x0,
+            y0: self.y0,
+            x1: self.x1,
+            y1: self.y1,
+            top_z: self.top_z,
+            bottom_z: self.bottom_z,
+        };
+        Stock::new(bounds, self.cell)
+            .ok()
+            .filter(|stock| stock.nx() == self.nx && stock.ny() == self.ny)
+    }
+}

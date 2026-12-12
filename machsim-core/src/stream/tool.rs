@@ -1,0 +1,85 @@
+//! The tool table entries a run announces in `Hello`.
+
+use serde::{Deserialize, Serialize};
+
+use crate::cut::ToolDetails;
+use crate::stock::{Tool, ToolKind};
+use crate::{Degrees, Mm, ToolNumber};
+
+/// The tip shape of a tool table entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolShape {
+    /// Flat end mill.
+    Flat,
+    /// Ball end mill.
+    Ball,
+    /// V-bit.
+    V,
+}
+
+/// One entry of the server's tool table.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToolInfo {
+    /// The tool number.
+    pub number: ToolNumber,
+    /// The tip shape.
+    pub kind: ToolShape,
+    /// The diameter.
+    pub diameter: Mm,
+    /// The included angle of a V-bit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub angle: Option<Degrees>,
+    /// The library's name of the tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Number of cutting edges (shown, not simulated).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flutes: Option<u32>,
+    /// Cutting length (shown, not simulated).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<Mm>,
+}
+
+impl ToolInfo {
+    /// The entry of `number` for `tool`.
+    #[must_use]
+    pub fn new(number: ToolNumber, tool: &Tool) -> ToolInfo {
+        ToolInfo {
+            number,
+            kind: match tool.kind() {
+                ToolKind::Flat => ToolShape::Flat,
+                ToolKind::Ball => ToolShape::Ball,
+                ToolKind::V => ToolShape::V,
+            },
+            diameter: tool.diameter(),
+            angle: tool.angle(),
+            name: None,
+            flutes: None,
+            length: None,
+        }
+    }
+
+    /// The entry of `number` for `tool` with the library's details.
+    #[must_use]
+    pub fn described(number: ToolNumber, tool: &Tool, details: Option<&ToolDetails>) -> ToolInfo {
+        let mut info = ToolInfo::new(number, tool);
+        if let Some(details) = details {
+            info.name = Some(details.name.clone());
+            info.flutes = details.flutes;
+            info.length = details.length;
+        }
+        info
+    }
+
+    /// The tool, or `None` for values no tool has.
+    #[must_use]
+    pub fn tool(&self) -> Option<Tool> {
+        match (self.kind, self.angle) {
+            (ToolShape::Flat, _) => Tool::flat(self.diameter).ok(),
+            (ToolShape::Ball, _) => Tool::ball(self.diameter).ok(),
+            (ToolShape::V, Some(angle)) => Tool::v(self.diameter, angle).ok(),
+            (ToolShape::V, None) => None,
+        }
+    }
+}

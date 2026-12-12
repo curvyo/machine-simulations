@@ -1,0 +1,74 @@
+//! Feeds the events of a live run to the clients that follow it.
+
+use crate::FirmwareEvent;
+use crate::stream::ServerMessage;
+
+use super::run::running_change;
+use super::{Last, Playback, PlaybackError, check};
+
+impl Playback {
+    /// A late client of a live run: feeds `history` (the events the next [`Playback::push`] brings) into the stock
+    /// at once and returns the whole grid as one `StockDelta`; the push then sends positions without deltas.
+    pub fn catch_up_stock(&mut self, history: &[FirmwareEvent]) -> Vec<ServerMessage> {
+        let Some(run) = &mut self.stock else {
+            return Vec::new();
+        };
+        // The push that follows sends `history` through the timeline; a copy of it delays the events alike here.
+        let (history, _) = self.timeline.clone().rebase(history);
+        // invariant: the live feed checks every event against the machine before it is pushed; a bad event here
+        // is refused by that push as well.
+        let _ = run.feed(&history);
+        run.take_changes();
+        self.stock_next = self.events.len() + history.len();
+        let at = history.last().map_or(self.now, FirmwareEvent::at);
+        self.full_grid(at).into_iter().collect()
+    }
+
+    /// A late client of a live run: `Reset` at the time `history` reaches, the stock so far as one whole grid
+    /// ([`Playback::catch_up_stock`]) and, if the machine waits for a tool change then, that `ToolChange` with the
+    /// remaining time. Nothing for an empty history.
+    pub fn late_join(&mut self, history: &[FirmwareEvent]) -> Vec<ServerMessage> {
+        let (events, changes) = self.timeline.clone().rebase(history);
+        let Some(at) = events.last().map(FirmwareEvent::at) else {
+            return Vec::new();
+        };
+        let mut out = vec![ServerMessage::Reset { at_ns: at }];
+        out.extend(self.catch_up_stock(history));
+        out.extend(running_change(&changes, at));
+        out
+    }
+
+    /// Feeds events of a live run (time order, equal times allowed).
+    ///
+    /// # Errors
+    /// [`PlaybackError`] for an event that does not fit the machine or is out of order; nothing is taken then.
+    pub fn push(&mut self, events: &[FirmwareEvent]) -> Result<Vec<ServerMessage>, PlaybackError> {
+        let Some(last) = events.last() else {
+            return Ok(Vec::new());
+        };
+        let mut previous = self.raw_last;
+        for event in events {
+            if previous.is_some_and(|previous| event.at() < previous) {
+                return Err(PlaybackError::OutOfOrder);
+            }
+            previous = Some(event.at());
+        }
+        check(&self.machine, events)?;
+        self.raw_last = Some(last.at());
+        for event in events {
+            self.timeline
+                .push(event, &mut self.events, &mut self.changes);
+        }
+        let target = self.events.last().map_or(self.now, FirmwareEvent::at);
+        Ok(self.run_to(target, true, Last::IfChanged))
+    }
+
+    /// The live run is over: `Ended` once.
+    pub fn end_live(&mut self) -> Vec<ServerMessage> {
+        if self.ended {
+            return Vec::new();
+        }
+        self.ended = true;
+        vec![ServerMessage::Ended { at_ns: self.now }]
+    }
+}

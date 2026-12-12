@@ -1,0 +1,156 @@
+//! The messages the server sends to a client.
+
+use serde::{Deserialize, Serialize};
+
+use super::{
+    Available, ChangerInfo, ConfigNames, Control, ErrorCode, MachineInfo, MaterialInfo, Source,
+    SpeedFactor, StockInfo, ToolInfo, WarningCode, WarningLine,
+};
+use crate::{Axis, Mm, Ns, Rpm, ToolNumber, Um};
+
+/// A message from the server to the client.
+// `Hello` is large (format 3 added the configuration); it is sent once per connection and every message is encoded
+// and dropped right after it is made, so boxing its fields would only cost readability at every construction site.
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t")]
+pub enum ServerMessage {
+    /// Always first.
+    Hello {
+        /// The stream format.
+        format_version: u32,
+        /// Recorded or live.
+        source: Source,
+        /// The machine.
+        machine: MachineInfo,
+        /// Length of a recorded run.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ns: Option<Ns>,
+        /// The control messages the source accepts.
+        controls: Vec<Control>,
+        /// The stock grid; `null` when the server runs without stock.
+        stock: Option<StockInfo>,
+        /// The tool table; a number without an entry is a flat 6 mm end mill.
+        tools: Vec<ToolInfo>,
+        /// The configuration files in use.
+        config: ConfigNames,
+        /// The configuration files there are.
+        available: Available,
+        /// The tool changer.
+        changer: ChangerInfo,
+        /// The material of the stock; `null` for the built-in stock.
+        material: Option<MaterialInfo>,
+        /// Warnings about the configuration (for example `unknown_slot_tool`).
+        warnings: Vec<WarningLine>,
+    },
+    /// The tool is at this position (machine coordinates, mm).
+    Position {
+        /// Simulated time.
+        at_ns: Ns,
+        /// X.
+        x: Mm,
+        /// Y.
+        y: Mm,
+        /// Z.
+        z: Mm,
+    },
+    /// New absolute heights of a rectangle of stock cells (the bounding rectangle of the cells that changed).
+    StockDelta {
+        /// Simulated time.
+        at_ns: Ns,
+        /// First column.
+        i0: u32,
+        /// First row.
+        j0: u32,
+        /// Columns.
+        w: u32,
+        /// Rows.
+        h: u32,
+        /// Heights in micrometres, row-major (`h` rows of `w`).
+        heights_um: Vec<Um>,
+    },
+    /// The client clears its trail and sets every stock cell to `top_z`; the path up to `at_ns` follows.
+    Reset {
+        /// Simulated time the path runs up to.
+        at_ns: Ns,
+    },
+    /// The spindle output changed.
+    Spindle {
+        /// When.
+        at_ns: Ns,
+        /// Running.
+        on: bool,
+        /// Counter-clockwise.
+        ccw: bool,
+        /// Programmed speed.
+        rpm: Rpm,
+    },
+    /// The coolant outputs changed.
+    Coolant {
+        /// When.
+        at_ns: Ns,
+        /// Flood coolant.
+        flood: bool,
+        /// Mist coolant.
+        mist: bool,
+    },
+    /// The firmware made a tool current.
+    Tool {
+        /// When.
+        at_ns: Ns,
+        /// The tool.
+        tool: ToolNumber,
+    },
+    /// The machine stops for a tool change; `Tool` follows at `at_ns + duration_ns`.
+    ToolChange {
+        /// When the wait begins (after a seek or for a late client: now).
+        at_ns: Ns,
+        /// The tool before, if any.
+        from: Option<ToolNumber>,
+        /// The new tool.
+        to: ToolNumber,
+        /// The magazine slot of `to`; `null` for a manual changer or a tool outside the magazine.
+        slot: Option<u32>,
+        /// How long the wait lasts from `at_ns`.
+        duration_ns: Ns,
+    },
+    /// Something worth telling; the run goes on.
+    Warning {
+        /// When.
+        at_ns: Ns,
+        /// What kind.
+        code: WarningCode,
+        /// For people.
+        text: String,
+    },
+    /// A step left an axis outside its travel.
+    OutOfTravel {
+        /// When.
+        at_ns: Ns,
+        /// Which axis.
+        axis: Axis,
+        /// Where the axis is after the step.
+        position: Mm,
+    },
+    /// The clock after a control message.
+    State {
+        /// The clock runs.
+        playing: bool,
+        /// The speed.
+        speed: SpeedFactor,
+        /// Simulated time.
+        at_ns: Ns,
+    },
+    /// The run is over.
+    Ended {
+        /// Simulated time of the end.
+        at_ns: Ns,
+    },
+    /// Something was refused or failed.
+    Error {
+        /// What kind.
+        code: ErrorCode,
+        /// For people.
+        text: String,
+    },
+}
