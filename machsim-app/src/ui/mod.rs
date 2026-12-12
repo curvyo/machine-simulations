@@ -2,6 +2,7 @@
 
 mod bar;
 mod chip;
+pub mod gcode;
 mod readout_panel;
 mod setup;
 
@@ -9,6 +10,7 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
 use crate::controls::{Intent, Intents, PanelShown, SetupShown};
+use crate::gcode_panel::{self, GcodePanel};
 use crate::model::{Sim, Trail};
 use crate::scene::{UiHover, ViewRect};
 use crate::stock::StockView;
@@ -32,6 +34,9 @@ pub fn draw(
     trail: Res<Trail>,
     stock: Res<StockView>,
     panels: (Res<PanelShown>, Res<SetupShown>),
+    time: Res<Time>,
+    mut gcode_panel: ResMut<GcodePanel>,
+    mut left_width: Local<f32>,
     mut intents: ResMut<Intents>,
     mut hover: ResMut<UiHover>,
     mut view: ResMut<ViewRect>,
@@ -47,7 +52,7 @@ pub fn draw(
     );
     let mut ask = |intent: Intent| intents.0.push(intent);
 
-    chip::show(ctx, &sim, panels.1.0);
+    chip::show(ctx, &sim, *left_width);
 
     let mut free = ctx.viewport_rect();
     let bar = egui::Panel::bottom("bar").show(&mut viewport, |ui| {
@@ -55,11 +60,28 @@ pub fn draw(
     });
     free.max.y = free.max.y.min(bar.response.rect.min.y);
 
-    if panels.1.0 {
+    let gcode_open = gcode_panel.visible(&sim);
+    *left_width = 0.0;
+    if gcode_open {
+        let now = time.elapsed_secs_f64();
+        let (low, high) = gcode_panel::WIDTH_RANGE;
+        let column = egui::Panel::left("left")
+            .resizable(true)
+            .default_size(gcode_panel.width)
+            .size_range(low..=high)
+            .show(&mut viewport, |ui| {
+                left_column(ui, &sim, panels.1.0, &mut gcode_panel, now, &mut ask);
+            });
+        let width = column.response.rect.width();
+        gcode_panel.width = width;
+        free.min.x += width;
+        *left_width = width;
+    } else if panels.1.0 {
         egui::Panel::left("setup")
             .exact_size(SETUP_WIDTH)
             .show(&mut viewport, |ui| setup::show(ui, &sim, &mut ask));
         free.min.x += SETUP_WIDTH;
+        *left_width = SETUP_WIDTH;
     }
 
     if panels.0.0 {
@@ -80,6 +102,27 @@ pub fn draw(
     );
     hover.keyboard = ctx.egui_wants_keyboard_input();
     Ok(())
+}
+
+/// The left column with the G-code panel: Setup on top (when shown) in at most 45 percent of the height, the program
+/// below with the rest.
+fn left_column(
+    ui: &mut egui::Ui,
+    sim: &Sim,
+    setup_shown: bool,
+    panel: &mut GcodePanel,
+    now: f64,
+    ask: &mut impl FnMut(Intent),
+) {
+    if setup_shown {
+        let height = ui.available_height() * 0.45;
+        egui::ScrollArea::vertical()
+            .id_salt("left-setup")
+            .max_height(height)
+            .show(ui, |ui| setup::show(ui, sim, ask));
+        ui.separator();
+    }
+    gcode::show(ui, sim, panel, now, ask);
 }
 
 /// Whether a mouse press at `pointer` belongs to egui: egui says so, or the pointer is outside the `free` rect the

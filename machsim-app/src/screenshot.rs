@@ -31,6 +31,10 @@ pub struct ScreenshotJob {
     pub at: Option<Ns>,
     /// Give up when no server has answered within this time.
     pub no_server_after: std::time::Duration,
+    /// Play to the end first, then seek to the start of this program line (spec 8s5x).
+    pub line: Option<u32>,
+    /// The seek to `line` was sent.
+    line_sent: bool,
     /// Requests made once the run is where the picture is taken (keys such as `F`).
     pub keys: Vec<Intent>,
     started: bool,
@@ -49,6 +53,8 @@ impl ScreenshotJob {
             at,
             no_server_after: NO_SERVER_AFTER,
             keys: Vec::new(),
+            line: None,
+            line_sent: false,
             waiting_since: None,
             started: false,
             settled: 0,
@@ -77,9 +83,22 @@ pub fn drive(
         }
         return;
     }
-    let ready = match job.at {
-        Some(at) => sim.at >= at,
-        None => sim.ended,
+    if let Some(line) = job.line {
+        // The run plays to its end, then the click on the line: `SeekLine`; the picture is taken at the line.
+        if !job.line_sent {
+            if sim.ended {
+                job.line_sent = true;
+                drop(outbox.0.send(ClientMessage::SeekLine {
+                    line: i64::from(line),
+                }));
+            }
+            return;
+        }
+    }
+    let ready = match (job.line, job.at) {
+        (Some(line), _) => sim.line >= line && !sim.ended,
+        (None, Some(at)) => sim.at >= at,
+        (None, None) => sim.ended,
     };
     if !ready {
         return;

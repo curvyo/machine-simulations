@@ -1,6 +1,6 @@
 //! The 3D view of the machine state stream: a Bevy scene with egui controls, a client of `machsim-server`.
 //!
-//! The scene logic (`scene`, `model`, `camera`, `controls`, `cutter`, `framing`, `machine_shape`, `pads`, `rack`, `readout`,
+//! The scene logic (`scene`, `model`, `camera`, `controls`, `cutter`, `framing`, `gcode_panel`, `machine_shape`, `pads`, `rack`, `readout`,
 //! `setup_panel`, `stock`, `stock_mesh`, `tool_shape`) runs without a window;
 //! `visuals`, `stock_draw` and `ui` add what needs one.
 
@@ -15,6 +15,7 @@ pub mod camera;
 pub mod controls;
 pub mod cutter;
 pub mod framing;
+pub mod gcode_panel;
 pub mod machine_shape;
 pub mod model;
 pub mod net;
@@ -58,6 +59,8 @@ pub struct AppConfig {
     pub screenshot_at: Option<machsim_core::Ns>,
     /// Keys pressed just before the picture.
     pub screenshot_keys: Vec<controls::Intent>,
+    /// Play the run to its end, then seek to the start of this program line and take the picture there.
+    pub screenshot_line: Option<u32>,
 }
 
 /// `$XDG_RUNTIME_DIR/machsim.sock`, else `/tmp/machsim-<uid>.sock` (the server's default).
@@ -103,6 +106,7 @@ pub fn run(config: AppConfig) -> AppExit {
     if let Some(path) = config.screenshot {
         let mut job = screenshot::ScreenshotJob::new(path, config.screenshot_at);
         job.keys = config.screenshot_keys;
+        job.line = config.screenshot_line;
         app.insert_resource(job)
             .add_systems(Update, screenshot::drive);
     }

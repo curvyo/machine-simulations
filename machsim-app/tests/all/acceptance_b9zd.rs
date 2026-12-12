@@ -654,7 +654,7 @@ fn criterion_25_link_stops_at_another_format_version() {
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("app connects");
         // Format 3 since spec ed3f: a version 1 Hello is another format.
-        let hello = RECORDED_HELLO.replace("\"format_version\":4", "\"format_version\":1");
+        let hello = RECORDED_HELLO.replace("\"format_version\":5", "\"format_version\":1");
         // The app closes the link as soon as it has read the version, so these writes may hit a closed peer
         // (EPIPE, issue 39): that is what the test expects, not a failure of the fake server.
         let _ = stream.write_all(hello.as_bytes());
@@ -672,7 +672,7 @@ fn criterion_25_link_stops_at_another_format_version() {
         event,
         NetEvent::Unsupported {
             found: 1,
-            supported: 4
+            supported: 5
         }
     );
     let deadline = Instant::now() + Duration::from_millis(400);

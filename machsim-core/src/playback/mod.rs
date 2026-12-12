@@ -62,6 +62,8 @@ pub struct HelloConfig {
 }
 
 /// A run being played to one client, or a live run being followed.
+// Each of the switches (live, playing, ended, and the two that hold `Line` messages back) is a fact of its own.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug)]
 pub struct Playback {
     machine: Machine,

@@ -88,6 +88,10 @@ pub enum Intent {
     Reload,
     /// Show or hide the Setup panel.
     ToggleSetup,
+    /// Show or hide the G-code panel (spec 8s5x).
+    ToggleGcode,
+    /// Seek to the start of this program line (a click on a row of the G-code panel).
+    SeekLine(u32),
     /// Show or hide the machine frame (gantry, carriage, Z plate and spindle body).
     ToggleFrame,
 }
@@ -122,6 +126,7 @@ pub fn key_intent(key: KeyCode, shift: bool) -> Option<Intent> {
         KeyCode::KeyR => Intent::Reload,
         KeyCode::KeyP => Intent::ToggleSetup,
         KeyCode::KeyM => Intent::ToggleFrame,
+        KeyCode::KeyG => Intent::ToggleGcode,
         KeyCode::Digit1 => Intent::View(View::Front),
         KeyCode::Digit3 => Intent::View(View::Side),
         KeyCode::Digit7 => Intent::View(View::Top),
@@ -220,6 +225,11 @@ pub fn messages(sim: &Sim, intent: Intent) -> Vec<ClientMessage> {
         }
         Intent::Choose(kind, index) if sim.configurable() => configure(sim, kind, index),
         Intent::Reload if sim.configurable() => vec![ClientMessage::Reload],
+        Intent::SeekLine(line) if supports(Control::SeekLine) => {
+            vec![ClientMessage::SeekLine {
+                line: i64::from(line),
+            }]
+        }
         _ => Vec::new(),
     }
 }
@@ -257,6 +267,7 @@ pub fn needs(intent: Intent) -> Option<Control> {
             Some(Control::Seek)
         }
         Intent::SpeedDown | Intent::SpeedUp | Intent::SpeedStep(_) => Some(Control::Speed),
+        Intent::SeekLine(_) => Some(Control::SeekLine),
         _ => None,
     }
 }

@@ -92,8 +92,7 @@ impl Simulator {
         let block = config
             .program
             .as_deref()
-            .map(program_block)
-            .unwrap_or_default();
+            .map_or_else(String::new, program_block);
         std::fs::write(&config.events, block).map_err(Error::io("start the event file"))?;
         let workdir = fresh_dir()?;
         let port = free_port()?;

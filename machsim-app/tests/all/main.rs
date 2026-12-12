@@ -17,6 +17,7 @@ mod camera;
 mod connection;
 mod controls;
 mod cutter_issue32;
+mod gcode_8s5x;
 mod probe_n030;
 mod readout;
 #[path = "../../../tests/support/reap.rs"]
