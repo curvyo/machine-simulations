@@ -17,6 +17,7 @@ fn start(name: &str, speed: f64) -> (Simulator, std::path::PathBuf) {
         speed,
         setup: vec!["$341=0".to_owned()],
         probe_rules: None,
+        program: None,
     })
     .unwrap();
     (simulator, events)
@@ -268,6 +269,7 @@ fn starts_with_rules(name: &str, rules: &str) -> bool {
         speed: 0.0,
         setup: vec!["$341=0".to_owned()],
         probe_rules: Some(rules.to_owned()),
+        program: None,
     });
     match started {
         Ok(mut simulator) => {

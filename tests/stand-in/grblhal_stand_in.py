@@ -8,6 +8,10 @@ Words understood: G0/G1 X Y Z, G4 P<s>, T<n> M6 (state Tool until `~`), M3/M5, M
 Like the real simulator it runs the clock ahead while it waits for the sender (100 times the wall time waited, so the
 ticks between `I 1` and the first step differ from run to run), writes `I 1` when it has nothing to do but wait and
 `I 0` just before the first step or when a dwell starts. Ctrl-F ends it with the event file closed.
+Spec 8s5x: a line that starts with `N<number>` gives its moves that line number; like the tap it writes `L <number>`
+just before the first step of a block whose number differs from the one written last (0 for a line without a number),
+and it opens the event file for appending so that the sender's program block (`0 G <n> <text>`) stays in front. The lines
+it was sent go to `<event file>.received`.
 """
 import re
 import select
@@ -22,7 +26,8 @@ RUN_AHEAD = 100
 
 args = sys.argv[1:]
 port = int(args[args.index("-p") + 1])
-events = open(args[args.index("-E") + 1], "w")
+events = open(args[args.index("-E") + 1], "a")  # append: the sender may have written the program block
+received = open(args[args.index("-E") + 1] + ".received", "w")  # every line the sender sent, for the tests
 
 tick = HZ  # the simulator waits one simulated second before it reads its input
 pos = [0, 0, 0]
@@ -32,6 +37,8 @@ idle = False
 idle_since = 0.0
 inbuf = b""
 spindle = (0, 0, 0)
+line_number = 0  # the N word of the line being executed, 0 for none
+line_written = 0  # the number of the last L line
 
 
 def emit(text):
@@ -48,20 +55,29 @@ def busy():
 
 
 def move(target):
-    global tick
+    global tick, line_written
     for axis in range(3):
         delta = round(target[axis] * PER_MM) - pos[axis]
         for _ in range(abs(delta)):
             busy()
             tick += STEP_TICKS
+            if line_number != line_written:
+                line_written = line_number
+                emit(f"L {line_number}")
             emit(f"S {1 << axis} {(1 << axis) if delta < 0 else 0}")
             pos[axis] += 1 if delta > 0 else -1
 
 
 def run_line(line):
     """Executes one G-code line and returns the reply text."""
-    global tick, state, tool_wanted
+    global tick, state, tool_wanted, line_number
+    received.write(line + "\n")
+    received.flush()
     line = re.sub(r"\(.*?\)", "", line).strip()
+    numbered = re.match(r"N(\d+)\s*", line.upper())
+    line_number = int(numbered.group(1)) if numbered else 0
+    if numbered:
+        line = line[numbered.end():]
     tick += 1389 * (len(line) + 1)  # the bytes of the line at 115200 baud
     if "#" in line:
         return "error:20\r\n"  # an unknown word: rejected before anything moves

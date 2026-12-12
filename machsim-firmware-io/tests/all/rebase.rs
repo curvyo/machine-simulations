@@ -104,3 +104,18 @@ fn n030_p_events_move_with_their_step_and_with_a_tool_change_like_m_and_c() {
         "100 S 4 4\n100 P 1\n100 T 2\n100 P 0\n1100 S 4 0\n1100 P 1\n"
     );
 }
+
+#[test]
+fn spec_8s5x_a_line_marker_inside_a_group_moves_with_the_step_after_it() {
+    let text =
+        "0 G 1 G0 X1\n0 I 1\n100 S 1 0\n150 I 1\n900 I 0\n900 L 7\n950 S 1 0\n960 L 8\n960 S 1 0\n";
+    assert_eq!(
+        rebase_idle(text, 1000).unwrap(),
+        "0 G 1 G0 X1\n1000 S 1 0\n2000 L 7\n2000 S 1 0\n2010 L 8\n2010 S 1 0\n"
+    );
+    // A marker with no step after it stays where the event before it is.
+    assert_eq!(
+        rebase_idle("100 S 1 0\n150 I 1\n160 L 9\n", 1000).unwrap(),
+        "100 S 1 0\n100 L 9\n"
+    );
+}

@@ -90,7 +90,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
         }
     }
     check(&run, have_events, speed_given)?;
-    if run.tcp.is_none() && !run.pty {
+    if run.tcp.is_none() && (!run.pty || run.gcode.is_some()) {
         run.tcp = Some(0);
     }
     Ok(run)
@@ -123,11 +123,6 @@ fn check(run: &Run, have_events: bool, speed_given: bool) -> Result<(), String> 
                     .to_owned(),
             );
         }
-    } else if run.gcode.is_some() {
-        return Err(
-            "--gcode needs --controller linuxcnc (send G-code to grblHAL over --tcp or --pty)"
-                .to_owned(),
-        );
     }
     Ok(())
 }

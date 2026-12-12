@@ -1,0 +1,77 @@
+  0.000 > N1 (grblHAL 3-axis spike program: tool change, spindle, coolant, pocket, drill cycle, arc)
+  0.019 < ok
+  0.019 > N2 G21 G90 G17 G94
+  0.020 < ok
+  0.020 > N3 G54
+  0.020 < ok
+  0.020 > N4 T1 M6
+  0.020 < ok
+  0.020 > ~ (tool changed)
+  0.020 > N5 M3 S12000
+  0.020 < ok
+  0.020 > N6 M8
+  0.020 < ok
+  0.020 > N7 G0 Z5
+  0.020 < ok
+  0.020 > N8 G0 X0 Y0
+  0.020 < ok
+  0.020 > N9 (pocket 20 x 10 mm, two passes, 2 mm stepover)
+  0.020 < ok
+  0.020 > N10 G1 Z-1 F300
+  0.020 < ok
+  0.020 > N11 G1 X20 F800
+  0.020 < ok
+  0.020 > N12 G1 Y10
+  0.020 < ok
+  0.020 > N13 G1 X0
+  0.020 < ok
+  0.020 > N14 G1 Y0
+  0.020 < ok
+  0.020 > N15 G1 X2 Y2
+  0.020 < ok
+  0.020 > N16 G1 X18
+  0.020 < ok
+  0.020 > N17 G1 Y8
+  0.021 < ok
+  0.021 > N18 G1 X2
+  0.021 < ok
+  0.021 > N19 G1 Y2
+  0.021 < ok
+  0.021 > N20 G0 Z5
+  0.021 < ok
+  0.021 > N21 (drill cycle: three holes)
+  0.021 < ok
+  0.021 > N22 G98 G81 X5 Y20 Z-3 R2 F200
+  0.021 < ok
+  0.021 > N23 X10
+  0.021 < ok
+  0.021 > N24 X15
+  0.021 < ok
+  0.021 > N25 G80
+  0.021 < ok
+  0.021 > N26 (arc: half circle around 25,20)
+  0.021 < ok
+  0.021 > N27 G0 X20 Y20
+  0.021 < ok
+  0.021 > N28 G1 Z-1 F300
+  0.021 < ok
+  0.021 > N29 G2 X30 Y20 I5 J0 F600
+  0.021 < ok
+  0.021 > N30 G0 Z5
+  0.021 < ok
+  0.021 > N31 M9
+  0.262 < ok
+  0.262 > N32 M5
+  0.263 < ok
+  0.263 > N33 T2 M6
+  0.263 < ok
+  0.263 > ~ (tool changed)
+  0.263 > N34 M3 S8000
+  0.263 < ok
+  0.263 > N35 G1 X0 Y0 F1000
+  0.263 < ok
+  0.263 > N36 M5
+  0.288 < ok
+  0.288 > N37 M30
+  0.289 < ok
+  0.789 < <Idle|MPos:0.000,0.000,5.000|Bf:100,1023|Ln:37|FS:0,0|WCO:0.000,0.000,0.000|A:>
