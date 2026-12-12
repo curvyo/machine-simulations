@@ -56,30 +56,15 @@ impl Live {
         drop(std::fs::remove_dir_all(&workdir));
         std::fs::create_dir_all(&workdir).context("cannot create a working directory")?;
         let events = workdir.join("events.txt");
-        let started = locate(firmware)
-            .map_err(anyhow::Error::from)
-            .and_then(|executable| {
-                Simulator::start(&Config {
-                    executable,
-                    events: events.clone(),
-                    speed,
-                    setup: vec!["$341=0".to_owned()],
-                })
-                .map_err(anyhow::Error::from)
-            });
-        let simulator = match started {
-            Ok(simulator) => simulator,
-            Err(error) => {
-                drop(std::fs::remove_dir_all(&workdir));
-                return Err(error);
-            }
-        };
-        let address = simulator.listen_tcp(0)?;
+        let firmware = firmware.map(Path::to_path_buf);
         let log = Arc::new(Mutex::new(Log::default()));
+        // The firmware starts on its own thread: a failure to start is an `Error` for the clients, like an early exit.
         let worker = {
             let (log, stop) = (Arc::clone(&log), Arc::clone(&stop));
             thread::spawn(move || {
-                if let Err(error) = work(simulator, address, &program, &events, &log, &stop) {
+                let outcome =
+                    start_and_work(firmware.as_deref(), speed, &program, &events, &log, &stop);
+                if let Err(error) = outcome {
                     lock(&log).failed.get_or_insert(format!("{error:#}"));
                 }
             })
@@ -117,6 +102,24 @@ fn lock(log: &Mutex<Log>) -> MutexGuard<'_, Log> {
     // A panicked holder leaves the list as it was; reading on is better than a second panic.
     log.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn start_and_work(
+    firmware: Option<&Path>,
+    speed: f64,
+    program: &str,
+    events: &Path,
+    log: &Arc<Mutex<Log>>,
+    stop: &AtomicBool,
+) -> Result<()> {
+    let simulator = Simulator::start(&Config {
+        executable: locate(firmware)?,
+        events: events.to_path_buf(),
+        speed,
+        setup: vec!["$341=0".to_owned()],
+    })?;
+    let address = simulator.listen_tcp(0)?;
+    work(simulator, address, program, events, log, stop)
 }
 
 /// The firmware thread: sends the program on another thread, follows the event file, stops the firmware.

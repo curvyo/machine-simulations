@@ -32,6 +32,30 @@ pub struct Head;
 #[derive(Component)]
 pub struct Tool;
 
+/// Where the moving parts are, in scene coordinates (mm), for a tool position.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    /// The bridge moves with Y.
+    pub bridge: Vec3,
+    /// The carriage rides on the bridge and moves with X.
+    pub carriage: Vec3,
+    /// The spindle head rides on the carriage and moves with Z.
+    pub head: Vec3,
+    /// The tool tip: the tool hangs on the head and its origin is the tip.
+    pub tool_tip: Vec3,
+}
+
+/// The parts for a machine position (Z up, one unit is 1 mm); the base never moves.
+#[must_use]
+pub fn placement(position: Vec3) -> Placement {
+    Placement {
+        bridge: Vec3::new(0.0, position.y, 0.0),
+        carriage: Vec3::new(position.x, position.y, 0.0),
+        head: position,
+        tool_tip: position,
+    }
+}
+
 /// Events from the link, to be folded into [`Sim`].
 #[derive(Resource)]
 pub struct Inbox(pub Mutex<Receiver<NetEvent>>);
@@ -130,9 +154,11 @@ fn place_parts(
     mut carriage: Single<&mut Transform, (With<Carriage>, Without<Bridge>, Without<Head>)>,
     mut head: Single<&mut Transform, (With<Head>, Without<Bridge>, Without<Carriage>)>,
 ) {
-    bridge.translation = Vec3::new(0.0, sim.position.y, 0.0);
-    carriage.translation = Vec3::new(sim.position.x, 0.0, 0.0);
-    head.translation = Vec3::new(0.0, 0.0, sim.position.z);
+    // Each part is a child of the one before it, so its local offset is the difference.
+    let at = placement(sim.position);
+    bridge.translation = at.bridge;
+    carriage.translation = at.carriage - at.bridge;
+    head.translation = at.head - at.carriage;
 }
 
 /// The travel box and the camera framing follow every new `Hello`.

@@ -26,7 +26,7 @@ use crate::live::Live;
 
 const ACCEPT_POLL: Duration = Duration::from_millis(20);
 /// How long a failed live run may keep its client informed before the server exits.
-const FAILURE_GRACE: Duration = Duration::from_millis(500);
+const FAILURE_GRACE: Duration = Duration::from_secs(3);
 
 /// Where clients get their messages from.
 enum Source {
@@ -57,24 +57,28 @@ fn execute(args: &Args) -> Result<()> {
         signal_hook::flag::register(signal, Arc::clone(&stop))
             .context("install signal handlers")?;
     }
-    let source = match &args.input {
-        Input::Events(path) => Source::Recorded(Box::new(load(path)?)),
+    let path = args.socket.clone().unwrap_or_else(socket::default_path);
+    // A recorded file is checked before the socket exists. A live run listens first, so that a firmware
+    // that fails to start or exits early can still tell the client why.
+    let (bound, source) = match &args.input {
+        Input::Events(events) => {
+            let playback = load(events)?;
+            (socket::bind(&path)?, Source::Recorded(Box::new(playback)))
+        }
         Input::Live {
             gcode,
             firmware,
             speed,
-        } => Source::Live(Live::start(
-            gcode,
-            firmware.as_deref(),
-            *speed,
-            Arc::clone(&stop),
-        )?),
+        } => {
+            let bound = socket::bind(&path)?;
+            let live = Live::start(gcode, firmware.as_deref(), *speed, Arc::clone(&stop))?;
+            (bound, Source::Live(live))
+        }
     };
-    let path = args.socket.clone().unwrap_or_else(socket::default_path);
-    let bound = socket::bind(&path)?;
     let busy = Arc::new(AtomicBool::new(false));
     let source = Arc::new(source);
     let mut failed_at: Option<Instant> = None;
+    let mut served = false;
     while !stop.load(Ordering::Relaxed) {
         match bound.listener.accept() {
             Ok((stream, _)) => accept(stream, &busy, &source, &stop),
@@ -86,9 +90,10 @@ fn execute(args: &Args) -> Result<()> {
         if let Source::Live(live) = &*source
             && let Some(text) = live.since(usize::MAX).failed
         {
-            // The clients get the `Error` first, then the server ends.
+            // A client gets the `Error` first (one that connects within the grace period too), then the server ends.
             let since = *failed_at.get_or_insert_with(Instant::now);
-            if since.elapsed() > FAILURE_GRACE || !busy.load(Ordering::Relaxed) {
+            served |= busy.load(Ordering::Relaxed);
+            if since.elapsed() > FAILURE_GRACE || (served && !busy.load(Ordering::Relaxed)) {
                 anyhow::bail!("{text}");
             }
         }
@@ -112,6 +117,11 @@ fn load(path: &Path) -> Result<Playback> {
     .with_context(|| format!("cannot read the event file {}", path.display()))?;
     let events = parse_events(&text, ClockRate::GRBLHAL_SIM)
         .with_context(|| format!("{}", path.display()))?;
+    anyhow::ensure!(
+        !events.is_empty(),
+        "{}: the event file has no events",
+        path.display()
+    );
     let run = Run::new(Machine::generic_3axis(), events)
         .with_context(|| format!("{}", path.display()))?;
     Playback::recorded(&run).with_context(|| format!("{}", path.display()))
