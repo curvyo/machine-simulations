@@ -1,8 +1,8 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..b176d12 100644
+index 246471e..62a5d8a 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,57 @@
+@@ -32,6 +32,58 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -19,7 +19,8 @@ index 246471e..b176d12 100644
 +static uint64_t event_last_tick;
 +#define EVENT(fmt, ...) do { if(args.event_out_file) { \
 +    pthread_mutex_lock(&event_lock); \
-+    uint64_t event_tick = sim.masterclock < event_last_tick ? event_last_tick : sim.masterclock; \
++    uint64_t machine_tick = sim.masterclock - sim.held_ticks; \
++    uint64_t event_tick = machine_tick < event_last_tick ? event_last_tick : machine_tick; \
 +    event_last_tick = event_tick; \
 +    fprintf(args.event_out_file, "%" PRIu64 " " fmt "\n", event_tick, __VA_ARGS__); \
 +    fflush(args.event_out_file); \
@@ -60,7 +61,7 @@ index 246471e..b176d12 100644
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -159,6 +210,11 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +211,11 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
@@ -72,7 +73,7 @@ index 246471e..b176d12 100644
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -276,6 +332,7 @@ probe_state_t probeGetState (void)
+@@ -276,6 +333,7 @@ probe_state_t probeGetState (void)
  // Start or stop spindle
  static void spindleSetState (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
@@ -80,7 +81,7 @@ index 246471e..b176d12 100644
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
  
-@@ -294,6 +351,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
+@@ -294,6 +352,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
  // Start or stop spindle
  static void spindleSetStateVariable (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
@@ -88,7 +89,7 @@ index 246471e..b176d12 100644
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
  
-@@ -323,6 +381,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -323,6 +382,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
  
  static void coolantSetState (coolant_state_t mode)
  {
@@ -96,7 +97,7 @@ index 246471e..b176d12 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -444,6 +503,13 @@ __attribute__((weak)) void board_init (void)
+@@ -444,6 +504,13 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
@@ -110,7 +111,7 @@ index 246471e..b176d12 100644
      mcu_reset();
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
-@@ -460,6 +526,9 @@ bool driver_init ()
+@@ -460,6 +527,9 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -120,7 +121,7 @@ index 246471e..b176d12 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -561,6 +630,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +631,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
@@ -174,11 +175,31 @@ index a992e7d..7a4ca92 100644
  	if (args.step_out_file != stderr)
  		fclose(args.step_out_file);
  	if (args.serial_out_file != stdout && args.serial_out_file != args.block_out_file)
+diff --git a/src/mcu.c b/src/mcu.c
+index f45a809..5796578 100644
+--- a/src/mcu.c
++++ b/src/mcu.c
+@@ -188,6 +188,7 @@ void mcu_master_clock (void)
+                     if(i == STEPPER_TIMER && timer[i].irq_enable && atomic_load(&irq_on) && !stepper_may_fire()) {
+                         timer[i].value = 1;      // still due, fires once grbl has run
+                         sim.stepper_held = true;
++                        sim.held_ticks++; // a tick the step was late because of the host, not the machine (event tap)
+                         continue;
+                     }
+                     if(timer[i].irq_enable && isr_enter()) {
 diff --git a/src/simulator.h b/src/simulator.h
-index 6f9f3e6..231813f 100644
+index 6f9f3e6..9d39478 100644
 --- a/src/simulator.h
 +++ b/src/simulator.h
-@@ -62,6 +62,7 @@ typedef struct arg_vars {
+@@ -38,6 +38,7 @@ typedef struct sim_vars {
+     // longer stored/updated per tick. See print_steps() in grbl_interface.c.
+     uint8_t started;  // don't start timers until first char recieved.
+ 	volatile uint8_t stepper_held; // the stepper waited for the grbl thread this tick, so the frame ends here
++    volatile uint64_t held_ticks; // ticks a due stepper interrupt waited for the grbl thread; the event tap leaves them out of its ticks
+     volatile uint32_t grbl_pulse; // grbl thread main-loop heartbeat; 0 until the boot sequence (which flushes the input stream) is done
+     enum {exit_NO, exit_REQ, exit_OK} exit;
+     float speedup; // current factor how much faster/slower sim time is compared to real time
+@@ -62,6 +63,7 @@ typedef struct arg_vars {
      FILE *block_out_file;
      FILE *step_out_file;
      FILE *serial_out_file;
