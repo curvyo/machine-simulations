@@ -36,7 +36,7 @@ pub struct Args {
     pub request: Request,
 }
 
-const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--firmware <path>] [--speed <factor>]) \
+pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--firmware <path>] [--speed <factor>]) \
 [--socket <path>] [--config <dir>] [--machine <name>] [--tools <name>] [--material <name>] \
 [--stock <x0>,<y0>,<x1>,<y1>,<thickness> | --no-stock] [--cell <mm>] \
 [--tool <n>=flat:<d> | <n>=ball:<d> | <n>=v:<d>:<angle>]...";

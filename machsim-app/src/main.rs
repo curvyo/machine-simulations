@@ -10,6 +10,10 @@ const USAGE: &str =
     "usage: machsim-app [--socket <path>] [--screenshot <png> [--screenshot-at <seconds>]]";
 
 fn main() -> ExitCode {
+    if std::env::args().skip(1).any(|a| a == "--help" || a == "-h") {
+        println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
     let mut config = AppConfig {
         socket: default_socket(),
         screenshot: None,

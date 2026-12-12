@@ -19,6 +19,10 @@ const IDLE_WAIT: Duration = Duration::from_secs(10);
 const STOP_WAIT: Duration = Duration::from_secs(5);
 
 fn main() -> ExitCode {
+    if std::env::args().skip(1).any(|a| a == "--help" || a == "-h") {
+        println!("{}", args::USAGE);
+        return ExitCode::SUCCESS;
+    }
     let run = match args::parse(std::env::args().skip(1)) {
         Ok(run) => run,
         Err(message) => {
