@@ -11,12 +11,15 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use machsim_core::ClockRate;
-use machsim_firmware_io::{Config, Simulator, locate, rebase_idle};
+use machsim_firmware_io::{
+    Config, LinuxCnc, LinuxCncConfig, Simulator, locate, locate_linuxcnc, rebase_idle,
+};
 
-use crate::args::Run;
+use crate::args::{Controller, Run};
 
 const IDLE_WAIT: Duration = Duration::from_secs(10);
 const STOP_WAIT: Duration = Duration::from_secs(5);
+const JOB_LIMIT: Duration = Duration::from_hours(6);
 
 fn main() -> ExitCode {
     if std::env::args().skip(1).any(|a| a == "--help" || a == "-h") {
@@ -46,6 +49,9 @@ fn execute(run: &Run) -> Result<()> {
             .context("install signal handlers")?;
     }
     let events = std::path::absolute(&run.events).context("event file path")?;
+    if run.controller == Controller::Linuxcnc {
+        return execute_linuxcnc(run, &events, &signalled);
+    }
     let mut simulator = Simulator::start(&Config {
         executable: locate(run.firmware.as_deref())?,
         events: events.clone(),
@@ -79,8 +85,47 @@ fn execute(run: &Run) -> Result<()> {
         thread::sleep(Duration::from_millis(50));
     }
 
+    rebase(run, &events)
+}
+
+/// Runs LinuxCNC headless: starts it, prints the `linuxcncrsh` address, sends `--gcode` (or waits for a sender, until
+/// SIGINT or SIGTERM) and writes the event file converted from `halsampler`.
+fn execute_linuxcnc(run: &Run, events: &std::path::Path, signalled: &AtomicBool) -> Result<()> {
+    let mut linuxcnc = LinuxCnc::start(&LinuxCncConfig {
+        env_script: locate_linuxcnc(run.firmware.as_deref())?,
+        events: events.to_path_buf(),
+        port: run.tcp.unwrap_or(0),
+    })?;
+    let mut out = std::io::stdout();
+    writeln!(out, "tcp 127.0.0.1:{}", linuxcnc.port())?;
+    out.flush()?;
+    let mut failure = None;
+    if let Some(gcode) = &run.gcode {
+        match linuxcnc.run_program(gcode, JOB_LIMIT, signalled) {
+            Ok(outcome) => {
+                let [x, y, z] = outcome.position_mm;
+                writeln!(out, "position {x:.3} {y:.3} {z:.3}")?;
+            }
+            Err(error) => failure = Some(error),
+        }
+    } else {
+        while !signalled.load(Ordering::Relaxed) {
+            if linuxcnc.exited()?.is_some() {
+                bail!("LinuxCNC exited early");
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+    linuxcnc.stop()?;
+    if let Some(error) = failure {
+        return Err(error.into());
+    }
+    rebase(run, events)
+}
+
+fn rebase(run: &Run, events: &std::path::Path) -> Result<()> {
     if let Some(rebased) = &run.rebased {
-        let text = std::fs::read_to_string(&events).context("read the event file")?;
+        let text = std::fs::read_to_string(events).context("read the event file")?;
         let gap = (run.idle_gap * f64::from(ClockRate::GRBLHAL_SIM.hz())).round();
         // invariant: the gap is a non-negative number of seconds checked by the argument parser.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

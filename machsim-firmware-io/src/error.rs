@@ -30,6 +30,15 @@ pub enum Error {
         /// The firmware's answer.
         reply: String,
     },
+    /// LinuxCNC is not built; the message names the script that builds it.
+    #[error("LinuxCNC not found at {}; build it with scripts/build_linuxcnc.sh or pass --firmware <path>", .0.display())]
+    LinuxCncMissing(PathBuf),
+    /// LinuxCNC or one of its helpers failed; the text is the last lines of what it said.
+    #[error("LinuxCNC: {0}")]
+    LinuxCnc(String),
+    /// The sampler output could not be converted.
+    #[error(transparent)]
+    Sampler(#[from] crate::SamplerError),
     /// The pty could not be opened.
     #[error("cannot open a pty: {0}")]
     Pty(String),

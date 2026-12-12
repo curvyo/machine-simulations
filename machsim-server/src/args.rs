@@ -11,6 +11,15 @@ use crate::setup::Request;
 /// The configuration folder when `--config` is not given.
 const DEFAULT_CONFIG: &str = "config";
 
+/// Which firmware a live run uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Controller {
+    /// The grblHAL simulator.
+    Grblhal,
+    /// LinuxCNC in sim mode (spec td2h).
+    Linuxcnc,
+}
+
 /// Where the run comes from.
 #[derive(Debug, PartialEq)]
 pub enum Input {
@@ -18,6 +27,8 @@ pub enum Input {
     Events(PathBuf),
     /// A G-code file sent to a live firmware.
     Live {
+        /// The firmware.
+        controller: Controller,
         /// The program.
         gcode: PathBuf,
         /// The simulator binary, default per `machsim_firmware_io::locate`.
@@ -36,7 +47,7 @@ pub struct Args {
     pub request: Request,
 }
 
-pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--firmware <path>] [--speed <factor>]) \
+pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--controller grblhal|linuxcnc] [--firmware <path>] [--speed <factor>]) \
 [--socket <path>] [--config <dir>] [--machine <name>] [--tools <name>] [--material <name>] \
 [--stock <x0>,<y0>,<x1>,<y1>,<thickness> | --no-stock] [--cell <mm>] \
 [--tool <n>=flat:<d> | <n>=ball:<d> | <n>=v:<d>:<angle>]...";
@@ -45,7 +56,8 @@ pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode
 pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut args = args;
     let (mut events, mut live, mut gcode, mut firmware) = (None, false, None, None);
-    let (mut socket, mut speed) = (None, 1.0);
+    let (mut socket, mut speed, mut speed_given) = (None, 1.0, false);
+    let mut controller = Controller::Grblhal;
     let (mut stock, mut cell, mut no_stock) = (None, None, false);
     let mut tools = Vec::new();
     let (mut dir, mut names) = (PathBuf::from(DEFAULT_CONFIG), ConfigNames::default());
@@ -57,7 +69,17 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--gcode" => gcode = Some(PathBuf::from(value("--gcode")?)),
             "--firmware" => firmware = Some(PathBuf::from(value("--firmware")?)),
             "--socket" => socket = Some(PathBuf::from(value("--socket")?)),
+            "--controller" => {
+                controller = match value("--controller")?.as_str() {
+                    "grblhal" => Controller::Grblhal,
+                    "linuxcnc" => Controller::Linuxcnc,
+                    other => {
+                        return Err(format!("--controller `{other}` is not grblhal or linuxcnc"));
+                    }
+                };
+            }
             "--speed" => {
+                speed_given = true;
                 let text = value("--speed")?;
                 speed = match text.parse::<f64>() {
                     Ok(speed) if speed.is_finite() && speed >= 0.0 => speed,
@@ -83,6 +105,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     let input = match (events, live, gcode) {
         (Some(events), false, None) => Input::Events(events),
         (None, true, Some(gcode)) => Input::Live {
+            controller,
             gcode,
             firmware,
             speed,
@@ -91,6 +114,12 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
         (None, false, _) => return Err(format!("--events or --live is required; {USAGE}")),
         _ => return Err(format!("--events and --live exclude each other; {USAGE}")),
     };
+    if controller == Controller::Linuxcnc && speed_given && (speed - 1.0).abs() > f64::EPSILON {
+        return Err(
+            "--speed must be 1 with --controller linuxcnc: LinuxCNC runs in real time only"
+                .to_owned(),
+        );
+    }
     if no_stock && (stock.is_some() || cell.is_some()) {
         return Err("--no-stock excludes --stock and --cell".to_owned());
     }

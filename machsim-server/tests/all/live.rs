@@ -178,3 +178,24 @@ fn c15_the_real_simulator_runs_the_program_and_ends_at_the_recorded_position() {
     let out = client.until_ended();
     check_run(&out);
 }
+
+#[test]
+#[ignore = "td2h criterion 14: needs LinuxCNC from scripts/build_linuxcnc.sh and takes about 45 s"]
+fn td2h_c14_linuxcnc_runs_the_program_and_the_view_ends_where_it_ends() {
+    let dir = scratch("td2h-c14");
+    let gcode = crate::support::fixture("grblhal-3axis.nc");
+    let mut server = Server::start(
+        &dir,
+        &[
+            "--live",
+            "--controller",
+            "linuxcnc",
+            "--gcode",
+            gcode.to_str().unwrap(),
+        ],
+    );
+    let mut client = server.connect();
+    hello_is_live(&mut client);
+    let out = client.until_ended();
+    check_run(&out);
+}

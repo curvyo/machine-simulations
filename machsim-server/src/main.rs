@@ -81,12 +81,19 @@ fn execute(args: &Args) -> Result<()> {
             (socket::bind(&path)?, Source::Recorded(Box::new(recorded)))
         }
         Input::Live {
+            controller,
             gcode,
             firmware,
             speed,
         } => {
             let bound = socket::bind(&path)?;
-            let live = Live::start(gcode, firmware.as_deref(), *speed, Arc::clone(&stop))?;
+            let live = Live::start(
+                *controller,
+                gcode,
+                firmware.as_deref(),
+                *speed,
+                Arc::clone(&stop),
+            )?;
             (bound, Source::Live(live, Box::new(setup)))
         }
     };
