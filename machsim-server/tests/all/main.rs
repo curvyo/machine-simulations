@@ -1,4 +1,4 @@
-//! Acceptance tests of spec b9zd part A for the binary, with a socket client (criteria 3 to 5, 7, 8, 11 to 17).
+//! Acceptance tests of specs b9zd part A and m585 part A for the binary, with a socket client (criteria 3 to 5, 7, 8, 11 to 17).
 //! The recorded runs use the w51j fixtures, the live ones the stand-in firmware of spec yq50.
 
 // Helpers in integration tests are not `#[test]` functions, so clippy.toml does not cover them.
@@ -14,4 +14,5 @@ mod dependencies;
 mod live;
 mod process;
 mod recorded;
+mod stock_m585;
 mod support;

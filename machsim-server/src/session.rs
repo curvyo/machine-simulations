@@ -64,7 +64,9 @@ pub fn live(
     let history = source.since(0);
     let mut taken = history.events.len();
     if let Some(last) = history.events.last() {
+        // A late client: the path so far follows, and the stock so far comes as one whole grid.
         conn.send(&[ServerMessage::Reset { at_ns: last.at() }])?;
+        conn.send(&playback.catch_up_stock(&history.events))?;
     }
     conn.send(&playback.begin())?;
     let mut ended = false;
