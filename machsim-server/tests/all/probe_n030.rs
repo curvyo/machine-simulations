@@ -99,7 +99,7 @@ fn c17_hello_probe_messages_and_the_stock_at_the_end() {
     else {
         panic!("not a Hello");
     };
-    assert_eq!(format_version, 4);
+    assert_eq!(format_version, 5);
     let setter = probes.setter.unwrap();
     assert_eq!(
         (setter.x, setter.y, setter.diameter, setter.top_z),

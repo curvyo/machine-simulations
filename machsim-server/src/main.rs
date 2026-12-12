@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use machsim_core::stream::{ErrorCode, ServerMessage, encode_server};
-use machsim_core::{ClockRate, FirmwareEvent, parse_events};
+use machsim_core::{ClockRate, EventFile, parse_event_file};
 
 use crate::args::{Args, Input};
 use crate::conn::Conn;
@@ -78,11 +78,11 @@ fn execute(args: &Args) -> Result<()> {
     let setup = Setup::load(&args.request).map_err(anyhow::Error::msg)?;
     let (bound, source) = match &args.input {
         Input::Events(file) => {
-            let events = load(file)?;
+            let EventFile { program, events } = load(file)?;
             let playback = setup
-                .recorded(&events)
+                .recorded(&events, program.as_ref())
                 .map_err(|error| anyhow::anyhow!("{}: {error}", file.display()))?;
-            let recorded = Recorded::new(events, args.request.clone(), playback);
+            let recorded = Recorded::new(events, program, args.request.clone(), playback);
             (socket::bind(&path)?, Source::Recorded(Box::new(recorded)))
         }
         Input::Live {
@@ -141,8 +141,8 @@ fn release(source: Arc<Source>) {
     drop(source);
 }
 
-/// The events of a recorded file.
-fn load(path: &Path) -> Result<Vec<FirmwareEvent>> {
+/// The events of a recorded file, and the program it embeds.
+fn load(path: &Path) -> Result<EventFile> {
     let file = std::fs::File::open(path)
         .with_context(|| format!("cannot read the event file {}", path.display()))?;
     let mut text = String::new();
@@ -155,14 +155,14 @@ fn load(path: &Path) -> Result<Vec<FirmwareEvent>> {
         std::io::BufReader::new(file).read_to_string(&mut text)
     }
     .with_context(|| format!("cannot read the event file {}", path.display()))?;
-    let events = parse_events(&text, ClockRate::GRBLHAL_SIM)
+    let file = parse_event_file(&text, ClockRate::GRBLHAL_SIM)
         .with_context(|| format!("{}", path.display()))?;
     anyhow::ensure!(
-        !events.is_empty(),
+        !file.events.is_empty(),
         "{}: the event file has no events",
         path.display()
     );
-    Ok(events)
+    Ok(file)
 }
 
 /// Starts a session thread, or tells a second client that the server is busy.
@@ -188,7 +188,12 @@ fn serve(stream: UnixStream, source: &Source, stop: &AtomicBool) -> std::io::Res
     let conn = Conn::new(stream)?;
     match source {
         Source::Recorded(recorded) => session::recorded(conn, recorded, stop),
-        Source::Live(live, setup) => session::live(conn, setup.live(), live, stop),
+        Source::Live(live, setup) => session::live(
+            conn,
+            setup.live().with_program(Some(live.program().clone())),
+            live,
+            stop,
+        ),
     }
 }
 

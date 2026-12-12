@@ -71,7 +71,7 @@ fn c13_c14_the_client_grid_equals_the_core_stock_at_every_position() {
     else {
         panic!("not a Hello");
     };
-    assert_eq!(format_version, 4);
+    assert_eq!(format_version, 5);
     assert_eq!(stock.unwrap().flat_stock().unwrap(), default_stock());
     let cpu_before = server.cpu_seconds();
     client.max_and_play();
@@ -344,7 +344,9 @@ fn late_client_rebuilds_the_stock(mut server: Server) {
     let mut client = loop {
         assert!(std::time::Instant::now() < end, "the run never had events");
         let mut client = server.connect();
+        // Since spec 8s5x the program follows `Hello` (one message for this short program).
         if matches!(client.read(), ServerMessage::Hello { .. })
+            && matches!(client.read(), ServerMessage::Program { .. })
             && matches!(client.read(), ServerMessage::Reset { .. })
         {
             break client;

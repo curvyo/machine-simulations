@@ -14,7 +14,7 @@ use machsim_core::playback::{HelloConfig, Playback};
 use machsim_core::probe::{ContactModel, Probes};
 use machsim_core::stock::{DEFAULT_CELL, Stock, StockBox, StockError, Tool};
 use machsim_core::stream::{Available, ConfigNames, MaterialInfo};
-use machsim_core::{FirmwareEvent, Machine, Mm, Run, ToolNumber};
+use machsim_core::{FirmwareEvent, Machine, Mm, Program, Run, ToolNumber};
 
 /// The three kinds of file, their folder and the flag that names one.
 #[derive(Clone, Copy)]
@@ -145,8 +145,14 @@ impl Setup {
     ///
     /// # Errors
     /// A step on an axis the machine lacks.
-    pub fn recorded(&self, events: &[FirmwareEvent]) -> Result<Playback, String> {
-        let run = Run::new(self.machine.clone(), events.to_vec()).map_err(|e| e.to_string())?;
+    pub fn recorded(
+        &self,
+        events: &[FirmwareEvent],
+        program: Option<&Program>,
+    ) -> Result<Playback, String> {
+        let run = Run::new(self.machine.clone(), events.to_vec())
+            .map_err(|e| e.to_string())?
+            .with_program(program.cloned());
         Ok(Playback::recorded(&run)
             .map_err(|e| e.to_string())?
             .with_cutting(self.stock.clone(), self.tools.clone())
