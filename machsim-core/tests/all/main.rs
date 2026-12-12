@@ -19,6 +19,7 @@
 )]
 
 mod acceptance_b9zd;
+mod acceptance_m585;
 mod acceptance_w51j;
 mod cut_m585;
 mod dependencies;
