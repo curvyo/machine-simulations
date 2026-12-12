@@ -89,13 +89,15 @@ fn tool_table(ui: &mut egui::Ui, sim: &Sim) {
         .show(ui, |ui| tool_grid(ui, sim));
 }
 
-/// The rows of the tool table, with the gauge length (spec n030) as the last column.
+/// The rows of the tool table; the gauge length (spec n030) comes before the flutes and the cutting length, which are
+/// only shown, so that it stays in view in the narrow panel.
 fn tool_grid(ui: &mut egui::Ui, sim: &Sim) {
+    ui.spacing_mut().item_spacing.x = 6.0;
     egui::Grid::new("tools")
         .num_columns(6)
         .striped(true)
         .show(ui, |ui| {
-            for heading in ["Tool", "Name", "Shape", "Flutes", "Length", "Gauge"] {
+            for heading in ["Tool", "Name", "Shape", "Gauge", "Flutes", "Length"] {
                 ui.weak(heading);
             }
             ui.end_row();
@@ -111,9 +113,9 @@ fn tool_grid(ui: &mut egui::Ui, sim: &Sim) {
                     &row.number,
                     &row.name,
                     &row.kind_and_size,
+                    &row.gauge,
                     &row.flutes,
                     &row.length,
-                    &row.gauge,
                 ] {
                     cell(ui, text);
                 }
