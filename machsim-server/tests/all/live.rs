@@ -126,7 +126,7 @@ fn c17_a_firmware_that_exits_early_gives_an_error_and_a_failing_server() {
         r#"#!/usr/bin/env python3
 import socket, sys, time
 port = int(sys.argv[sys.argv.index("-p") + 1])
-open(sys.argv[sys.argv.index("-E") + 1], "w").close()
+open(sys.argv[sys.argv.index("-E") + 1], "a").close()  # appends, like the patched firmware
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", port)); s.listen(1)
 c, _ = s.accept()

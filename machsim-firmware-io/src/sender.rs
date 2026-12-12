@@ -1,7 +1,8 @@
 //! Sends a G-code program to the firmware line by line, numbering every line with its physical line number (spec 8s5x).
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -15,10 +16,13 @@ pub const MAX_LINES: usize = 100_000;
 
 const TOOL_WAIT: Duration = Duration::from_secs(60);
 const REPLY_WAIT: Duration = Duration::from_secs(300);
+/// How often a wait for the firmware looks at the cancel flag.
+const CANCEL_POLL: Duration = Duration::from_millis(100);
 
 /// What goes to the firmware for each physical line of `program`: `Some("N<line> <text>")`, or `None` for a blank line
 /// (not sent, but counted). A `N` word at the start of a line is replaced; a line that starts with `$` is a setting
-/// and goes as it is.
+/// and a line that is only `%` is the program demarcation: both go as they are, because the firmware only knows
+/// them as a whole line. A leading `/` (block delete) stays in front of the `N` word.
 ///
 /// # Errors
 /// [`Error::ProgramTooLong`] over 100 000 lines, [`Error::LineTooLong`] for the first line over 240 bytes, and
@@ -42,13 +46,18 @@ pub fn number_lines(program: &str) -> Result<Vec<Option<String>>, Error> {
             if text.contains('\r') {
                 return Err(Error::LineBreak { line });
             }
-            let code = without_line_number(text.trim());
+            let text = text.trim();
+            // Block delete: the firmware only sees the slash as the first character, so the N word goes behind it.
+            let (slash, text) = text
+                .strip_prefix('/')
+                .map_or(("", text), |rest| ("/", rest.trim_start()));
+            let code = without_line_number(text);
             Ok(if code.is_empty() {
                 None
-            } else if code.starts_with('$') {
+            } else if code.starts_with('$') || (code == "%" && slash.is_empty()) {
                 Some(code.to_owned())
             } else {
-                Some(format!("N{line} {code}"))
+                Some(format!("{slash}N{line} {code}"))
             })
         })
         .collect()
@@ -68,15 +77,16 @@ fn without_line_number(text: &str) -> &str {
 }
 
 /// Sends the program: waits for `ok` after each line, and presses `~` once the firmware waits for a tool change.
+/// Stops with [`Error::Cancelled`] soon after `cancel` is set, also while it waits for the firmware.
 ///
 /// # Errors
 /// The limits of [`number_lines`] (nothing is sent then), a connection that fails or closes, a line the firmware
-/// rejects, or a tool change the firmware does not wait for.
-pub fn send_program(address: SocketAddr, program: &str) -> Result<(), Error> {
+/// rejects, a tool change the firmware does not wait for, or `cancel`.
+pub fn send_program(address: SocketAddr, program: &str, cancel: &AtomicBool) -> Result<(), Error> {
     let numbered = number_lines(program)?;
     let stream = TcpStream::connect(address).map_err(Error::io("connect to the firmware"))?;
     stream
-        .set_read_timeout(Some(REPLY_WAIT))
+        .set_read_timeout(Some(CANCEL_POLL))
         .map_err(Error::io("set read timeout"))?;
     let mut writer = stream.try_clone().map_err(Error::io("clone connection"))?;
     let mut reader = BufReader::new(stream);
@@ -84,7 +94,7 @@ pub fn send_program(address: SocketAddr, program: &str) -> Result<(), Error> {
         writer
             .write_all(format!("{line}\n").as_bytes())
             .map_err(Error::io("send a program line"))?;
-        let reply = read_reply(&mut reader)?;
+        let reply = read_reply(&mut reader, cancel)?;
         if !reply.starts_with("ok") {
             return Err(Error::LineRejected {
                 line: line.clone(),
@@ -92,19 +102,23 @@ pub fn send_program(address: SocketAddr, program: &str) -> Result<(), Error> {
             });
         }
         if changes_tool(line) {
-            wait_for_tool_change(&mut reader, &mut writer)?;
+            wait_for_tool_change(&mut reader, &mut writer, cancel)?;
         }
     }
     Ok(())
 }
 
-fn wait_for_tool_change(reader: &mut impl BufRead, writer: &mut impl Write) -> Result<(), Error> {
+fn wait_for_tool_change(
+    reader: &mut impl BufRead,
+    writer: &mut impl Write,
+    cancel: &AtomicBool,
+) -> Result<(), Error> {
     let end = Instant::now() + TOOL_WAIT;
     loop {
         writer
             .write_all(b"?")
             .map_err(Error::io("ask for the status"))?;
-        if read_status(reader)?.starts_with("<Tool") {
+        if read_status(reader, cancel)?.starts_with("<Tool") {
             break;
         }
         if Instant::now() >= end {
@@ -118,36 +132,52 @@ fn wait_for_tool_change(reader: &mut impl BufRead, writer: &mut impl Write) -> R
 }
 
 /// Lines until `ok` or `error`; returns that line.
-fn read_reply(reader: &mut impl BufRead) -> Result<String, Error> {
+fn read_reply(reader: &mut impl BufRead, cancel: &AtomicBool) -> Result<String, Error> {
     loop {
-        let line = read_line(reader)?;
+        let line = read_line(reader, cancel)?;
         if line.starts_with("ok") || line.starts_with("error") {
             return Ok(line);
         }
     }
 }
 
-fn read_status(reader: &mut impl BufRead) -> Result<String, Error> {
+fn read_status(reader: &mut impl BufRead, cancel: &AtomicBool) -> Result<String, Error> {
     loop {
-        let line = read_line(reader)?;
+        let line = read_line(reader, cancel)?;
         if line.starts_with('<') {
             return Ok(line);
         }
     }
 }
 
-fn read_line(reader: &mut impl BufRead) -> Result<String, Error> {
+/// One line from the firmware: gives up after [`REPLY_WAIT`], and when `cancel` is set.
+fn read_line(reader: &mut impl BufRead, cancel: &AtomicBool) -> Result<String, Error> {
+    let end = Instant::now() + REPLY_WAIT;
     let mut line = String::new();
-    let read = reader
-        .read_line(&mut line)
-        .map_err(Error::io("read from the firmware"))?;
-    if read == 0 {
-        return Err(Error::ConnectionClosed);
+    loop {
+        // A read that times out keeps what it has read so far in `line`.
+        match reader.read_line(&mut line) {
+            Ok(0) => return Err(Error::ConnectionClosed),
+            Ok(_) => return Ok(line.trim_end().to_owned()),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(Error::Cancelled);
+                }
+                if Instant::now() >= end {
+                    return Err(Error::io("read from the firmware")(error));
+                }
+            }
+            Err(error) => return Err(Error::io("read from the firmware")(error)),
+        }
     }
-    Ok(line.trim_end().to_owned())
 }
 
-/// A line with an `M6` word outside comments.
+/// A line with an `M6` word (also written `M06`) outside comments.
 fn changes_tool(line: &str) -> bool {
     let mut code = String::new();
     let mut depth = 0_u32;
@@ -161,9 +191,16 @@ fn changes_tool(line: &str) -> bool {
         }
     }
     let code: Vec<char> = code.chars().filter(|c| !c.is_whitespace()).collect();
-    code.windows(3)
-        .any(|w| w[0] == 'M' && w[1] == '6' && !w[2].is_ascii_digit())
-        || code.ends_with(&['M', '6'])
+    code.iter().enumerate().any(|(at, c)| {
+        if *c != 'M' {
+            return false;
+        }
+        let digits: String = code[at + 1..]
+            .iter()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        digits.parse::<u32>() == Ok(6)
+    })
 }
 
 /// The `G` lines of the event file's program block: `0 G <n> <text>` for every physical line, blank ones included.
@@ -198,6 +235,32 @@ mod tests {
                 Some("N6 (c)".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn a_demarcation_line_and_settings_go_unnumbered_and_block_delete_keeps_its_slash() {
+        let lines = number_lines("%\nG21\n/G1 X10\n/ N20 G1 X1\n/\n%").unwrap();
+        assert_eq!(
+            lines,
+            vec![
+                Some("%".to_owned()),
+                Some("N2 G21".to_owned()),
+                Some("/N3 G1 X10".to_owned()),
+                Some("/N4 G1 X1".to_owned()),
+                None,
+                Some("%".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn m6_is_found_in_every_spelling_but_not_in_m60_or_comments() {
+        for yes in ["T2 M6", "T2 M06", "N1 T2 M006 (x)", "G0M6G1", "m6"] {
+            assert!(changes_tool(yes), "{yes}");
+        }
+        for no in ["M60", "M61", "(M6)", "G1 X6 ; M6", "M16", "M"] {
+            assert!(!changes_tool(no), "{no}");
+        }
     }
 
     #[test]

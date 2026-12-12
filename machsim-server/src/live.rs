@@ -205,10 +205,11 @@ fn work(
     stop: &AtomicBool,
 ) -> Result<()> {
     let sent = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(AtomicBool::new(false));
     let sender = {
-        let (program, sent) = (program.to_owned(), Arc::clone(&sent));
+        let (program, sent, cancel) = (program.to_owned(), Arc::clone(&sent), Arc::clone(&cancel));
         thread::spawn(move || {
-            let result = send_program(address, &program).map_err(anyhow::Error::from);
+            let result = send_program(address, &program, &cancel).map_err(anyhow::Error::from);
             sent.store(true, Ordering::Relaxed);
             result
         })
@@ -244,6 +245,7 @@ fn work(
         }
         thread::sleep(POLL);
     };
+    cancel.store(true, Ordering::Relaxed);
     simulator.stop(STOP_WAIT)?;
     outcome
 }

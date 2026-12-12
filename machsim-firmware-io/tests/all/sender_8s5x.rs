@@ -1,6 +1,7 @@
 //! Spec 8s5x criteria 3, 14 and 15 at the library level: the sender numbers the program, the event file starts with the
 //! program block, and the idle rebasing keeps a `L` marker on the tick of its step. Run against the stand-in.
 
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use machsim_firmware_io::{Config, Error, Simulator, number_lines, rebase_idle, send_program};
@@ -20,7 +21,12 @@ fn run(name: &str, program: &str) -> (Vec<String>, String) {
         ..config(stand_in(), &events)
     })
     .unwrap();
-    send_program(simulator.listen_tcp(0).unwrap(), program).unwrap();
+    send_program(
+        simulator.listen_tcp(0).unwrap(),
+        program,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     assert!(simulator.wait_idle(Duration::from_secs(10)));
     simulator.stop(Duration::from_secs(5)).unwrap();
     let received = std::fs::read_to_string(format!("{}.received", events.display())).unwrap();
@@ -63,7 +69,7 @@ fn c3_blank_lines_count_but_are_not_sent_and_an_own_n_word_is_replaced() {
 fn c3_a_line_over_240_bytes_or_a_program_over_100_000_lines_sends_nothing() {
     let address = "127.0.0.1:9".parse().unwrap();
     let long = format!("G0 X1\n{}\n", "x".repeat(241));
-    let error = send_program(address, &long).unwrap_err();
+    let error = send_program(address, &long, &AtomicBool::new(false)).unwrap_err();
     assert!(
         matches!(
             error,
@@ -76,7 +82,7 @@ fn c3_a_line_over_240_bytes_or_a_program_over_100_000_lines_sends_nothing() {
     );
     assert!(error.to_string().contains("line 2"), "{error}");
     let many = "G0\n".repeat(100_001);
-    let error = send_program(address, &many).unwrap_err();
+    let error = send_program(address, &many, &AtomicBool::new(false)).unwrap_err();
     assert!(
         matches!(error, Error::ProgramTooLong { lines: 100_001 }),
         "{error}"
@@ -140,4 +146,51 @@ fn c15_a_pause_of_the_sender_does_not_change_the_l_lines_or_their_ticks() {
             assert!(rows[index + 1].contains(" S "));
         }
     }
+}
+
+/// A firmware built before the append patch empties the event file on start: the run is refused and says so, instead
+/// of the live tail starting in the middle of a line.
+#[test]
+fn a_firmware_that_truncates_the_event_file_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("stale-firmware");
+    let wrapper = dir.join("stale.sh");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nprev=\nfor a in \"$@\"; do [ \"$prev\" = -E ] && : > \"$a\"; prev=$a; done\nexec {} \"$@\"\n",
+            stand_in().display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let events = dir.join("events.txt");
+    let config = Config {
+        program: Some("G1 X1\n".to_owned()),
+        ..config(wrapper, &events)
+    };
+    assert!(matches!(
+        Simulator::start(&config),
+        Err(Error::StaleFirmware(_))
+    ));
+}
+
+/// A firmware that never answers does not hold the sender for the 300 s reply wait: it stops soon after `cancel`.
+#[test]
+fn a_cancelled_sender_stops_while_it_waits_for_the_firmware() {
+    use std::sync::Arc;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&cancel);
+    let setter = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+    let started = std::time::Instant::now();
+    let error = send_program(address, "G1 X1\n", &cancel).unwrap_err();
+    assert!(matches!(error, Error::Cancelled), "{error}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    setter.join().unwrap();
+    drop(listener);
 }
