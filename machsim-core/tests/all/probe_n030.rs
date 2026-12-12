@@ -2,8 +2,9 @@
 //! from the example values of the spec.
 
 use machsim_core::config::{parse_machine, parse_tools, probes_of};
+use machsim_core::probe::ProbeError;
 use machsim_core::probe::{ContactModel, transitions};
-use machsim_core::{ClockRate, FirmwareEvent, Mm, Ns, ToolNumber, parse_events};
+use machsim_core::{ClockRate, FirmwareEvent, Mm, Ns, Steps, ToolNumber, parse_events};
 
 use crate::support::step;
 
@@ -145,7 +146,11 @@ fn c6_the_contact_function_and_the_rule_lines_agree_on_random_positions() {
             );
             assert_eq!(actual, expected, "tool {tool:?} at {x} {y} {z}");
             // The rules type itself must agree with the reference as well.
-            assert_eq!(m.rules().level(tool.map(ToolNumber), [x, y, z]), expected);
+            assert_eq!(
+                m.rules()
+                    .level(tool.map(ToolNumber), [Steps(x), Steps(y), Steps(z)]),
+                expected
+            );
             triggered += usize::from(expected);
         }
     }
@@ -181,7 +186,7 @@ fn events() -> Vec<FirmwareEvent> {
 fn c7_transitions_follow_steps_and_tool_changes() {
     let m = model();
     let list = events();
-    let found = transitions(&m.rules(), &machsim_core::Machine::generic_3axis(), &list);
+    let found = transitions(&m.rules(), &machsim_core::Machine::generic_3axis(), &list).unwrap();
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found[0].triggered && !found[1].triggered);
     // The 7500th Z step is event index 1 + 70000 + 40000 + 7500 - 1 + 1; the step back up is the next one.
@@ -210,7 +215,7 @@ fn c7_a_tool_change_can_trigger_and_a_run_without_probes_has_none() {
         at: Ns(at + 1),
         tool: ToolNumber(1),
     });
-    let found = transitions(&m.rules(), &machsim_core::Machine::generic_3axis(), &list);
+    let found = transitions(&m.rules(), &machsim_core::Machine::generic_3axis(), &list).unwrap();
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].index, list.len() - 1);
     assert!(found[0].triggered);
@@ -248,4 +253,68 @@ fn the_p_event_parses_and_rebases_like_m_and_c() {
     ));
     assert_eq!(events[2].at(), events[1].at());
     assert!(parse_events("5 P 2\n", ClockRate::GRBLHAL_SIM).is_err());
+}
+
+#[test]
+fn a_disc_with_a_zero_radius_is_an_empty_area() {
+    use machsim_core::probe::{Probes, ToolSetter};
+    // 0.002 mm across at 250 steps/mm rounds to a radius of 0 steps: nothing is inside, not even the centre.
+    let machine = machsim_core::Machine::generic_3axis();
+    let setter = ToolSetter {
+        x: Mm(10.0),
+        y: Mm(10.0),
+        diameter: Mm(0.002),
+        top_z: Mm(0.0),
+    };
+    let probes = Probes {
+        setter: Some(setter),
+        plate: None,
+    };
+    let m = ContactModel::new(&machine, probes, &machsim_core::cut::ToolTable::new()).unwrap();
+    let rules = m.rules();
+    let steps = |x: i64, y: i64| [Steps(x), Steps(y), Steps(-1000)];
+    let (cx, cy) = (2_500, 2_500);
+    for (x, y) in [(cx, cy), (cx + 1, cy), (cx, cy + 1), (0, 0)] {
+        assert!(!rules.level(None, steps(x, y)), "{x} {y}");
+    }
+}
+
+#[test]
+fn the_disc_test_handles_the_largest_radius_without_overflow() {
+    let machine = machsim_core::Machine::generic_3axis();
+    // 65535 steps at 250 steps/mm: a radius of 262.14 mm.
+    let setter = machsim_core::probe::ToolSetter {
+        x: Mm(0.0),
+        y: Mm(0.0),
+        diameter: Mm(524.28),
+        top_z: Mm(0.0),
+    };
+    let probes = machsim_core::probe::Probes {
+        setter: Some(setter),
+        plate: None,
+    };
+    let m = ContactModel::new(&machine, probes, &machsim_core::cut::ToolTable::new()).unwrap();
+    let text = m.rules().text();
+    assert!(text.contains("disc 0 0 0 65535 65535 0"), "{text}");
+    let rules = m.rules();
+    let at = |x: i64, y: i64| rules.level(None, [Steps(x), Steps(y), Steps(0)]);
+    assert!(at(65_535, 0) && at(0, -65_535) && at(0, 0));
+    assert!(!at(65_536, 0) && !at(46_341, 46_341));
+    assert!(at(46_340, 46_340));
+    assert!(!at(i64::MAX / 2, 0));
+}
+
+#[test]
+fn a_machine_with_fewer_than_three_axes_is_rejected() {
+    let m = model();
+    let axis = machsim_core::AxisConfig {
+        steps_per_mm: machsim_core::StepsPerMm(250.0),
+        travel_min: Mm(0.0),
+        travel_max: Mm(10.0),
+    };
+    let machine = machsim_core::Machine::new("two", vec![axis, axis]).unwrap();
+    assert_eq!(
+        transitions(&m.rules(), &machine, &events()),
+        Err(ProbeError::FewerThanThreeAxes(2))
+    );
 }

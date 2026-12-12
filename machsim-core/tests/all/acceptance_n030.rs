@@ -361,7 +361,9 @@ fn c6_the_contact_function_and_the_rule_lines_agree_on_100000_fixed_seed_positio
                 Mm(steps[1] as f64 / 250.0),
                 Mm(steps[2] as f64 / 250.0),
             ];
-            if e.model.triggered(tool, position) != e.rules.level(tool, steps) {
+            if e.model.triggered(tool, position)
+                != e.rules.level(tool, steps.map(machsim_core::Steps))
+            {
                 disagreements += 1;
             }
         }
@@ -416,7 +418,7 @@ fn c7_transitions_give_the_step_index_and_tick_of_each_level_change() {
     let up_release = (down_trigger..z_after.len())
         .find(|&i| z_after[i] == -7_499)
         .unwrap();
-    let found = transitions(&e.rules, &e.machine, &events);
+    let found = transitions(&e.rules, &e.machine, &events).unwrap();
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found[0].triggered && !found[1].triggered);
     assert_eq!(found[0].index, down_trigger);
@@ -436,7 +438,11 @@ fn c7_a_stream_without_probes_in_the_config_yields_no_transitions() {
     let mut now = [0_i64; 3];
     move_to(&mut events, &mut clock, &mut now, [70_000, 40_000, -10_000]);
     assert!(ContactModel::new(&e.machine, Probes::default(), &e.tools).is_none());
-    assert!(transitions(&Rules::default(), &e.machine, &events).is_empty());
+    assert!(
+        transitions(&Rules::default(), &e.machine, &events)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -712,6 +718,7 @@ fn c13_the_recorded_p_transitions_equal_the_cores_own() {
     let probes =
         ContactModel::new(&machine(), probes_of_example(), &tools(&probe_tools())).unwrap();
     let computed: Vec<(Ns, bool)> = transitions(&probes.rules(), &machine(), &events)
+        .unwrap()
         .into_iter()
         .map(|t| (t.at, t.triggered))
         .collect();
@@ -818,5 +825,9 @@ fn edge_a_move_that_never_touches_produces_no_transition() {
     let mut clock = 0_u64;
     move_to(&mut events, &mut clock, &mut now, [70_000, 40_000, 0]);
     move_to(&mut events, &mut clock, &mut now, [70_000, 40_000, -5_000]);
-    assert!(transitions(&e.rules, &e.machine, &events).is_empty());
+    assert!(
+        transitions(&e.rules, &e.machine, &events)
+            .unwrap()
+            .is_empty()
+    );
 }

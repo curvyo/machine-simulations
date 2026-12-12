@@ -606,6 +606,7 @@ fn live_c10_c13_the_measuring_program_end_to_end() {
     let (probes, _) = probes_of("probe-router", &machine, Some(machsim_core::Mm(-60.0)));
     let model = ContactModel::new(&machine.machine, probes, &tools).unwrap();
     let computed: Vec<(usize, bool)> = transitions(&model.rules(), &machine.machine, &events)
+        .unwrap()
         .iter()
         .map(|t| {
             (

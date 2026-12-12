@@ -8,12 +8,24 @@
 use serde::{Deserialize, Serialize};
 
 use crate::cut::ToolTable;
-use crate::{FirmwareEvent, Machine, MachineState, Mm, Ns, ToolNumber};
+use crate::{FirmwareEvent, Machine, MachineState, Mm, Ns, Steps, ToolNumber};
 
 /// Slack (mm) of the geometric comparisons, far below one step.
 const TOLERANCE: f64 = 1e-6;
 /// The first line of a rule file; the patched simulator checks it.
 pub const RULE_HEADER: &str = "machsim-probe 1";
+/// The largest disc radius per axis in steps. With it every product of the disc test stays below 2^64, so the
+/// patched simulator needs no wider integers: `(rx * ry)^2 <= (2^16 - 1)^4 < 2^64`, and `dx` is bounded by `rx`
+/// before it is squared.
+pub const DISC_RADIUS_MAX: i64 = 65_535;
+
+/// Why the probe input cannot be evaluated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ProbeError {
+    /// The machine has fewer than the X, Y and Z axes the contact rules address.
+    #[error("the probe rules need the axes X, Y and Z, the machine has {0}")]
+    FewerThanThreeAxes(usize),
+}
 
 /// A fixed tool setter: a round pad on the table.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -95,7 +107,8 @@ impl Probes {
 /// Where a pad is, in steps of the machine file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Area {
-    /// An ellipse in steps (a circle when both axes have the same steps per mm).
+    /// An ellipse in steps (a circle when both axes have the same steps per mm). A radius outside
+    /// `1 ..= DISC_RADIUS_MAX` makes it an empty area.
     Disc { xc: i64, yc: i64, rx: i64, ry: i64 },
     /// A rectangle, edges included.
     Box { x0: i64, y0: i64, x1: i64, y1: i64 },
@@ -136,7 +149,8 @@ impl Rules {
 
     /// Whether the probe input is triggered with `tool` current and the axes at `steps` (X, Y, Z).
     #[must_use]
-    pub fn level(&self, tool: Option<ToolNumber>, steps: [i64; 3]) -> bool {
+    pub fn level(&self, tool: Option<ToolNumber>, steps: [Steps; 3]) -> bool {
+        let steps = steps.map(|steps| steps.0);
         let own = tool
             .map(|tool| tool.0)
             .filter(|number| *number != 0 && self.0.iter().any(|rule| rule.tool == *number));
@@ -148,12 +162,21 @@ impl Rules {
     }
 }
 
+/// Whether X, Y of `steps` are inside `area`, in `u64` arithmetic only (the C simulator does the same).
 fn contains(area: Area, [x, y, _]: [i64; 3]) -> bool {
     match area {
         Area::Disc { xc, yc, rx, ry } => {
-            let (dx, dy) = (i128::from(x - xc), i128::from(y - yc));
-            let (rx, ry) = (i128::from(rx), i128::from(ry));
-            (dx * ry).pow(2) + (dy * rx).pow(2) <= (rx * ry).pow(2)
+            if !(1..=DISC_RADIUS_MAX).contains(&rx) || !(1..=DISC_RADIUS_MAX).contains(&ry) {
+                return false;
+            }
+            let (dx, dy) = (x.abs_diff(xc), y.abs_diff(yc));
+            let (rx, ry) = (rx.unsigned_abs(), ry.unsigned_abs());
+            if dx > rx || dy > ry {
+                return false;
+            }
+            // dx <= rx and dy <= ry <= 65535: each term is at most (rx * ry)^2 < 2^64.
+            let (a, b, limit) = ((dx * ry).pow(2), (dy * rx).pow(2), (rx * ry).pow(2));
+            a <= limit && b <= limit - a
         }
         Area::Box { x0, y0, x1, y1 } => x0 <= x && x <= x1 && y0 <= y && y <= y1,
     }
@@ -309,8 +332,17 @@ pub struct Transition {
 
 /// The level changes of `events` on `machine` under `rules`: evaluated after every step and every tool change, from
 /// the open level at the start. `Probe` events in the list are ignored.
-#[must_use]
-pub fn transitions(rules: &Rules, machine: &Machine, events: &[FirmwareEvent]) -> Vec<Transition> {
+///
+/// # Errors
+/// [`ProbeError::FewerThanThreeAxes`] when `machine` lacks X, Y or Z.
+pub fn transitions(
+    rules: &Rules,
+    machine: &Machine,
+    events: &[FirmwareEvent],
+) -> Result<Vec<Transition>, ProbeError> {
+    if machine.axis_count() < 3 {
+        return Err(ProbeError::FewerThanThreeAxes(machine.axis_count()));
+    }
     let mut state = MachineState::new(machine);
     let mut level = false;
     let mut out = Vec::new();
@@ -325,8 +357,11 @@ pub fn transitions(rules: &Rules, machine: &Machine, events: &[FirmwareEvent]) -
             continue;
         }
         let steps = state.steps();
-        let at = |axis: usize| steps.get(axis).map_or(0, |steps| steps.0);
-        let now = rules.level(state.tool(), [at(0), at(1), at(2)]);
+        // invariant: the machine has at least three axes (checked above), so the state has three step counts.
+        let [x, y, z, ..] = steps[..] else {
+            return Err(ProbeError::FewerThanThreeAxes(steps.len()));
+        };
+        let now = rules.level(state.tool(), [x, y, z]);
         if now != level {
             level = now;
             out.push(Transition {
@@ -336,5 +371,5 @@ pub fn transitions(rules: &Rules, machine: &Machine, events: &[FirmwareEvent]) -
             });
         }
     }
-    out
+    Ok(out)
 }
