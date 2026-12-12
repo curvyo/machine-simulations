@@ -123,3 +123,10 @@ Part B:
 **Frage x3vg (INSTALL)**: How does LinuxCNC get onto the machine the factory builds on? A: the customer installs the Arch packages listed above once; the script builds the pinned tag into `firmware/linuxcnc/` as the user. B: the script builds every missing dependency in user space (no root; tcl/tk, boost headers, libmodbus, yapps, psutil from source or PyPI). C: LinuxCNC runs in a container (podman or docker) from a pinned Debian-based image with LinuxCNC's own Debian packages; the host needs only `podman`. **Recommendation: C**: the build is the distribution's tested one, pinned by image digest, independent of Arch's rolling libraries and the same in CI and for every developer; the cost is one package, a container runtime and some disk (about 1 GB); the sim needs no privileges, no RT kernel and only loopback ports. Neither `podman` nor `docker` is installed here, so C needs the customer's one command too. **Default if unanswered: B**, time-boxed to one factory session; it asks nothing of the customer and nothing is blocked while the factory tries; if it does not work the issue is labelled `factory:blocked` with the exact commands of A and C. (A is the same effort for the customer as C but less reproducible; B is the least reproducible and the most fragile.)
 
 **Frage k9t5 (FLAG)** **(Proposal, decided, vetoable at the demo)**: `--controller grblhal|linuxcnc` instead of `--firmware linuxcnc`, because `--firmware <path>` already exists (yq50, b9zd). Default as written.
+
+## Lead notes
+
+- (2026-12-12, lead decision, criterion 13) A run whose `halsampler` delivers no rows at all is an error: `machsim-ctl` exits
+  non-zero with one line ("halsampler delivered no samples, so the run has no events"), not 0 with an empty event file.
+  SIGTERM and SIGINT stop LinuxCNC completely, including `linuxcncsvr` (it runs in a session of its own).
+- (2026-12-12, lead decision) Live runs use a temporary run directory (a copy of the config); nothing is written into `firmware-configs/`.

@@ -110,13 +110,22 @@ impl PortLock {
         let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("acc-td2h-port.lock");
         let end = Instant::now() + Duration::from_mins(15);
         loop {
-            if fs::OpenOptions::new()
+            if let Ok(mut file) = fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&path)
-                .is_ok()
             {
+                write!(file, "{}", std::process::id()).unwrap();
                 return PortLock(path);
+            }
+            // A lock left by a test process that was killed (timeout) belongs to nobody any more.
+            let owner = fs::read_to_string(&path).unwrap_or_default();
+            if owner
+                .trim()
+                .parse::<u32>()
+                .is_ok_and(|pid| !Path::new(&format!("/proc/{pid}")).exists())
+            {
+                drop(fs::remove_file(&path));
             }
             assert!(Instant::now() < end, "port lock held for 15 minutes");
             std::thread::sleep(Duration::from_millis(200));
@@ -291,25 +300,33 @@ impl Drop for Ctl {
 /// A LinuxCNC started by the test from the built install (`firmware/`), headless, no DISPLAY.
 struct Linuxcnc {
     child: Child,
+    dir: PathBuf,
 }
 
 impl Linuxcnc {
     fn start() -> Linuxcnc {
-        let log = fs::File::create(scratch("live-linuxcnc").join("linuxcnc.log")).unwrap();
+        // LinuxCNC writes `machsim.var` and its backup next to the ini, so it runs on a copy in a scratch directory.
+        let dir = scratch("live-linuxcnc");
+        for entry in fs::read_dir(ini().parent().unwrap()).unwrap() {
+            let path = entry.unwrap().path();
+            fs::copy(&path, dir.join(path.file_name().unwrap())).unwrap();
+        }
+        let log = fs::File::create(dir.join("linuxcnc.log")).unwrap();
         let script = format!(
             ". '{}' && exec linuxcnc '{}'",
             s(&root().join("firmware/linuxcnc-env.sh")),
-            s(&ini())
+            s(&dir.join(ini().file_name().unwrap()))
         );
         let child = Command::new("bash")
             .args(["-c", &script])
+            .current_dir(&dir)
             .env_remove("DISPLAY")
             .stdin(Stdio::null())
             .stdout(Stdio::from(log.try_clone().unwrap()))
             .stderr(Stdio::from(log))
             .spawn()
             .unwrap();
-        Linuxcnc { child }
+        Linuxcnc { child, dir }
     }
 }
 
@@ -323,12 +340,36 @@ impl Drop for Linuxcnc {
         let end = Instant::now() + Duration::from_secs(20);
         while Instant::now() < end {
             if matches!(self.child.try_wait(), Ok(Some(_))) {
-                return;
+                break;
             }
             std::thread::sleep(Duration::from_millis(100));
         }
         drop(self.child.kill());
         drop(self.child.wait());
+        // `linuxcncsvr` and the real-time helper outlive the script; every helper has this run's directory in its
+        // command line. Nothing may stay behind for the next test (it would hold the port and the CPU).
+        for signal in ["-TERM", "-KILL"] {
+            drop(
+                Command::new("pkill")
+                    .args([signal, "-f"])
+                    .arg(&self.dir)
+                    .status(),
+            );
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        drop(
+            Command::new("bash")
+                .args([
+                    "-c",
+                    &format!(
+                        ". '{}' && rtapi_app exit",
+                        s(&root().join("firmware/linuxcnc-env.sh"))
+                    ),
+                ])
+                .status(),
+        );
+        drop(Command::new("ipcrm").args(["-M", "0x48534130"]).status());
+        wait_gone(|| pgrep(&["-x", "-l", "rtapi_app"]), 10);
     }
 }
 
@@ -352,6 +393,12 @@ impl Rsh {
         writeln!(self.stream, "{line}").unwrap();
         let mut reply = String::new();
         self.reader.read_line(&mut reply).unwrap();
+        // linuxcncrsh answers a `get` with two lines: the command echoed, then the value. Reading only the first
+        // would leave the value queued and every later answer one line behind.
+        if line.starts_with("get") && reply.trim_end() == line {
+            reply.clear();
+            self.reader.read_line(&mut reply).unwrap();
+        }
         reply.trim_end().to_owned()
     }
 }
@@ -371,6 +418,10 @@ fn run_program(port: u16, program: &Path, within: Duration) -> (Rsh, Duration) {
             .starts_with("HELLO ACK")
     );
     client.send("set enable EMCTOO");
+    // The spec's command list omits these two; the config's loopback e-stop starts engaged, so a real LinuxCNC
+    // refuses `set mode auto` and `set run` without them.
+    client.send("set estop off");
+    client.send("set machine on");
     client.send("set mode auto");
     client.send(&format!("set open {}", s(program)));
     let started = Instant::now();
@@ -404,6 +455,8 @@ struct Tally {
     /// Exact `S` lines as written: `<tick> S <step bits> <direction bits>`.
     s_lines: Vec<String>,
     s_ticks: Vec<u64>,
+    /// The ticks of the steps of each axis.
+    axis_ticks: [Vec<u64>; 3],
     spindle: Vec<String>,
     coolant: Vec<String>,
     tools: Vec<String>,
@@ -427,6 +480,7 @@ fn tally(text: &str) -> Tally {
                 let dir: u32 = fields[3].parse().unwrap();
                 for axis in 0..3 {
                     if step & (1 << axis) != 0 {
+                        t.axis_ticks[axis].push(tick);
                         t.count[axis] += 1;
                         if dir & (1 << axis) != 0 {
                             t.net[axis] -= 1;
@@ -1197,15 +1251,23 @@ fn live_c7_two_runs_have_the_same_steps_and_nearly_the_same_intervals() {
     assert_eq!(a.count, b.count, "step counts per axis");
     assert_eq!(a.forward, b.forward, "forward steps per axis");
     assert_eq!(a.backward, b.backward, "backward steps per axis");
-    assert_eq!(a.gaps.len(), b.gaps.len(), "number of intervals");
-    // Intervals inside motion: gaps under 0.1 s; at most 0.1 percent may differ by more than 2 base periods.
-    let pairs: Vec<(u64, u64)> = a
-        .gaps
-        .iter()
-        .copied()
-        .zip(b.gaps.iter().copied())
-        .filter(|(x, y)| *x < 1_600_000 && *y < 1_600_000)
-        .collect();
+    // Not asserted (the spec does not ask for it): the number of intervals. LinuxCNC runs non-real-time here and its
+    // servo-thread jitter moves steps of different axes in and out of the same base period, so the count of step
+    // groups differs by a few (14 in 72 000 in the spike's two runs) while every axis has the same steps.
+    // Intervals inside motion (under 0.1 s) are compared axis by axis: which axes share a step group differs
+    // between runs (see above), so the gaps of the merged stream do not line up, those of one axis do.
+    let mut pairs: Vec<(u64, u64)> = Vec::new();
+    for axis in 0..3 {
+        let gaps = |t: &Tally| -> Vec<u64> {
+            t.axis_ticks[axis].windows(2).map(|w| w[1] - w[0]).collect()
+        };
+        pairs.extend(
+            gaps(a)
+                .into_iter()
+                .zip(gaps(b))
+                .filter(|(x, y)| *x < 1_600_000 && *y < 1_600_000),
+        );
+    }
     let far = pairs
         .iter()
         .filter(|(x, y)| x.abs_diff(*y) > 2 * TICKS_PER_SAMPLE)
@@ -1314,6 +1376,9 @@ fn live_c15_two_mdi_runs_with_pauses_have_the_same_steps() {
                 .starts_with("HELLO ACK")
         );
         client.send("set enable EMCTOO");
+        // As in `run_program`: the e-stop is engaged at start, so MDI needs these two lines (the spec omits them).
+        client.send("set estop off");
+        client.send("set machine on");
         client.send("set mode mdi");
         client.send("set mdi G1 X1 F600");
         std::thread::sleep(Duration::from_secs(5));

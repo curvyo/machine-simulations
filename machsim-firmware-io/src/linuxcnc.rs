@@ -119,7 +119,7 @@ impl LinuxCnc {
             .spawn()
             .map_err(Error::io("start LinuxCNC"))?;
         if let Err(error) = wait_for_port(&mut linuxcnc, port, workdir) {
-            stop_group(&mut linuxcnc, &config.env_script);
+            stop_group(&mut linuxcnc, &config.env_script, workdir);
             return Err(error);
         }
         let mut sampler = shell(&config.env_script, "exec halsampler -c 0 -t")
@@ -252,7 +252,7 @@ impl LinuxCnc {
             }),
             None => Ok(()),
         };
-        stop_group(&mut self.linuxcnc, &self.env_script);
+        stop_group(&mut self.linuxcnc, &self.env_script, &self.workdir);
         converted
     }
 
@@ -265,7 +265,7 @@ impl Drop for LinuxCnc {
     fn drop(&mut self) {
         signal(&self.sampler, Signal::KILL);
         drop(self.sampler.wait());
-        stop_group(&mut self.linuxcnc, &self.env_script);
+        stop_group(&mut self.linuxcnc, &self.env_script, &self.workdir);
         drop(std::fs::remove_dir_all(&self.workdir));
     }
 }
@@ -442,7 +442,7 @@ fn signal(child: &Child, signal: Signal) {
 }
 
 /// Asks the `linuxcnc` script to shut down (it stops its helpers), kills the whole group if it takes too long.
-fn stop_group(linuxcnc: &mut Child, env_script: &Path) {
+fn stop_group(linuxcnc: &mut Child, env_script: &Path, workdir: &Path) {
     signal(linuxcnc, Signal::TERM);
     let end = Instant::now() + STOP_TIMEOUT;
     while Instant::now() < end {
@@ -464,6 +464,17 @@ fn stop_group(linuxcnc: &mut Child, env_script: &Path) {
             .stderr(Stdio::null())
             .status(),
     );
+    // `linuxcncsvr` runs in a session of its own and survives the script's TERM; every helper of the run has this
+    // run's directory in its command line (`-ini <workdir>/machsim-3axis.ini`).
+    for signal in ["-TERM", "-KILL"] {
+        drop(
+            Command::new("pkill")
+                .args([signal, "-f"])
+                .arg(workdir)
+                .status(),
+        );
+        thread::sleep(Duration::from_millis(300));
+    }
     let end = Instant::now() + STOP_TIMEOUT;
     while Instant::now() < end && helper_running() {
         thread::sleep(Duration::from_millis(100));
@@ -500,8 +511,10 @@ fn convert_in_background(
         let mut converter = Converter::new(BASE_PERIOD_NS);
         let mut chunk = String::new();
         let mut last_write = Instant::now();
+        let mut rows = 0_u64;
         for line in BufReader::new(out).lines() {
             let line = line.map_err(Error::io("read halsampler"))?;
+            rows += u64::from(!line.trim().is_empty());
             converter
                 .push_line(&line, &mut chunk)
                 .map_err(|e: SamplerError| Error::from(e))?;
@@ -514,6 +527,13 @@ fn convert_in_background(
             }
         }
         file.write_all(chunk.as_bytes())
-            .map_err(Error::io("write the event file"))
+            .map_err(Error::io("write the event file"))?;
+        // A run whose tap delivered nothing has no steps to show, whatever LinuxCNC did.
+        if rows == 0 {
+            return Err(Error::LinuxCnc(
+                "halsampler delivered no samples, so the run has no events".to_owned(),
+            ));
+        }
+        Ok(())
     }))
 }
