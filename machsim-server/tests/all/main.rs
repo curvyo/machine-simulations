@@ -22,3 +22,4 @@ mod reap;
 mod recorded;
 mod stock_m585;
 mod support;
+mod tester_8s5x;
