@@ -5,6 +5,10 @@ use crate::{MachineState, Ns};
 
 use super::run::running_change;
 use super::{Last, MAX_CHUNK_NS, Playback, SAMPLE_NS};
+use crate::lines;
+
+/// The highest line number the firmware takes (grblHAL's `MAX_LINE_NUMBER`).
+const MAX_LINE: u32 = 10_000_000;
 
 impl Playback {
     /// The first messages after `Hello`: `State` (recorded runs only) and `Position` at 0.
@@ -14,6 +18,9 @@ impl Playback {
         } else {
             vec![self.state_message()]
         };
+        if self.sends_lines() && !self.catching_up {
+            out.push(self.line_message(Ns(0)));
+        }
         out.extend(self.run_to(Ns(0), true, Last::Always));
         out
     }
@@ -81,9 +88,30 @@ impl Playback {
                 Ok(at) => self.seek(Ns(at)),
                 Err(_) => Playback::error(ErrorCode::BadMessage, "seek time must not be negative"),
             },
+            ClientMessage::SeekLine { line } => self.seek_line(*line),
             ClientMessage::Configure { .. } | ClientMessage::Reload => Playback::error(
                 ErrorCode::Unsupported,
                 "the configuration is changed by the server, not by the playback",
+            ),
+        }
+    }
+
+    /// `SeekLine`: the start of the line, or of the next line that moves.
+    fn seek_line(&mut self, line: i64) -> Vec<ServerMessage> {
+        if !lines::has_lines(&self.events) {
+            return Playback::error(ErrorCode::Unsupported, "this run has no line markers");
+        }
+        let Ok(wanted) = u32::try_from(line) else {
+            return Playback::error(ErrorCode::BadMessage, "line must not be negative");
+        };
+        if wanted > MAX_LINE {
+            return Playback::error(ErrorCode::BadMessage, "line is beyond any program");
+        }
+        match lines::first_event_of(&self.events, wanted) {
+            Some((at, _)) => self.seek(at),
+            None => Playback::error(
+                ErrorCode::NoMotion,
+                &format!("no moving line at or after {wanted}"),
             ),
         }
     }
@@ -108,9 +136,14 @@ impl Playback {
             self.stock_next = count;
             out.extend(self.full_grid(target));
         }
+        self.quiet_lines = true;
         out.extend(self.run_to(Ns(0), false, Last::Always));
         if target > Ns(0) {
             out.extend(self.run_to(target, false, Last::Always));
+        }
+        self.quiet_lines = false;
+        if self.sends_lines() {
+            out.push(self.line_message(target));
         }
         out.extend(running_change(&self.changes, target));
         out.push(self.state_message());

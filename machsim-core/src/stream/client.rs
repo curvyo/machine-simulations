@@ -22,6 +22,12 @@ pub enum ClientMessage {
         /// Target time in nanoseconds.
         at_ns: i64,
     },
+    /// Jump to the moment the program line starts to move (recorded runs with line markers only; spec 8s5x). A line
+    /// without motion jumps to the next line that moves.
+    SeekLine {
+        /// The 1-based line; negative values and numbers beyond any program are `bad_message`.
+        line: i64,
+    },
     /// Use other configuration files (names as in `Hello.available`); a missing field keeps the current one.
     Configure {
         /// The machine file.

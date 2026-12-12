@@ -78,6 +78,7 @@ fn probe_hello(with_pads: bool) -> ServerMessage {
         material,
         warnings,
         probes,
+        program: None,
     }
 }
 

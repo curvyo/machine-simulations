@@ -8,10 +8,12 @@ pub mod changer;
 pub mod config;
 pub mod cut;
 mod event;
+mod lines;
 mod machine;
 mod parse;
 pub mod playback;
 pub mod probe;
+mod program;
 mod run;
 mod state;
 pub mod stock;
@@ -20,7 +22,8 @@ mod units;
 
 pub use event::FirmwareEvent;
 pub use machine::{AxisConfig, Machine, MachineError};
-pub use parse::{ParseError, ParseErrorKind, parse_events};
+pub use parse::{EventFile, ParseError, ParseErrorKind, parse_event_file, parse_events};
+pub use program::Program;
 pub use run::{Run, RunError};
 pub use state::{ApplyError, CoolantState, MachineState, OutOfTravel, SpindleState};
 pub use units::{

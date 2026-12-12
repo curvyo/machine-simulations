@@ -1,6 +1,7 @@
 //! A recorded run: ordered events on a machine, replayed to any point in simulated time.
 
-use crate::{ApplyError, FirmwareEvent, Machine, MachineState, Mm, Ns, OutOfTravel};
+use crate::lines;
+use crate::{ApplyError, FirmwareEvent, Machine, MachineState, Mm, Ns, OutOfTravel, Program};
 
 /// A run that cannot be replayed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -18,6 +19,7 @@ pub enum RunError {
 pub struct Run {
     machine: Machine,
     events: Vec<FirmwareEvent>,
+    program: Option<Program>,
 }
 
 impl Run {
@@ -32,7 +34,11 @@ impl Run {
         {
             return Err(RunError::OutOfOrder { index: index + 1 });
         }
-        Ok(Run { machine, events })
+        Ok(Run {
+            machine,
+            events,
+            program: None,
+        })
     }
 
     /// The machine the events run on.
@@ -45,6 +51,32 @@ impl Run {
     #[must_use]
     pub fn events(&self) -> &[FirmwareEvent] {
         &self.events
+    }
+
+    /// The same run with the program it was made from (spec 8s5x).
+    #[must_use]
+    pub fn with_program(mut self, program: Option<Program>) -> Run {
+        self.program = program;
+        self
+    }
+
+    /// The program the run was made from, if the event file embeds it.
+    #[must_use]
+    pub fn program(&self) -> Option<&Program> {
+        self.program.as_ref()
+    }
+
+    /// The program line at `t`: that of the last `Line` event with `at <= t`; 0 (none) before the first.
+    #[must_use]
+    pub fn line_at(&self, t: Ns) -> u32 {
+        lines::line_at(&self.events, t)
+    }
+
+    /// Where a line starts: the time of the first `Line` event for `line`, else of the first one for a larger
+    /// number, with the line it is for; `None` for line 0 or when no line at or after it moves.
+    #[must_use]
+    pub fn first_event_of(&self, line: u32) -> Option<(Ns, u32)> {
+        lines::first_event_of(&self.events, line)
     }
 
     /// The state after every event with `at <= t`.

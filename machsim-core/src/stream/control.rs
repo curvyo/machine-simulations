@@ -13,4 +13,6 @@ pub enum Control {
     Speed,
     /// Jump to a simulated time.
     Seek,
+    /// Jump to the start of a program line (spec 8s5x).
+    SeekLine,
 }

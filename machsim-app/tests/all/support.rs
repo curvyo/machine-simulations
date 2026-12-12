@@ -76,7 +76,7 @@ impl Harness {
 
 pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> ServerMessage {
     ServerMessage::Hello {
-        format_version: 4,
+        format_version: 5,
         source,
         machine: MachineInfo {
             name: "generic-3axis".to_owned(),
@@ -97,6 +97,7 @@ pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> Ser
         material: None,
         warnings: Vec::new(),
         probes: machsim_core::probe::Probes::default(),
+        program: None,
     }
 }
 
@@ -168,5 +169,6 @@ pub fn stock_hello(
         material: None,
         warnings: Vec::new(),
         probes: machsim_core::probe::Probes::default(),
+        program: None,
     }
 }

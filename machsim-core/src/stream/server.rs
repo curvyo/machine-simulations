@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Available, ChangerInfo, ConfigNames, Control, ErrorCode, MachineInfo, MaterialInfo, Source,
-    SpeedFactor, StockInfo, ToolInfo, WarningCode, WarningLine,
+    Available, ChangerInfo, ConfigNames, Control, ErrorCode, MachineInfo, MaterialInfo,
+    ProgramInfo, Source, SpeedFactor, StockInfo, ToolInfo, WarningCode, WarningLine,
 };
 use crate::probe::Probes;
 use crate::{Axis, Mm, Ns, Rpm, ToolNumber, Um};
@@ -46,6 +46,24 @@ pub enum ServerMessage {
         /// The tool setter and the touch plate; both `null` without them.
         #[serde(default)]
         probes: Probes,
+        /// The program of the run; `null` when the run has none (spec 8s5x).
+        #[serde(default)]
+        program: Option<ProgramInfo>,
+    },
+    /// Lines of the program, at most [`PROGRAM_CHUNK`](super::PROGRAM_CHUNK) per message; all of them follow
+    /// `Hello` before `State`.
+    Program {
+        /// The 1-based number of the first line in `lines`.
+        first: u32,
+        /// The lines, in order.
+        lines: Vec<String>,
+    },
+    /// The program line the firmware is at from `at_ns` on; 0 for none (spec 8s5x).
+    Line {
+        /// When.
+        at_ns: Ns,
+        /// The 1-based line, or 0.
+        line: u32,
     },
     /// The tool is at this position (machine coordinates, mm).
     Position {
