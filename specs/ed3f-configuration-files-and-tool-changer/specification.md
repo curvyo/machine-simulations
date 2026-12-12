@@ -101,7 +101,7 @@ Part B (`machsim-app`; Bevy `MinimalPlugins`, no window, no GPU):
 ## UX notes **(Proposal; no UX engineer runs before this slice)**
 
 - One collapsible left panel "Setup" (key `P`): the three drop-downs Machine, Tools, Material (current entry bold; a trailing "(built-in)" for the defaults), a Reload button ("R"), a status line (green "loaded", red error with file and line, yellow warnings count). Below it the tool table (compact, 4 columns: T, name, kind and size, flutes) and the magazine as a list of slots "1: T1 6 mm flat" with the active slot highlighted. The right readout panel of b9zd gets the line "Tool change: T1 -> T3, 3.2 s left" while one runs.
-- In the 3D view the rack is a row of small tool silhouettes (the tool shapes of m585) on a bar at the configured rack position; the highlighted slot is orange (the trail colour is the only other orange in the scene, and the trail is thin). No arm or carousel animation.
+- In the 3D view the rack is a row of small tool silhouettes (the tool shapes of m585) on a bar at the configured rack position; the highlighted slot is orange (the trail colour is the only other orange in the scene, and the trail is thin). No arm or carousel animation. *Lead note (2026-12-12, issue 32, (Proposal)): the rack shows the detailed tools of issue 32 (flutes, end shape), not turning; the example `atc-router.toml` has `rack_z = 0`, so that the rack stands on the table, whose top is now the stock's bottom.*
 - A reload keeps the camera and the speed, puts the run back at 0 and says so in the status line.
 
 ## Fragen
