@@ -109,8 +109,9 @@ fn c03_hello_and_the_first_messages_of_a_recorded_run() {
 fn c04_c05_speed_max_streams_the_whole_run_on_a_10_ms_grid() {
     let run = run("3axis-fast-a.events.txt.gz");
     let mut playback = Playback::recorded(&run).unwrap();
-    playback.begin();
-    let mut out = max_and_play(&mut playback);
+    // Tool 1 changes at tick 0 (the recording starts with the change), so it arrives with `begin`.
+    let mut out = playback.begin();
+    out.extend(max_and_play(&mut playback));
     out.extend(drain(&mut playback));
 
     let shown = positions(&out);
@@ -267,7 +268,7 @@ fn c08_seek_sends_reset_and_the_path_up_to_the_time() {
     let run = run("3axis-fast-a.events.txt.gz");
     let mut playback = Playback::recorded(&run).unwrap();
     playback.begin();
-    let t = 900_000_000_000_u64; // after the first tool change (884 s)
+    let t = 30_000_000_000_u64; // 30 s into the run, after the first tool change (at 0 s)
     let out = send(
         &mut playback,
         ClientMessage::Seek {
