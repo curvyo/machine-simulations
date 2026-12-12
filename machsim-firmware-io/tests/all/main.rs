@@ -9,5 +9,6 @@ mod live;
 mod pty;
 mod rebase;
 mod run;
+mod sender_8s5x;
 mod support;
 mod td2h_edges;

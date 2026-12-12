@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fetches grblHAL Simulator at a pinned commit into the gitignored firmware/ directory, applies our
-# event-tap patch (firmware-patches/grblhal-sim-event-tap.patch) and builds
+# event-tap patch (firmware-patches/grblhal-sim-event-tap.patch, its src/grbl/ part applied to the core submodule) and builds
 # firmware/grblhal-sim/build/grblHAL_sim. Needs git, gcc, make and python3 (cmake is taken from the
 # PATH, or installed from PyPI into firmware/venv). Safe to run twice: the second run changes nothing.
 # The firmware is a separate GPL program that we only run, never link or vendor (ADR ad4v).
@@ -39,7 +39,10 @@ WANT=$(sha256sum "$PATCH" | cut -c1-16)
 if [ ! -f "$STAMP" ] || [ "$(cat "$STAMP")" != "$WANT" ]; then
     git checkout -q -- .
     git -C src/grbl checkout -q -- .
-    git apply "$PATCH"
+    # One patch file, two trees: the simulator's own files and its grbl core (a submodule: git apply stops at its edge).
+    # The core's files are named relative to the core (`a/stepper.h`), the simulator's start with `src/`.
+    git apply --include='src/*' "$PATCH"
+    git -C src/grbl apply --exclude='src/*' "$PATCH"
     echo "$WANT" > "$STAMP"
     echo "event tap applied"
 else

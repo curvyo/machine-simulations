@@ -39,6 +39,40 @@ pub enum Error {
     /// The sampler output could not be converted.
     #[error(transparent)]
     Sampler(#[from] crate::SamplerError),
+    /// The program has more lines than the sender takes.
+    #[error("the program has {lines} lines, more than the 100000 a run takes")]
+    ProgramTooLong {
+        /// How many lines it has.
+        lines: usize,
+    },
+    /// A program line is longer than the firmware's line buffer allows.
+    #[error("program line {line} is {bytes} bytes long, more than the 240 the firmware takes")]
+    LineTooLong {
+        /// 1-based physical line.
+        line: usize,
+        /// Its length.
+        bytes: usize,
+    },
+    /// A program line holds a carriage return that is not part of a line break.
+    #[error("program line {line} contains a carriage return")]
+    LineBreak {
+        /// 1-based physical line.
+        line: usize,
+    },
+    /// The firmware answered a program line with an error.
+    #[error("the firmware rejected `{line}`: {reply}")]
+    LineRejected {
+        /// The line as it was sent.
+        line: String,
+        /// The firmware's answer.
+        reply: String,
+    },
+    /// The firmware did not stop for a tool change.
+    #[error("the firmware did not wait for `~`")]
+    ToolChangeNotWaiting,
+    /// The firmware closed the connection while a program was sent.
+    #[error("the firmware closed the connection")]
+    ConnectionClosed,
     /// The pty could not be opened.
     #[error("cannot open a pty: {0}")]
     Pty(String),

@@ -6,7 +6,7 @@ Recorded once by the spike of issue #2 (branch `spike/firmware-tap`, `spike/READ
 - Simulator: [grblHAL Simulator](https://github.com/grblHAL/Simulator) `63fd410`, core `ed377fe`, with
   `firmware-patches/grblhal-sim-event-tap.patch` (the spike's `-E` tap, unchanged).
 - Event line: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <rpm>`, `<tick> C <flood> <mist>`,
-  `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50; none of the fixtures below has it), `<tick> P <0|1>` (probe input, spec n030; only the tool-length fixtures have it); 16 MHz tick; bit 0 = X, 1 = Y, 2 = Z; direction bit set = negative.
+  `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50; none of the fixtures below has it), `<tick> P <0|1>` (probe input, spec n030; only the tool-length fixtures have it), `<tick> L <line>` (program line, spec 8s5x; only `3axis-lines` has it) and `0 G <n> <text>` (line `n` of the program, tick 0 before every other event; only `3axis-lines` has it); 16 MHz tick; bit 0 = X, 1 = Y, 2 = Z; direction bit set = negative.
 - Expected values in the tests are written by hand from the spike's `summary.txt` and the `?` replies
   in the `*.transcript.txt` files here (default machine: 250 steps/mm).
 
@@ -47,3 +47,15 @@ Replaced by hand with this README updated, never by a test.
 | `tool-length.events.txt.gz`, `tool-length.transcript.txt` | `tool-length.nc`, config as shipped | PRB -10.000 (plate), -30.000 (T1 setter), -37.500 (T2 setter); TLO -7.500; G54 Z -20.000; six `P` lines; stock cut 2.000 mm along Y 40 and 1.000 mm along Y 50 |
 | `tool-length-t2-35.5.events.txt.gz`, `tool-length-t2-35.5.transcript.txt` | `tool-length.nc`, `probe-tools` with T2 `gauge_length = 35.5` | T2 setter PRB -34.500, TLO -4.500; cut 2 still 1.000 mm deep |
 | `tool-length-fixed.events.txt.gz`, `tool-length-fixed.transcript.txt` | `tool-length-fixed.nc`, config as shipped | PRB -10.000, -30.000; TLO -7.500 (given); the same stock as `tool-length` cell for cell; with T2 at 35.5 cut 2 is 4.000 mm deep |
+
+## Program lines (spec 8s5x), recorded 2026-12-12
+
+grblHAL Simulator `63fd410`, core `ed377fe`, with the tap patch of this repository (`L` event, `-E` opened for appending,
+`st_block_t.line_number` in the core), run with `machsim-ctl run --gcode tests/fixtures/grblhal-3axis.nc --speed 0
+--setup '$341=0' --rebased` (the sender numbers every line `N<physical line>`, the event file starts with the program
+block). Rebased (gap 1 s). Replaced by hand with this README updated, never by a test.
+
+| Fixture | Input | Expected |
+|---|---|---|
+| `3axis-lines.events.txt.gz` | `grblhal-3axis.nc` | 37 `0 G <i> <text>` lines equal to the file, then the tap's `0 I 1`; 20 `L` lines `7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 24, 27, 28, 29, 30, 35`, each on the tick of the `S` line after it; 71 983 steps as `3axis-fast-a` (X 33 000, Y 20 498, Z 19 250), final `MPos:0.000,0.000,5.000` |
+| `3axis-lines.transcript.txt` | the same program, sent by a script that numbers like the sender | the numbered lines and replies, the `~` after each `M6`, the final status `<Idle|MPos:0.000,0.000,5.000|...|Ln:37|...>` (the firmware's `Ln:` is the physical line, not the program's own `N` word) |

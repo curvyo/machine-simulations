@@ -24,6 +24,8 @@ struct Group {
 /// event in the group (spindle, coolant, tool) is moved to the tick of the event before it (the step, or an event after the step), in file order; everything
 /// after the group moves with its first step. Time spent waiting for the sender or a tool change, and the host's
 /// delay before the first step, is what the gap replaces. A group still open at the end of the file ends there.
+/// A program line marker (`L`, spec 8s5x) belongs to the step it precedes: inside a group it is written at the
+/// rebased tick of the first step after the group, so that it stays on the tick of its step.
 ///
 /// # Errors
 /// A line without a numeric tick or tag, or an `I` line without 0 or 1.
@@ -33,6 +35,8 @@ pub fn rebase_idle(text: &str, gap: u64) -> Result<String, RebaseError> {
     let mut last_step: u64 = 0;
     let mut last_out: u64 = 0;
     let mut group: Option<Group> = None;
+    // `L` lines inside a group, written when the step they precede has its new tick.
+    let mut markers: Vec<&str> = Vec::new();
     for (index, raw) in text.lines().enumerate() {
         let error = |reason| RebaseError {
             line: index + 1,
@@ -56,6 +60,10 @@ pub fn rebase_idle(text: &str, gap: u64) -> Result<String, RebaseError> {
                 idle_marker(&mut group, tick, fields.next()).map_err(error)?;
                 continue;
             }
+            "L" if group.is_some() => {
+                markers.push(rest);
+                continue;
+            }
             "S" => {
                 let new_tick = match group.take() {
                     Some(group) => last_step + gap + group.busy,
@@ -63,18 +71,29 @@ pub fn rebase_idle(text: &str, gap: u64) -> Result<String, RebaseError> {
                 };
                 shift = i128::from(tick) - i128::from(new_tick);
                 last_step = new_tick;
+                for marker in markers.drain(..) {
+                    push_line(&mut out, new_tick, marker);
+                }
                 new_tick
             }
             _ if group.is_some() => last_out,
             _ => shifted(tick, shift).ok_or(error("rebased tick is negative"))?,
         };
         last_out = new_tick;
-        out.push_str(&new_tick.to_string());
-        out.push(' ');
-        out.push_str(rest);
-        out.push('\n');
+        push_line(&mut out, new_tick, rest);
+    }
+    // A marker with no step after it (the file ends inside a group) stays where the event before it is.
+    for marker in markers {
+        push_line(&mut out, last_out, marker);
     }
     Ok(out)
+}
+
+fn push_line(out: &mut String, tick: u64, rest: &str) {
+    out.push_str(&tick.to_string());
+    out.push(' ');
+    out.push_str(rest);
+    out.push('\n');
 }
 
 /// Applies one `I` line: `1` opens a group or ends a busy stretch, `0` starts one.

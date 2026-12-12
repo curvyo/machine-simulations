@@ -13,7 +13,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use machsim_core::ClockRate;
 use machsim_firmware_io::{
-    Config, LinuxCnc, LinuxCncConfig, Simulator, locate, locate_linuxcnc, rebase_idle,
+    Config, LinuxCnc, LinuxCncConfig, Simulator, locate, locate_linuxcnc, number_lines,
+    rebase_idle, send_program,
 };
 
 use crate::args::{Controller, Run};
@@ -58,22 +59,45 @@ fn execute(run: &Run) -> Result<()> {
         }
         return execute_linuxcnc(run, &events, &signalled);
     }
+    // A program the firmware cannot take is refused before it starts, naming the line.
+    let program = run
+        .gcode
+        .as_ref()
+        .map(|path| {
+            std::fs::read_to_string(path)
+                .with_context(|| format!("cannot read the G-code file {}", path.display()))
+        })
+        .transpose()?;
+    if let Some(program) = &program {
+        number_lines(program)?;
+    }
     let mut simulator = Simulator::start(&Config {
         executable: locate(run.firmware.as_deref())?,
         events: events.clone(),
         speed: run.speed,
         setup: run.setup.clone(),
         probe_rules,
+        program: program.clone(),
     })?;
     let mut out = std::io::stdout();
+    let mut address = None;
     if let Some(port) = run.tcp {
-        writeln!(out, "tcp {}", simulator.listen_tcp(port)?)?;
+        let listening = simulator.listen_tcp(port)?;
+        writeln!(out, "tcp {listening}")?;
+        address = Some(listening);
     }
     if run.pty {
         writeln!(out, "pty {}", simulator.listen_pty()?.display())?;
     }
     out.flush()?;
 
+    if let (Some(program), Some(address)) = (&program, address) {
+        // The program is sent here, numbered line by line; the run ends when the firmware has nothing left to do.
+        send_program(address, program)?;
+        let _idle = simulator.wait_idle(IDLE_WAIT);
+        simulator.stop(STOP_WAIT)?;
+        return rebase(run, &events);
+    }
     loop {
         if let Some(status) = simulator.exited()? {
             if simulator.shutdown_requested() {

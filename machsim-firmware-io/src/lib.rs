@@ -13,9 +13,11 @@ mod linuxcnc;
 mod process;
 mod pty;
 mod rebase;
+mod sender;
 
 pub use error::Error;
 pub use halsampler::{Converter, SamplerError, halsampler_to_events};
 pub use linuxcnc::{BASE_PERIOD_NS, LinuxCnc, LinuxCncConfig, Outcome, locate_linuxcnc};
 pub use process::{Config, Simulator, StopOutcome, locate};
 pub use rebase::{RebaseError, rebase_idle};
+pub use sender::{MAX_LINE_BYTES, MAX_LINES, number_lines, program_block, send_program};

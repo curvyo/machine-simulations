@@ -2705,6 +2705,7 @@ name = "machsim-ctl"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "flate2",
  "machsim-core",
  "machsim-firmware-io",
  "signal-hook",

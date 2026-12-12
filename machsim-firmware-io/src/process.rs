@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::Error;
 use crate::broker::Broker;
+use crate::sender::program_block;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -53,6 +54,9 @@ pub struct Config {
     /// The contact rules of the probe input (`machsim_core::probe::Rules::text`), written next to the settings file and
     /// passed as `-P`; without them the probe input stays what stdin's `p` makes it (spec n030, ADR neer).
     pub probe_rules: Option<String>,
+    /// The G-code the run is made from (spec 8s5x). The event file starts with its `0 G <n> <text>` lines and the
+    /// firmware appends to it; without a program the file starts empty.
+    pub program: Option<String>,
 }
 
 /// How [`Simulator::stop`] ended the process.
@@ -85,6 +89,12 @@ impl Simulator {
         if !config.executable.is_file() {
             return Err(Error::FirmwareMissing(config.executable.clone()));
         }
+        let block = config
+            .program
+            .as_deref()
+            .map(program_block)
+            .unwrap_or_default();
+        std::fs::write(&config.events, block).map_err(Error::io("start the event file"))?;
         let workdir = fresh_dir()?;
         let port = free_port()?;
         let mut command = Command::new(&config.executable);
