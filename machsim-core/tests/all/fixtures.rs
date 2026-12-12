@@ -114,7 +114,7 @@ fn c10_the_3axis_program_ends_where_the_firmware_said() {
     assert_eq!(
         last,
         &FirmwareEvent::Coolant {
-            at: Ns(1_054_363_746_312),
+            at: Ns(54_913_344_562),
             flood: false,
             mist: false
         }
@@ -185,7 +185,7 @@ fn c13_the_same_text_gives_equal_states_and_positions_bit_for_bit() {
         18_243_633_000,
         300_000_000_000,
         900_000_000_000,
-        1_054_363_746_312,
+        54_913_344_562,
     ] {
         let bits = |run: &Run| {
             run.position_at(Ns(t))

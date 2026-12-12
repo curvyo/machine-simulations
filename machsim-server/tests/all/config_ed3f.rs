@@ -15,9 +15,9 @@ use machsim_core::{Mm, Ns, ToolNumber};
 
 use crate::support::{Client, Server, fixture, root, run, scratch, stand_in};
 
-/// The firmware times of the two `T` lines of `3axis-fast-a` (ticks 14 156 030 621 and 16 798 355 261 at 16 MHz).
-const T1_NS: u64 = 884_751_913_812;
-const T2_NS: u64 = 1_049_897_203_812;
+/// The times of the two `T` lines of the rebased `3axis-fast-a` (issue 37: ticks 0 and 792 016 846 at 16 MHz).
+const T1_NS: u64 = 0;
+const T2_NS: u64 = 49_501_052_875;
 const EIGHT_S: u64 = 8_000_000_000;
 
 fn config_dir() -> PathBuf {
@@ -348,9 +348,12 @@ fn c18_configure_restarts_the_run_with_the_new_machine_and_a_bad_name_keeps_the_
         })
     ));
     client.max_and_play();
+    // The first change is at tick 0, so it arrives with the restart, before the `State`.
     let again = client.until_ended();
+    let mut with_restart = out.clone();
+    with_restart.extend(again.clone());
     assert_eq!(
-        change_times(&again).0,
+        change_times(&with_restart).0,
         [(T1_NS, EIGHT_S), (T2_NS + EIGHT_S, EIGHT_S)]
     );
 

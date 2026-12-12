@@ -83,3 +83,13 @@ fn bad_lines_are_errors_with_their_number() {
     );
     assert_eq!(rebase_idle("1 I 2\n", 5).unwrap_err().line, 1);
 }
+
+#[test]
+fn issue37_events_in_the_group_never_go_back_before_an_event_after_the_last_step() {
+    // An event between the last step and the idle marker keeps its (shifted) tick; the events of the group follow it.
+    let text = "100 S 1 0\n130 C 0 0\n150 I 1\n160 M 0 0 0\n900 I 0\n950 S 1 0\n";
+    assert_eq!(
+        rebase_idle(text, 1000).unwrap(),
+        "100 S 1 0\n130 C 0 0\n130 M 0 0 0\n1100 S 1 0\n"
+    );
+}

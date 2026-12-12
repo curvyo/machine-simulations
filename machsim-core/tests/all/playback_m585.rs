@@ -239,7 +239,20 @@ fn c15_seek_sends_reset_the_whole_grid_at_t_and_then_the_path() {
         if t == 0 {
             assert!(heights_um.iter().all(|h| *h == Um(0)));
         }
-        assert!(matches!(out[2], ServerMessage::Position { .. }));
+        // The outputs set at tick 0 (tool, spindle, coolant) come before the first position.
+        assert!(
+            out[2..]
+                .iter()
+                .find(|m| {
+                    !matches!(
+                        m,
+                        ServerMessage::Tool { .. }
+                            | ServerMessage::Spindle { .. }
+                            | ServerMessage::Coolant { .. }
+                    )
+                })
+                .is_some_and(|m| matches!(m, ServerMessage::Position { .. }))
+        );
         assert!(
             out[2..]
                 .iter()

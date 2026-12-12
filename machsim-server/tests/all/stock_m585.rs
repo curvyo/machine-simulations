@@ -43,11 +43,19 @@ fn is_delta(message: &ServerMessage) -> bool {
     matches!(message, ServerMessage::StockDelta { .. })
 }
 
-/// Reads `Hello`, `State` and the first `Position`; returns the `Hello`.
+/// Reads `Hello`, `State` and the first `Position` (the outputs set at tick 0 come in between); returns the `Hello`.
 fn start(client: &mut Client) -> ServerMessage {
     let hello = client.read();
     assert!(matches!(client.read(), ServerMessage::State { .. }));
-    assert!(matches!(client.read(), ServerMessage::Position { .. }));
+    loop {
+        match client.read() {
+            ServerMessage::Position { .. } => break,
+            ServerMessage::Tool { .. }
+            | ServerMessage::Spindle { .. }
+            | ServerMessage::Coolant { .. } => {}
+            other => panic!("not a Position: {other:?}"),
+        }
+    }
     hello
 }
 
@@ -150,7 +158,16 @@ fn c15_seek_sends_reset_the_whole_grid_and_a_replay_repeats_the_bytes() {
     )
     .unwrap();
     assert_eq!(grid.heights(), core.stock().heights());
-    assert!(matches!(client.read(), ServerMessage::Position { .. }));
+    // The outputs set at tick 0 (tool, spindle, coolant) may come before the first position.
+    loop {
+        match client.read() {
+            ServerMessage::Position { .. } => break,
+            ServerMessage::Tool { .. }
+            | ServerMessage::Spindle { .. }
+            | ServerMessage::Coolant { .. } => {}
+            other => panic!("not a Position: {other:?}"),
+        }
+    }
     loop {
         let message = client.read();
         assert!(!is_delta(&message), "the path after the grid has no deltas");

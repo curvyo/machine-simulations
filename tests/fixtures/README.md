@@ -13,8 +13,8 @@ Recorded once by the spike of issue #2 (branch `spike/firmware-tap`, `spike/READ
 | Fixture | G-code input | How it was run | Expected |
 |---|---|---|---|
 | `stdin-min.events.txt` | `stdin-min.input.txt` (`G1X10F600`, `G1X0`) | stdin, `-n -t 0 -E` | 5000 steps (2500 each way, all X), 6 coolant/spindle lines, final X 0 |
-| `3axis-fast-a.events.txt.gz`, `3axis-fast-b.events.txt.gz` | `grblhal-3axis.nc` | TCP sender, `-t 0` (as fast as possible), two runs | 71 983 steps; X 33 000, Y 20 498, Z 19 250; final `MPos:0.000,0.000,5.000`; tools T1, T2 (transcript: `3axis-fast-a.transcript.txt`) |
-| `3axis-realtime.events.txt.gz` | `grblhal-3axis.nc` | TCP sender, `-t 1` (real time) | same steps and directions as `a` and `b`; only idle gaps differ (transcript: `3axis-realtime.transcript.txt`) |
+| `3axis-fast-a.events.txt.gz`, `3axis-fast-b.events.txt.gz` | `grblhal-3axis.nc` | TCP sender, `-t 0` (as fast as possible), two runs, rebased (`machsim-ctl run --rebased`, gap 1 s, issue 37; total 54.9 s) | 71 983 steps; X 33 000, Y 20 498, Z 19 250; final `MPos:0.000,0.000,5.000`; tools T1, T2 (transcript: `3axis-fast-a.transcript.txt`) |
+| `3axis-realtime.events.txt.gz` | `grblhal-3axis.nc` | TCP sender, `-t 1` (real time), rebased as above | same steps and directions as `a` and `b`; the same rebased stream (transcript: `3axis-realtime.transcript.txt`) |
 | `probe-and-hold.events.txt` | `probe.nc` then `hold.nc` | TCP sender, probe pin toggled on stdin, `!` and `~` | 10 600 steps (X 10 000 out and back, Z 600 down); final `MPos:0.000,0.000,-2.400` (transcript: `probe-and-hold.transcript.txt`) |
 
 ## LinuxCNC (spec td2h), recorded 2026-12-12

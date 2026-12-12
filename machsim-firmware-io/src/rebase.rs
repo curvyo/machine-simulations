@@ -21,7 +21,7 @@ struct Group {
 /// Rewrites an event file so that between the last step before an idle group (or tick 0 at the start of the file) and
 /// the first step after it lie exactly `gap` ticks plus the time the firmware itself spent busy without stepping
 /// inside the group (a dwell). The marker lines (`<tick> I <0|1>`, see the tap patch) are dropped; every other
-/// event in the group (spindle, coolant, tool) is moved to the tick of the step before it, in file order; everything
+/// event in the group (spindle, coolant, tool) is moved to the tick of the event before it (the step, or an event after the step), in file order; everything
 /// after the group moves with its first step. Time spent waiting for the sender or a tool change, and the host's
 /// delay before the first step, is what the gap replaces. A group still open at the end of the file ends there.
 ///
@@ -31,6 +31,7 @@ pub fn rebase_idle(text: &str, gap: u64) -> Result<String, RebaseError> {
     let mut out = String::with_capacity(text.len());
     let mut shift: i128 = 0;
     let mut last_step: u64 = 0;
+    let mut last_out: u64 = 0;
     let mut group: Option<Group> = None;
     for (index, raw) in text.lines().enumerate() {
         let error = |reason| RebaseError {
@@ -64,9 +65,10 @@ pub fn rebase_idle(text: &str, gap: u64) -> Result<String, RebaseError> {
                 last_step = new_tick;
                 new_tick
             }
-            _ if group.is_some() => last_step,
+            _ if group.is_some() => last_out,
             _ => shifted(tick, shift).ok_or(error("rebased tick is negative"))?,
         };
+        last_out = new_tick;
         out.push_str(&new_tick.to_string());
         out.push(' ');
         out.push_str(rest);
