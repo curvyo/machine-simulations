@@ -15,6 +15,14 @@ pub enum Framing {
     Free,
 }
 
+/// The work with room for the cutter over it: `radius` to every side, `height` above (issue 32: the view shows the
+/// cutter, so the framing keeps it in the picture wherever it is over the work).
+#[must_use]
+pub fn with_cutter((min, max): (Vec3, Vec3), height: f32, radius: f32) -> (Vec3, Vec3) {
+    let side = Vec3::new(radius, radius, 0.0);
+    (min - side, max + side + Vec3::Z * height)
+}
+
 /// The work: the stock and the trail together; the travel box when there is neither.
 #[must_use]
 pub fn work_box(

@@ -74,7 +74,7 @@ kind = "magazine"
 change_time_s = 8
 rack_x = 150
 rack_y = 380
-rack_z = -40
+rack_z = 0
 pitch = 50
 
 [[changer.slot]]

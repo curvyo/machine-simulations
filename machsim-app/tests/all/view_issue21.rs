@@ -3,7 +3,8 @@
 use bevy::prelude::*;
 use machsim_app::camera::{OrbitCamera, View};
 use machsim_app::controls::{Intent, Intents};
-use machsim_app::framing::{Framing, work_box};
+use machsim_app::cutter::Holder;
+use machsim_app::framing::{Framing, with_cutter, work_box};
 use machsim_app::machine_shape::{MachineShape, Part, ShapeInput, TOLERANCE};
 use machsim_app::scene::{Machine, ViewAspect};
 use machsim_app::tool_shape::SHANK;
@@ -35,10 +36,7 @@ fn machines() -> Vec<(&'static str, ShapeInput)> {
             ShapeInput {
                 travel: (Vec3::new(0.0, 0.0, -120.0), Vec3::new(600.0, 400.0, 0.0)),
                 stock: pine,
-                rack: Some((
-                    Vec3::new(150.0, 380.0, -40.0),
-                    Vec3::new(400.0, 380.0, -40.0),
-                )),
+                rack: Some((Vec3::new(150.0, 380.0, 0.0), Vec3::new(400.0, 380.0, 0.0))),
             },
         ),
         (
@@ -77,9 +75,11 @@ fn issue21_the_table_lies_under_the_travel_box_and_the_stock_and_the_rack() {
         let shape = MachineShape::new(input);
         let table = shape.base[0];
         let (min, max) = input.travel;
+        // Issue 32: the table top is the stock's bottom; without a stock the lowest tip.
+        let top = input.stock.map_or(min.z, |(low, _)| low.z);
         assert!(
-            (table.max().z - min.z).abs() <= TOLERANCE,
-            "{name}: the table top is the lowest tip"
+            (table.max().z - top).abs() <= TOLERANCE,
+            "{name}: the table top is the stock bottom or the lowest tip"
         );
         assert!(
             contains_xy(&table, input.travel),
@@ -97,47 +97,28 @@ fn issue21_the_table_lies_under_the_travel_box_and_the_stock_and_the_rack() {
                 "{name}: the table covers the rack"
             );
         }
-        // Nothing of the table reaches into the travel box.
-        assert!(table.max().z <= min.z + TOLERANCE && max.z > min.z);
+        assert!(max.z > min.z);
     }
 }
 
 #[test]
 fn issue21_the_stock_stands_on_the_table_at_its_coordinates() {
+    // Lead note (2026-12-12, issue 32): the riser of issue 21 is gone; the stock lies on the table at every travel.
     for (name, input) in machines() {
         let shape = MachineShape::new(input);
-        let Some((low, high)) = input.stock else {
-            assert!(shape.riser.is_none(), "{name}");
+        let Some((low, _)) = input.stock else {
             continue;
         };
-        let riser = shape.riser.expect("the stock is above the table");
         assert!(
-            (riser.max().z - low.z).abs() <= TOLERANCE,
-            "{name}: riser top at the stock bottom"
-        );
-        assert!(
-            (riser.min().z - shape.table_top).abs() <= TOLERANCE,
-            "{name}: riser on the table"
-        );
-        assert!(
-            (riser.min().truncate() - low.truncate())
-                .abs()
-                .max_element()
-                <= TOLERANCE
-                && (riser.max().truncate() - high.truncate())
-                    .abs()
-                    .max_element()
-                    <= TOLERANCE,
-            "{name}: the riser has the stock's footprint"
+            (shape.table_top - low.z).abs() <= TOLERANCE,
+            "{name}: the stock lies on the table"
         );
     }
-    // A stock lower than the travel lies on the table itself.
     let shape = MachineShape::new(ShapeInput {
         travel: (Vec3::new(0.0, 0.0, -10.0), Vec3::new(300.0, 200.0, 0.0)),
         stock: Some((Vec3::new(0.0, 0.0, -20.0), Vec3::new(100.0, 60.0, 0.0))),
         rack: None,
     });
-    assert!(shape.riser.is_none());
     assert!((shape.table_top + 20.0).abs() <= TOLERANCE);
 }
 
@@ -219,7 +200,7 @@ fn issue21_the_gantry_spans_the_travel_and_clears_the_work() {
                 "{name} at {tip}: the Z plate left the carriage"
             );
         }
-        let (low, high) = shape.bounds();
+        let (low, high) = shape.bounds(true);
         assert!(low.cmple(min).all() && high.cmpge(max).all(), "{name}");
     }
 }
@@ -269,7 +250,7 @@ fn fill(camera: &OrbitCamera, aspect: f32, b: (Vec3, Vec3)) -> f32 {
 #[test]
 fn issue21_framing_fits_the_box_tightly_from_every_direction() {
     let stock = (Vec3::new(0.0, 0.0, -20.0), Vec3::new(100.0, 60.0, 0.0));
-    let machine = MachineShape::new(machines()[2].1).bounds();
+    let machine = MachineShape::new(machines()[2].1).bounds(true);
     for aspect in [0.5, 1.0, 1.6, 3.0] {
         for (yaw, pitch) in [
             (0.0, 0.0),
@@ -317,7 +298,15 @@ fn issue21_the_default_camera_follows_the_work_and_f_frames_the_machine() {
     let stock = (Vec3::new(0.0, 0.0, -20.0), Vec3::new(100.0, 60.0, 0.0));
     let (cam, aspect) = camera(&h);
     assert_eq!((cam.yaw, cam.pitch), (45.0, 30.0));
-    assert!(fill(&cam, aspect, stock) >= 0.8, "the stock fills the view");
+    // Lead note (2026-12-12, issue 32): the framed work has room for the cutter over it; the stock and the cutter fill
+    // the view together.
+    let shape = h.app.world().resource::<Machine>().0.clone().unwrap();
+    let holder = Holder::of(shape.spindle);
+    let framed = with_cutter(stock, SHANK + holder.height(), holder.nose_radius);
+    assert!(
+        fill(&cam, aspect, framed) >= 0.8,
+        "the stock and the cutter fill the view"
+    );
 
     // The trail grows the work; the camera follows.
     h.feed(position(1, 0.0, 0.0, 5.0));
@@ -330,11 +319,11 @@ fn issue21_the_default_camera_follows_the_work_and_f_frames_the_machine() {
         (Vec3::new(-40.0, 0.0, -20.0), Vec3::new(100.0, 60.0, 5.0)),
     );
 
-    // F frames the whole machine and stops following.
+    // F frames the whole machine (issue 32: without the hidden frame) and stops following.
     push(&mut h, Intent::Frame);
     let shape = h.app.world().resource::<Machine>().0.clone().unwrap();
     let (cam, aspect) = camera(&h);
-    fill(&cam, aspect, shape.bounds());
+    fill(&cam, aspect, shape.bounds(false));
     assert_eq!(*h.app.world().resource::<Framing>(), Framing::Free);
     h.feed(position(3, 200.0, 150.0, 5.0));
     assert_eq!(camera(&h).0, cam, "a free camera stays");

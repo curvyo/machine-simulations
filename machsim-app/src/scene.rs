@@ -13,14 +13,16 @@ use machsim_core::stock::CellRect;
 use crate::camera::View;
 use crate::camera::{Drag, DragState, OrbitCamera};
 use crate::controls::{Intent, Intents, PanelShown, SetupShown, key_intent, messages};
-use crate::framing::{Framing, work_box};
+use crate::cutter::{Holder, spin_rate};
+use crate::framing::{Framing, with_cutter, work_box};
 use crate::machine_shape::{MachineShape, ShapeInput};
 use crate::model::{Connection, Sim, Trail};
 use crate::net::NetEvent;
 use crate::rack::{highlight_rack, sync_rack};
 use crate::stock::StockView;
 use crate::stock_mesh::{SideMesh, TopMesh, touches_border};
-use crate::tool_shape::{ShownTool, current_tool};
+use crate::tool_shape::SHANK;
+use crate::tool_shape::{ShownTool, current_detail, current_tool};
 
 /// Pixels of a smooth-scroll wheel that count as one line.
 const PIXELS_PER_LINE: f32 = 40.0;
@@ -37,9 +39,14 @@ pub struct Carriage;
 /// The spindle head on the carriage: moves with Z.
 #[derive(Component)]
 pub struct Head;
-/// The tool on the head; its origin is the tool tip.
+/// The tool on the head; its origin is the tool tip. It turns about Z while the spindle runs, with the collet and the
+/// nut drawn on it.
 #[derive(Component)]
 pub struct Tool;
+
+/// Whether the machine frame (gantry, carriage, Z plate and spindle body) is drawn; off by default (issue 32, `M`).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameShown(pub bool);
 
 /// The stock block on the table, in machine coordinates (its meshes are children; hidden without a stock).
 #[derive(Component)]
@@ -136,6 +143,7 @@ impl Plugin for ScenePlugin {
             .init_resource::<StockView>()
             .init_resource::<StockGeometry>()
             .init_resource::<ShownTool>()
+            .init_resource::<FrameShown>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<AccumulatedMouseMotion>()
@@ -153,6 +161,7 @@ impl Plugin for ScenePlugin {
                     follow_stock,
                     follow_tool,
                     place_parts,
+                    spin_tool,
                     shape_on_hello,
                     keys_to_intents,
                     camera_input,
@@ -237,9 +246,18 @@ fn follow_stock(mut view: ResMut<StockView>, mut geometry: ResMut<StockGeometry>
 }
 
 fn follow_tool(sim: Res<Sim>, mut shown: ResMut<ShownTool>) {
-    let tool = current_tool(&sim);
-    if shown.0 != tool {
-        shown.0 = tool;
+    let tool = ShownTool(current_tool(&sim), current_detail(&sim));
+    if *shown != tool {
+        *shown = tool;
+    }
+}
+
+/// While the spindle runs, the tool turns about its axis at the view's rate (`cutter::spin_rate`), not the real one.
+fn spin_tool(time: Res<Time>, sim: Res<Sim>, mut tool: Single<&mut Transform, With<Tool>>) {
+    let (on, ccw, _) = sim.spindle;
+    let rate = spin_rate(on, ccw);
+    if rate != 0.0 {
+        tool.rotate_z(rate * time.delta_secs());
     }
 }
 
@@ -320,12 +338,18 @@ fn follow_work(
     stock: Res<StockView>,
     trail: Res<Trail>,
     aspect: Res<ViewAspect>,
+    machine: Res<Machine>,
     mut camera: ResMut<OrbitCamera>,
 ) {
-    let (Framing::Work, Some(travel)) = (*framing, travel.0) else {
+    let (Framing::Work, Some(travel), Some(shape)) = (*framing, travel.0, &machine.0) else {
         return;
     };
-    let (min, max) = work_box(stock_box(&stock), trail.bounds(), travel);
+    let holder = Holder::of(shape.spindle);
+    let (min, max) = with_cutter(
+        work_box(stock_box(&stock), trail.bounds(), travel),
+        SHANK + holder.height(),
+        holder.nose_radius,
+    );
     let mut framed = *camera;
     framed.frame(min, max, aspect.0);
     if framed != *camera {
@@ -394,6 +418,7 @@ fn apply_intents(
     mut panels: (ResMut<PanelShown>, ResMut<SetupShown>),
     mut camera: (ResMut<OrbitCamera>, ResMut<Framing>),
     mut stock: ResMut<StockView>,
+    mut frame: ResMut<FrameShown>,
 ) {
     for intent in intents.0.drain(..) {
         match intent {
@@ -405,9 +430,10 @@ fn apply_intents(
             }
             Intent::TogglePanel => panels.0.0 = !panels.0.0,
             Intent::ToggleSetup => panels.1.0 = !panels.1.0,
+            Intent::ToggleFrame => frame.0 = !frame.0,
             Intent::Frame => {
                 if let Some(shape) = &machine.0 {
-                    let (min, max) = shape.bounds();
+                    let (min, max) = shape.bounds(frame.0);
                     camera.0.frame(min, max, aspect.0);
                     *camera.1 = Framing::Free;
                 }

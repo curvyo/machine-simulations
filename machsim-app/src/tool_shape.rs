@@ -1,4 +1,5 @@
-//! The tool as drawn: the solids of its tip and shank, from the server's tool table and the current tool number.
+//! The tool as the scene knows it: its shape and the solids of its outline, from the server's tool table and the
+//! current tool number.
 
 use bevy::prelude::Resource;
 use machsim_core::stock::{Tool, ToolKind};
@@ -42,14 +43,46 @@ pub struct Part {
     pub centre_z: f32,
 }
 
-/// The tool the scene shows now.
+/// What the tool table says beyond the cutting shape: only drawn, never simulated.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ToolDetail {
+    /// Number of flutes.
+    pub flutes: Option<u32>,
+    /// Cutting length.
+    pub length: Option<Mm>,
+}
+
+/// The tool the scene shows now, and its drawn details.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub struct ShownTool(pub Tool);
+pub struct ShownTool(pub Tool, pub ToolDetail);
 
 impl Default for ShownTool {
     fn default() -> Self {
-        ShownTool(Tool::default_flat())
+        ShownTool(Tool::default_flat(), ToolDetail::default())
     }
+}
+
+/// The flutes and cutting length of `number` in `Hello.tools`; none for a number without an entry.
+#[must_use]
+pub fn detail_of(sim: &Sim, number: u32) -> ToolDetail {
+    sim.info
+        .as_ref()
+        .and_then(|info| {
+            info.tools
+                .iter()
+                .find(|entry| entry.number == ToolNumber(number))
+        })
+        .map_or_else(ToolDetail::default, |entry| ToolDetail {
+            flutes: entry.flutes,
+            length: entry.length,
+        })
+}
+
+/// The current tool's details (see [`detail_of`]).
+#[must_use]
+pub fn current_detail(sim: &Sim) -> ToolDetail {
+    sim.tool
+        .map_or_else(ToolDetail::default, |number| detail_of(sim, number))
 }
 
 /// The tool of the current number in `Hello.tools`; a number without an entry, or none yet, is the flat 6 mm.

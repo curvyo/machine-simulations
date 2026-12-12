@@ -137,7 +137,8 @@ fn c15_the_atc_example_names_its_files_and_delays_every_change_by_8_s() {
     let rack = changer.rack.unwrap();
     assert_eq!(
         (rack.x, rack.y, rack.z, rack.pitch),
-        (Mm(150.0), Mm(380.0), Mm(-40.0), Mm(50.0))
+        // Lead note (2026-12-12, issue 32): the example rack stands on the table at Z 0 (was -40, below the table top).
+        (Mm(150.0), Mm(380.0), Mm(0.0), Mm(50.0))
     );
     let stock = stock.unwrap();
     assert_eq!(

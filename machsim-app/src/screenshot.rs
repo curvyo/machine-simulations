@@ -175,6 +175,7 @@ pub fn key_named(name: &str) -> Option<Intent> {
         "f" => KeyCode::KeyF,
         "t" => KeyCode::KeyT,
         "s" => KeyCode::KeyS,
+        "m" => KeyCode::KeyM,
         "0" => KeyCode::Digit0,
         "1" => KeyCode::Digit1,
         "3" => KeyCode::Digit3,

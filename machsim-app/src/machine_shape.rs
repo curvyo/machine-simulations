@@ -1,12 +1,14 @@
 //! The machine's primitive parts as derived from its travel box.
 //!
 //! Pure, also taking the stock and the rack into account: `scene` computes a [`MachineShape`] at every `Hello` and
-//! `visuals` draws its boxes. The table lies under the travel box, the stock stands on the table (on a riser when its
-//! bottom is above the table), the gantry spans the travel in X and its beam runs behind the spindle (+Y) and above
-//! everything the tool can pass over, so that the beam never hides the tool from the default camera in front.
+//! `visuals` draws its boxes. The stock lies on the table (the table top is the stock's bottom; without a stock the
+//! lowest tip), the gantry spans the travel in X and its beam runs behind the spindle (+Y) and above everything the
+//! tool can pass over, so that the beam never hides the tool from the default camera in front. The gantry is the
+//! machine frame, drawn only on request (issue 32); the round cutter assembly under the head is `cutter`'s.
 
 use bevy::math::Vec3;
 
+use crate::cutter::Holder;
 use crate::tool_shape::SHANK;
 
 /// Size of the holder block under each rack slot, in mm.
@@ -76,16 +78,16 @@ pub struct ShapeInput {
 /// The parts of the machine; each list is in the frame of its moving part (see [`crate::scene::placement`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MachineShape {
-    /// Table, riser under the stock and rack stand, in machine coordinates; they never move.
+    /// Table and rack stand, in machine coordinates; they never move.
     pub base: Vec<Part>,
     /// Side plates and beam, relative to the bridge at (0, Y, 0).
     pub bridge: Vec<Part>,
     /// The plate on the beam's front, relative to the carriage at (X, Y, 0).
     pub carriage: Vec<Part>,
-    /// Z plate, spindle nut and body, relative to the tool tip.
+    /// Z plate and spindle body above the cutter assembly, relative to the tool tip.
     pub head: Vec<Part>,
-    /// The riser under the stock, also in `base` (for checks).
-    pub riser: Option<Part>,
+    /// The spindle's diameter (mm); the cutter assembly is sized from it.
+    pub spindle: f32,
     /// The table top (Z, mm).
     pub table_top: f32,
     /// The floor: the bottom of the table and the side plates (Z, mm).
@@ -107,7 +109,6 @@ struct Sizes {
     thickness: f32,
     spindle: f32,
     body: f32,
-    nut: f32,
     z_plate: f32,
     carriage: f32,
     /// Depth (Y) and height of the beam.
@@ -130,7 +131,6 @@ impl Sizes {
             thickness: (0.08 * span).clamp(20.0, 40.0),
             spindle,
             body: 2.5 * spindle,
-            nut: 0.25 * spindle,
             z_plate,
             carriage,
             beam,
@@ -173,7 +173,7 @@ fn beam_heights(input: &ShapeInput, s: Sizes) -> (f32, f32) {
         under = under.max(high.z);
     }
     if let Some((first, _)) = input.rack {
-        under = under.max(first.z + SHANK + s.nut);
+        under = under.max(first.z + SHANK + Holder::of(s.spindle).height());
     }
     let bottom = under + 0.15 * s.spindle;
     (bottom, bottom + s.beam.1)
@@ -205,9 +205,11 @@ fn bridge_parts(
     ]
 }
 
-/// Z plate, spindle nut and body over the tool; the Z plate is long enough to reach the carriage from the lowest tip.
+/// Z plate and spindle body over the cutter assembly; the Z plate is long enough to reach the carriage from the lowest
+/// tip.
 fn head_parts(s: Sizes, lowest_tip: f32, (bottom, _): (f32, f32)) -> Vec<Part> {
-    let plate_high = (SHANK + s.nut + s.body).max(bottom + s.beam.1 / 2.0 - lowest_tip);
+    let body_bottom = SHANK + Holder::of(s.spindle).height();
+    let plate_high = (body_bottom + s.body).max(bottom + s.beam.1 / 2.0 - lowest_tip);
     let r = s.spindle / 2.0;
     vec![
         Part::between(
@@ -215,12 +217,8 @@ fn head_parts(s: Sizes, lowest_tip: f32, (bottom, _): (f32, f32)) -> Vec<Part> {
             Vec3::new(0.65 * s.spindle, r + s.z_plate, plate_high),
         ),
         Part::between(
-            Vec3::new(-0.6 * r, -0.6 * r, SHANK),
-            Vec3::new(0.6 * r, 0.6 * r, SHANK + s.nut),
-        ),
-        Part::between(
-            Vec3::new(-r, -r, SHANK + s.nut),
-            Vec3::new(r, r, SHANK + s.nut + s.body),
+            Vec3::new(-r, -r, body_bottom),
+            Vec3::new(r, r, body_bottom + s.body),
         ),
     ]
 }
@@ -231,20 +229,11 @@ impl MachineShape {
     pub fn new(input: ShapeInput) -> MachineShape {
         let s = Sizes::of(input.travel);
         let lowest = input.travel.0.z;
-        let table_top = input.stock.map_or(lowest, |(low, _)| lowest.min(low.z));
+        let table_top = input.stock.map_or(lowest, |(low, _)| low.z);
         let table = table_box(&input, s, table_top);
         let beam = beam_heights(&input, s);
 
         let mut base = vec![Part::between(table.0, table.1)];
-        let riser = input.stock.and_then(|(low, high)| {
-            (low.z > table_top + TOLERANCE).then(|| {
-                Part::between(
-                    Vec3::new(low.x, low.y, table_top),
-                    Vec3::new(high.x, high.y, low.z),
-                )
-            })
-        });
-        base.extend(riser);
         if let Some((first, last)) = input.rack {
             base.extend(rack_stand(first.min(last), first.max(last), table_top));
         }
@@ -261,7 +250,7 @@ impl MachineShape {
             bridge: bridge_parts(input.travel, table, s, beam),
             carriage: vec![carriage],
             head: head_parts(s, lowest, beam),
-            riser,
+            spindle: s.spindle,
             table_top,
             floor: table.0.z,
             input,
@@ -279,11 +268,22 @@ impl MachineShape {
         parts
     }
 
-    /// The box holding the whole machine over its whole travel.
+    /// The box holding what is drawn over the whole travel: with the frame the whole machine, without it the base and
+    /// the cutter assembly.
     #[must_use]
-    pub fn bounds(&self) -> (Vec3, Vec3) {
+    pub fn bounds(&self, frame: bool) -> (Vec3, Vec3) {
         let (min, max) = self.input.travel;
         let mut bounds = self.input.travel;
+        if !frame {
+            let cutter = Holder::of(self.spindle);
+            let above = SHANK + cutter.height();
+            let side = Vec3::new(cutter.nose_radius, cutter.nose_radius, 0.0);
+            bounds = union(bounds, (min - side, max + side + Vec3::Z * above));
+            for part in &self.base {
+                bounds = union(bounds, (part.min(), part.max()));
+            }
+            return bounds;
+        }
         for x in [min.x, max.x] {
             for y in [min.y, max.y] {
                 for z in [min.z, max.z] {
