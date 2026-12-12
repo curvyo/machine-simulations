@@ -1,6 +1,6 @@
 # Simulation server and 3D view of a 3-axis machine
 
-Status: In progress (part A, then part B; issue #4)
+Status: Done (PR #16); criterion 27 (screenshot) not verified on a GPU
 Priority: Must
 Origin: Customer (epic mw9q, slice 3)
 
