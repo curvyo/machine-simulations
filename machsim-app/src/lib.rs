@@ -1,7 +1,7 @@
 //! The 3D view of the machine state stream: a Bevy scene with egui controls, a client of `machsim-server`.
 //!
-//! The scene logic (`scene`, `model`, `camera`, `controls`, `framing`, `machine_shape`, `rack`, `readout`, `setup_panel`,
-//! `stock`, `stock_mesh`, `tool_shape`) runs without a window;
+//! The scene logic (`scene`, `model`, `camera`, `controls`, `cutter`, `framing`, `machine_shape`, `rack`, `readout`,
+//! `setup_panel`, `stock`, `stock_mesh`, `tool_shape`) runs without a window;
 //! `visuals` and `ui` add what needs one.
 
 // Bevy systems take their parameters (`Res`, `Query`, `Commands`) by value, and some need many of them.
@@ -13,6 +13,7 @@
 
 pub mod camera;
 pub mod controls;
+pub mod cutter;
 pub mod framing;
 pub mod machine_shape;
 pub mod model;

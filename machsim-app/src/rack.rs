@@ -5,7 +5,7 @@ use machsim_core::ToolNumber;
 use machsim_core::stock::Tool;
 
 use crate::model::Sim;
-use crate::tool_shape::tool_of;
+use crate::tool_shape::{ToolDetail, detail_of, tool_of};
 
 /// One magazine slot; its origin is the tool tip of the tool it holds. `visuals` draws its tool.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -16,6 +16,8 @@ pub struct RackSlot {
     pub tool: ToolNumber,
     /// That tool's shape from `Hello.tools`.
     pub shape: Tool,
+    /// That tool's flutes and cutting length.
+    pub detail: ToolDetail,
     /// The machine waits for a change to this slot's tool.
     pub highlighted: bool,
 }
@@ -54,6 +56,7 @@ pub fn sync_rack(
                 slot: slot.slot,
                 tool: slot.tool,
                 shape: tool_of(sim.as_ref(), slot.tool.0),
+                detail: detail_of(sim.as_ref(), slot.tool.0),
                 highlighted: false,
             },
             Transform::from_translation(at(rack.slot_position(slot.slot))),

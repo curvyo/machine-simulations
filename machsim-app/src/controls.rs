@@ -88,6 +88,8 @@ pub enum Intent {
     Reload,
     /// Show or hide the Setup panel.
     ToggleSetup,
+    /// Show or hide the machine frame (gantry, carriage, Z plate and spindle body).
+    ToggleFrame,
 }
 
 /// The requests of this frame, filled by keys and egui, emptied by the `apply_intents` system.
@@ -119,6 +121,7 @@ pub fn key_intent(key: KeyCode, shift: bool) -> Option<Intent> {
         KeyCode::Tab => Intent::TogglePanel,
         KeyCode::KeyR => Intent::Reload,
         KeyCode::KeyP => Intent::ToggleSetup,
+        KeyCode::KeyM => Intent::ToggleFrame,
         KeyCode::Digit1 => Intent::View(View::Front),
         KeyCode::Digit3 => Intent::View(View::Side),
         KeyCode::Digit7 => Intent::View(View::Top),

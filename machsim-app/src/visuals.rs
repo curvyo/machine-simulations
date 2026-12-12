@@ -1,8 +1,6 @@
 //! What the window shows of the scene: primitives for the machine, stock and tool meshes, the travel box, grid, axes
 //! and trail.
 
-use std::f32::consts::FRAC_PI_2;
-
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{PerspectiveProjection, Viewport};
@@ -13,14 +11,17 @@ use bevy::window::PrimaryWindow;
 use bevy_egui::PrimaryEguiContext;
 
 use crate::camera::{FAR, FOV_Y_DEGREES};
+use crate::cutter::{
+    Holder, Surface, collet_surface, nose_surface, nut_surface, shank_radius, tool_surface,
+};
 use crate::machine_shape::HOLDER;
 use crate::model::Trail;
 use crate::rack::RackSlot;
 use crate::scene::{
-    Base, Bridge, Carriage, Head, Machine, MainCamera, StockBlock, StockGeometry, Tool, TravelBox,
-    ViewAspect, ViewRect,
+    Base, Bridge, Carriage, FrameShown, Head, Machine, MainCamera, StockBlock, StockGeometry, Tool,
+    TravelBox, ViewAspect, ViewRect,
 };
-use crate::tool_shape::{ShownTool, Solid, parts};
+use crate::tool_shape::{ShownTool, ToolDetail};
 
 const TRAIL: Color = Color::srgb(1.0, 0.55, 0.1);
 const BOX: Color = Color::srgb(0.75, 0.75, 0.78);
@@ -32,9 +33,14 @@ const FRAME: Color = Color::srgb(0.28, 0.36, 0.46);
 const HIGHLIGHT: Color = Color::srgb(1.0, 0.45, 0.0);
 /// Grid cell size in mm.
 const CELL: f32 = 10.0;
-/// The riser under the stock: darker than the frame, so the wood stands out.
-const RISER: Color = Color::srgb(0.2, 0.22, 0.25);
-
+/// The collet nut: darker steel than the tool, so the tool stands out against it.
+const NUT: Color = Color::srgb(0.42, 0.44, 0.48);
+/// The spindle nose: the frame's dark blue-grey.
+const NOSE: Color = Color::srgb(0.22, 0.25, 0.3);
+/// The table (spoilboard): dark grey, so that the wood's sides stand out from it.
+const TABLE: Color = Color::srgb(0.2, 0.21, 0.23);
+/// Spindle diameter before the first `Hello` (mm).
+const DEFAULT_SPINDLE: f32 = 52.0;
 /// The trail's lines: thicker than the box and the grid, so that the path reads over the stock.
 #[derive(Default, Reflect, GizmoConfigGroup)]
 struct TrailGizmos;
@@ -64,6 +70,7 @@ impl Plugin for VisualsPlugin {
                     sync_stock,
                     sync_tool,
                     sync_rack_slots,
+                    show_frame,
                 ),
             );
     }
@@ -149,6 +156,10 @@ fn track_aspect(
 #[derive(Component)]
 struct MachinePart;
 
+/// A drawn box of the machine frame (bridge, carriage, head): shown only while [`FrameShown`] says so.
+#[derive(Component)]
+struct FramePart;
+
 /// Draws the machine's boxes anew whenever a `Hello` changed its shape.
 fn sync_machine(
     mut commands: Commands,
@@ -177,29 +188,52 @@ fn sync_machine(
             ..default()
         })
     };
-    let (frame, part, riser) = (material(FRAME), material(PART), material(RISER));
+    let (frame, part, table) = (material(FRAME), material(PART), material(TABLE));
     let groups = [
-        (*holders.0, &shape.base, &frame),
         (*holders.1, &shape.bridge, &part),
         (*holders.2, &shape.carriage, &frame),
         (*holders.3, &shape.head, &part),
     ];
+    let cuboid = |meshes: &mut Assets<Mesh>, item: &crate::machine_shape::Part| {
+        (
+            MachinePart,
+            Mesh3d(meshes.add(Cuboid::new(item.size.x, item.size.y, item.size.z))),
+            Transform::from_translation(item.centre),
+        )
+    };
+    // The first base part is the table, the others the rack stand.
+    for (index, item) in shape.base.iter().enumerate() {
+        let colour = if index == 0 { &table } else { &frame };
+        let child = commands
+            .spawn((cuboid(&mut meshes, item), MeshMaterial3d(colour.clone())))
+            .id();
+        commands.entity(*holders.0).add_child(child);
+    }
     for (parent, parts, colour) in groups {
         for item in parts {
-            let colour = if Some(*item) == shape.riser {
-                &riser
-            } else {
-                colour
-            };
             let child = commands
                 .spawn((
-                    MachinePart,
-                    Mesh3d(meshes.add(Cuboid::new(item.size.x, item.size.y, item.size.z))),
+                    cuboid(&mut meshes, item),
+                    FramePart,
                     MeshMaterial3d(colour.clone()),
-                    Transform::from_translation(item.centre),
+                    Visibility::Hidden,
                 ))
                 .id();
             commands.entity(parent).add_child(child);
+        }
+    }
+}
+
+/// The frame's boxes follow [`FrameShown`] (also right after `sync_machine` drew them anew).
+fn show_frame(shown: Res<FrameShown>, mut parts: Query<&mut Visibility, With<FramePart>>) {
+    let wanted = if shown.0 {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    for mut visibility in &mut parts {
+        if *visibility != wanted {
+            *visibility = wanted;
         }
     }
 }
@@ -214,6 +248,7 @@ fn draw_lines(
     trail: Res<Trail>,
     travel: Res<TravelBox>,
     machine: Res<Machine>,
+    frame: Res<FrameShown>,
 ) {
     if let (Some((min, max)), Some(shape)) = (travel.0, &machine.0) {
         let grid_z = shape.floor;
@@ -222,7 +257,7 @@ fn draw_lines(
             BOX,
         );
         // The grid lies on the floor under the whole machine.
-        let (low, high) = shape.bounds();
+        let (low, high) = shape.bounds(frame.0);
         let (x0, x1) = (
             (low.x / CELL).floor() * CELL - 3.0 * CELL,
             (high.x / CELL).ceil() * CELL + 3.0 * CELL,
@@ -377,35 +412,31 @@ fn sync_stock(
     );
 }
 
-/// The solids of `tool` as meshes with their transforms (tip at the origin, standing along Z).
-fn tool_solids(
-    meshes: &mut Assets<Mesh>,
-    tool: &machsim_core::stock::Tool,
-) -> Vec<(Mesh3d, Transform)> {
-    parts(tool)
-        .into_iter()
-        .map(|part| {
-            // Bevy's solids stand along Y; the tool stands along Z with its cone apex pointing down.
-            let (mesh, rotation) = match part.solid {
-                Solid::Cylinder { radius, height } => (
-                    meshes.add(Cylinder::new(radius, height)),
-                    Quat::from_rotation_x(FRAC_PI_2),
-                ),
-                Solid::Sphere { radius } => (meshes.add(Sphere::new(radius)), Quat::IDENTITY),
-                Solid::Cone { radius, height } => (
-                    meshes.add(Cone { radius, height }),
-                    Quat::from_rotation_x(-FRAC_PI_2),
-                ),
-            };
-            (
-                Mesh3d(mesh),
-                Transform::from_xyz(0.0, 0.0, part.centre_z).with_rotation(rotation),
-            )
-        })
-        .collect()
+/// A cutter surface as a Bevy mesh; its shade becomes a grey vertex colour under the material's colour.
+fn surface_mesh(surface: Surface) -> Mesh {
+    let colours: Vec<[f32; 4]> = surface.shade.iter().map(|s| [*s, *s, *s, 1.0]).collect();
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, surface.positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, surface.normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
+    .with_inserted_indices(Indices::U32(surface.indices))
 }
 
-/// Draws every rack slot that is new or changed: its tool's silhouette on a holder block, orange while highlighted.
+/// A metal material of `colour`: a little metallic only, since the scene has no environment light to reflect.
+fn metal(materials: &mut Assets<StandardMaterial>, colour: Color) -> Handle<StandardMaterial> {
+    materials.add(StandardMaterial {
+        base_color: colour,
+        metallic: 0.5,
+        perceptual_roughness: 0.3,
+        reflectance: 0.6,
+        ..default()
+    })
+}
+
+/// Draws every rack slot that is new or changed: its tool on a holder block, orange while highlighted.
 fn sync_rack_slots(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -415,17 +446,12 @@ fn sync_rack_slots(
     for (entity, slot) in &slots {
         commands.entity(entity).despawn_related::<Children>();
         let colour = if slot.highlighted { HIGHLIGHT } else { STEEL };
-        let material = materials.add(StandardMaterial {
-            base_color: colour,
-            metallic: 0.6,
-            perceptual_roughness: 0.4,
-            ..default()
-        });
+        let material = metal(&mut materials, colour);
         let holder = materials.add(StandardMaterial {
             base_color: FRAME,
             ..default()
         });
-        let mut children = vec![
+        let children = [
             commands
                 .spawn((
                     Mesh3d(meshes.add(Cuboid::new(HOLDER.x, HOLDER.y, HOLDER.z))),
@@ -433,45 +459,80 @@ fn sync_rack_slots(
                     Transform::from_xyz(0.0, 0.0, -HOLDER.z / 2.0),
                 ))
                 .id(),
+            commands
+                .spawn((
+                    Mesh3d(meshes.add(surface_mesh(tool_surface(&slot.shape, slot.detail)))),
+                    MeshMaterial3d(material),
+                    Transform::default(),
+                ))
+                .id(),
         ];
-        for (mesh, transform) in tool_solids(&mut meshes, &slot.shape) {
-            children.push(
-                commands
-                    .spawn((mesh, MeshMaterial3d(material.clone()), transform))
-                    .id(),
-            );
-        }
         commands.entity(entity).add_children(&children);
     }
 }
 
-/// Rebuilds the drawn tool when its shape changes: diameter and tip from the tool table, tip at the origin.
+/// The materials of the cutter assembly, made once.
+struct CutterMaterials {
+    tool: Handle<StandardMaterial>,
+    collet: Handle<StandardMaterial>,
+    nut: Handle<StandardMaterial>,
+    nose: Handle<StandardMaterial>,
+}
+
+/// Rebuilds the drawn cutter when the tool or the spindle size changes: the tool, collet and nut on the turning tool
+/// entity, the nose on the head; the tip at the origin.
 fn sync_tool(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     shown: Res<ShownTool>,
-    tool: Single<Entity, With<Tool>>,
+    machine: Res<Machine>,
+    holders: (Single<Entity, With<Tool>>, Single<Entity, With<Head>>),
     solids: Query<Entity, With<ToolSolid>>,
-    mut drawn: Local<Option<ShownTool>>,
+    mut drawn: Local<Option<(ShownTool, u32)>>,
+    mut cache: Local<Option<CutterMaterials>>,
 ) {
-    if drawn.as_ref() == Some(&*shown) {
+    let spindle = machine
+        .0
+        .as_ref()
+        .map_or(DEFAULT_SPINDLE, |shape| shape.spindle);
+    let key = (*shown, spindle.to_bits());
+    if drawn.as_ref() == Some(&key) {
         return;
     }
-    *drawn = Some(*shown);
+    *drawn = Some(key);
     for entity in &solids {
         commands.entity(entity).despawn();
     }
-    let material = materials.add(StandardMaterial {
-        base_color: STEEL,
-        metallic: 0.8,
-        perceptual_roughness: 0.35,
-        ..default()
+    let colours = cache.get_or_insert_with(|| CutterMaterials {
+        tool: metal(&mut materials, STEEL),
+        collet: metal(&mut materials, STEEL),
+        nut: metal(&mut materials, NUT),
+        nose: materials.add(StandardMaterial {
+            base_color: NOSE,
+            perceptual_roughness: 0.6,
+            ..default()
+        }),
     });
-    for (mesh, transform) in tool_solids(&mut meshes, &shown.0) {
+    let ShownTool(tool, detail) = *shown;
+    let detail: ToolDetail = detail;
+    let holder = Holder::of(spindle);
+    let shank = shank_radius(&tool);
+    let parts = [
+        (*holders.0, tool_surface(&tool, detail), &colours.tool),
+        (*holders.0, collet_surface(holder, shank), &colours.collet),
+        (*holders.0, nut_surface(holder, shank), &colours.nut),
+        (*holders.1, nose_surface(holder), &colours.nose),
+    ];
+    for (parent, surface, material) in parts {
         let child = commands
-            .spawn((ToolSolid, mesh, MeshMaterial3d(material.clone()), transform))
+            .spawn((
+                ToolSolid,
+                Mesh3d(meshes.add(surface_mesh(surface))),
+                MeshMaterial3d(material.clone()),
+                Transform::default(),
+            ))
             .id();
-        commands.entity(*tool).add_child(child);
+        commands.entity(parent).add_child(child);
     }
 }

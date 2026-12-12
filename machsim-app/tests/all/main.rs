@@ -16,6 +16,7 @@ mod acceptance_b9zd;
 mod camera;
 mod connection;
 mod controls;
+mod cutter_issue32;
 mod readout;
 #[path = "../../../tests/support/reap.rs"]
 mod reap;
