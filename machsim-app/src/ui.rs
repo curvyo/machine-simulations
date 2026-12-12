@@ -8,12 +8,14 @@ use crate::camera::View;
 use crate::controls::{ConfigKind, Intent, Intents, PanelShown, SPEED_STEPS, SetupShown, needs};
 use crate::model::{Sim, Trail};
 use crate::readout;
-use crate::scene::UiHover;
+use crate::scene::{UiHover, ViewRect};
 use crate::setup_panel::{self, LIVE_ONLY, Status};
 use crate::stock::StockView;
 
 /// Width of the Setup panel in points.
 const SETUP_WIDTH: f32 = 300.0;
+/// Width of the readout panel in points.
+const READOUT_WIDTH: f32 = 190.0;
 const ERROR: egui::Color32 = egui::Color32::LIGHT_RED;
 const WARNING: egui::Color32 = egui::Color32::YELLOW;
 const LOADED: egui::Color32 = egui::Color32::LIGHT_GREEN;
@@ -36,6 +38,7 @@ pub fn draw(
     panels: (Res<PanelShown>, Res<SetupShown>),
     mut intents: ResMut<Intents>,
     mut hover: ResMut<UiHover>,
+    mut view: ResMut<ViewRect>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
     let ctx = &ctx;
@@ -61,7 +64,8 @@ pub fn draw(
             });
         });
 
-    egui::Panel::bottom("bar").show(&mut viewport, |ui| {
+    let mut free = ctx.viewport_rect();
+    let bar = egui::Panel::bottom("bar").show(&mut viewport, |ui| {
         ui.horizontal(|ui| {
             let button = |ui: &mut egui::Ui, text: &str, intent: Intent, key: &str| {
                 let enabled = needs(intent).is_none_or(|control| sim.supports(control));
@@ -151,16 +155,18 @@ pub fn draw(
             }
         });
     });
+    free.max.y = free.max.y.min(bar.response.rect.min.y);
 
     if panels.1.0 {
         egui::Panel::left("setup")
             .exact_size(SETUP_WIDTH)
             .show(&mut viewport, |ui| setup(ui, &sim, &mut ask));
+        free.min.x += SETUP_WIDTH;
     }
 
     if panels.0.0 {
         egui::Panel::right("readout")
-            .exact_size(190.0)
+            .exact_size(READOUT_WIDTH)
             .show(&mut viewport, |ui| {
                 ui.heading("Readout");
                 let [x, y, z] = readout::axes(&sim);
@@ -193,8 +199,22 @@ pub fn draw(
                     ui.colored_label(ACTIVE, line);
                 }
             });
+        free.max.x -= READOUT_WIDTH;
     }
 
+    // What the panels leave is the 3D view, so that a framed box is never behind a panel.
+    let free = free * ctx.pixels_per_point();
+    // Pixel coordinates of a window are far inside u32; negative or empty rects give no viewport.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let rect = (free.width() >= 1.0 && free.height() >= 1.0).then(|| {
+        (
+            UVec2::new(free.min.x.max(0.0) as u32, free.min.y.max(0.0) as u32),
+            UVec2::new(free.width() as u32, free.height() as u32),
+        )
+    });
+    if view.0 != rect {
+        view.0 = rect;
+    }
     hover.pointer = ctx.is_pointer_over_egui() || ctx.egui_wants_pointer_input();
     hover.keyboard = ctx.egui_wants_keyboard_input();
     Ok(())

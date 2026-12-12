@@ -24,3 +24,4 @@ mod screenshot;
 mod setup_ed3f;
 mod stock_m585;
 mod support;
+mod view_issue21;

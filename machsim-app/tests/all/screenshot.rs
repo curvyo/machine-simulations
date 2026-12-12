@@ -160,7 +160,8 @@ fn ed3f_c29_the_atc_example_during_a_tool_change_shows_the_rack_and_the_highligh
             "--material",
             "pine",
         ],
-        &["--screenshot-at", "1060"],
+        // Issue 21: the default camera frames the work; `F` frames the whole machine with its rack.
+        &["--screenshot-at", "1060", "--screenshot-key", "f"],
     );
     let first = &pixels[..channels];
     assert!(

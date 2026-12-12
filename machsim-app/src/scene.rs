@@ -10,8 +10,11 @@ use machsim_core::stream::ClientMessage;
 
 use machsim_core::stock::CellRect;
 
+use crate::camera::View;
 use crate::camera::{Drag, DragState, OrbitCamera};
 use crate::controls::{Intent, Intents, PanelShown, SetupShown, key_intent, messages};
+use crate::framing::{Framing, work_box};
+use crate::machine_shape::{MachineShape, ShapeInput};
 use crate::model::{Connection, Sim, Trail};
 use crate::net::NetEvent;
 use crate::rack::{highlight_rack, sync_rack};
@@ -96,6 +99,10 @@ pub struct UiHover {
     pub keyboard: bool,
 }
 
+/// The part of the window between the panels, in physical pixels (position, size); the 3D view draws only there.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq)]
+pub struct ViewRect(pub Option<(UVec2, UVec2)>);
+
 /// Width over height of the 3D viewport.
 #[derive(Resource, Debug)]
 pub struct ViewAspect(pub f32);
@@ -103,6 +110,10 @@ pub struct ViewAspect(pub f32);
 /// The corners of the travel box in mm, once `Hello` has said them.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq)]
 pub struct TravelBox(pub Option<(Vec3, Vec3)>);
+
+/// The machine's parts for the current `Hello`; `visuals` draws them.
+#[derive(Resource, Default, Debug)]
+pub struct Machine(pub Option<MachineShape>);
 
 /// The camera entity the orbit camera drives.
 #[derive(Component)]
@@ -119,6 +130,9 @@ impl Plugin for ScenePlugin {
             .init_resource::<DragState>()
             .init_resource::<OrbitCamera>()
             .init_resource::<TravelBox>()
+            .init_resource::<Machine>()
+            .init_resource::<Framing>()
+            .init_resource::<ViewRect>()
             .init_resource::<StockView>()
             .init_resource::<StockGeometry>()
             .init_resource::<ShownTool>()
@@ -139,10 +153,11 @@ impl Plugin for ScenePlugin {
                     follow_stock,
                     follow_tool,
                     place_parts,
-                    reframe_on_hello,
+                    shape_on_hello,
                     keys_to_intents,
                     camera_input,
                     apply_intents,
+                    follow_work,
                     show_stock,
                     apply_camera,
                 )
@@ -253,13 +268,23 @@ fn place_parts(
     head.translation = at.head - at.carriage;
 }
 
-/// The travel box and the camera framing follow every new `Hello`.
+/// The stock's box in mm.
 #[allow(clippy::cast_possible_truncation)]
-fn reframe_on_hello(
+fn stock_box(view: &StockView) -> Option<(Vec3, Vec3)> {
+    let b = view.grid.as_ref()?.bounds();
+    Some((
+        Vec3::new(b.x0.0 as f32, b.y0.0 as f32, b.bottom_z.0 as f32),
+        Vec3::new(b.x1.0 as f32, b.y1.0 as f32, b.top_z.0 as f32),
+    ))
+}
+
+/// The travel box and the machine's parts follow every new `Hello`; the camera keeps its mode (a reload keeps it).
+#[allow(clippy::cast_possible_truncation)]
+fn shape_on_hello(
     sim: Res<Sim>,
-    aspect: Res<ViewAspect>,
+    stock: Res<StockView>,
     mut travel: ResMut<TravelBox>,
-    mut camera: ResMut<OrbitCamera>,
+    mut machine: ResMut<Machine>,
     mut seen: Local<u32>,
 ) {
     if *seen == sim.hello_serial {
@@ -272,7 +297,40 @@ fn reframe_on_hello(
     let min = Vec3::new(x.0 as f32, y.0 as f32, z.0 as f32);
     let max = Vec3::new(x.1 as f32, y.1 as f32, z.1 as f32);
     travel.0 = Some((min, max));
-    camera.frame(min, max, aspect.0);
+    let rack = info.changer.rack.and_then(|rack| {
+        let numbers = info.changer.slots.iter().map(|slot| slot.slot);
+        let (first, last) = (numbers.clone().min()?, numbers.max()?);
+        let at = |slot: u32| {
+            let [x, y, z] = rack.slot_position(slot);
+            Vec3::new(x.0 as f32, y.0 as f32, z.0 as f32)
+        };
+        Some((at(first), at(last)))
+    });
+    machine.0 = Some(MachineShape::new(ShapeInput {
+        travel: (min, max),
+        stock: stock_box(&stock),
+        rack,
+    }));
+}
+
+/// While the camera follows the work, it frames the stock and the trail every frame.
+fn follow_work(
+    framing: Res<Framing>,
+    travel: Res<TravelBox>,
+    stock: Res<StockView>,
+    trail: Res<Trail>,
+    aspect: Res<ViewAspect>,
+    mut camera: ResMut<OrbitCamera>,
+) {
+    let (Framing::Work, Some(travel)) = (*framing, travel.0) else {
+        return;
+    };
+    let (min, max) = work_box(stock_box(&stock), trail.bounds(), travel);
+    let mut framed = *camera;
+    framed.frame(min, max, aspect.0);
+    if framed != *camera {
+        *camera = framed;
+    }
 }
 
 fn keys_to_intents(
@@ -297,7 +355,9 @@ fn camera_input(
     hover: Res<UiHover>,
     mut drag: ResMut<DragState>,
     mut camera: ResMut<OrbitCamera>,
+    mut framing: ResMut<Framing>,
 ) {
+    let before = *camera;
     for (button, kind) in [
         (MouseButton::Left, Drag::Orbit),
         (MouseButton::Right, Drag::Pan),
@@ -318,17 +378,21 @@ fn camera_input(
         };
         camera.zoom(lines);
     }
+    // Moving the camera by hand ends following the work.
+    if *camera != before && *framing != Framing::Free {
+        *framing = Framing::Free;
+    }
 }
 
 fn apply_intents(
     mut intents: ResMut<Intents>,
     sim: Res<Sim>,
     outbox: Res<Outbox>,
-    travel: Res<TravelBox>,
+    machine: Res<Machine>,
     aspect: Res<ViewAspect>,
     mut trail: ResMut<Trail>,
     mut panels: (ResMut<PanelShown>, ResMut<SetupShown>),
-    mut camera: ResMut<OrbitCamera>,
+    mut camera: (ResMut<OrbitCamera>, ResMut<Framing>),
     mut stock: ResMut<StockView>,
 ) {
     for intent in intents.0.drain(..) {
@@ -342,11 +406,19 @@ fn apply_intents(
             Intent::TogglePanel => panels.0.0 = !panels.0.0,
             Intent::ToggleSetup => panels.1.0 = !panels.1.0,
             Intent::Frame => {
-                if let Some((min, max)) = travel.0 {
-                    camera.frame(min, max, aspect.0);
+                if let Some(shape) = &machine.0 {
+                    let (min, max) = shape.bounds();
+                    camera.0.frame(min, max, aspect.0);
+                    *camera.1 = Framing::Free;
                 }
             }
-            Intent::View(view) => camera.view(view),
+            Intent::View(view) => {
+                camera.0.view(view);
+                // `0` is the default camera: isometric, following the work.
+                if view == View::Isometric {
+                    *camera.1 = Framing::Work;
+                }
+            }
             other => {
                 for message in messages(&sim, other) {
                     // The link only ends with the app.

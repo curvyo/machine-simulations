@@ -83,15 +83,16 @@ identical jobs. Ctrl-C stops it. Open the result later with `machsim-server --ev
 | `[` `]` | slower / faster (0.1x up to max) |
 | left mouse drag, wheel | orbit, zoom |
 | right or middle mouse drag | pan |
-| `1` `3` `7` `0` | front, side, top, isometric view |
-| `F` | frame the machine |
+| `1` `3` `7` | front, side, top view |
+| `0` | default view: isometric, framing the stock and the path (until the camera is moved) |
+| `F` | frame the whole machine |
 | `T` / `S` | trail / stock on or off |
 | `Tab` | readout panel (position, speed, tool, spindle) |
 | `P` | Setup panel: pick machine, tools, material |
 | `R` | reload the configuration files |
 
-`machsim-app --screenshot out.png [--screenshot-at <seconds>]` plays the run and saves a picture
-instead of opening a window.
+`machsim-app --screenshot out.png [--screenshot-at <seconds>] [--screenshot-key f]` plays the run and saves a
+picture instead of opening a window; `--screenshot-key` presses a view key (`f`, `0`, `1`, `3`, `7`) first.
 
 ### 6. Machines, tools, material
 

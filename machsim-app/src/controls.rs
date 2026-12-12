@@ -78,7 +78,7 @@ pub enum Intent {
     ToggleStock,
     /// Show or hide the readout panel.
     TogglePanel,
-    /// Frame the travel box.
+    /// Frame the whole machine.
     Frame,
     /// A named view.
     View(View),

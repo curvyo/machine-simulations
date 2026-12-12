@@ -1,7 +1,7 @@
 //! The 3D view of the machine state stream: a Bevy scene with egui controls, a client of `machsim-server`.
 //!
-//! The scene logic (`scene`, `model`, `camera`, `controls`, `rack`, `readout`, `setup_panel`, `stock`, `stock_mesh`,
-//! `tool_shape`) runs without a window;
+//! The scene logic (`scene`, `model`, `camera`, `controls`, `framing`, `machine_shape`, `rack`, `readout`, `setup_panel`,
+//! `stock`, `stock_mesh`, `tool_shape`) runs without a window;
 //! `visuals` and `ui` add what needs one.
 
 // Bevy systems take their parameters (`Res`, `Query`, `Commands`) by value, and some need many of them.
@@ -13,6 +13,8 @@
 
 pub mod camera;
 pub mod controls;
+pub mod framing;
+pub mod machine_shape;
 pub mod model;
 pub mod net;
 pub mod rack;
@@ -31,7 +33,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use bevy_egui::{EguiPlugin, EguiPrimaryContextPass};
+use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass};
 
 use crate::model::Sim;
 use crate::scene::{Inbox, Outbox, ScenePlugin};
@@ -51,6 +53,8 @@ pub struct AppConfig {
     pub screenshot: Option<PathBuf>,
     /// Take the picture at this simulated time instead of at the end.
     pub screenshot_at: Option<machsim_core::Ns>,
+    /// Keys pressed just before the picture.
+    pub screenshot_keys: Vec<controls::Intent>,
 }
 
 /// `$XDG_RUNTIME_DIR/machsim.sock`, else `/tmp/machsim-<uid>.sock` (the server's default).
@@ -82,6 +86,11 @@ pub fn run(config: AppConfig) -> AppExit {
         ..default()
     }))
     .add_plugins(EguiPlugin::default())
+    // `visuals` gives egui its own overlay camera.
+    .insert_resource(EguiGlobalSettings {
+        auto_create_primary_context: false,
+        ..default()
+    })
     .insert_resource(Sim::new(config.socket))
     .insert_resource(Inbox(Mutex::new(link.events)))
     .insert_resource(Outbox(link.controls))
@@ -89,7 +98,9 @@ pub fn run(config: AppConfig) -> AppExit {
     .add_plugins((ScenePlugin, visuals::VisualsPlugin))
     .add_systems(EguiPrimaryContextPass, ui::draw);
     if let Some(path) = config.screenshot {
-        app.insert_resource(screenshot::ScreenshotJob::new(path, config.screenshot_at))
+        let mut job = screenshot::ScreenshotJob::new(path, config.screenshot_at);
+        job.keys = config.screenshot_keys;
+        app.insert_resource(job)
             .add_systems(Update, screenshot::drive);
     }
     app.run()
