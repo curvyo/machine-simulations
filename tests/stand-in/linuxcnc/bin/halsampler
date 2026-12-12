@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""Stand-in for `halsampler -c 0 -t`: prints the recorded rows of tests/fixtures/linuxcnc-min.halsampler.txt.gz at once,
+then waits for SIGTERM."""
+import gzip
+import os
+import signal
+import sys
+
+here = os.path.dirname(os.path.abspath(__file__))
+rows = gzip.open(os.path.join(here, "../../../fixtures/linuxcnc-min.halsampler.txt.gz"), "rt").read()
+sys.stdout.write(rows)
+sys.stdout.flush()
+signal.pause()

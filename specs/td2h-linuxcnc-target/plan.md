@@ -18,9 +18,9 @@ Branch `issue-8-linuxcnc`. Frage x3vg default B (user-space build, no sudo); Fra
 - [x] B1 `--controller` in `machsim-ctl run` (10, 11, 12 pty) and `machsim-server --live` (11, 14).
 - [x] B2 Launcher: start, wait for the port, attach sampler, stop and clean up (13).
 - [x] B3 Guide (17).
-- [ ] B4 `linuxcncrsh` on 127.0.0.1 only (12): upstream binds every interface; needs a decision (patch or firewall).
-- [ ] B5 Idle rebasing with a sender that waits (15): `--gcode` sends the file in one go, so no waiting sender exists yet.
-- [ ] B6 Stand-in that replays `linuxcncrsh` and `halsampler` for gate tests of the launcher (16); the gate covers the converter and the command line instead.
+- [x] B4 `linuxcncrsh` on 127.0.0.1 only (12): one-line patch applied by the build script (lead decision 2026-12-12).
+- [x] B5 Idle rebasing with a sender that waits (15): without `--gcode` a client drives LinuxCNC over the printed port (MDI); `#[ignore]` test with 5 s and 12 s waits.
+- [x] B6 Stand-in `tests/stand-in/linuxcnc/` (fake `linuxcnc`, `halsampler`, `halcmd`, `rtapi_app`) for gate tests of the launcher (16).
 
 ## Validation
 Gate (no LinuxCNC needed) plus the `#[ignore]` tests once: `machsim-ctl` `c10`, `c13_sigterm`, `machsim-server`

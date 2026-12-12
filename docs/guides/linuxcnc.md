@@ -24,8 +24,17 @@ cargo run -p machsim-server -- --live --controller linuxcnc --gcode tests/fixtur
 
 `machsim-ctl` prints `tcp 127.0.0.1:<port>` first (the `linuxcncrsh` port; a client may connect and speak `linuxcncrsh`
 while the job runs), then `position X Y Z` when the program ends, and leaves `out.txt` (`--rebased` as for grblHAL).
-Without `--gcode` it waits for a sender until SIGINT or SIGTERM. `--firmware <path>` is the `firmware/linuxcnc-env.sh` that
+Without `--gcode` it waits for a sender until SIGINT or SIGTERM (see below). `--firmware <path>` is the `firmware/linuxcnc-env.sh` that
 the build script writes (or the directory that holds it). Startup takes about 10 s; the 3-axis program runs 28 s.
+
+## Drive it yourself (a sender that waits)
+
+Without `--gcode`, `machsim-ctl` only starts LinuxCNC and prints the port; connect and speak `linuxcncrsh` (`hello EMC machsim 1.0`,
+`set enable EMCTOO`, `set estop off`, `set machine on`, `set mode mdi`, `set mdi G1 X5 F600`, ...). Waiting between lines is fine:
+the idle gaps are replaced by a fixed gap in `--rebased` (spec td2h criterion 15). Stop with SIGINT or SIGTERM.
+
+`linuxcncrsh` binds 127.0.0.1 only: `scripts/build_linuxcnc.sh` applies the one-line patch
+`firmware-patches/linuxcnc-rsh-loopback.patch` (upstream binds every interface).
 
 ## What does not work
 
@@ -34,6 +43,3 @@ the build script writes (or the directory that holds it). Startup takes about 10
 - Probing, limits, feed hold, jog, homing; only the 3-axis `trivkins` config `firmware-configs/linuxcnc/machsim-3axis/`.
 - Two LinuxCNC runs at once (fixed lock file and shared-memory keys). A killed run leaves a shared-memory segment;
   `ipcrm -M 0x48534130` removes it, and every start does that.
-- **`linuxcncrsh` listens on every interface**, not only on 127.0.0.1 (upstream has no option; `machsim-ctl` picks a free
-  port, but it is reachable from your network while a job runs). Mitigation until decided: a firewall rule, or a one-line
-  patch of `emcrsh.cc` at build time (not applied; it needs a decision, see the ADR).

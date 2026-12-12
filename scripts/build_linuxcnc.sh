@@ -2,7 +2,7 @@
 # Builds a pinned LinuxCNC release in user space under the gitignored firmware/ directory (spec td2h, Frage x3vg way B):
 # no sudo, no system packages beyond a C/C++ toolchain, git, curl and tar. The missing parts (Tcl/Tk 8.6, Boost.Python,
 # Python 3.11, autotools, libraries) come from conda-forge through a pinned micromamba into firmware/lcnc-env; LinuxCNC
-# is configured for uspace (no real-time kernel) and run in place from firmware/linuxcnc-src. Safe to run twice: the
+# is patched to serve linuxcncrsh on 127.0.0.1 only (firmware-patches/linuxcnc-rsh-loopback.patch) and configured for uspace (no real-time kernel) and run in place from firmware/linuxcnc-src. Safe to run twice: the
 # second run changes nothing. LinuxCNC is a separate GPL-2.0 program that we only run, never link or vendor (ADR ad4v).
 set -euo pipefail
 
@@ -13,13 +13,15 @@ COMMIT=633d4706483327ef946c1acb96833dae8b497d60
 MAMBA_VERSION=2.10.0
 ENV=$FW/lcnc-env
 SRC=$FW/linuxcnc-src
+PATCH=$ROOT/firmware-patches/linuxcnc-rsh-loopback.patch
 STAMP=$SRC/.machsim-built
+WANT="$TAG $COMMIT $(sha256sum "$PATCH" | cut -c1-12)"
 
 for tool in git curl tar bzip2 gcc g++ make; do
     command -v "$tool" > /dev/null || { echo "error: missing program '$tool' (install it with your package manager)" >&2; exit 1; }
 done
 
-if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$TAG $COMMIT" ] && [ -x "$SRC/bin/rtapi_app" ]; then
+if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANT" ] && [ -x "$SRC/bin/rtapi_app" ]; then
     echo "LinuxCNC $(cat "$SRC/VERSION") ($TAG, $COMMIT) already built in $SRC"
     exit 0
 fi
@@ -44,6 +46,14 @@ if [ "$(git -C "$SRC" rev-parse HEAD)" != "$COMMIT" ]; then
     exit 1
 fi
 
+# linuxcncrsh binds every interface; the patch (one line) makes it bind 127.0.0.1 only. Applied once.
+if git -C "$SRC" apply --reverse --check "$PATCH" 2> /dev/null; then
+    echo "loopback patch already applied"
+else
+    git -C "$SRC" apply "$PATCH"
+    echo "loopback patch applied"
+fi
+
 cd "$SRC/src"
 export PATH=$ENV/bin:$PATH PKG_CONFIG_PATH=$ENV/lib/pkgconfig
 export CPPFLAGS="-I$ENV/include" LDFLAGS="-L$ENV/lib -Wl,-rpath,$ENV/lib"
@@ -63,5 +73,5 @@ unset DISPLAY
 . "$SRC/scripts/rip-environment" > /dev/null
 export PATH="$ENV/bin:\$PATH"
 ENVSH
-echo "$TAG $COMMIT" > "$STAMP"
+echo "$WANT" > "$STAMP"
 echo "LinuxCNC $(cat "$SRC/VERSION") ($TAG, $COMMIT) built in $SRC; environment: $FW/linuxcnc-env.sh"

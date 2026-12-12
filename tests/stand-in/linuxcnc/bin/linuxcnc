@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Stand-in for `linuxcnc <ini>` with `linuxcncrsh` as display (spec td2h): serves the replies of linuxcncrsh that the
+launcher uses, on 127.0.0.1 and the port of the ini's `DISPLAY = linuxcncrsh -p <port>`. MACHSIM_STAND_IN=exit-early
+makes it exit with status 255 at once. A program is "running" for three `get program_status` answers, then idle; the
+position stays 0 0 0. Ends on SIGTERM."""
+import os
+import re
+import socket
+import sys
+
+if os.environ.get("MACHSIM_STAND_IN") == "exit-early":
+    sys.exit(255)
+ini = open(sys.argv[1]).read()
+port = int(re.search(r"^DISPLAY\s*=\s*linuxcncrsh\s+-p\s+(\d+)", ini, re.M).group(1))
+server = socket.socket()
+server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+server.bind(("127.0.0.1", port))
+server.listen(5)
+running = 0
+while True:
+    conn, _ = server.accept()
+    reader = conn.makefile("rb")
+    for raw in reader:
+        cmd = raw.decode().strip()
+        if cmd.startswith("hello"):
+            reply = "HELLO ACK EMCNETSVR 1.1"
+        elif cmd == "set run":
+            running = 3
+            reply = cmd
+        elif cmd == "get program_status":
+            reply = cmd + "\r\nPROGRAM_STATUS " + ("RUNNING" if running else "IDLE")
+            running = max(0, running - 1)
+        elif cmd == "get abs_act_pos":
+            reply = cmd + "\r\nABS_ACT_POS 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000"
+        else:
+            reply = cmd
+        conn.sendall((reply + "\r\n").encode())
