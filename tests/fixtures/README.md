@@ -16,3 +16,20 @@ Recorded once by the spike of issue #2 (branch `spike/firmware-tap`, `spike/READ
 | `3axis-fast-a.events.txt.gz`, `3axis-fast-b.events.txt.gz` | `grblhal-3axis.nc` | TCP sender, `-t 0` (as fast as possible), two runs | 71 983 steps; X 33 000, Y 20 498, Z 19 250; final `MPos:0.000,0.000,5.000`; tools T1, T2 (transcript: `3axis-fast-a.transcript.txt`) |
 | `3axis-realtime.events.txt.gz` | `grblhal-3axis.nc` | TCP sender, `-t 1` (real time) | same steps and directions as `a` and `b`; only idle gaps differ (transcript: `3axis-realtime.transcript.txt`) |
 | `probe-and-hold.events.txt` | `probe.nc` then `hold.nc` | TCP sender, probe pin toggled on stdin, `!` and `~` | 10 600 steps (X 10 000 out and back, Z 600 down); final `MPos:0.000,0.000,-2.400` (transcript: `probe-and-hold.transcript.txt`) |
+
+## LinuxCNC (spec td2h), recorded 2026-12-12
+
+LinuxCNC 2.9.9 (`v2.9.9`, `633d470`), config `firmware-configs/linuxcnc/machsim-3axis` revision 1, base period 25 000 ns
+(`halsampler -c 0 -t`, one row per base period: tag, `step0 dir0 step1 dir1 step2 dir2 spindle-on spindle-reverse flood mist`,
+spindle speed, tool number, `motion.in-position`). Events are in the same format as above (idle markers `I` included,
+16 MHz ticks = sample index x 400). Replaced by hand with this README updated, never by a test.
+
+| Fixture | Input | Expected |
+|---|---|---|
+| `linuxcnc-3axis.events.txt.gz` | `grblhal-3axis.nc` over `linuxcncrsh`, converted | steps X 33 000, Y 20 488, Z 19 250; final 0, 0, 1250 steps (5.000 mm); spindle `M 1 0 12000`, flood on and off, tools T1 and T2 |
+| `linuxcnc-3axis.transcript.txt` | the same run | the `linuxcncrsh` dialogue, final `ABS_ACT_POS 0 0 5`, 0 overruns, 27.3 s wall, CPU ticks |
+| `linuxcnc-min.nc`, `linuxcnc-min.halsampler.txt.gz`, `linuxcnc-min.events.txt` | a 1 000-step program (T1 M6, M3 S12000, M8, `G1 X2`, `G1 X0`, M9, M5) | the converter turns the recorded `halsampler` output into the events file byte for byte (gate test) |
+
+Dialect: `grblhal-3axis.nc` ran unchanged on LinuxCNC; no line needed a change. The differences that show are in the
+numbers: grblHAL took 20 498 Y steps and LinuxCNC 20 488 for the same path (both end at Y 0), and Y reaches 6 249 steps on
+grblHAL and 6 250 on LinuxCNC.

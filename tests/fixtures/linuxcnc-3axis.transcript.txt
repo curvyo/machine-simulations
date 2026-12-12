@@ -1,0 +1,59 @@
+# Recorded 2026-12-12 with LinuxCNC 2.9.9 (v2.9.9, 633d470), config machsim-3axis revision 1, base period 25000 ns.
+# Client: the lines below with ">" (spec td2h criterion 3), sent over linuxcncrsh (127.0.0.1:5007) after halsampler
+# was attached and `halcmd setp sampler.0.enable 1`. Program: tests/fixtures/grblhal-3axis.nc, unchanged.
+# Result: sampler overruns 0; final ABS_ACT_POS 0 0 5; wall 27.3 s for 27.7 s of simulated time.
+> hello EMC machsim 1.0 => HELLO ACK EMCNETSVR 1.1
+> set enable EMCTOO => set enable EMCTOO
+> set estop off => set estop off
+> set machine on => set machine on
+> set mode auto => set mode auto
+> set open /home/marc/machine-simulations/tests/fixtures/grblhal-3axis.nc => set open /home/marc/machine-simulations/tests/fixtures/grblhal-3axis.nc
+> set run => set run
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS RUNNING
+> get program_status => get program_status | PROGRAM_STATUS IDLE
+wall 27.314849853515625
+> get abs_act_pos => get abs_act_pos | ABS_ACT_POS 0.000000 0.000000 5.000000 0.000000 0.000000 0.000000
+> get error => get error | ERROR OK
+0
+
+io 0 ticks
+rtapi_app 105 ticks
+milltask 8 ticks
+linuxcncrsh 0 ticks
+halsampler 56 ticks
+cpu_ticks 169
