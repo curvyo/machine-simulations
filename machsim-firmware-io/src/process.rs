@@ -30,7 +30,10 @@ pub fn locate(given: Option<&Path>) -> Result<PathBuf, Error> {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(BUILT)
     };
     if path.is_file() {
-        Ok(path)
+        // The simulator is spawned in a fresh directory, so a relative path would not find it there.
+        std::path::absolute(&path)
+            .and_then(|absolute| absolute.canonicalize())
+            .map_err(Error::io("resolve the firmware path"))
     } else {
         Err(Error::FirmwareMissing(path))
     }
