@@ -1,0 +1,241 @@
+//! A server process, a socket client, and the fixtures.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use machsim_core::stream::{
+    ClientMessage, ServerMessage, SpeedFactor, decode_server, encode_client,
+};
+use machsim_core::{ClockRate, Machine, Run, parse_events};
+
+pub fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+pub fn fixture(name: &str) -> PathBuf {
+    root().join("tests/fixtures").join(name)
+}
+
+pub fn stand_in() -> PathBuf {
+    root().join("tests/stand-in/grblhal_stand_in.py")
+}
+
+/// An empty directory below the target directory, named for the test.
+pub fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("srv-{name}"));
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The core's own answer for a fixture, to compare the stream with.
+pub fn run(name: &str) -> Run {
+    let path = fixture(name);
+    let text = if path.extension().is_some_and(|e| e == "gz") {
+        let mut text = String::new();
+        std::io::Read::read_to_string(
+            &mut flate2::read::GzDecoder::new(std::fs::File::open(path).unwrap()),
+            &mut text,
+        )
+        .unwrap();
+        text
+    } else {
+        std::fs::read_to_string(path).unwrap()
+    };
+    Run::new(
+        Machine::generic_3axis(),
+        parse_events(&text, ClockRate::GRBLHAL_SIM).unwrap(),
+    )
+    .unwrap()
+}
+
+/// A running `machsim-server`; killed when dropped.
+pub struct Server {
+    pub child: Child,
+    pub socket: PathBuf,
+}
+
+impl Server {
+    pub fn start(dir: &Path, args: &[&str]) -> Server {
+        let socket = dir.join("s.sock");
+        let child = Command::new(env!("CARGO_BIN_EXE_machsim-server"))
+            .args(args)
+            .arg("--socket")
+            .arg(&socket)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        Server { child, socket }
+    }
+
+    pub fn recorded(dir: &Path, fixture_name: &str) -> Server {
+        let path = fixture(fixture_name);
+        Server::start(dir, &["--events", path.to_str().unwrap()])
+    }
+
+    pub fn live(dir: &Path, gcode: &str, firmware: &Path) -> Server {
+        let gcode = fixture(gcode);
+        Server::start(
+            dir,
+            &[
+                "--live",
+                "--gcode",
+                gcode.to_str().unwrap(),
+                "--firmware",
+                firmware.to_str().unwrap(),
+            ],
+        )
+    }
+
+    /// Connects, retrying until the server listens.
+    pub fn connect(&mut self) -> Client {
+        let end = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Ok(stream) = UnixStream::connect(&self.socket) {
+                return Client::new(stream);
+            }
+            if self.child.try_wait().unwrap().is_some() {
+                let mut stderr = String::new();
+                std::io::Read::read_to_string(self.child.stderr.as_mut().unwrap(), &mut stderr)
+                    .unwrap();
+                panic!("the server exited early: {stderr}");
+            }
+            assert!(Instant::now() < end, "the server never listened");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    pub fn wait(&mut self, seconds: u64) -> (std::process::ExitStatus, String) {
+        let end = Instant::now() + Duration::from_secs(seconds);
+        let status = loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                break status;
+            }
+            assert!(Instant::now() < end, "the server did not exit");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let mut stderr = String::new();
+        std::io::Read::read_to_string(self.child.stderr.as_mut().unwrap(), &mut stderr).unwrap();
+        (status, stderr)
+    }
+
+    pub fn signal(&self, name: &str) {
+        let status = Command::new("kill")
+            .arg(format!("-{name}"))
+            .arg(self.child.id().to_string())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    /// User plus system CPU seconds of the server process so far (Linux, 100 ticks per second).
+    pub fn cpu_seconds(&self) -> f64 {
+        let stat = std::fs::read_to_string(format!("/proc/{}/stat", self.child.id())).unwrap();
+        let fields: Vec<&str> = stat
+            .rsplit(')')
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        // After the command name: state is field 3, utime 14, stime 15 (1-based), so indexes 11 and 12 here.
+        let ticks: u64 = fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap();
+        ticks as f64 / 100.0
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        drop(self.child.kill());
+        drop(self.child.wait());
+    }
+}
+
+/// A client of the stream.
+pub struct Client {
+    writer: UnixStream,
+    reader: BufReader<UnixStream>,
+}
+
+impl Client {
+    fn new(stream: UnixStream) -> Client {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        Client {
+            reader: BufReader::new(stream.try_clone().unwrap()),
+            writer: stream,
+        }
+    }
+
+    pub fn send(&mut self, message: &ClientMessage) {
+        self.send_raw(&encode_client(message));
+    }
+
+    pub fn send_raw(&mut self, line: &str) {
+        self.writer
+            .write_all(format!("{line}\n").as_bytes())
+            .unwrap();
+    }
+
+    /// The next message; `None` when the server closed the connection.
+    pub fn try_read(&mut self) -> Option<ServerMessage> {
+        let mut line = String::new();
+        if self.reader.read_line(&mut line).unwrap() == 0 {
+            return None;
+        }
+        Some(decode_server(1, &line).unwrap().unwrap())
+    }
+
+    pub fn read(&mut self) -> ServerMessage {
+        self.try_read().expect("the server closed the connection")
+    }
+
+    /// The next message within `wait`, or `None`.
+    pub fn read_within(&mut self, wait: Duration) -> Option<ServerMessage> {
+        self.reader.get_ref().set_read_timeout(Some(wait)).unwrap();
+        let mut line = String::new();
+        let result = self.reader.read_line(&mut line);
+        self.reader
+            .get_ref()
+            .set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        match result {
+            Ok(0) | Err(_) => None,
+            Ok(_) => Some(decode_server(1, &line).unwrap().unwrap()),
+        }
+    }
+
+    /// Reads up to and including the next `Ended`.
+    pub fn until_ended(&mut self) -> Vec<ServerMessage> {
+        let mut out = Vec::new();
+        loop {
+            let message = self.read();
+            let done = matches!(message, ServerMessage::Ended { .. });
+            out.push(message);
+            if done {
+                return out;
+            }
+        }
+    }
+
+    pub fn max_and_play(&mut self) {
+        self.send(&ClientMessage::Speed {
+            factor: SpeedFactor::Max,
+        });
+        self.send(&ClientMessage::Play);
+    }
+}
+
+pub fn positions(messages: &[ServerMessage]) -> Vec<(u64, [f64; 3])> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            ServerMessage::Position { at_ns, x, y, z } => Some((at_ns.0, [x.0, y.0, z.0])),
+            _ => None,
+        })
+        .collect()
+}

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["machsim-core", "machsim-firmware-io", "machsim-ctl"]
+members = ["machsim-core", "machsim-firmware-io", "machsim-ctl", "machsim-server"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,8 +13,13 @@ publish = false
 [workspace.dependencies]
 # Library errors (CLAUDE.md §5). MIT OR Apache-2.0.
 thiserror = "2"
-# Test-only: reads the gzip fixtures in tests/fixtures/ (spec w51j). MIT OR Apache-2.0.
+# Reads the gzip event files (`machsim-server --events x.gz`) and the fixtures in tests/fixtures/. MIT OR Apache-2.0.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+# The state stream's message types (spec b9zd); pure, no I/O. MIT OR Apache-2.0.
+serde = { version = "1", default-features = false, features = ["std", "derive"] }
+# JSON lines of the state stream; `float_roundtrip` so that encode then decode is exact. MIT OR Apache-2.0.
+serde_json = { version = "1", default-features = false, features = ["std", "float_roundtrip"] }
 
 # Binary errors (CLAUDE.md §5). MIT OR Apache-2.0.
 anyhow = "1"

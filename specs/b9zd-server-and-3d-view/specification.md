@@ -1,6 +1,6 @@
 # Simulation server and 3D view of a 3-axis machine
 
-Status: Ready
+Status: In progress (part A, then part B; issue #4)
 Priority: Must
 Origin: Customer (epic mw9q, slice 3)
 
@@ -60,7 +60,7 @@ Every message has `"t"` (type). The first server message is always `Hello`.
 | | `OutOfTravel` | `at_ns`, `axis`, `position` |
 | | `State` | `playing`, `speed`, `at_ns` after every control message |
 | | `Ended` | `at_ns` |
-| | `Error` | `code` (`busy`, `unsupported`, `bad_message`), `text` |
+| | `Error` | `code` (`busy`, `unsupported`, `bad_message`, `failed`: the source failed, e.g. the firmware exited), `text` |
 | client to server | `Play`, `Pause`, `Speed` (`factor` > 0 or `"max"`), `Seek` (`at_ns`) | |
 
 The server starts a recorded run paused at 0 and sends `Position` for the start. Messages in

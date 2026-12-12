@@ -1,0 +1,16 @@
+//! Acceptance tests of spec b9zd part A for the binary, with a socket client (criteria 3 to 5, 7, 8, 11 to 17).
+//! The recorded runs use the w51j fixtures, the live ones the stand-in firmware of spec yq50.
+
+// Helpers in integration tests are not `#[test]` functions, so clippy.toml does not cover them.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::assert_is_empty,
+    clippy::cast_precision_loss
+)]
+
+mod dependencies;
+mod live;
+mod process;
+mod recorded;
+mod support;

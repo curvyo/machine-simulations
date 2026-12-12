@@ -7,8 +7,10 @@
 mod event;
 mod machine;
 mod parse;
+pub mod playback;
 mod run;
 mod state;
+pub mod stream;
 mod units;
 
 pub use event::FirmwareEvent;

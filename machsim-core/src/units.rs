@@ -4,7 +4,19 @@
 pub const MAX_AXES: u8 = 8;
 
 /// Simulated time since the firmware process started, in nanoseconds.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct Ns(pub u64);
 
 /// A count of the firmware's own clock ticks.
@@ -16,7 +28,9 @@ pub struct Ticks(pub u64);
 pub struct Steps(pub i64);
 
 /// A length in millimetres.
-#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
 pub struct Mm(pub f64);
 
 /// Motor steps per millimetre of axis travel.
@@ -24,15 +38,31 @@ pub struct Mm(pub f64);
 pub struct StepsPerMm(pub f64);
 
 /// Spindle speed in revolutions per minute.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct Rpm(pub u32);
 
 /// A tool number as the G-code names it (`T2`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct ToolNumber(pub u32);
 
 /// An axis index: X = 0, Y = 1, Z = 2, A = 3 and so on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct Axis(pub u8);
 
 /// A set of axes, bit i = axis i.

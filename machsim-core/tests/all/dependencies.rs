@@ -60,8 +60,16 @@ fn closure(start: &[String]) -> BTreeSet<String> {
 }
 
 #[test]
-fn c13_the_only_direct_dependency_is_thiserror() {
-    assert_eq!(direct_dependencies(), vec!["thiserror".to_owned()]);
+fn c13_the_only_direct_dependencies_are_the_error_and_stream_encoding_crates() {
+    // Spec b9zd adds the pure `serde` and `serde_json` for the state stream.
+    assert_eq!(
+        direct_dependencies(),
+        vec![
+            "serde".to_owned(),
+            "serde_json".to_owned(),
+            "thiserror".to_owned()
+        ]
+    );
 }
 
 #[test]

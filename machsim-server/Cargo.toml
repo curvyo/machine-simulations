@@ -1,0 +1,19 @@
+[package]
+name = "machsim-server"
+description = "Headless simulation server: serves the machine state stream of a recorded or live run over a Unix socket"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+flate2.workspace = true
+machsim-core = { path = "../machsim-core", version = "0.1.0" }
+machsim-firmware-io = { path = "../machsim-firmware-io", version = "0.1.0" }
+rustix = { workspace = true, features = ["process", "fs"] }
+signal-hook.workspace = true
+
+[lints]
+workspace = true

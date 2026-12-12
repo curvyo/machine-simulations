@@ -35,6 +35,12 @@ impl Run {
         Ok(Run { machine, events })
     }
 
+    /// The machine the events run on.
+    #[must_use]
+    pub fn machine(&self) -> &Machine {
+        &self.machine
+    }
+
     /// The events, in order.
     #[must_use]
     pub fn events(&self) -> &[FirmwareEvent] {
