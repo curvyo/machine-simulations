@@ -19,6 +19,7 @@
 )]
 
 mod acceptance_b9zd;
+mod acceptance_ed3f;
 mod acceptance_m585;
 mod acceptance_w51j;
 mod changer_ed3f;
