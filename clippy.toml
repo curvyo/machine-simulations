@@ -1,3 +1,4 @@
 # `unwrap`/`expect` are denied in the workspace lints; tests may use them.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
+doc-valid-idents = ["LinuxCNC", "linuxcncrsh", "halsampler", "grblHAL", ".."]

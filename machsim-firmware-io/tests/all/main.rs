@@ -4,6 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod linuxcnc;
 mod live;
 mod pty;
 mod rebase;

@@ -1,6 +1,6 @@
 # LinuxCNC as the second firmware target
 
-Status: Ready
+Status: In progress (part A done and part B built on branch issue-8-linuxcnc, not merged; see plan.md)
 Priority: Must
 Origin: Customer (epic mw9q, slice 7)
 

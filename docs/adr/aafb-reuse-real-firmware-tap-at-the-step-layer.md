@@ -88,14 +88,23 @@ merged). Host: Arch Linux x86_64, GCC 16.2.1, no root, no system packages instal
 | Interfaces | stdin/stdout only. It stops at end of input as soon as it looks idle, dropping the last queued lines (M5, M3, last G1 in the spike); a line-by-line sender over pipes or a pty stalled after about 15 s (not resolved within the time box). |
 | Licence | GPL-3.0 (grbl-sim `LICENSE.md`; GRBL GPL-3.0-or-later). |
 
-### LinuxCNC sim (B, HAL tap) - not verified
+### LinuxCNC sim (B, HAL tap) - works (spec td2h part A, 2026-12-12)
+
+Built and run on this host as the user, with no `sudo` and no patch to LinuxCNC. Frage x3vg default B applied.
 
 | Question | Answer |
 |---|---|
-| Build and run | Not installed (`linuxcnc`, `halrun` missing). A user-space build lacks on this host: tcl, tk, bwidget, boost headers, libmodbus, glu, yapps2, intltool, psutil (Arch packages `tcl tk bwidget boost libmodbus glu python-yapps2 intltool python-psutil`, or the AUR `linuxcnc` package). Not tried, per the brief. |
-| Where the steps come out | From source: sim configs with step generators load `stepgen` in `base-thread` (`configs/sim/qtplasmac/sim_stepgen.tcl`, `configs/sim/axis/corexy/*`); most `configs/sim/axis/*.ini` loop `motor-pos-cmd` back without stepgen. Tap: the standard `sampler` component on `stepgen.N.step/dir` (or `stepgen.N.counts`) in the base thread, read by `halsampler`; time = sample index x base period. No patch to LinuxCNC. |
-| Time, speed, M-codes, probing | Not verified. Expected: time resolution one base period; real time only (threads are periodic); spindle, coolant, M6 and probe are HAL pins (`spindle.0.on`, `iocontrol.0.tool-change`, `motion.probe-input`). |
-| Licence | GPL-2.0 (repository licence). |
+| Build and run on this PC | Yes. `scripts/build_linuxcnc.sh`: LinuxCNC `v2.9.9` (`633d470`), `--with-realtime=uspace`, run in place. The missing parts come from conda-forge through a pinned micromamba into `firmware/lcnc-env` (Python 3.11, Tcl/Tk 8.6, Boost 1.92 with Python, libtirpc, libusb, readline, libGLU, autotools, `yapps2` from PyPI); a C/C++ toolchain, git, curl and tar from the host. Clean build 34 s wall (195 s CPU, 8 cores), second run 0.004 s. Man pages are skipped (`GENERATED_MANPAGES=`, they need asciidoc). Started as the normal user with no `DISPLAY`: "POSIX non-realtime", stays up, `linuxcncrsh` listens after about 10 s. |
+| Config | `firmware-configs/linuxcnc/machsim-3axis/`: `trivkins` XYZ, mm, 250 steps/mm, `stepgen` (position mode, step type 0, one base period for pulse, space and direction set-up/hold) in a 25 000 ns base thread, 1 ms servo thread, tool change and prepare looped back, `NO_FORCE_HOMING`, `DISPLAY = linuxcncrsh -p 5007 -n machsim`. Note: no `--` after `linuxcncrsh` in `DISPLAY` (getopt stops at it and the port stays 5007). |
+| Sending G-code | `linuxcncrsh` over TCP works: `hello EMC machsim 1.0` (`HELLO ACK EMCNETSVR 1.1`), `set enable EMCTOO`, `set estop off`, `set machine on` (both needed: the loopback config starts in e-stop), `set mode auto`, `set open <abs path>`, `set run`, then `get program_status` (`RUNNING` then `IDLE`) and `get abs_act_pos`. The Python `linuxcnc` module was not needed. `linuxcncrsh` binds 0.0.0.0, not 127.0.0.1 (open problem 4). |
+| Where the steps come out | `sampler` (depth 65536, `cfg=bbbbbbbbbbfsb`) in the base thread on `stepgen.N.step/dir`, `spindle.0.on/reverse/speed-out`, `iocontrol.0.coolant-flood/mist/tool-number` and `motion.in-position`, read by `halsampler -c 0 -t` (stdout, one row per base period, the first column is the sample index). The sampler starts disabled and the launcher enables it after `halsampler` has attached, so no sample is lost: **0 overruns** in every run. Converter: `machsim_firmware_io::halsampler_to_events`; tick = sample index x 400 (25 000 ns at 16 MHz). |
+| Result of the 3-axis program | 72 208 and 72 194 step events in two runs (the same 33 000 / 20 488 / 19 250 steps per axis, final 0, 0, 1250 steps = `abs_act_pos 0 0 5.000`, identical to grblHAL's `MPos:0.000,0.000,5.000`). Per-axis minimum and maximum: grblHAL X 0..7500, Y 0..6249, Z -750..1250; LinuxCNC X 0..7500, Y 0..6250, Z -750..1250 (1 step apart). grblHAL took 20 498 steps on Y, LinuxCNC 20 488 (10 steps, 0.04 mm, it ends at the same place). |
+| Time stamps and determinism | Time is the sample index times the base period, exact (the same number, criterion 7). LinuxCNC runs non-real-time here, so the servo thread jitters: per axis the direction sequence and the number of steps are equal in two runs, 7, 6 and 5 of about 32 990, 20 481 and 19 243 in-motion intervals (0.02 percent) differ by more than 2 base periods (at most 5 periods), and the number of simultaneous-axis step groups differs by 14. Idle gaps depend on the host (the first step at sample 71 559 and 72 310, the wait before it about 1.8 s). |
+| Idle source | `motion.in-position` works: 1 at start, 0 when motion begins (273 samples before the first step), 1 again 121 samples after the last step before the tool-change group (`M9`, `M5`, `T2 M6`, `M3`), 0 when the next motion begins. It becomes the `I 0`/`I 1` markers of yq50 and the existing idle rebasing applies unchanged. The fixture has no `G4`; a dwell was not measured. The `M6` wait is inside the idle group (0.73 s between the last step and the first of the next move in this run). |
+| Speed and CPU | Real time only: 27.3 s wall for 27.7 s of simulated time (both runs), no way to go faster. CPU of the process group: 1.7 to 1.9 s (`rtapi_app` 1.1, `halsampler` 0.6, `milltask` 0.1); not a limit. |
+| M3/M5, M7/M8/M9, M6 | Seen as HAL pins: spindle on with `12000.0` at once (speed-out follows the `S` word, unlike grblHAL's 1000), flood coolant on and off, `iocontrol.0.tool-number` 1 then 2. Probing was not tried. |
+| Cleaning up | LinuxCNC leaves a SysV shared-memory segment (key `0x48534130`, the sampler's) and a daemonised `rtapi_app` when it is killed or its script is only terminated; the launcher stops the script, runs `rtapi_app exit` and `ipcrm -M 0x48534130`. Two LinuxCNC instances cannot run at once (`/tmp/linuxcnc.lock`, fixed shared-memory keys). |
+| Licence | GPL-2.0 (repository licence). Only run as a child process (ADR ad4v). |
 
 ### QEMU (D) - not runnable here, and upstream boards lack what GRBL needs
 
@@ -157,6 +166,6 @@ status report (that report is the cross-check of epic criterion 1). Wire form an
    accurate probing needs the tap to accept "set pin at tick T" (a second small patch).
 3. The spindle rpm reaching the driver stayed 1000 after `$30=24000`; the tap may need
    `grbl.on_spindle_programmed` instead.
-4. LinuxCNC and QEMU are unverified on this host; both need packages the customer installs.
+4. QEMU is unverified on this host and needs packages the customer installs. LinuxCNC works (table above); open: `linuxcncrsh` binds every interface (see the guide `docs/guides/linuxcnc.md`).
 
 **Frage yw06 (TAP)** (asked on issue #2, 2026-12-11): A: accept with changes (grblHAL with the `-E` patch, grbl-sim dropped, LinuxCNC via HAL sampler, QEMU later); B: keep grbl-sim as a second GRBL target. Default A; the factory builds on A.

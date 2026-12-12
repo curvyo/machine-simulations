@@ -16,3 +16,4 @@ workspace = true
 
 [dev-dependencies]
 machsim-core = { path = "../machsim-core", version = "0.1.0" }
+flate2.workspace = true
