@@ -80,7 +80,7 @@ fn rows(
     {
         panel.visible_rows = (output.inner_rect.height() / ROW_HEIGHT).floor() as usize;
         if !programmatic {
-            panel.first_row = (output.state.offset.y / ROW_HEIGHT).round().max(0.0) as usize;
+            panel.area_showed((output.state.offset.y / ROW_HEIGHT).round().max(0.0) as usize);
         }
     }
     let wheel = ui.rect_contains_pointer(output.inner_rect)
@@ -140,7 +140,18 @@ fn row(
         text_galley,
         text_colour,
     );
-    if clickable {
+    click(sim, panel, line, response, ask);
+}
+
+/// The reaction to the pointer on a row: a click seeks to its line, a row that cannot be clicked says why.
+fn click(
+    sim: &Sim,
+    panel: &mut GcodePanel,
+    line: usize,
+    response: egui::Response,
+    ask: &mut impl FnMut(Intent),
+) {
+    if gcode_panel::clickable(sim) {
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         if response.clicked()
             && let Some(intent) = panel.click(

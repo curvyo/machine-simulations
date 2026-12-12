@@ -120,6 +120,15 @@ impl GcodePanel {
         Some(Intent::SeekLine(line))
     }
 
+    /// The scroll area shows `first` as its first row after a frame that did not move it itself: a row other than the
+    /// one the panel expected means the user dragged the scroll bar or touched the area, which is a hand scroll.
+    pub fn area_showed(&mut self, first: usize) {
+        if first != self.first_row {
+            self.first_row = first;
+            self.user_scrolled();
+        }
+    }
+
     /// The user scrolled by hand: the panel stops following until the toggle goes on or `Play` is pressed.
     pub fn user_scrolled(&mut self) {
         self.follow = false;

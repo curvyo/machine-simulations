@@ -454,3 +454,53 @@ fn c23_the_key_g_shows_and_hides_the_panel_and_the_key_map_has_no_duplicates() {
     }
     let _ = (position(0, 0.0, 0.0, 0.0), ToolNumber(1));
 }
+
+/// Criterion 19 in the real area: a wheel turn over the rows (which the scroll area consumes) switches follow off,
+/// and the panel does not snap back to the running line afterwards.
+#[test]
+fn c19_a_wheel_turn_in_the_drawn_area_stops_following_and_the_panel_stays() {
+    let mut h = recorded(400);
+    h.feed(line(1, 22));
+    let ctx = egui::Context::default();
+    let mut panel = GcodePanel::default();
+    let frame = |panel: &mut GcodePanel, events: Vec<egui::Event>, time: f64| {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(320.0, 600.0),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(raw, |ui| {
+            gcode::show(ui, h.sim(), panel, time, &mut |_| {});
+        });
+        output.textures_delta.clear();
+        panel.follow_line(h.sim());
+    };
+    for i in 0..3 {
+        frame(&mut panel, Vec::new(), f64::from(i));
+    }
+    assert!(panel.follow);
+    let at_line = panel.first_row;
+    let wheel = vec![
+        egui::Event::PointerMoved(egui::pos2(100.0, 200.0)),
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -900.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ];
+    frame(&mut panel, wheel, 3.0);
+    for i in 4..12 {
+        frame(&mut panel, Vec::new(), f64::from(i));
+    }
+    assert!(!panel.follow, "a hand scroll stops following");
+    assert!(
+        panel.first_row > at_line + 20,
+        "stays where the user left it: {} after {at_line}",
+        panel.first_row
+    );
+}
