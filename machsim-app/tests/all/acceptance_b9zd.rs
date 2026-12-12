@@ -655,12 +655,12 @@ fn criterion_25_link_stops_at_another_format_version() {
         let (mut stream, _) = listener.accept().expect("app connects");
         // Format 3 since spec ed3f: a version 1 Hello is another format.
         let hello = RECORDED_HELLO.replace("\"format_version\":3", "\"format_version\":1");
-        stream.write_all(hello.as_bytes()).unwrap();
-        stream.write_all(b"\n").unwrap();
-        stream
-            .write_all(br#"{"t":"Position","at_ns":0,"x":1.0,"y":2.0,"z":-3.0}"#)
-            .unwrap();
-        stream.write_all(b"\n").unwrap();
+        // The app closes the link as soon as it has read the version, so these writes may hit a closed peer
+        // (EPIPE, issue 39): that is what the test expects, not a failure of the fake server.
+        let _ = stream.write_all(hello.as_bytes());
+        let _ = stream.write_all(b"\n");
+        let _ = stream.write_all(br#"{"t":"Position","at_ns":0,"x":1.0,"y":2.0,"z":-3.0}"#);
+        let _ = stream.write_all(b"\n");
         std::thread::sleep(Duration::from_millis(800));
     });
     let link = net::spawn(NetConfig {
