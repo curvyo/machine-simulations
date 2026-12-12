@@ -32,12 +32,18 @@ if [ "$(git -C src/grbl rev-parse HEAD)" != "$CORE_COMMIT" ]; then
     exit 1
 fi
 
-# Apply the patch once: when it applies in reverse, it is already there.
-if git apply --reverse --check "$PATCH" 2> /dev/null; then
-    echo "event tap already applied"
-else
+# The stamp holds the hash of the patch the checkout was patched with. When it differs (or is missing) the
+# working tree goes back to the pinned commit first, so an older version of the patch never blocks the new one.
+STAMP=$FW/grblhal-sim.patch-stamp
+WANT=$(sha256sum "$PATCH" | cut -c1-16)
+if [ ! -f "$STAMP" ] || [ "$(cat "$STAMP")" != "$WANT" ]; then
+    git checkout -q -- .
+    git -C src/grbl checkout -q -- .
     git apply "$PATCH"
+    echo "$WANT" > "$STAMP"
     echo "event tap applied"
+else
+    echo "event tap already applied"
 fi
 
 mkdir -p build
