@@ -143,8 +143,8 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // SIGTERM first, so that a live server stops its firmware child (no orphan), then SIGKILL.
+        crate::support::stop_child(&mut self.child);
         let _ = fs::remove_file(&self.socket);
     }
 }
@@ -337,8 +337,7 @@ struct Guard(Child);
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        crate::support::stop_child(&mut self.0);
     }
 }
 
@@ -367,8 +366,8 @@ fn criterion_3_hello_state_and_first_position() {
         "first message is Hello, got {hello}"
     );
     assert!(
-        hello.contains("\"format_version\":1"),
-        "format_version 1: {hello}"
+        hello.contains("\"format_version\":2"),
+        "format_version 2 (spec m585): {hello}"
     );
     assert!(
         hello.contains("\"source\":\"recorded\""),

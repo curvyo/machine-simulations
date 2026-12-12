@@ -76,7 +76,7 @@ impl Harness {
 
 pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> ServerMessage {
     ServerMessage::Hello {
-        format_version: 1,
+        format_version: 2,
         source,
         machine: MachineInfo {
             name: "generic-3axis".to_owned(),
@@ -89,6 +89,8 @@ pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> Ser
         },
         duration_ns: duration.map(Ns),
         controls: controls.to_vec(),
+        stock: None,
+        tools: Vec::new(),
     }
 }
 

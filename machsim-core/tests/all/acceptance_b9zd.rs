@@ -220,9 +220,10 @@ fn criterion_2_bad_lines_are_errors_that_name_the_cause() {
     assert!(missing.to_string().contains('5'), "names line 5: {missing}");
 
     let mut hello = value(&encode_server(&recorded("stdin-min.events.txt").hello()));
-    hello["format_version"] = serde_json::json!(2);
+    // Format 2 since spec m585; a version 1 Hello is the other format now.
+    hello["format_version"] = serde_json::json!(1);
     let other =
-        decode_server(1, &hello.to_string()).expect_err("format_version 2 is not supported");
+        decode_server(1, &hello.to_string()).expect_err("format_version 1 is not supported");
     let text = other.to_string();
     assert!(
         text.contains('2') && text.contains('1'),

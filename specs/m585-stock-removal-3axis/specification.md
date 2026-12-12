@@ -1,6 +1,6 @@
 # Stock removal for 3-axis cutting, live in the view
 
-Status: Ready
+Status: In progress
 Priority: Must
 Origin: Customer (epic mw9q, slice 4)
 

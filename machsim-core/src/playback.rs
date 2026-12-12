@@ -1,11 +1,13 @@
-//! Play, pause, speed and seek over a run, and the feed of a live run, as stream messages.
+//! Play, pause, speed and seek over a run, and the feed of a live run, as stream messages (with the stock they cut).
 //!
 //! Time is a value: the caller passes the wall time that passed (`advance`) or the events that
 //! arrived (`push`); nothing here reads a clock.
 
+use crate::cut::{StockRun, ToolTable};
+use crate::stock::{CellRect, Stock};
 use crate::stream::{
     ClientMessage, Control, ErrorCode, FORMAT_VERSION, MachineInfo, ServerMessage, Source,
-    SpeedFactor,
+    SpeedFactor, StockInfo, ToolInfo,
 };
 use crate::{ApplyError, FirmwareEvent, Machine, MachineState, Mm, Ns, Run, Steps};
 
@@ -51,6 +53,13 @@ pub struct Playback {
     sent: Option<Vec<Steps>>,
     /// First and last step of a recorded run: the span in which every wall tick sends a `Position`.
     motion: Option<(Ns, Ns)>,
+    tools: ToolTable,
+    /// The stock as cut up to `now`, if the run has one.
+    stock: Option<StockRun>,
+    /// The uncut stock, the start of every seek.
+    stock_start: Option<StockRun>,
+    /// Events before this index are already in `stock`.
+    stock_next: usize,
 }
 
 fn check(machine: &Machine, events: &[FirmwareEvent]) -> Result<(), ApplyError> {
@@ -104,7 +113,28 @@ impl Playback {
             speed: SpeedFactor::Factor(1.0),
             ended: false,
             sent: None,
+            tools: ToolTable::new(),
+            stock: None,
+            stock_start: None,
+            stock_next: 0,
         }
+    }
+
+    /// The same playback with a tool table and, unless `None`, a stock that the run cuts (call before `begin`).
+    #[must_use]
+    pub fn with_cutting(mut self, stock: Option<Stock>, tools: ToolTable) -> Playback {
+        let run = stock.map(|stock| StockRun::new(&self.machine, stock, tools.clone()));
+        self.stock_start.clone_from(&run);
+        self.stock = run;
+        self.stock_next = 0;
+        self.tools = tools;
+        self
+    }
+
+    /// The stock as cut so far, if the run has one.
+    #[must_use]
+    pub fn stock(&self) -> Option<&Stock> {
+        self.stock.as_ref().map(StockRun::stock)
     }
 
     /// The `Hello` for this source.
@@ -124,6 +154,44 @@ impl Playback {
             } else {
                 vec![Control::Play, Control::Pause, Control::Speed, Control::Seek]
             },
+            stock: self.stock().map(StockInfo::from),
+            tools: self
+                .tools
+                .entries()
+                .map(|(number, tool)| ToolInfo::new(number, &tool))
+                .collect(),
+        }
+    }
+
+    /// A late client of a live run: feeds `history` (the events the next [`Playback::push`] brings) into the stock
+    /// at once and returns the whole grid as one `StockDelta`; the push then sends positions without deltas.
+    pub fn catch_up_stock(&mut self, history: &[FirmwareEvent]) -> Vec<ServerMessage> {
+        let Some(run) = &mut self.stock else {
+            return Vec::new();
+        };
+        // invariant: the live feed checks every event against the machine before it is pushed; a bad event here
+        // is refused by that push as well.
+        let _ = run.feed(history);
+        run.take_changes();
+        self.stock_next = self.events.len() + history.len();
+        let at = history.last().map_or(self.now, FirmwareEvent::at);
+        self.full_grid(at).into_iter().collect()
+    }
+
+    fn full_grid(&self, at: Ns) -> Option<ServerMessage> {
+        let stock = self.stock()?;
+        Some(Playback::delta(stock, stock.full(), at))
+    }
+
+    fn delta(stock: &Stock, rect: CellRect, at: Ns) -> ServerMessage {
+        ServerMessage::StockDelta {
+            at_ns: at,
+            i0: rect.i0,
+            j0: rect.j0,
+            w: rect.w,
+            h: rect.h,
+            // invariant: the rectangles come from the stock itself and fit its grid.
+            heights_um: stock.cells(rect).unwrap_or_default(),
         }
     }
 
@@ -222,6 +290,16 @@ impl Playback {
         self.sent = None;
         self.ended = false;
         let mut out = vec![ServerMessage::Reset { at_ns: target }];
+        if let Some(start) = &self.stock_start {
+            let mut run = start.clone();
+            let count = self.events.partition_point(|event| event.at() <= target);
+            // invariant: a recorded run's events were checked against the machine when it was loaded.
+            let _ = run.feed(&self.events[..count]);
+            run.take_changes();
+            self.stock = Some(run);
+            self.stock_next = count;
+            out.extend(self.full_grid(target));
+        }
         out.extend(self.run_to(Ns(0), false, Last::Always));
         if target > Ns(0) {
             out.extend(self.run_to(target, false, Last::Always));
@@ -328,6 +406,13 @@ impl Playback {
             && event.at() <= stop
         {
             self.next += 1;
+            if let Some(run) = &mut self.stock
+                && self.next > self.stock_next
+            {
+                // invariant: every step's axes were checked against the machine when the events came in.
+                let _ = run.apply(&event);
+                self.stock_next = self.next;
+            }
             match event {
                 FirmwareEvent::Spindle { at, on, ccw, rpm } => out.push(ServerMessage::Spindle {
                     at_ns: at,
@@ -362,8 +447,13 @@ impl Playback {
         }
     }
 
+    /// A `Position` (unless nothing moved and `force` is off), then a `StockDelta` if cells changed since the last one.
     fn position(&mut self, force: bool, out: &mut Vec<ServerMessage>) {
-        if !force && self.sent.as_deref() == Some(self.state.steps()) {
+        let changed = self
+            .stock
+            .as_mut()
+            .map_or(CellRect::EMPTY, StockRun::take_changes);
+        if !force && changed.is_empty() && self.sent.as_deref() == Some(self.state.steps()) {
             return;
         }
         self.sent = Some(self.state.steps().to_vec());
@@ -375,5 +465,10 @@ impl Playback {
             y: axis(1),
             z: axis(2),
         });
+        if let Some(stock) = self.stock()
+            && !changed.is_empty()
+        {
+            out.push(Playback::delta(stock, changed, self.now));
+        }
     }
 }

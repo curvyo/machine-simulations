@@ -243,6 +243,7 @@ impl Sim {
                 self.ended = true;
             }
             ServerMessage::Error { text, .. } => self.error = Some(text),
+            ServerMessage::StockDelta { .. } => {}
         }
     }
 }
