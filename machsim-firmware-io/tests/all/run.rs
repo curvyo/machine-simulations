@@ -168,10 +168,12 @@ fn issue22_locate_returns_an_absolute_path_whatever_the_working_directory() {
     let relative = locate(Some(Path::new("fw"))).unwrap();
     assert!(relative.is_absolute(), "{}", relative.display());
     assert!(relative.is_file());
-    // The built simulator is found from a directory that is not the repository root.
-    let built = locate(None).unwrap();
-    assert!(built.is_absolute(), "{}", built.display());
-    assert!(built.is_file());
+    // The built simulator (only where scripts/build_grblhal.sh ran; not in CI) is found from a
+    // directory that is not the repository root.
+    if let Ok(built) = locate(None) {
+        assert!(built.is_absolute(), "{}", built.display());
+        assert!(built.is_file());
+    }
 }
 
 #[test]
