@@ -165,69 +165,76 @@ struct SidePoint {
     h: f64,
 }
 
+/// Samples along one side: the two corners, then the middle of every cell column (`count` of them).
+fn along(count: u32, lo: f64, hi: f64, c: f64) -> Vec<(f64, u32)> {
+    let mut points = vec![(lo, 0)];
+    points.extend((0..count).map(|k| (lo + (f64::from(k) + 0.5) * c, k)));
+    points.push((hi, count - 1));
+    points
+}
+
+/// The four side faces of `stock`: border points with the inner point, the edge and the height, and the outward normal.
+fn side_faces(stock: &Stock) -> [(Vec<SidePoint>, [f32; 3]); 4] {
+    let b = stock.bounds();
+    let c = stock.cell().0;
+    let (nx, ny) = (stock.nx(), stock.ny());
+    let west = along(ny, b.y0.0, b.y1.0, c);
+    let south = along(nx, b.x0.0, b.x1.0, c);
+    let sides: [(Vec<SidePoint>, [f32; 3]); 4] = [
+        (
+            west.iter()
+                .map(|&(y, j)| SidePoint {
+                    inner: [b.x0.0 + c / 2.0, y],
+                    edge: [b.x0.0, y],
+                    h: height(stock, 0, j),
+                })
+                .collect(),
+            [-1.0, 0.0, 0.0],
+        ),
+        (
+            west.iter()
+                .map(|&(y, j)| SidePoint {
+                    inner: [b.x0.0 + (f64::from(nx) - 0.5) * c, y],
+                    edge: [b.x1.0, y],
+                    h: height(stock, nx - 1, j),
+                })
+                .collect(),
+            [1.0, 0.0, 0.0],
+        ),
+        (
+            south
+                .iter()
+                .map(|&(x, i)| SidePoint {
+                    inner: [x, b.y0.0 + c / 2.0],
+                    edge: [x, b.y0.0],
+                    h: height(stock, i, 0),
+                })
+                .collect(),
+            [0.0, -1.0, 0.0],
+        ),
+        (
+            south
+                .iter()
+                .map(|&(x, i)| SidePoint {
+                    inner: [x, b.y0.0 + (f64::from(ny) - 0.5) * c],
+                    edge: [x, b.y1.0],
+                    h: height(stock, i, ny - 1),
+                })
+                .collect(),
+            [0.0, 1.0, 0.0],
+        ),
+    ];
+    sides
+}
+
 impl SideMesh {
     /// The four sides and the bottom face, the uncut top in `colour`.
     #[must_use]
     pub fn build(stock: &Stock, colour: [f32; 3]) -> SideMesh {
         let mut mesh = SideMesh::default();
         let b = stock.bounds();
-        let c = stock.cell().0;
-        let (nx, ny) = (stock.nx(), stock.ny());
-        let along = |count: u32, lo: f64, hi: f64| -> Vec<(f64, u32)> {
-            let mut points = vec![(lo, 0)];
-            points.extend((0..count).map(|k| (lo + (f64::from(k) + 0.5) * c, k)));
-            points.push((hi, count - 1));
-            points
-        };
-        let west = along(ny, b.y0.0, b.y1.0);
-        let south = along(nx, b.x0.0, b.x1.0);
-        let sides: [(Vec<SidePoint>, [f32; 3]); 4] = [
-            (
-                west.iter()
-                    .map(|&(y, j)| SidePoint {
-                        inner: [b.x0.0 + c / 2.0, y],
-                        edge: [b.x0.0, y],
-                        h: height(stock, 0, j),
-                    })
-                    .collect(),
-                [-1.0, 0.0, 0.0],
-            ),
-            (
-                west.iter()
-                    .map(|&(y, j)| SidePoint {
-                        inner: [b.x0.0 + (f64::from(nx) - 0.5) * c, y],
-                        edge: [b.x1.0, y],
-                        h: height(stock, nx - 1, j),
-                    })
-                    .collect(),
-                [1.0, 0.0, 0.0],
-            ),
-            (
-                south
-                    .iter()
-                    .map(|&(x, i)| SidePoint {
-                        inner: [x, b.y0.0 + c / 2.0],
-                        edge: [x, b.y0.0],
-                        h: height(stock, i, 0),
-                    })
-                    .collect(),
-                [0.0, -1.0, 0.0],
-            ),
-            (
-                south
-                    .iter()
-                    .map(|&(x, i)| SidePoint {
-                        inner: [x, b.y0.0 + (f64::from(ny) - 0.5) * c],
-                        edge: [x, b.y1.0],
-                        h: height(stock, i, ny - 1),
-                    })
-                    .collect(),
-                [0.0, 1.0, 0.0],
-            ),
-        ];
-        let bottom = b.bottom_z.0;
-        for (points, outward) in sides {
-            mesh.side(stock, &points, outward, bottom, colour);
+        for (points, outward) in side_faces(stock) {
+            mesh.side(stock, &points, outward, b.bottom_z.0, colour);
         }
         mesh.bottom(stock, colour);
         mesh

@@ -260,47 +260,69 @@ impl Sim {
         }
     }
 
-    #[allow(clippy::cast_possible_truncation)]
     fn message(&mut self, message: ServerMessage, trail: &mut Trail) {
         match message {
-            ServerMessage::Hello {
-                source,
-                machine,
-                duration_ns,
-                controls,
-                tools,
-                config,
-                available,
-                changer,
-                material,
-                warnings,
-                ..
-            } => {
-                trail.clear();
-                self.hello_serial += 1;
-                self.playing = false;
-                self.ended = false;
-                self.out_of_travel = false;
-                self.at = Ns(0);
-                self.config_error = None;
-                self.change = None;
-                self.warnings.clear();
-                for warning in warnings {
-                    self.warn(Ns(0), warning.text);
-                }
-                self.info = Some(Info {
-                    source,
-                    machine: machine.name,
-                    travel: machine.axes.iter().map(|a| (a.min.0, a.max.0)).collect(),
-                    duration: duration_ns,
-                    controls,
-                    tools,
-                    config,
-                    available,
-                    changer,
-                    material,
-                });
-            }
+            hello @ ServerMessage::Hello { .. } => self.hello(hello, trail),
+            // The stock is folded by `stock::StockView`.
+            ServerMessage::StockDelta { .. } => {}
+            clock @ (ServerMessage::Position { .. }
+            | ServerMessage::Reset { .. }
+            | ServerMessage::OutOfTravel { .. }
+            | ServerMessage::State { .. }
+            | ServerMessage::Ended { .. }) => self.clock(clock, trail),
+            other => self.equipment(other),
+        }
+    }
+
+    /// Starts over with a `Hello`: the run state is reset and the configuration taken over.
+    fn hello(&mut self, message: ServerMessage, trail: &mut Trail) {
+        let ServerMessage::Hello {
+            source,
+            machine,
+            duration_ns,
+            controls,
+            tools,
+            config,
+            available,
+            changer,
+            material,
+            warnings,
+            ..
+        } = message
+        else {
+            // invariant: `message` is a `Hello`, the only caller passes one.
+            return;
+        };
+        trail.clear();
+        self.hello_serial += 1;
+        self.playing = false;
+        self.ended = false;
+        self.out_of_travel = false;
+        self.at = Ns(0);
+        self.config_error = None;
+        self.change = None;
+        self.warnings.clear();
+        for warning in warnings {
+            self.warn(Ns(0), warning.text);
+        }
+        self.info = Some(Info {
+            source,
+            machine: machine.name,
+            travel: machine.axes.iter().map(|a| (a.min.0, a.max.0)).collect(),
+            duration: duration_ns,
+            controls,
+            tools,
+            config,
+            available,
+            changer,
+            material,
+        });
+    }
+
+    /// Folds the position, clock and run-end messages into the state and the trail.
+    #[allow(clippy::cast_possible_truncation)]
+    fn clock(&mut self, message: ServerMessage, trail: &mut Trail) {
+        match message {
             ServerMessage::Position { at_ns, x, y, z } => {
                 self.at = at_ns;
                 // Millimetres fit an f32 far below its resolution needs here.
@@ -313,6 +335,30 @@ impl Sim {
                 // A seek into a wait repeats its `ToolChange` right after.
                 self.change = None;
             }
+            ServerMessage::OutOfTravel { .. } => self.out_of_travel = true,
+            ServerMessage::State {
+                playing,
+                speed,
+                at_ns,
+            } => {
+                self.playing = playing;
+                self.speed = speed;
+                self.at = at_ns;
+                self.ended = false;
+            }
+            ServerMessage::Ended { at_ns } => {
+                self.at = at_ns;
+                self.playing = false;
+                self.ended = true;
+            }
+            // `message` passes only the messages above.
+            _ => {}
+        }
+    }
+
+    /// Folds the spindle, coolant, tool, tool change, warning and error messages into the state.
+    fn equipment(&mut self, message: ServerMessage) {
+        match message {
             ServerMessage::Spindle { on, ccw, rpm, .. } => self.spindle = (on, ccw, rpm),
             ServerMessage::Coolant { flood, mist, .. } => self.coolant = (flood, mist),
             ServerMessage::Tool { tool, .. } => {
@@ -334,29 +380,13 @@ impl Sim {
                 });
             }
             ServerMessage::Warning { at_ns, text, .. } => self.warn(at_ns, text),
-            ServerMessage::OutOfTravel { .. } => self.out_of_travel = true,
-            ServerMessage::State {
-                playing,
-                speed,
-                at_ns,
-            } => {
-                self.playing = playing;
-                self.speed = speed;
-                self.at = at_ns;
-                self.ended = false;
-            }
-            ServerMessage::Ended { at_ns } => {
-                self.at = at_ns;
-                self.playing = false;
-                self.ended = true;
-            }
             ServerMessage::Error {
                 code: ErrorCode::Config,
                 text,
             } => self.config_error = Some(text),
             ServerMessage::Error { text, .. } => self.error = Some(text),
-            // The stock is folded by `stock::StockView`.
-            ServerMessage::StockDelta { .. } => {}
+            // `message` passes only the messages above.
+            _ => {}
         }
     }
 }

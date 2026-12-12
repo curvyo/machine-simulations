@@ -67,48 +67,13 @@ pub fn drive(
     mut exit: MessageWriter<AppExit>,
     mut intents: ResMut<Intents>,
 ) {
-    if sim.info.is_none() && !matches!(sim.connection, Connection::Connected) {
-        let since = *job
-            .waiting_since
-            .get_or_insert_with(std::time::Instant::now);
-        if since.elapsed() >= job.no_server_after {
-            if job.started {
-                eprintln!(
-                    "machsim-app: the server at {} went away",
-                    sim.socket.display()
-                );
-            } else {
-                eprintln!("machsim-app: no server at {}", sim.socket.display());
-            }
-            exit.write(AppExit::error());
-            return;
-        }
-    } else {
-        job.waiting_since = None;
-    }
-    if job.started && !matches!(sim.connection, Connection::Connected) {
-        eprintln!(
-            "machsim-app: the server at {} went away",
-            sim.socket.display()
-        );
-        exit.write(AppExit::error());
+    if server_gone(&mut job, &sim, &mut exit) {
         return;
     }
     if !job.started {
         if sim.info.is_some() {
             job.started = true;
-            if let Some(at) = job.at
-                && sim.supports(Control::Seek)
-            {
-                drop(outbox.0.send(ClientMessage::Seek {
-                    at_ns: i64::try_from(at.0).unwrap_or(i64::MAX),
-                }));
-            } else if sim.supports(Control::Play) {
-                drop(outbox.0.send(ClientMessage::Speed {
-                    factor: SpeedFactor::Max,
-                }));
-                drop(outbox.0.send(ClientMessage::Play));
-            }
+            start_run(job.at, &sim, &outbox);
         }
         return;
     }
@@ -127,6 +92,59 @@ pub fn drive(
     if job.settled < SETTLE_FRAMES || since.elapsed() < SETTLE_WALL {
         return;
     }
+    picture(&mut job, &mut commands, &mut exit);
+}
+
+/// Ends the job with an error when the server is gone (for good after the grace time); true when it did.
+fn server_gone(job: &mut ScreenshotJob, sim: &Sim, exit: &mut MessageWriter<AppExit>) -> bool {
+    if sim.info.is_none() && !matches!(sim.connection, Connection::Connected) {
+        let since = *job
+            .waiting_since
+            .get_or_insert_with(std::time::Instant::now);
+        if since.elapsed() >= job.no_server_after {
+            if job.started {
+                eprintln!(
+                    "machsim-app: the server at {} went away",
+                    sim.socket.display()
+                );
+            } else {
+                eprintln!("machsim-app: no server at {}", sim.socket.display());
+            }
+            exit.write(AppExit::error());
+            return true;
+        }
+    } else {
+        job.waiting_since = None;
+    }
+    if job.started && !matches!(sim.connection, Connection::Connected) {
+        eprintln!(
+            "machsim-app: the server at {} went away",
+            sim.socket.display()
+        );
+        exit.write(AppExit::error());
+        return true;
+    }
+    false
+}
+
+/// Sends the seek to the job's time, or plays the run at full speed when there is no time.
+fn start_run(at: Option<Ns>, sim: &Sim, outbox: &Outbox) {
+    if let Some(at) = at
+        && sim.supports(Control::Seek)
+    {
+        drop(outbox.0.send(ClientMessage::Seek {
+            at_ns: i64::try_from(at.0).unwrap_or(i64::MAX),
+        }));
+    } else if sim.supports(Control::Play) {
+        drop(outbox.0.send(ClientMessage::Speed {
+            factor: SpeedFactor::Max,
+        }));
+        drop(outbox.0.send(ClientMessage::Play));
+    }
+}
+
+/// Asks for the picture once, then ends the app with success when the file is written.
+fn picture(job: &mut ScreenshotJob, commands: &mut Commands, exit: &mut MessageWriter<AppExit>) {
     match job.requested {
         None => {
             commands
