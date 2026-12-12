@@ -21,6 +21,9 @@ use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+#[path = "../../tests/support/reap.rs"]
+mod reap;
+
 /// The default machine of the simulator: 250 steps per millimetre (spec yq50, stand-in model).
 const STEPS_PER_MM: f64 = 250.0;
 /// One step pulse is 800 ticks of the 16 MHz clock in the stand-in and in the spike.
@@ -147,7 +150,7 @@ impl Ctl {
                 break status;
             }
             if Instant::now() >= end {
-                drop(self.child.kill());
+                reap::kill_tree(&mut self.child);
                 panic!("machsim-ctl still running after {within:?}");
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -162,10 +165,7 @@ impl Ctl {
 
 impl Drop for Ctl {
     fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None)) {
-            drop(self.child.kill());
-            drop(self.child.wait());
-        }
+        reap::kill_tree(&mut self.child);
         // The simulator is a child of the command and carries the event file in its command line.
         drop(Command::new("pkill").arg("-f").arg(&self.events).status());
     }

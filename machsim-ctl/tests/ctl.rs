@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 
 use machsim_core::{ClockRate, parse_events};
 
+#[path = "../../tests/support/reap.rs"]
+mod reap;
+
 fn stand_in() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/stand-in/grblhal_stand_in.py")
 }
@@ -36,6 +39,12 @@ fn ctl(extra: &[&str]) -> Ctl {
         .unwrap();
     let stdout = BufReader::new(child.stdout.take().unwrap());
     Ctl { child, stdout }
+}
+
+impl Drop for Ctl {
+    fn drop(&mut self) {
+        reap::kill_tree(&mut self.child);
+    }
 }
 
 impl Ctl {
@@ -222,10 +231,8 @@ fn c12_pty_prints_a_device_path() {
         .strip_prefix("pty ")
         .unwrap_or_else(|| panic!("{line:?}"));
     assert!(Path::new(path).exists(), "{path}");
-    ctl.child.kill().unwrap();
-    drop(ctl.child.wait());
-    // killed with SIGKILL, so the stand-in is left to its own devices: stop it through the marker.
-    drop(Command::new("pkill").args(["-f", &events]).status());
+    // SIGKILL on the command; the stand-in under it is killed with it.
+    reap::kill_tree(&mut ctl.child);
 }
 
 #[test]

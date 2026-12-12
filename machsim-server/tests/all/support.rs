@@ -153,22 +153,10 @@ impl Drop for Server {
     }
 }
 
-/// SIGTERM, so that the server stops its firmware child, then SIGKILL after 10 s; always reaped.
+/// SIGTERM, so that the server stops its firmware child, then SIGKILL after 10 s for it and everything it
+/// started; always reaped.
 pub fn stop_child(child: &mut Child) {
-    if child.try_wait().ok().flatten().is_none() {
-        drop(
-            Command::new("kill")
-                .arg("-TERM")
-                .arg(child.id().to_string())
-                .status(),
-        );
-        let end = Instant::now() + Duration::from_secs(10);
-        while child.try_wait().ok().flatten().is_none() && Instant::now() < end {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-    drop(child.kill());
-    drop(child.wait());
+    crate::reap::stop_tree(child, Duration::from_secs(10));
 }
 
 /// A client of the stream.

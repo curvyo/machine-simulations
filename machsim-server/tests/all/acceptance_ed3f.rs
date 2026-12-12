@@ -246,10 +246,7 @@ impl Srv {
 
 impl Drop for Srv {
     fn drop(&mut self) {
-        if self.child.try_wait().ok().flatten().is_none() {
-            drop(self.child.kill());
-        }
-        drop(self.child.wait());
+        crate::reap::kill_tree(&mut self.child);
     }
 }
 

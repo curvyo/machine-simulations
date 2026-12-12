@@ -23,6 +23,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+#[path = "../../tests/support/reap.rs"]
+mod reap;
+
 use machsim_core::ClockRate;
 use machsim_core::parse_events;
 
@@ -225,7 +228,7 @@ fn run_within(mut command: Command, within: Duration) -> Output {
             return child.wait_with_output().unwrap();
         }
         if Instant::now() >= end {
-            drop(child.kill());
+            reap::kill_tree(&mut child);
             let out = child.wait_with_output().unwrap();
             panic!(
                 "still running after {within:?}; stdout {:?}; stderr {:?}",
@@ -290,10 +293,7 @@ impl Ctl {
 
 impl Drop for Ctl {
     fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None)) {
-            drop(self.child.kill());
-            drop(self.child.wait());
-        }
+        reap::kill_tree(&mut self.child);
     }
 }
 

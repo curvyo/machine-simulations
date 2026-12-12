@@ -70,8 +70,7 @@ fn c12_a_stale_socket_file_is_replaced_and_the_mode_is_0600() {
     let dir = scratch("c12-stale");
     let mut first = Server::recorded(&dir, "stdin-min.events.txt");
     drop(first.connect());
-    first.child.kill().unwrap();
-    first.child.wait().unwrap();
+    crate::reap::kill_tree(&mut first.child);
     assert!(first.socket.exists(), "a killed server leaves its file");
     let mut second = Server::recorded(&dir, "stdin-min.events.txt");
     drop(second.connect());

@@ -17,6 +17,8 @@ mod camera;
 mod connection;
 mod controls;
 mod readout;
+#[path = "../../../tests/support/reap.rs"]
+mod reap;
 mod scene;
 mod screenshot;
 mod setup_ed3f;
