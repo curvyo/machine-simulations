@@ -14,3 +14,11 @@ Dated notes (2026-12-12, Proposal; reversible in one PR):
 - **Contact at the tool axis.** One integer test per area and tool, the same in Rust and in the patch; the cross-check criterion 13 compares them on a real run. The shape-exact contact (edge of a flat end mill over the pad rim) is out of scope; when needed it changes only `machsim_core::probe` and the rule kinds.
 - **NGC expressions in the grblHAL build.** `G43.1 Z[#5063 - #100]` lets the example program measure and apply the offset in G-code alone, so `machsim-ctl run --gcode` and CI need no sender macro. If the define does not build or `#5063` does not hold the probe Z in this core, the implementer stops and the lead decides the fallback (the sender computes `G43.1` from the `PRB` line); the criteria stay.
 - **Rule file in the run directory**, next to `EEPROM.DAT`, written fresh for every start; it is not a format we keep (no `format_version` beyond its first line `machsim-probe 1`, which the patch checks).
+- **Built (2026-12-12, issue 34).** NGC expressions build and `#5063` holds the probe result in the work coordinates at the
+  moment of contact, so the fallback of the sender computing `G43.1` was not needed. Differences from the numbers of the
+  specification, found by measuring the real grblHAL: (1) after a contact the Z axis runs on 149 to 150 steps (0.6 mm),
+  not at most 140: the stop is not a clean deceleration at 10 mm/s^2. `G10 L20 P1 Z10` right after the probe would put
+  the work zero 0.6 mm off, so `tool-length.nc` goes back to the probed point (`G1 Z[#5063] F200`) before it; the cut
+  depths of criterion 10 hold with it. (2) `tool-length-fixed.nc` keeps the plate probe and the T1 setter probe and drops
+  only the T2 measurement. (3) A `G38` line after a move is a sync point whose idle marker depended on the host; the tap
+  patch writes `I 1` at the probe start (the `on_probe_start` hook), which makes criterion 12 hold.
