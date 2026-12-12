@@ -304,6 +304,24 @@ fn put_mesh<M: Component>(
     commands.entity(parent).add_child(child);
 }
 
+/// The material of the stock, made once and kept in `cache`.
+fn stock_material(
+    cache: &mut Option<Handle<StandardMaterial>>,
+    materials: &mut Assets<StandardMaterial>,
+) -> Handle<StandardMaterial> {
+    cache
+        .get_or_insert_with(|| {
+            materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                perceptual_roughness: 0.85,
+                cull_mode: None,
+                double_sided: true,
+                ..default()
+            })
+        })
+        .clone()
+}
+
 /// Copies the stock's mesh data into the Bevy meshes whenever it changed (at most once per frame).
 fn sync_stock(
     mut commands: Commands,
@@ -320,17 +338,7 @@ fn sync_stock(
         return;
     }
     *seen = geometry.revision;
-    let material = material
-        .get_or_insert_with(|| {
-            materials.add(StandardMaterial {
-                base_color: Color::WHITE,
-                perceptual_roughness: 0.85,
-                cull_mode: None,
-                double_sided: true,
-                ..default()
-            })
-        })
-        .clone();
+    let material = stock_material(&mut material, &mut materials);
     let (Some(top_data), Some(side_data)) = (&geometry.top, &geometry.sides) else {
         for (entity, _) in top.iter().chain(sides.iter()) {
             commands.entity(entity).despawn();

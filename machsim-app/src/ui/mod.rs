@@ -1,0 +1,93 @@
+//! Lays out the egui panels; clicks become intents, nothing else.
+
+mod bar;
+mod chip;
+mod readout_panel;
+mod setup;
+
+use bevy::prelude::*;
+use bevy_egui::{EguiContexts, egui};
+
+use crate::controls::{Intent, Intents, PanelShown, SetupShown};
+use crate::model::{Sim, Trail};
+use crate::scene::{UiHover, ViewRect};
+use crate::stock::StockView;
+
+/// Width of the Setup panel in points.
+const SETUP_WIDTH: f32 = 300.0;
+/// Width of the readout panel in points.
+const READOUT_WIDTH: f32 = 190.0;
+const ERROR: egui::Color32 = egui::Color32::LIGHT_RED;
+const WARNING: egui::Color32 = egui::Color32::YELLOW;
+const LOADED: egui::Color32 = egui::Color32::LIGHT_GREEN;
+const ACTIVE: egui::Color32 = egui::Color32::from_rgb(255, 140, 0);
+
+/// Draws all panels and collects what the user asked for.
+///
+/// # Errors
+/// Bevy's error when there is no egui context yet.
+pub fn draw(
+    mut contexts: EguiContexts,
+    sim: Res<Sim>,
+    trail: Res<Trail>,
+    stock: Res<StockView>,
+    panels: (Res<PanelShown>, Res<SetupShown>),
+    mut intents: ResMut<Intents>,
+    mut hover: ResMut<UiHover>,
+    mut view: ResMut<ViewRect>,
+) -> Result {
+    let ctx = contexts.ctx_mut()?.clone();
+    let ctx = &ctx;
+    let mut viewport = egui::Ui::new(
+        ctx.clone(),
+        "viewport".into(),
+        egui::UiBuilder::new()
+            .layer_id(egui::LayerId::background())
+            .max_rect(ctx.viewport_rect()),
+    );
+    let mut ask = |intent: Intent| intents.0.push(intent);
+
+    chip::show(ctx, &sim, panels.1.0);
+
+    let mut free = ctx.viewport_rect();
+    let bar = egui::Panel::bottom("bar").show(&mut viewport, |ui| {
+        bar::show(ui, &sim, &trail, &stock, &mut ask);
+    });
+    free.max.y = free.max.y.min(bar.response.rect.min.y);
+
+    if panels.1.0 {
+        egui::Panel::left("setup")
+            .exact_size(SETUP_WIDTH)
+            .show(&mut viewport, |ui| setup::show(ui, &sim, &mut ask));
+        free.min.x += SETUP_WIDTH;
+    }
+
+    if panels.0.0 {
+        egui::Panel::right("readout")
+            .exact_size(READOUT_WIDTH)
+            .show(&mut viewport, |ui| readout_panel::show(ui, &sim, &stock));
+        free.max.x -= READOUT_WIDTH;
+    }
+
+    let rect = view_rect(ctx, free);
+    if view.0 != rect {
+        view.0 = rect;
+    }
+    hover.pointer = ctx.is_pointer_over_egui() || ctx.egui_wants_pointer_input();
+    hover.keyboard = ctx.egui_wants_keyboard_input();
+    Ok(())
+}
+
+/// The part of the window the panels leave for the 3D view, in physical pixels (`None` when empty).
+fn view_rect(ctx: &egui::Context, free: egui::Rect) -> Option<(UVec2, UVec2)> {
+    // What the panels leave is the 3D view, so that a framed box is never behind a panel.
+    let free = free * ctx.pixels_per_point();
+    // Pixel coordinates of a window are far inside u32; negative or empty rects give no viewport.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    (free.width() >= 1.0 && free.height() >= 1.0).then(|| {
+        (
+            UVec2::new(free.min.x.max(0.0) as u32, free.min.y.max(0.0) as u32),
+            UVec2::new(free.width() as u32, free.height() as u32),
+        )
+    })
+}
