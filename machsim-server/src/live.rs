@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use machsim_core::{ClockRate, FirmwareEvent, parse_events};
-use machsim_firmware_io::{Config, Simulator, locate};
+use machsim_firmware_io::{Config, LinuxCnc, LinuxCncConfig, Simulator, locate, locate_linuxcnc};
+
+use crate::args::Controller;
 
 const POLL: Duration = Duration::from_millis(10);
 const TOOL_WAIT: Duration = Duration::from_secs(60);
@@ -45,6 +47,7 @@ pub struct Live {
 impl Live {
     /// Starts the simulator and the thread that sends the program and follows the event file.
     pub fn start(
+        controller: Controller,
         gcode: &Path,
         firmware: Option<&Path>,
         speed: f64,
@@ -57,13 +60,20 @@ impl Live {
         std::fs::create_dir_all(&workdir).context("cannot create a working directory")?;
         let events = workdir.join("events.txt");
         let firmware = firmware.map(Path::to_path_buf);
+        let gcode = gcode.to_path_buf();
         let log = Arc::new(Mutex::new(Log::default()));
         // The firmware starts on its own thread: a failure to start is an `Error` for the clients, like an early exit.
         let worker = {
             let (log, stop) = (Arc::clone(&log), Arc::clone(&stop));
             thread::spawn(move || {
-                let outcome =
-                    start_and_work(firmware.as_deref(), speed, &program, &events, &log, &stop);
+                let outcome = match controller {
+                    Controller::Grblhal => {
+                        start_and_work(firmware.as_deref(), speed, &program, &events, &log, &stop)
+                    }
+                    Controller::Linuxcnc => {
+                        start_and_work_linuxcnc(firmware.as_deref(), &gcode, &events, &log, &stop)
+                    }
+                };
                 if let Err(error) = outcome {
                     lock(&log).failed.get_or_insert(format!("{error:#}"));
                 }
@@ -120,6 +130,43 @@ fn start_and_work(
     })?;
     let address = simulator.listen_tcp(0)?;
     work(simulator, address, program, events, log, stop)
+}
+
+/// LinuxCNC reads the program from the file itself; the event file is followed while it runs, then closed.
+fn start_and_work_linuxcnc(
+    firmware: Option<&Path>,
+    gcode: &Path,
+    events: &Path,
+    log: &Arc<Mutex<Log>>,
+    stop: &Arc<AtomicBool>,
+) -> Result<()> {
+    let mut linuxcnc = LinuxCnc::start(&LinuxCncConfig {
+        env_script: locate_linuxcnc(firmware)?,
+        events: events.to_path_buf(),
+        port: 0,
+    })?;
+    let gcode = gcode.to_path_buf();
+    let cancel = Arc::clone(stop);
+    let runner = thread::spawn(move || {
+        let result = linuxcnc.run_program(&gcode, Duration::from_hours(6), &cancel);
+        (linuxcnc, result)
+    });
+    let mut tail = Tail::new(events);
+    while !runner.is_finished() {
+        let new = tail.poll()?;
+        lock(log).events.extend(new);
+        thread::sleep(POLL);
+    }
+    let (mut linuxcnc, result) = runner
+        .join()
+        .map_err(|_| anyhow::anyhow!("the LinuxCNC runner stopped unexpectedly"))?;
+    linuxcnc.stop()?;
+    result?;
+    let new = tail.poll()?;
+    let mut log = lock(log);
+    log.events.extend(new);
+    log.ended = true;
+    Ok(())
 }
 
 /// The firmware thread: sends the program on another thread, follows the event file, stops the firmware.

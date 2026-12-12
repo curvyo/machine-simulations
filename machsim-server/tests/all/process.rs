@@ -106,3 +106,21 @@ fn issue22_help_prints_the_usage_and_exits_zero() {
         assert!(String::from_utf8_lossy(&output.stdout).starts_with("usage: machsim-server"));
     }
 }
+
+#[test]
+fn td2h_c11_a_speed_other_than_1_is_refused_for_linuxcnc() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_machsim-server"))
+        .args([
+            "--live",
+            "--controller",
+            "linuxcnc",
+            "--gcode",
+            "x.nc",
+            "--speed",
+            "0",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("real time only"));
+}

@@ -3,8 +3,17 @@
 use std::path::PathBuf;
 
 /// What `machsim-ctl run` was asked to do.
+/// The firmware to run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Controller {
+    Grblhal,
+    Linuxcnc,
+}
+
 #[derive(Debug)]
 pub struct Run {
+    pub controller: Controller,
+    pub gcode: Option<PathBuf>,
     pub events: PathBuf,
     pub tcp: Option<u16>,
     pub pty: bool,
@@ -16,7 +25,7 @@ pub struct Run {
     pub rebased: Option<PathBuf>,
 }
 
-pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port>] [--pty] [--firmware <path>] [--speed <factor>] \
+pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port>] [--pty] [--controller grblhal|linuxcnc] [--gcode <file>] [--firmware <path>] [--speed <factor>] \
 [--setup <line>]... [--exit-when-idle] [--idle-gap <seconds>] [--rebased <file>]";
 
 /// Parses the arguments after the program name.
@@ -26,6 +35,8 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
         return Err(USAGE.to_owned());
     }
     let mut run = Run {
+        controller: Controller::Grblhal,
+        gcode: None,
         events: PathBuf::new(),
         tcp: None,
         pty: false,
@@ -37,6 +48,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
         rebased: None,
     };
     let mut have_events = false;
+    let mut speed_given = false;
     while let Some(flag) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
         match flag.as_str() {
@@ -46,8 +58,21 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
             }
             "--tcp" => run.tcp = Some(number(&value("--tcp")?, "--tcp")?),
             "--pty" => run.pty = true,
+            "--controller" => {
+                run.controller = match value("--controller")?.as_str() {
+                    "grblhal" => Controller::Grblhal,
+                    "linuxcnc" => Controller::Linuxcnc,
+                    other => {
+                        return Err(format!("--controller `{other}` is not grblhal or linuxcnc"));
+                    }
+                };
+            }
+            "--gcode" => run.gcode = Some(PathBuf::from(value("--gcode")?)),
             "--firmware" => run.firmware = Some(PathBuf::from(value("--firmware")?)),
-            "--speed" => run.speed = non_negative(&value("--speed")?, "--speed")?,
+            "--speed" => {
+                run.speed = non_negative(&value("--speed")?, "--speed")?;
+                speed_given = true;
+            }
             "--setup" => run.setup.push(value("--setup")?),
             "--exit-when-idle" => run.exit_when_idle = true,
             "--idle-gap" => run.idle_gap = non_negative(&value("--idle-gap")?, "--idle-gap")?,
@@ -57,6 +82,25 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
     }
     if !have_events {
         return Err(format!("--events is required; {USAGE}"));
+    }
+    if run.controller == Controller::Linuxcnc {
+        if run.pty {
+            return Err(
+                "--pty cannot be used with --controller linuxcnc: it has no serial protocol"
+                    .to_owned(),
+            );
+        }
+        if speed_given && (run.speed - 1.0).abs() > f64::EPSILON {
+            return Err(
+                "--speed must be 1 with --controller linuxcnc: LinuxCNC runs in real time only"
+                    .to_owned(),
+            );
+        }
+    } else if run.gcode.is_some() {
+        return Err(
+            "--gcode needs --controller linuxcnc (send G-code to grblHAL over --tcp or --pty)"
+                .to_owned(),
+        );
     }
     if run.tcp.is_none() && !run.pty {
         run.tcp = Some(0);

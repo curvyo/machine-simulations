@@ -2714,6 +2714,7 @@ dependencies = [
 name = "machsim-firmware-io"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "machsim-core",
  "rustix 1.1.6",
  "thiserror 2.0.21",
