@@ -42,6 +42,13 @@ pub enum FirmwareEvent {
         /// The new tool.
         tool: ToolNumber,
     },
+    /// The probe input changed (spec n030): a pad touched or left.
+    Probe {
+        /// When it changed.
+        at: Ns,
+        /// The input is triggered.
+        triggered: bool,
+    },
     /// The core starts (`idle`) or stops waiting for the sender or a tool-change acknowledgement.
     /// Simulated time spent between the two depends on the host, not on the machine; callers that
     /// need a reproducible stream rebase it (spec yq50 part B). It does not change the machine.
@@ -62,6 +69,7 @@ impl FirmwareEvent {
             | FirmwareEvent::Spindle { at, .. }
             | FirmwareEvent::Coolant { at, .. }
             | FirmwareEvent::ToolChanged { at, .. }
+            | FirmwareEvent::Probe { at, .. }
             | FirmwareEvent::Idle { at, .. } => at,
         }
     }
@@ -75,6 +83,7 @@ impl FirmwareEvent {
             | FirmwareEvent::Spindle { at, .. }
             | FirmwareEvent::Coolant { at, .. }
             | FirmwareEvent::ToolChanged { at, .. }
+            | FirmwareEvent::Probe { at, .. }
             | FirmwareEvent::Idle { at, .. } => *at = t,
         }
         event

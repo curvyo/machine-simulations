@@ -6,9 +6,12 @@
 use std::path::{Path, PathBuf};
 
 use machsim_core::changer::Changer;
-use machsim_core::config::{Material, parse_machine, parse_material, parse_tools, slot_warnings};
+use machsim_core::config::{
+    Material, parse_machine, parse_material, parse_tools, probes_of, slot_warnings,
+};
 use machsim_core::cut::ToolTable;
 use machsim_core::playback::{HelloConfig, Playback};
+use machsim_core::probe::{ContactModel, Probes};
 use machsim_core::stock::{DEFAULT_CELL, Stock, StockBox, StockError, Tool};
 use machsim_core::stream::{Available, ConfigNames, MaterialInfo};
 use machsim_core::{FirmwareEvent, Machine, Mm, Run, ToolNumber};
@@ -64,6 +67,8 @@ pub struct Setup {
     pub tools: ToolTable,
     pub stock: Option<Stock>,
     pub hello: HelloConfig,
+    /// The rule file text of the contact model, if the machine has a setter or a plate.
+    pub rules: Option<String>,
 }
 
 impl Setup {
@@ -74,12 +79,17 @@ impl Setup {
     /// (`<file>:<line>:<column>: ...`), or a flag that does not fit.
     pub fn load(request: &Request) -> Result<Setup, String> {
         let names = &request.names;
-        let (machine, changer, machine_file) = match &names.machine {
-            None => (Machine::generic_3axis(), Changer::default(), None),
+        let (machine, changer, machine_file, probe_config) = match &names.machine {
+            None => (Machine::generic_3axis(), Changer::default(), None, None),
             Some(name) => {
                 let (file, text) = read(&request.dir, Kind::Machine, name)?;
                 let config = parse_machine(&file, &text).map_err(|e| e.to_string())?;
-                (config.machine, config.changer, Some(file))
+                (
+                    config.machine.clone(),
+                    config.changer.clone(),
+                    Some(file.clone()),
+                    Some((file, config)),
+                )
             }
         };
         let mut tools = match &names.tools {
@@ -96,7 +106,7 @@ impl Setup {
                 Some(parse_material(&file, &text).map_err(|e| e.to_string())?)
             }
         };
-        let warnings = match &machine_file {
+        let mut warnings = match &machine_file {
             Some(file) if names.tools.is_some() => slot_warnings(file, &changer, &tools),
             _ => Vec::new(),
         };
@@ -104,6 +114,14 @@ impl Setup {
             tools.insert(*number, *tool);
         }
         let stock = stock(request, material.as_ref())?;
+        let (probes, plate_warnings) = match &probe_config {
+            Some((file, config)) => {
+                probes_of(file, config, stock.as_ref().map(|s| s.bounds().top_z))
+            }
+            None => (Probes::default(), Vec::new()),
+        };
+        warnings.extend(plate_warnings);
+        let rules = ContactModel::new(&machine, probes, &tools).map(|model| model.rules().text());
         Ok(Setup {
             machine,
             changer,
@@ -117,7 +135,9 @@ impl Setup {
                     color: material.color,
                 }),
                 warnings,
+                probes,
             },
+            rules,
         })
     }
 

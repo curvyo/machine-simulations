@@ -58,6 +58,7 @@ pub struct MachineState {
     spindle: SpindleState,
     coolant: CoolantState,
     tool: Option<ToolNumber>,
+    probe: bool,
 }
 
 impl MachineState {
@@ -72,6 +73,7 @@ impl MachineState {
             spindle: SpindleState::default(),
             coolant: CoolantState::default(),
             tool: None,
+            probe: false,
         }
     }
 
@@ -107,6 +109,7 @@ impl MachineState {
                 self.coolant = CoolantState { flood, mist }
             }
             FirmwareEvent::ToolChanged { tool, .. } => self.tool = Some(tool),
+            FirmwareEvent::Probe { triggered, .. } => self.probe = triggered,
             FirmwareEvent::Idle { .. } => {}
         }
         Ok(reports)
@@ -146,6 +149,12 @@ impl MachineState {
     #[must_use]
     pub fn coolant(&self) -> CoolantState {
         self.coolant
+    }
+
+    /// The probe input is triggered (spec n030).
+    #[must_use]
+    pub fn probe(&self) -> bool {
+        self.probe
     }
 
     /// The current tool, if the firmware has announced one.

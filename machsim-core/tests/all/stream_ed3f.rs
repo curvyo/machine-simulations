@@ -31,6 +31,7 @@ fn full_hello(format_version: u32) -> ServerMessage {
             name: Some("Flat end mill 6 mm".to_owned()),
             flutes: Some(3),
             length: Some(Mm(25.0)),
+            gauge_length: Mm(0.0),
         }],
         config: ConfigNames {
             machine: Some("atc-router".to_owned()),
@@ -65,13 +66,14 @@ fn full_hello(format_version: u32) -> ServerMessage {
             text: "atc-router.toml: slot 6 holds tool 9, which the tool library does not contain"
                 .to_owned(),
         }],
+        probes: machsim_core::probe::Probes::default(),
     }
 }
 
 #[test]
 fn c14_every_new_server_message_round_trips_as_one_line() {
     let messages = vec![
-        full_hello(3),
+        full_hello(4),
         ServerMessage::ToolChange {
             at_ns: Ns(10),
             from: Some(ToolNumber(1)),
@@ -107,7 +109,7 @@ fn c14_every_new_server_message_round_trips_as_one_line() {
         assert!(!line.contains('\n'), "{line}");
         assert_eq!(decode_server(1, &line).unwrap(), Some(message), "{line}");
     }
-    let hello = encode_server(&full_hello(3));
+    let hello = encode_server(&full_hello(4));
     for field in [
         r#""config":"#,
         r#""available":"#,
@@ -167,7 +169,7 @@ fn c14_a_hello_of_format_1_or_2_fails_naming_both_versions() {
             StreamError::Version {
                 line: 3,
                 found,
-                supported: 3
+                supported: 4
             }
         );
         // A format-2 server's Hello lacks the new fields; the version is still the message.
@@ -176,7 +178,7 @@ fn c14_a_hello_of_format_1_or_2_fails_naming_both_versions() {
         );
         let text = decode_server(1, &old).unwrap_err().to_string();
         assert!(
-            text.contains(&format!("format {found}")) && text.contains("speaks 3"),
+            text.contains(&format!("format {found}")) && text.contains("speaks 4"),
             "{text}"
         );
     }

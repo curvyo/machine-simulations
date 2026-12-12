@@ -9,6 +9,7 @@ mod run;
 
 use crate::changer::{Change, Changer, Timeline};
 use crate::cut::{StockRun, ToolTable};
+use crate::probe::Probes;
 use crate::stock::Stock;
 use crate::stream::{
     Available, ChangerInfo, ConfigNames, Control, FORMAT_VERSION, MachineInfo, MaterialInfo,
@@ -54,6 +55,8 @@ pub struct HelloConfig {
     pub material: Option<MaterialInfo>,
     /// Warnings about the configuration.
     pub warnings: Vec<WarningLine>,
+    /// The tool setter and the touch plate.
+    pub probes: Probes,
 }
 
 /// A run being played to one client, or a live run being followed.
@@ -224,6 +227,7 @@ impl Playback {
             changer: ChangerInfo::from(self.timeline.changer()),
             material: self.config.material.clone(),
             warnings: self.config.warnings.clone(),
+            probes: self.config.probes,
         }
     }
 

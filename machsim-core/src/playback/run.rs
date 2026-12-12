@@ -84,6 +84,10 @@ impl Playback {
                 FirmwareEvent::ToolChanged { at, tool } => {
                     out.push(ServerMessage::Tool { at_ns: at, tool });
                 }
+                FirmwareEvent::Probe { at, triggered } => out.push(ServerMessage::Probe {
+                    at_ns: at,
+                    triggered,
+                }),
                 FirmwareEvent::Step { .. } | FirmwareEvent::Idle { .. } => {}
             }
             // invariant: every step's axes were checked against the machine when the events came in.

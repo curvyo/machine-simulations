@@ -12,6 +12,8 @@ pub enum WarningCode {
     NotInMagazine,
     /// The program changed to a tool the library does not contain.
     UnknownTool,
+    /// The machine has a touch plate but the run has no stock to lay it on; the plate is left out.
+    PlateWithoutStock,
 }
 
 /// A warning about the configuration, sent in `Hello`.

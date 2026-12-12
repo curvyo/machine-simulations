@@ -1,0 +1,340 @@
+//! The probe input's contact model: where a tool setter and a touch plate trigger, as geometry and as integer rules.
+//!
+//! Spec n030, ADR neer. The tool axis (X, Y of the machine position) must be over the pad and the tool tip, which is
+//! machine Z minus the tool's gauge length, at or below the pad's top. The rule file is the same test in steps
+//! per tool, so the patched firmware simulator only compares integers; [`transitions`] recomputes its levels
+//! from an event stream.
+
+use serde::{Deserialize, Serialize};
+
+use crate::cut::ToolTable;
+use crate::{FirmwareEvent, Machine, MachineState, Mm, Ns, ToolNumber};
+
+/// Slack (mm) of the geometric comparisons, far below one step.
+const TOLERANCE: f64 = 1e-6;
+/// The first line of a rule file; the patched simulator checks it.
+pub const RULE_HEADER: &str = "machsim-probe 1";
+
+/// A fixed tool setter: a round pad on the table.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToolSetter {
+    /// Centre X (machine mm).
+    pub x: Mm,
+    /// Centre Y.
+    pub y: Mm,
+    /// Pad diameter.
+    pub diameter: Mm,
+    /// Machine Z of the pad's top.
+    pub top_z: Mm,
+}
+
+/// A touch plate as the machine file describes it: it lies on the stock, whose top is not known here.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlateSpec {
+    /// Centre X (machine mm).
+    pub x: Mm,
+    /// Centre Y.
+    pub y: Mm,
+    /// Size along X.
+    pub width: Mm,
+    /// Size along Y.
+    pub depth: Mm,
+    /// Thickness along Z.
+    pub thickness: Mm,
+}
+
+impl PlateSpec {
+    /// The plate lying on a stock whose top is at `stock_top`.
+    #[must_use]
+    pub fn on_stock(&self, stock_top: Mm) -> TouchPlate {
+        TouchPlate {
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            depth: self.depth,
+            thickness: self.thickness,
+            top_z: Mm(stock_top.0 + self.thickness.0),
+        }
+    }
+}
+
+/// A touch plate on the stock.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TouchPlate {
+    /// Centre X (machine mm).
+    pub x: Mm,
+    /// Centre Y.
+    pub y: Mm,
+    /// Size along X.
+    pub width: Mm,
+    /// Size along Y.
+    pub depth: Mm,
+    /// Thickness along Z.
+    pub thickness: Mm,
+    /// Machine Z of the plate's top (the stock's top plus the thickness).
+    pub top_z: Mm,
+}
+
+/// The pads that drive the probe input, wired in parallel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Probes {
+    /// The tool setter.
+    pub setter: Option<ToolSetter>,
+    /// The touch plate.
+    pub plate: Option<TouchPlate>,
+}
+
+impl Probes {
+    /// Whether there is no pad at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.setter.is_none() && self.plate.is_none()
+    }
+}
+
+/// Where a pad is, in steps of the machine file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Area {
+    /// An ellipse in steps (a circle when both axes have the same steps per mm).
+    Disc { xc: i64, yc: i64, rx: i64, ry: i64 },
+    /// A rectangle, edges included.
+    Box { x0: i64, y0: i64, x1: i64, y1: i64 },
+}
+
+/// One rule: for `tool` (0: every tool without rules of its own), the probe is triggered inside `area` with the
+/// machine Z step count at or below `z`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Rule {
+    tool: u32,
+    area: Area,
+    z: i64,
+}
+
+/// The contact rules in steps; the same values the rule file carries.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rules(Vec<Rule>);
+
+impl Rules {
+    /// The rule file text: [`RULE_HEADER`], then one `disc <tool> <xc> <yc> <rx> <ry> <z>` or
+    /// `box <tool> <x0> <y0> <x1> <y1> <z>` line per area and tool.
+    #[must_use]
+    pub fn text(&self) -> String {
+        let mut out = format!("{RULE_HEADER}\n");
+        for rule in &self.0 {
+            let line = match rule.area {
+                Area::Disc { xc, yc, rx, ry } => {
+                    format!("disc {} {xc} {yc} {rx} {ry} {}\n", rule.tool, rule.z)
+                }
+                Area::Box { x0, y0, x1, y1 } => {
+                    format!("box {} {x0} {y0} {x1} {y1} {}\n", rule.tool, rule.z)
+                }
+            };
+            out.push_str(&line);
+        }
+        out
+    }
+
+    /// Whether the probe input is triggered with `tool` current and the axes at `steps` (X, Y, Z).
+    #[must_use]
+    pub fn level(&self, tool: Option<ToolNumber>, steps: [i64; 3]) -> bool {
+        let own = tool
+            .map(|tool| tool.0)
+            .filter(|number| *number != 0 && self.0.iter().any(|rule| rule.tool == *number));
+        let wanted = own.unwrap_or(0);
+        self.0
+            .iter()
+            .filter(|rule| rule.tool == wanted)
+            .any(|rule| steps[2] <= rule.z && contains(rule.area, steps))
+    }
+}
+
+fn contains(area: Area, [x, y, _]: [i64; 3]) -> bool {
+    match area {
+        Area::Disc { xc, yc, rx, ry } => {
+            let (dx, dy) = (i128::from(x - xc), i128::from(y - yc));
+            let (rx, ry) = (i128::from(rx), i128::from(ry));
+            (dx * ry).pow(2) + (dy * rx).pow(2) <= (rx * ry).pow(2)
+        }
+        Area::Box { x0, y0, x1, y1 } => x0 <= x && x <= x1 && y0 <= y && y <= y1,
+    }
+}
+
+/// The geometry of the pads, the machine's steps per mm and the tools' gauge lengths.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContactModel {
+    probes: Probes,
+    per_mm: [f64; 3],
+    /// Gauge length per tool number of the library, lowest number first.
+    gauges: Vec<(ToolNumber, Mm)>,
+}
+
+impl ContactModel {
+    /// The model of `probes` on `machine` with the gauge lengths of `tools`; `None` without a pad or without three
+    /// axes.
+    #[must_use]
+    pub fn new(machine: &Machine, probes: Probes, tools: &ToolTable) -> Option<ContactModel> {
+        if probes.is_empty() {
+            return None;
+        }
+        let per_mm = [0_u8, 1, 2].map(|axis| {
+            machine
+                .axis(crate::Axis(axis))
+                .map(|config| config.steps_per_mm.0)
+        });
+        let [Some(x), Some(y), Some(z)] = per_mm else {
+            return None;
+        };
+        let gauges = tools
+            .entries()
+            .map(|(number, _)| (number, tools.gauge_length(Some(number))))
+            .collect();
+        Some(ContactModel {
+            probes,
+            per_mm: [x, y, z],
+            gauges,
+        })
+    }
+
+    /// The pads.
+    #[must_use]
+    pub fn probes(&self) -> Probes {
+        self.probes
+    }
+
+    fn gauge(&self, tool: Option<ToolNumber>) -> f64 {
+        tool.and_then(|tool| self.gauges.iter().find(|(number, _)| *number == tool))
+            .map_or(0.0, |(_, gauge)| gauge.0)
+    }
+
+    /// Whether the probe input is triggered with `tool` current (none yet, or one outside the library: gauge 0) and
+    /// the spindle's gauge line at `position`.
+    #[must_use]
+    pub fn triggered(&self, tool: Option<ToolNumber>, position: [Mm; 3]) -> bool {
+        let tip = position[2].0 - self.gauge(tool);
+        let [x, y] = [position[0].0, position[1].0];
+        let setter = self.probes.setter.is_some_and(|setter| {
+            let radius = setter.diameter.0 / 2.0;
+            let (dx, dy) = (x - setter.x.0, y - setter.y.0);
+            dx * dx + dy * dy <= radius * radius + TOLERANCE && tip <= setter.top_z.0 + TOLERANCE
+        });
+        let plate = self.probes.plate.is_some_and(|plate| {
+            (x - plate.x.0).abs() <= plate.width.0 / 2.0 + TOLERANCE
+                && (y - plate.y.0).abs() <= plate.depth.0 / 2.0 + TOLERANCE
+                && tip <= plate.top_z.0 + TOLERANCE
+        });
+        setter || plate
+    }
+
+    /// The rules in steps: for tool 0 (gauge 0) and for every tool of the library.
+    #[must_use]
+    pub fn rules(&self) -> Rules {
+        let mut tools = vec![(0, 0.0)];
+        tools.extend(
+            self.gauges
+                .iter()
+                .map(|(number, gauge)| (number.0, gauge.0)),
+        );
+        let mut rules = Vec::new();
+        for (area, top) in self.areas() {
+            for (tool, gauge) in &tools {
+                rules.push(Rule {
+                    tool: *tool,
+                    area,
+                    z: steps_floor((top + gauge) * self.per_mm[2]),
+                });
+            }
+        }
+        // Setter lines first, then the plate's, each in tool order.
+        Rules(rules)
+    }
+
+    /// The areas of the pads in steps with their top (mm).
+    fn areas(&self) -> Vec<(Area, f64)> {
+        let [sx, sy, _] = self.per_mm;
+        let mut out = Vec::new();
+        if let Some(setter) = self.probes.setter {
+            let radius = setter.diameter.0 / 2.0;
+            out.push((
+                Area::Disc {
+                    xc: round(setter.x.0 * sx),
+                    yc: round(setter.y.0 * sy),
+                    rx: round(radius * sx),
+                    ry: round(radius * sy),
+                },
+                setter.top_z.0,
+            ));
+        }
+        if let Some(plate) = self.probes.plate {
+            let (hw, hd) = (plate.width.0 / 2.0, plate.depth.0 / 2.0);
+            out.push((
+                Area::Box {
+                    x0: round((plate.x.0 - hw) * sx),
+                    y0: round((plate.y.0 - hd) * sy),
+                    x1: round((plate.x.0 + hw) * sx),
+                    y1: round((plate.y.0 + hd) * sy),
+                },
+                plate.top_z.0,
+            ));
+        }
+        out
+    }
+}
+
+/// The largest step count at or below `value` (steps, with slack for the float error of the product).
+fn steps_floor(value: f64) -> i64 {
+    // Step counts stay far inside the i64 range; `as` saturates.
+    #[allow(clippy::cast_possible_truncation)]
+    let steps = (value + TOLERANCE).floor() as i64;
+    steps
+}
+
+/// The nearest whole step.
+fn round(value: f64) -> i64 {
+    // Step counts stay far inside the i64 range; `as` saturates.
+    #[allow(clippy::cast_possible_truncation)]
+    let steps = value.round() as i64;
+    steps
+}
+
+/// A change of the probe input's level, found at the event with this index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Transition {
+    /// Index in the event list of the step or tool change that caused it.
+    pub index: usize,
+    /// The time of that event.
+    pub at: Ns,
+    /// The new level.
+    pub triggered: bool,
+}
+
+/// The level changes of `events` on `machine` under `rules`: evaluated after every step and every tool change, from
+/// the open level at the start. `Probe` events in the list are ignored.
+#[must_use]
+pub fn transitions(rules: &Rules, machine: &Machine, events: &[FirmwareEvent]) -> Vec<Transition> {
+    let mut state = MachineState::new(machine);
+    let mut level = false;
+    let mut out = Vec::new();
+    for (index, event) in events.iter().enumerate() {
+        if state.apply(event).is_err() {
+            continue;
+        }
+        if !matches!(
+            event,
+            FirmwareEvent::Step { .. } | FirmwareEvent::ToolChanged { .. }
+        ) {
+            continue;
+        }
+        let steps = state.steps();
+        let at = |axis: usize| steps.get(axis).map_or(0, |steps| steps.0);
+        let now = rules.level(state.tool(), [at(0), at(1), at(2)]);
+        if now != level {
+            level = now;
+            out.push(Transition {
+                index,
+                at: event.at(),
+                triggered: now,
+            });
+        }
+    }
+    out
+}
