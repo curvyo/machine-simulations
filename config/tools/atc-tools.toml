@@ -1,0 +1,52 @@
+format_version = 1
+name = "ATC tools"
+
+[[tool]]
+number = 1
+name = "Flat end mill 6 mm"
+kind = "flat"
+diameter = 6
+flutes = 3
+length = 25
+
+[[tool]]
+number = 2
+name = "Flat end mill 3 mm"
+kind = "flat"
+diameter = 3
+flutes = 2
+length = 15
+
+[[tool]]
+number = 3
+name = "Ball end mill 6 mm"
+kind = "ball"
+diameter = 6
+flutes = 2
+length = 25
+
+[[tool]]
+number = 4
+name = "Ball end mill 3 mm"
+kind = "ball"
+diameter = 3
+flutes = 2
+length = 15
+
+[[tool]]
+number = 5
+name = "V-bit 60 degrees"
+kind = "v"
+diameter = 10
+angle = 60
+flutes = 2
+length = 10
+
+[[tool]]
+number = 6
+name = "V-bit 90 degrees"
+kind = "v"
+diameter = 20
+angle = 90
+flutes = 2
+length = 12

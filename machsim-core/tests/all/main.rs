@@ -21,6 +21,8 @@
 mod acceptance_b9zd;
 mod acceptance_m585;
 mod acceptance_w51j;
+mod changer_ed3f;
+mod config_ed3f;
 mod cut_m585;
 mod dependencies;
 mod fixtures;
@@ -33,5 +35,6 @@ mod playback;
 mod playback_m585;
 mod stock;
 mod stream;
+mod stream_ed3f;
 mod support;
 mod units;

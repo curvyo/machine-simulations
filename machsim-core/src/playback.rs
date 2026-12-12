@@ -1,13 +1,16 @@
-//! Play, pause, speed and seek over a run, and the feed of a live run, as stream messages (with the stock they cut).
+//! Play, pause, speed and seek over a run, and the feed of a live run, as stream messages (with the stock they cut
+//! and the tool changes they wait for).
 //!
 //! Time is a value: the caller passes the wall time that passed (`advance`) or the events that
 //! arrived (`push`); nothing here reads a clock.
 
+use crate::changer::{Change, Changer, Timeline};
 use crate::cut::{StockRun, ToolTable};
 use crate::stock::{CellRect, Stock};
 use crate::stream::{
-    ClientMessage, Control, ErrorCode, FORMAT_VERSION, MachineInfo, ServerMessage, Source,
-    SpeedFactor, StockInfo, ToolInfo,
+    Available, ChangerInfo, ClientMessage, ConfigNames, Control, ErrorCode, FORMAT_VERSION,
+    MachineInfo, MaterialInfo, ServerMessage, Source, SpeedFactor, StockInfo, ToolInfo,
+    WarningLine,
 };
 use crate::{ApplyError, FirmwareEvent, Machine, MachineState, Mm, Ns, Run, Steps};
 
@@ -38,6 +41,19 @@ enum Last {
     Always,
 }
 
+/// What `Hello` says about the configuration files; the server fills it, the playback only sends it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HelloConfig {
+    /// The files in use.
+    pub config: ConfigNames,
+    /// The files there are.
+    pub available: Available,
+    /// The material of the stock.
+    pub material: Option<MaterialInfo>,
+    /// Warnings about the configuration.
+    pub warnings: Vec<WarningLine>,
+}
+
 /// A run being played to one client, or a live run being followed.
 #[derive(Clone, Debug)]
 pub struct Playback {
@@ -60,6 +76,18 @@ pub struct Playback {
     stock_start: Option<StockRun>,
     /// Events before this index are already in `stock`.
     stock_next: usize,
+    /// The changer's timeline: the live feed goes through it (a recorded run went through a copy at the start).
+    timeline: Timeline,
+    /// The changes of the events so far, in time order.
+    changes: Vec<Change>,
+    /// Changes before this index are announced.
+    change_next: usize,
+    /// Changes before this index have sent their warnings (once per playback, also across seeks).
+    warned: usize,
+    /// The firmware time of the last pushed live event (before the changer's delay).
+    raw_last: Option<Ns>,
+    /// What `Hello` says about the configuration.
+    config: HelloConfig,
 }
 
 fn check(machine: &Machine, events: &[FirmwareEvent]) -> Result<(), ApplyError> {
@@ -95,14 +123,8 @@ impl Playback {
 
     fn new(machine: Machine, events: Vec<FirmwareEvent>, live: bool) -> Playback {
         let state = MachineState::new(&machine);
-        let mut steps = events
-            .iter()
-            .filter(|event| matches!(event, FirmwareEvent::Step { .. }))
-            .map(FirmwareEvent::at);
-        let first = steps.next();
-        let motion = first.map(|first| (first, steps.next_back().unwrap_or(first)));
         Playback {
-            motion,
+            motion: motion(&events),
             machine,
             events,
             live,
@@ -117,7 +139,40 @@ impl Playback {
             stock: None,
             stock_start: None,
             stock_next: 0,
+            timeline: Timeline::default(),
+            changes: Vec::new(),
+            change_next: 0,
+            warned: 0,
+            raw_last: None,
+            config: HelloConfig::default(),
         }
+    }
+
+    /// The same playback with a tool changer: every event after a tool change waits for the change time (call after
+    /// `with_cutting`, whose tool table tells unknown tools, and before `begin`).
+    #[must_use]
+    pub fn with_changer(mut self, changer: Changer) -> Playback {
+        self.timeline = Timeline::new(changer, &self.tools);
+        if !self.live {
+            let (events, waits) = self.timeline.clone().rebase(&self.events);
+            self.motion = motion(&events);
+            self.events = events;
+            self.changes = waits;
+        }
+        self
+    }
+
+    /// The same playback with what `Hello` says about the configuration files.
+    #[must_use]
+    pub fn with_config(mut self, config: HelloConfig) -> Playback {
+        self.config = config;
+        self
+    }
+
+    /// The speed.
+    #[must_use]
+    pub fn speed(&self) -> SpeedFactor {
+        self.speed
     }
 
     /// The same playback with a tool table and, unless `None`, a stock that the run cuts (call before `begin`).
@@ -158,8 +213,15 @@ impl Playback {
             tools: self
                 .tools
                 .entries()
-                .map(|(number, tool)| ToolInfo::new(number, &tool))
+                .map(|(number, tool)| {
+                    ToolInfo::described(number, &tool, self.tools.details(number))
+                })
                 .collect(),
+            config: self.config.config.clone(),
+            available: self.config.available.clone(),
+            changer: ChangerInfo::from(self.timeline.changer()),
+            material: self.config.material.clone(),
+            warnings: self.config.warnings.clone(),
         }
     }
 
@@ -169,13 +231,29 @@ impl Playback {
         let Some(run) = &mut self.stock else {
             return Vec::new();
         };
+        // The push that follows sends `history` through the timeline; a copy of it delays the events alike here.
+        let (history, _) = self.timeline.clone().rebase(history);
         // invariant: the live feed checks every event against the machine before it is pushed; a bad event here
         // is refused by that push as well.
-        let _ = run.feed(history);
+        let _ = run.feed(&history);
         run.take_changes();
         self.stock_next = self.events.len() + history.len();
         let at = history.last().map_or(self.now, FirmwareEvent::at);
         self.full_grid(at).into_iter().collect()
+    }
+
+    /// A late client of a live run: `Reset` at the time `history` reaches, the stock so far as one whole grid
+    /// ([`Playback::catch_up_stock`]) and, if the machine waits for a tool change then, that `ToolChange` with the
+    /// remaining time. Nothing for an empty history.
+    pub fn late_join(&mut self, history: &[FirmwareEvent]) -> Vec<ServerMessage> {
+        let (events, changes) = self.timeline.clone().rebase(history);
+        let Some(at) = events.last().map(FirmwareEvent::at) else {
+            return Vec::new();
+        };
+        let mut out = vec![ServerMessage::Reset { at_ns: at }];
+        out.extend(self.catch_up_stock(history));
+        out.extend(running_change(&changes, at));
+        out
     }
 
     fn full_grid(&self, at: Ns) -> Option<ServerMessage> {
@@ -248,10 +326,13 @@ impl Playback {
     /// Answers one control message.
     pub fn handle(&mut self, message: &ClientMessage) -> Vec<ServerMessage> {
         if self.live {
-            return Playback::error(
-                ErrorCode::Unsupported,
-                "a live run cannot be played, paused, sped up or searched",
-            );
+            let text = match message {
+                ClientMessage::Configure { .. } | ClientMessage::Reload => {
+                    "a live run keeps the configuration it started with"
+                }
+                _ => "a live run cannot be played, paused, sped up or searched",
+            };
+            return Playback::error(ErrorCode::Unsupported, text);
         }
         match message {
             ClientMessage::Play => {
@@ -278,6 +359,10 @@ impl Playback {
                 Ok(at) => self.seek(Ns(at)),
                 Err(_) => Playback::error(ErrorCode::BadMessage, "seek time must not be negative"),
             },
+            ClientMessage::Configure { .. } | ClientMessage::Reload => Playback::error(
+                ErrorCode::Unsupported,
+                "the configuration is changed by the server, not by the playback",
+            ),
         }
     }
 
@@ -289,6 +374,7 @@ impl Playback {
         self.now = Ns(0);
         self.sent = None;
         self.ended = false;
+        self.change_next = 0;
         let mut out = vec![ServerMessage::Reset { at_ns: target }];
         if let Some(start) = &self.stock_start {
             let mut run = start.clone();
@@ -304,6 +390,7 @@ impl Playback {
         if target > Ns(0) {
             out.extend(self.run_to(target, false, Last::Always));
         }
+        out.extend(running_change(&self.changes, target));
         out.push(self.state_message());
         out
     }
@@ -357,7 +444,7 @@ impl Playback {
         let Some(last) = events.last() else {
             return Ok(Vec::new());
         };
-        let mut previous = self.events.last().map(FirmwareEvent::at);
+        let mut previous = self.raw_last;
         for event in events {
             if previous.is_some_and(|previous| event.at() < previous) {
                 return Err(PlaybackError::OutOfOrder);
@@ -365,8 +452,13 @@ impl Playback {
             previous = Some(event.at());
         }
         check(&self.machine, events)?;
-        self.events.extend_from_slice(events);
-        Ok(self.run_to(last.at(), true, Last::IfChanged))
+        self.raw_last = Some(last.at());
+        for event in events {
+            self.timeline
+                .push(event, &mut self.events, &mut self.changes);
+        }
+        let target = self.events.last().map_or(self.now, FirmwareEvent::at);
+        Ok(self.run_to(target, true, Last::IfChanged))
     }
 
     /// The live run is over: `Ended` once.
@@ -405,6 +497,7 @@ impl Playback {
         while let Some(&event) = self.events.get(self.next)
             && event.at() <= stop
         {
+            self.announce_changes(event.at(), false, out_of_travel, out);
             self.next += 1;
             if let Some(run) = &mut self.stock
                 && self.next > self.stock_next
@@ -445,6 +538,39 @@ impl Playback {
                 );
             }
         }
+        self.announce_changes(stop, true, out_of_travel, out);
+    }
+
+    /// The changes that begin before `until` (or at it, if `inclusive`): `ToolChange` while playing (none for a change
+    /// without a wait), and each change's warnings the first time the playback passes it.
+    fn announce_changes(
+        &mut self,
+        until: Ns,
+        inclusive: bool,
+        playing: bool,
+        out: &mut Vec<ServerMessage>,
+    ) {
+        while let Some(change) = self.changes.get(self.change_next)
+            && (change.at < until || (inclusive && change.at == until))
+        {
+            if playing && change.duration > Ns(0) {
+                out.push(tool_change(change, change.at));
+            }
+            if self.change_next >= self.warned {
+                out.extend(
+                    change
+                        .warnings
+                        .iter()
+                        .map(|warning| ServerMessage::Warning {
+                            at_ns: change.at,
+                            code: warning.code,
+                            text: warning.text.clone(),
+                        }),
+                );
+                self.warned = self.change_next + 1;
+            }
+            self.change_next += 1;
+        }
     }
 
     /// A `Position` (unless nothing moved and `force` is off), then a `StockDelta` if cells changed since the last one.
@@ -471,4 +597,33 @@ impl Playback {
             out.push(Playback::delta(stock, changed, self.now));
         }
     }
+}
+
+/// The first and last step of `events`: the span in which every wall tick sends a `Position`.
+fn motion(events: &[FirmwareEvent]) -> Option<(Ns, Ns)> {
+    let mut steps = events
+        .iter()
+        .filter(|event| matches!(event, FirmwareEvent::Step { .. }))
+        .map(FirmwareEvent::at);
+    let first = steps.next();
+    first.map(|first| (first, steps.next_back().unwrap_or(first)))
+}
+
+/// `ToolChange` for `change`, seen from `at` (its start, or later with the remaining time).
+fn tool_change(change: &Change, at: Ns) -> ServerMessage {
+    ServerMessage::ToolChange {
+        at_ns: at,
+        from: change.from,
+        to: change.to,
+        slot: change.slot,
+        duration_ns: Ns(change.end().0.saturating_sub(at.0)),
+    }
+}
+
+/// `ToolChange` with the remaining time if the machine waits for a change at `at`.
+fn running_change(changes: &[Change], at: Ns) -> Option<ServerMessage> {
+    changes
+        .iter()
+        .find(|change| change.is_running_at(at))
+        .map(|change| tool_change(change, at))
 }

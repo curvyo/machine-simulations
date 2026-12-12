@@ -63,7 +63,7 @@ fn c13_c14_the_client_grid_equals_the_core_stock_at_every_position() {
     else {
         panic!("not a Hello");
     };
-    assert_eq!(format_version, 2);
+    assert_eq!(format_version, 3);
     assert_eq!(stock.unwrap().flat_stock().unwrap(), default_stock());
     let cpu_before = server.cpu_seconds();
     client.max_and_play();

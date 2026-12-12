@@ -1,0 +1,15 @@
+format_version = 1
+name = "Equivalent to the m585 default"
+
+# Spec ed3f criterion 8: T1 and T2 are the flat 6 mm end mill that every tool number is without a library.
+[[tool]]
+number = 1
+name = "Flat end mill 6 mm"
+kind = "flat"
+diameter = 6
+
+[[tool]]
+number = 2
+name = "Flat end mill 6 mm"
+kind = "flat"
+diameter = 6

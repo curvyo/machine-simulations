@@ -17,6 +17,8 @@ use machsim_core::stream::{
 const POLL: Duration = Duration::from_millis(20);
 
 /// What the link tells the app.
+// A `Hello` makes `Message` large; one event per stream line is made and folded right away.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum NetEvent {
     /// There is no server at the socket (sent at every retry).

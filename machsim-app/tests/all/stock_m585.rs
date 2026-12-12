@@ -266,6 +266,9 @@ fn tool_entry(number: u32, kind: ToolShape, diameter: f64, angle: Option<f64>) -
         kind,
         diameter: Mm(diameter),
         angle: angle.map(Degrees),
+        name: None,
+        flutes: None,
+        length: None,
     }
 }
 

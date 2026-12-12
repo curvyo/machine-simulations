@@ -1,4 +1,5 @@
-//! The state stream's messages and their JSON-lines encoding (spec b9zd; `format_version` 2 adds the stock, spec m585).
+//! The state stream's messages and their JSON-lines encoding (spec b9zd; `format_version` 2 adds the stock, spec m585;
+//! 3 the configuration and the tool changer, spec ed3f).
 //!
 //! One JSON object per line, every object has `"t"` (its type). Pure functions: bytes and sockets
 //! belong to the callers.
@@ -6,11 +7,13 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::changer::{Changer, ChangerKind, Rack, Slot};
+use crate::cut::ToolDetails;
 use crate::stock::{CellRect, Stock, StockBox, Tool, ToolKind};
 use crate::{Axis, Degrees, Machine, Mm, Ns, Rpm, ToolNumber, Um};
 
 /// The stream format this build speaks; any change of encoding or field raises it.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// Where the run comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,7 +144,7 @@ pub enum ToolShape {
 }
 
 /// One entry of the server's tool table.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ToolInfo {
     /// The tool number.
     pub number: ToolNumber,
@@ -152,6 +155,15 @@ pub struct ToolInfo {
     /// The included angle of a V-bit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub angle: Option<Degrees>,
+    /// The library's name of the tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Number of cutting edges (shown, not simulated).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flutes: Option<u32>,
+    /// Cutting length (shown, not simulated).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<Mm>,
 }
 
 impl ToolInfo {
@@ -167,7 +179,22 @@ impl ToolInfo {
             },
             diameter: tool.diameter(),
             angle: tool.angle(),
+            name: None,
+            flutes: None,
+            length: None,
         }
+    }
+
+    /// The entry of `number` for `tool` with the library's details.
+    #[must_use]
+    pub fn described(number: ToolNumber, tool: &Tool, details: Option<&ToolDetails>) -> ToolInfo {
+        let mut info = ToolInfo::new(number, tool);
+        if let Some(details) = details {
+            info.name = Some(details.name.clone());
+            info.flutes = details.flutes;
+            info.length = details.length;
+        }
+        info
     }
 
     /// The tool, or `None` for values no tool has.
@@ -180,6 +207,82 @@ impl ToolInfo {
             (ToolShape::V, None) => None,
         }
     }
+}
+
+/// The configuration files a run uses, by name (file stem); `None` is the built-in one.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigNames {
+    /// The machine file.
+    pub machine: Option<String>,
+    /// The tool library.
+    pub tools: Option<String>,
+    /// The material.
+    pub material: Option<String>,
+}
+
+/// The names (file stems) the server found in its configuration folders, sorted.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Available {
+    /// In `machines/`.
+    pub machines: Vec<String>,
+    /// In `tools/`.
+    pub tools: Vec<String>,
+    /// In `materials/`.
+    pub materials: Vec<String>,
+}
+
+/// The tool changer as the client sees it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChangerInfo {
+    /// Manual or magazine.
+    pub kind: ChangerKind,
+    /// How long one change takes.
+    pub change_time_ns: Ns,
+    /// The magazine slots (empty for a manual changer).
+    pub slots: Vec<Slot>,
+    /// Where the magazine is drawn; `null` for a manual changer.
+    pub rack: Option<Rack>,
+}
+
+impl From<&Changer> for ChangerInfo {
+    fn from(changer: &Changer) -> Self {
+        ChangerInfo {
+            kind: changer.kind(),
+            change_time_ns: changer.change_time(),
+            slots: changer.slots().to_vec(),
+            rack: changer.rack(),
+        }
+    }
+}
+
+/// The material of the stock: its name and colour.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MaterialInfo {
+    /// The material's name.
+    pub name: String,
+    /// `#rrggbb`.
+    pub color: String,
+}
+
+/// What a warning is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WarningCode {
+    /// A magazine slot holds a tool the loaded library does not contain.
+    UnknownSlotTool,
+    /// The program changed to a tool that is in no magazine slot.
+    NotInMagazine,
+    /// The program changed to a tool the library does not contain.
+    UnknownTool,
+}
+
+/// A warning about the configuration, sent in `Hello`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WarningLine {
+    /// What kind.
+    pub code: WarningCode,
+    /// For people.
+    pub text: String,
 }
 
 /// The playback speed: a factor of real time, or as fast as possible.
@@ -232,9 +335,14 @@ pub enum ErrorCode {
     BadMessage,
     /// The source failed (for a live run: the firmware or its event file).
     Failed,
+    /// A configuration file is missing or invalid; the old configuration stays.
+    Config,
 }
 
 /// A message from the server to the client.
+// `Hello` is large (format 3 added the configuration); it is sent once per connection and every message is encoded
+// and dropped right after it is made, so boxing its fields would only cost readability at every construction site.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t")]
 pub enum ServerMessage {
@@ -255,6 +363,16 @@ pub enum ServerMessage {
         stock: Option<StockInfo>,
         /// The tool table; a number without an entry is a flat 6 mm end mill.
         tools: Vec<ToolInfo>,
+        /// The configuration files in use.
+        config: ConfigNames,
+        /// The configuration files there are.
+        available: Available,
+        /// The tool changer.
+        changer: ChangerInfo,
+        /// The material of the stock; `null` for the built-in stock.
+        material: Option<MaterialInfo>,
+        /// Warnings about the configuration (for example `unknown_slot_tool`).
+        warnings: Vec<WarningLine>,
     },
     /// The tool is at this position (machine coordinates, mm).
     Position {
@@ -314,6 +432,28 @@ pub enum ServerMessage {
         /// The tool.
         tool: ToolNumber,
     },
+    /// The machine stops for a tool change; `Tool` follows at `at_ns + duration_ns`.
+    ToolChange {
+        /// When the wait begins (after a seek or for a late client: now).
+        at_ns: Ns,
+        /// The tool before, if any.
+        from: Option<ToolNumber>,
+        /// The new tool.
+        to: ToolNumber,
+        /// The magazine slot of `to`; `null` for a manual changer or a tool outside the magazine.
+        slot: Option<u32>,
+        /// How long the wait lasts from `at_ns`.
+        duration_ns: Ns,
+    },
+    /// Something worth telling; the run goes on.
+    Warning {
+        /// When.
+        at_ns: Ns,
+        /// What kind.
+        code: WarningCode,
+        /// For people.
+        text: String,
+    },
     /// A step left an axis outside its travel.
     OutOfTravel {
         /// When.
@@ -364,6 +504,20 @@ pub enum ClientMessage {
         /// Target time in nanoseconds.
         at_ns: i64,
     },
+    /// Use other configuration files (names as in `Hello.available`); a missing field keeps the current one.
+    Configure {
+        /// The machine file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+        /// The tool library.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tools: Option<String>,
+        /// The material.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        material: Option<String>,
+    },
+    /// Read the current configuration files again.
+    Reload,
 }
 
 /// A line that could not be read.

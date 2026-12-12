@@ -248,7 +248,9 @@ impl Sim {
             }
             ServerMessage::Error { text, .. } => self.error = Some(text),
             // The stock is folded by `stock::StockView`.
-            ServerMessage::StockDelta { .. } => {}
+            ServerMessage::StockDelta { .. }
+            | ServerMessage::ToolChange { .. }
+            | ServerMessage::Warning { .. } => {}
         }
     }
 }

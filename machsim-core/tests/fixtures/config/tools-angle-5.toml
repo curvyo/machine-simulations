@@ -1,0 +1,15 @@
+format_version = 1
+name = "Test tools"
+
+[[tool]]
+number = 1
+name = "Flat 6"
+kind = "flat"
+diameter = 6
+
+[[tool]]
+number = 2
+name = "V 60"
+kind = "v"
+diameter = 10
+angle = 5
