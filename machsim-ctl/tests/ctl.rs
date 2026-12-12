@@ -317,3 +317,15 @@ fn say_status(stream: &mut TcpStream) -> String {
         }
     }
 }
+
+#[test]
+fn issue22_help_prints_the_usage_and_exits_zero() {
+    for flag in ["--help", "-h"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_machsim-ctl"))
+            .arg(flag)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{flag}: {:?}", output.status);
+        assert!(String::from_utf8_lossy(&output.stdout).starts_with("usage: machsim-ctl"));
+    }
+}

@@ -94,3 +94,15 @@ fn c12_sigint_and_sigterm_remove_the_socket_and_exit_zero() {
         assert!(!server.socket.exists(), "{signal}: socket left behind");
     }
 }
+
+#[test]
+fn issue22_help_prints_the_usage_and_exits_zero() {
+    for flag in ["--help", "-h"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_machsim-server"))
+            .arg(flag)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{flag}: {:?}", output.status);
+        assert!(String::from_utf8_lossy(&output.stdout).starts_with("usage: machsim-server"));
+    }
+}

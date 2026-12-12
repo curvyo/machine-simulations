@@ -16,7 +16,7 @@ pub struct Run {
     pub rebased: Option<PathBuf>,
 }
 
-const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port>] [--pty] [--firmware <path>] [--speed <factor>] \
+pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port>] [--pty] [--firmware <path>] [--speed <factor>] \
 [--setup <line>]... [--exit-when-idle] [--idle-gap <seconds>] [--rebased <file>]";
 
 /// Parses the arguments after the program name.
