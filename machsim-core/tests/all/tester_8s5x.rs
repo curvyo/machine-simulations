@@ -206,15 +206,17 @@ fn criterion_4_fixture_program_block_equals_the_file_and_the_line_marks_are_the_
         );
     }
 
-    // Criterion 4's literal "followed by the tap's `0 I 1`": the fixture's own text is checked here.
-    let raw: Vec<&str> = text.lines().collect();
+    // Criterion 4 says the block is followed by the tap's `0 I 1`. The fixture is rebased (`rebase_idle` drops the idle
+    // markers, as in every fixture, see the note "Fixture" in adrs.md), so it holds no `0 I 1`: the block is followed
+    // by the firmware's start-up line `0 C 0 0`. A live, unrebased run does write `0 I 1` (stand-in test c14).
     let after_block = raw
         .iter()
         .position(|l| l.starts_with("0 G 37 "))
         .map_or("", |i| raw[i + 1]);
-    assert_eq!(
-        after_block, "0 I 1",
-        "the line after `0 G 37` must be the tap's `0 I 1`"
+    assert_eq!(after_block, "0 C 0 0", "the line after `0 G 37`");
+    assert!(
+        !raw.contains(&"0 I 1"),
+        "a rebased fixture has no idle marker"
     );
 }
 
