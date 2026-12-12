@@ -41,15 +41,8 @@ pub fn draw(
     mut hover: ResMut<UiHover>,
     mut view: ResMut<ViewRect>,
 ) -> Result {
-    let ctx = contexts.ctx_mut()?.clone();
-    let ctx = &ctx;
-    let mut viewport = egui::Ui::new(
-        ctx.clone(),
-        "viewport".into(),
-        egui::UiBuilder::new()
-            .layer_id(egui::LayerId::background())
-            .max_rect(ctx.viewport_rect()),
-    );
+    let ctx = &contexts.ctx_mut()?.clone();
+    let mut viewport = background_ui(ctx);
     let mut ask = |intent: Intent| intents.0.push(intent);
 
     chip::show(ctx, &sim, *left_width);
@@ -60,29 +53,16 @@ pub fn draw(
     });
     free.max.y = free.max.y.min(bar.response.rect.min.y);
 
-    let gcode_open = gcode_panel.visible(&sim);
-    *left_width = 0.0;
-    if gcode_open {
-        let now = time.elapsed_secs_f64();
-        let (low, high) = gcode_panel::WIDTH_RANGE;
-        let column = egui::Panel::left("left")
-            .resizable(true)
-            .default_size(gcode_panel.width)
-            .size_range(low..=high)
-            .show(&mut viewport, |ui| {
-                left_column(ui, &sim, panels.1.0, &mut gcode_panel, now, &mut ask);
-            });
-        let width = column.response.rect.width();
-        gcode_panel.width = width;
-        free.min.x += width;
-        *left_width = width;
-    } else if panels.1.0 {
-        egui::Panel::left("setup")
-            .exact_size(SETUP_WIDTH)
-            .show(&mut viewport, |ui| setup::show(ui, &sim, &mut ask));
-        free.min.x += SETUP_WIDTH;
-        *left_width = SETUP_WIDTH;
-    }
+    let width = left_panel(
+        &mut viewport,
+        &sim,
+        panels.1.0,
+        &mut gcode_panel,
+        time.elapsed_secs_f64(),
+        &mut ask,
+    );
+    free.min.x += width;
+    *left_width = width;
 
     if panels.0.0 {
         egui::Panel::right("readout")
@@ -102,6 +82,49 @@ pub fn draw(
     );
     hover.keyboard = ctx.egui_wants_keyboard_input();
     Ok(())
+}
+
+/// A `Ui` on the background layer over the whole window, which the panels are added to.
+fn background_ui(ctx: &egui::Context) -> egui::Ui {
+    egui::Ui::new(
+        ctx.clone(),
+        "viewport".into(),
+        egui::UiBuilder::new()
+            .layer_id(egui::LayerId::background())
+            .max_rect(ctx.viewport_rect()),
+    )
+}
+
+/// The left side: the column with the G-code panel when the run has a program, else the Setup panel when shown.
+/// Returns its width, 0 when there is none.
+fn left_panel(
+    viewport: &mut egui::Ui,
+    sim: &Sim,
+    setup_shown: bool,
+    gcode_panel: &mut GcodePanel,
+    now: f64,
+    ask: &mut impl FnMut(Intent),
+) -> f32 {
+    if gcode_panel.visible(sim) {
+        let (low, high) = gcode_panel::WIDTH_RANGE;
+        let column = egui::Panel::left("left")
+            .resizable(true)
+            .default_size(gcode_panel.width)
+            .size_range(low..=high)
+            .show(viewport, |ui| {
+                left_column(ui, sim, setup_shown, gcode_panel, now, ask);
+            });
+        let width = column.response.rect.width();
+        gcode_panel.width = width;
+        width
+    } else if setup_shown {
+        egui::Panel::left("setup")
+            .exact_size(SETUP_WIDTH)
+            .show(viewport, |ui| setup::show(ui, sim, ask));
+        SETUP_WIDTH
+    } else {
+        0.0
+    }
 }
 
 /// The left column with the G-code panel: Setup on top (when shown) in at most 45 percent of the height, the program
