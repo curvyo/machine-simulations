@@ -264,11 +264,14 @@ fn config() -> PathBuf {
 fn recording_simulator(dir: &Path) -> (PathBuf, PathBuf) {
     let record = dir.join("record.txt");
     let wrapper = dir.join("simulator.py");
-    let stand_in = root().join("tests/stand-in/grblhal_stand_in.py");
+    let (record_text, stand_in) = (
+        path_arg(&record),
+        path_arg(&root().join("tests/stand-in/grblhal_stand_in.py")),
+    );
     std::fs::write(
         &wrapper,
         format!(
-            "#!/usr/bin/env python3\nimport os, sys\nargs = sys.argv[1:]\nwith open({record:?}, 'w') as out:\n    out.write(' '.join(args) + '\\n')\n    if '-P' in args:\n        out.write(open(args[args.index('-P') + 1]).read())\nos.execv({stand_in:?}, [{stand_in:?}] + args)\n"
+            "#!/usr/bin/env python3\nimport os, sys\nargs = sys.argv[1:]\nwith open('{record_text}', 'w') as out:\n    out.write(' '.join(args) + '\\n')\n    if '-P' in args:\n        out.write(open(args[args.index('-P') + 1]).read())\nos.execv('{stand_in}', ['{stand_in}'] + args)\n"
         ),
     )
     .unwrap();
@@ -526,6 +529,7 @@ fn stock_after(events: &[FirmwareEvent], gauge_of_t2: &str) -> Stock {
     run.stock().clone()
 }
 
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn depth_at(stock: &Stock, x: f64, y: f64) -> f64 {
     let bounds = stock.bounds();
     let cell = stock.cell().0;

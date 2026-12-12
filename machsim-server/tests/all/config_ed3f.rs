@@ -125,9 +125,12 @@ fn c15_the_atc_example_names_its_files_and_delays_every_change_by_8_s() {
         ),
         (Some("atc-router"), Some("atc-tools"), Some("acrylic"))
     );
-    assert_eq!(available.machines, ["atc-router", "hobby-router"]);
-    assert_eq!(available.tools, ["atc-tools", "hobby-tools"]);
-    assert_eq!(available.materials, ["acrylic", "pine"]);
+    assert_eq!(
+        available.machines,
+        ["atc-router", "hobby-router", "probe-router"]
+    );
+    assert_eq!(available.tools, ["atc-tools", "hobby-tools", "probe-tools"]);
+    assert_eq!(available.materials, ["acrylic", "pine", "pine-probe"]);
     assert_eq!(machine.name, "ATC router");
     let travel: Vec<(f64, f64)> = machine.axes.iter().map(|a| (a.min.0, a.max.0)).collect();
     assert_eq!(travel, [(0.0, 600.0), (0.0, 400.0), (-120.0, 0.0)]);

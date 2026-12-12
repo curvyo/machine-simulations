@@ -50,6 +50,8 @@ pub struct ToolDetail {
     pub flutes: Option<u32>,
     /// Cutting length.
     pub length: Option<Mm>,
+    /// From the spindle's gauge line to the tip: the tool hangs this far below the head (spec n030).
+    pub gauge_length: Mm,
 }
 
 /// The tool the scene shows now, and its drawn details.
@@ -75,6 +77,7 @@ pub fn detail_of(sim: &Sim, number: u32) -> ToolDetail {
         .map_or_else(ToolDetail::default, |entry| ToolDetail {
             flutes: entry.flutes,
             length: entry.length,
+            gauge_length: entry.gauge_length,
         })
 }
 

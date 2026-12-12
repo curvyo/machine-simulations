@@ -142,7 +142,7 @@ fn c13_the_p_events_of_the_recording_are_the_transitions_the_core_computes() {
         for event in &job.events {
             match event {
                 FirmwareEvent::Probe { triggered, at } => {
-                    recorded.push((others - 1, *at, *triggered))
+                    recorded.push((others - 1, *at, *triggered));
                 }
                 _ => others += 1,
             }
@@ -167,10 +167,7 @@ fn c13_the_p_events_of_the_recording_are_the_transitions_the_core_computes() {
 fn c10_the_recorded_contacts_are_at_the_spec_heights() {
     // Fixed values of the transcript: the plate at -10, the setter at -30 (T1) and -37.5 (T2).
     let job = job("tool-length.events.txt.gz", "32.5");
-    let state = {
-        let run = machsim_core::Run::new(job.machine.machine.clone(), job.events.clone()).unwrap();
-        run
-    };
+    let state = machsim_core::Run::new(job.machine.machine.clone(), job.events.clone()).unwrap();
     // Position of the Z axis at each P 1 event: the contact heights.
     let mut z_at_contact = Vec::new();
     let mut machine_state = machsim_core::MachineState::new(&job.machine.machine);

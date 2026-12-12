@@ -34,6 +34,9 @@ pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, stock: &StockView) {
         ui.label(readout::stock(stock));
         ui.end_row();
     });
+    if let Some(line) = readout::probe(sim) {
+        ui.label(line);
+    }
     if sim.out_of_travel {
         ui.colored_label(egui::Color32::LIGHT_RED, "outside the travel");
     }

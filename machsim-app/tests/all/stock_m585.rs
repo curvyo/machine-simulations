@@ -269,6 +269,7 @@ fn tool_entry(number: u32, kind: ToolShape, diameter: f64, angle: Option<f64>) -
         name: None,
         flutes: None,
         length: None,
+        gauge_length: machsim_core::Mm(0.0),
     }
 }
 

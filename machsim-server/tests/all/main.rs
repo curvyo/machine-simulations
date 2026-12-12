@@ -14,6 +14,7 @@ mod acceptance_ed3f;
 mod config_ed3f;
 mod dependencies;
 mod live;
+mod probe_n030;
 mod process;
 #[path = "../../../tests/support/reap.rs"]
 mod reap;

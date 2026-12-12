@@ -120,3 +120,16 @@ pub fn stock(view: &crate::stock::StockView) -> String {
         },
     )
 }
+
+/// `Probe: open` or `Probe: triggered`, only for a machine with a tool setter or a touch plate.
+#[must_use]
+pub fn probe(sim: &Sim) -> Option<String> {
+    let info = sim.info.as_ref()?;
+    (!info.probes.is_empty()).then(|| {
+        if sim.probe {
+            "Probe: triggered".to_owned()
+        } else {
+            "Probe: open".to_owned()
+        }
+    })
+}
