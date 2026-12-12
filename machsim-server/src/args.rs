@@ -2,9 +2,14 @@
 
 use std::path::PathBuf;
 
-use machsim_core::cut::ToolTable;
-use machsim_core::stock::{DEFAULT_CELL, Stock, StockBox, StockError, Tool};
+use machsim_core::stock::{StockBox, Tool};
+use machsim_core::stream::ConfigNames;
 use machsim_core::{Degrees, Mm, ToolNumber};
+
+use crate::setup::Request;
+
+/// The configuration folder when `--config` is not given.
+const DEFAULT_CONFIG: &str = "config";
 
 /// Where the run comes from.
 #[derive(Debug, PartialEq)]
@@ -27,14 +32,13 @@ pub enum Input {
 pub struct Args {
     pub input: Input,
     pub socket: Option<PathBuf>,
-    /// The stock the run cuts; `None` with `--no-stock`.
-    pub stock: Option<Stock>,
-    /// The tool table of `--tool` entries.
-    pub tools: ToolTable,
+    /// The configuration files and the flags over them.
+    pub request: Request,
 }
 
 const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--firmware <path>] [--speed <factor>]) \
-[--socket <path>] [--machine generic-3axis] [--stock <x0>,<y0>,<x1>,<y1>,<thickness> | --no-stock] [--cell <mm>] \
+[--socket <path>] [--config <dir>] [--machine <name>] [--tools <name>] [--material <name>] \
+[--stock <x0>,<y0>,<x1>,<y1>,<thickness> | --no-stock] [--cell <mm>] \
 [--tool <n>=flat:<d> | <n>=ball:<d> | <n>=v:<d>:<angle>]...";
 
 /// Parses the arguments after the program name.
@@ -43,7 +47,8 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     let (mut events, mut live, mut gcode, mut firmware) = (None, false, None, None);
     let (mut socket, mut speed) = (None, 1.0);
     let (mut stock, mut cell, mut no_stock) = (None, None, false);
-    let mut tools = ToolTable::new();
+    let mut tools = Vec::new();
+    let (mut dir, mut names) = (PathBuf::from(DEFAULT_CONFIG), ConfigNames::default());
     while let Some(flag) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
         match flag.as_str() {
@@ -59,12 +64,10 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
                     _ => return Err(format!("--speed `{text}` is not a number of 0 or more")),
                 };
             }
-            "--machine" => {
-                let name = value("--machine")?;
-                if name != "generic-3axis" {
-                    return Err(format!("--machine `{name}`: only generic-3axis exists"));
-                }
-            }
+            "--config" => dir = PathBuf::from(value("--config")?),
+            "--machine" => names.machine = Some(value("--machine")?),
+            "--tools" => names.tools = Some(value("--tools")?),
+            "--material" => names.material = Some(value("--material")?),
             "--stock" => stock = Some(stock_box(&value("--stock")?)?),
             "--cell" => {
                 let text = value("--cell")?;
@@ -73,10 +76,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
                     .map_err(|_| format!("--cell `{text}` is not a number"))?));
             }
             "--no-stock" => no_stock = true,
-            "--tool" => {
-                let (number, tool) = tool(&value("--tool")?)?;
-                tools.insert(number, tool);
-            }
+            "--tool" => tools.push(tool(&value("--tool")?)?),
             other => return Err(format!("unknown argument `{other}`; {USAGE}")),
         }
     }
@@ -91,38 +91,21 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
         (None, false, _) => return Err(format!("--events or --live is required; {USAGE}")),
         _ => return Err(format!("--events and --live exclude each other; {USAGE}")),
     };
-    let stock = stock_of(stock, cell, no_stock)?;
+    if no_stock && (stock.is_some() || cell.is_some()) {
+        return Err("--no-stock excludes --stock and --cell".to_owned());
+    }
     Ok(Args {
         input,
         socket,
-        stock,
-        tools,
+        request: Request {
+            dir,
+            names,
+            stock,
+            cell,
+            no_stock,
+            tools,
+        },
     })
-}
-
-/// The stock of `--stock`, `--cell` and `--no-stock` (default box and cell, Frage zfyz).
-fn stock_of(
-    bounds: Option<StockBox>,
-    cell: Option<Mm>,
-    no_stock: bool,
-) -> Result<Option<Stock>, String> {
-    if no_stock {
-        if bounds.is_some() || cell.is_some() {
-            return Err("--no-stock excludes --stock and --cell".to_owned());
-        }
-        return Ok(None);
-    }
-    let bounds = bounds.unwrap_or_else(StockBox::default_box);
-    Stock::new(bounds, cell.unwrap_or(DEFAULT_CELL))
-        .map(Some)
-        .map_err(|error| {
-            let flag = match error {
-                StockError::Cell(_) => "--cell",
-                StockError::TooManyCells { .. } => "--stock and --cell",
-                _ => "--stock",
-            };
-            format!("{flag}: {error}")
-        })
 }
 
 /// `<x0>,<y0>,<x1>,<y1>,<thickness>`: the box in machine coordinates with its top at Z 0.
