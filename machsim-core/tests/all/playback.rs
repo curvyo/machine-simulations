@@ -73,11 +73,12 @@ fn c03_hello_and_the_first_messages_of_a_recorded_run() {
         machine,
         duration_ns,
         controls,
+        ..
     } = playback.hello()
     else {
         panic!("not a Hello");
     };
-    assert_eq!((format_version, source), (1, Source::Recorded));
+    assert_eq!((format_version, source), (2, Source::Recorded));
     assert_eq!(machine.name, "generic-3axis");
     let travel: Vec<(f64, f64)> = machine.axes.iter().map(|a| (a.min.0, a.max.0)).collect();
     assert_eq!(travel, [(0.0, 300.0), (0.0, 200.0), (-100.0, 0.0)]);

@@ -36,3 +36,48 @@ pub fn step(at: u64, axes: u8, negative: u8) -> FirmwareEvent {
         negative: AxisMask(negative),
     }
 }
+
+/// Steps per mm of the golden cuts (the generic machine's).
+pub const STEPS_PER_MM: f64 = 250.0;
+
+/// The golden helper of spec m585: `ToolChanged` to `tool` and the spindle on at 0, then step events from the
+/// machine origin through every point of `points` (mm) at 250 steps/mm, one step instant per microsecond.
+pub fn polyline_events(points: &[[f64; 3]], tool: u32) -> Vec<FirmwareEvent> {
+    let mut events = vec![
+        FirmwareEvent::ToolChanged {
+            at: Ns(0),
+            tool: machsim_core::ToolNumber(tool),
+        },
+        FirmwareEvent::Spindle {
+            at: Ns(0),
+            on: true,
+            ccw: false,
+            rpm: machsim_core::Rpm(12_000),
+        },
+    ];
+    let mut at = 0_u64;
+    let mut current = [0_i64; 3];
+    for point in points {
+        let target = point.map(|v| (v * STEPS_PER_MM).round() as i64);
+        let start = current;
+        let n = (0..3).map(|a| (target[a] - start[a]).abs()).max().unwrap();
+        for k in 1..=n {
+            let mut axes = 0_u8;
+            let mut negative = 0_u8;
+            for a in 0..3 {
+                let next =
+                    start[a] + ((target[a] - start[a]) as f64 * k as f64 / n as f64).round() as i64;
+                if next != current[a] {
+                    axes |= 1 << a;
+                    if next < current[a] {
+                        negative |= 1 << a;
+                    }
+                    current[a] = next;
+                }
+            }
+            at += 1_000;
+            events.push(step(at, axes, negative));
+        }
+    }
+    events
+}

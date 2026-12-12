@@ -60,6 +60,8 @@ fn hello(version: u32) -> ServerMessage {
         },
         duration_ns: Some(Ns(1)),
         controls: vec![Control::Play],
+        stock: None,
+        tools: Vec::new(),
     }
 }
 
@@ -89,7 +91,7 @@ fn c25_it_connects_when_the_server_appears_and_reports_its_end() {
     let listener = UnixListener::bind(&socket).unwrap();
     assert_eq!(next_real(&link), NetEvent::Connected);
     let (mut server, _) = listener.accept().unwrap();
-    send(&mut server, &hello(1));
+    send(&mut server, &hello(2));
     send(&mut server, &position(1, 1.0, 2.0, 3.0));
     assert!(matches!(
         next_real(&link),
@@ -133,7 +135,7 @@ fn c25_another_format_version_stops_the_link_and_nothing_is_interpreted() {
         next_real(&link),
         NetEvent::Unsupported {
             found: 7,
-            supported: 1
+            supported: 2
         }
     );
     assert!(next(&link, Duration::from_millis(400)).is_none_or(|e| e == NetEvent::Waiting));
@@ -144,7 +146,7 @@ fn c25_the_folded_state_keeps_the_scene_when_disconnected_and_clears_the_trail_o
     let mut sim = Sim::new(PathBuf::from("/x"));
     let mut trail = Trail::default();
     sim.apply(NetEvent::Connected, &mut trail);
-    sim.apply(NetEvent::Message(hello(1)), &mut trail);
+    sim.apply(NetEvent::Message(hello(2)), &mut trail);
     sim.apply(NetEvent::Message(position(1, 1.0, 0.0, 0.0)), &mut trail);
     sim.apply(NetEvent::Message(position(2, 2.0, 0.0, 0.0)), &mut trail);
     sim.apply(NetEvent::Closed, &mut trail);

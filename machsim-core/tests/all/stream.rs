@@ -4,12 +4,13 @@ use machsim_core::stream::{
     AxisTravel, ClientMessage, Control, ErrorCode, MachineInfo, ServerMessage, Source, SpeedFactor,
     StreamError, decode_client, decode_server, encode_client, encode_server,
 };
-use machsim_core::{Axis, Mm, Ns, Rpm, ToolNumber};
+use machsim_core::stream::{ServerDecoder, StockInfo, ToolInfo, ToolShape};
+use machsim_core::{Axis, Degrees, Mm, Ns, Rpm, ToolNumber, Um};
 
 fn every_server_message() -> Vec<ServerMessage> {
     vec![
         ServerMessage::Hello {
-            format_version: 1,
+            format_version: 2,
             source: Source::Recorded,
             machine: MachineInfo {
                 name: "generic-3axis".to_owned(),
@@ -26,9 +27,40 @@ fn every_server_message() -> Vec<ServerMessage> {
             },
             duration_ns: Some(Ns(16_869_819_941)),
             controls: vec![Control::Play, Control::Pause, Control::Speed, Control::Seek],
+            stock: Some(StockInfo {
+                x0: Mm(0.0),
+                y0: Mm(0.0),
+                x1: Mm(100.0),
+                y1: Mm(60.0),
+                top_z: Mm(0.0),
+                bottom_z: Mm(-20.0),
+                cell: Mm(0.5),
+                nx: 200,
+                ny: 120,
+            }),
+            tools: vec![
+                ToolInfo {
+                    number: ToolNumber(1),
+                    kind: ToolShape::Flat,
+                    diameter: Mm(6.0),
+                    angle: None,
+                },
+                ToolInfo {
+                    number: ToolNumber(2),
+                    kind: ToolShape::Ball,
+                    diameter: Mm(3.175),
+                    angle: None,
+                },
+                ToolInfo {
+                    number: ToolNumber(7),
+                    kind: ToolShape::V,
+                    diameter: Mm(10.0),
+                    angle: Some(Degrees(60.0)),
+                },
+            ],
         },
         ServerMessage::Hello {
-            format_version: 1,
+            format_version: 2,
             source: Source::Live,
             machine: MachineInfo {
                 name: "m".to_owned(),
@@ -36,6 +68,24 @@ fn every_server_message() -> Vec<ServerMessage> {
             },
             duration_ns: None,
             controls: Vec::new(),
+            stock: None,
+            tools: Vec::new(),
+        },
+        ServerMessage::StockDelta {
+            at_ns: Ns(10_000_000),
+            i0: 3,
+            j0: 4,
+            w: 3,
+            h: 2,
+            heights_um: [0, -1, -2_500, -20_000, 7, 0].map(Um).to_vec(),
+        },
+        ServerMessage::StockDelta {
+            at_ns: Ns(0),
+            i0: 0,
+            j0: 0,
+            w: 0,
+            h: 0,
+            heights_um: Vec::new(),
         },
         ServerMessage::Position {
             at_ns: Ns(10_000_000),
@@ -188,14 +238,14 @@ fn c02_bad_lines_are_errors_that_name_the_line() {
 
 #[test]
 fn c02_a_hello_of_another_format_names_both_versions() {
-    let hello = r#"{"t":"Hello","format_version":2,"source":"live","machine":{"name":"m","axes":[]},"controls":[]}"#;
+    let hello = r#"{"t":"Hello","format_version":1,"source":"live","machine":{"name":"m","axes":[]},"controls":[]}"#;
     let error = decode_server(4, hello).unwrap_err();
     assert_eq!(
         error,
         StreamError::Version {
             line: 4,
-            found: 2,
-            supported: 1
+            found: 1,
+            supported: 2
         }
     );
     let text = error.to_string();
@@ -213,4 +263,103 @@ fn c02_blank_lines_are_ignored_and_never_panic() {
     for text in ["{", "}", "[]", "null", "\"", "{\"t\":1}", "\u{0}"] {
         assert!(decode_server(1, text).is_err(), "{text:?}");
     }
+}
+
+#[test]
+fn m585_c12_hello_with_stock_and_deltas_on_one_line() {
+    let hello = encode_server(&every_server_message()[0]);
+    assert!(hello.contains(r#""format_version":2"#), "{hello}");
+    assert!(hello.contains(r#""stock":{"x0":0.0,"#), "{hello}");
+    assert!(
+        hello.contains(r#""kind":"v","diameter":10.0,"angle":60.0"#),
+        "{hello}"
+    );
+    let without = encode_server(&every_server_message()[1]);
+    assert!(without.contains(r#""stock":null,"tools":[]"#), "{without}");
+    assert_eq!(
+        encode_server(&ServerMessage::StockDelta {
+            at_ns: Ns(5),
+            i0: 1,
+            j0: 2,
+            w: 2,
+            h: 1,
+            heights_um: vec![Um(-1000), Um(0)],
+        }),
+        r#"{"t":"StockDelta","at_ns":5,"i0":1,"j0":2,"w":2,"h":1,"heights_um":[-1000,0]}"#
+    );
+}
+
+#[test]
+fn m585_c12_a_delta_of_the_wrong_length_names_the_line() {
+    let line = r#"{"t":"StockDelta","at_ns":5,"i0":1,"j0":2,"w":2,"h":2,"heights_um":[1,2,3]}"#;
+    let error = decode_server(9, line).unwrap_err();
+    assert!(
+        matches!(error, StreamError::Line { line: 9, .. }),
+        "{error:?}"
+    );
+    let text = error.to_string();
+    assert!(
+        text.contains('9') && text.contains("3 heights") && text.contains('4'),
+        "{text}"
+    );
+}
+
+#[test]
+fn m585_c12_a_delta_outside_the_hello_grid_names_the_line() {
+    let mut decoder = ServerDecoder::new();
+    let inside = r#"{"t":"StockDelta","at_ns":5,"i0":198,"j0":119,"w":2,"h":1,"heights_um":[1,2]}"#;
+    let outside =
+        r#"{"t":"StockDelta","at_ns":5,"i0":199,"j0":119,"w":2,"h":1,"heights_um":[1,2]}"#;
+    // No Hello yet, or a Hello without stock: no delta fits.
+    assert!(decoder.decode(1, inside).is_err());
+    decoder
+        .decode(2, &encode_server(&every_server_message()[1]))
+        .unwrap();
+    assert!(decoder.decode(3, inside).is_err());
+    decoder
+        .decode(4, &encode_server(&every_server_message()[0]))
+        .unwrap();
+    assert!(decoder.decode(5, inside).unwrap().is_some());
+    let error = decoder.decode(6, outside).unwrap_err();
+    assert!(
+        matches!(error, StreamError::Line { line: 6, .. }),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("200 x 120"), "{error}");
+    // The version check is the decoder's too.
+    let old = encode_server(&every_server_message()[0])
+        .replace(r#""format_version":2"#, r#""format_version":1"#);
+    assert!(matches!(
+        decoder.decode(7, &old),
+        Err(StreamError::Version {
+            line: 7,
+            found: 1,
+            supported: 2
+        })
+    ));
+}
+
+#[test]
+fn m585_c12_stock_info_and_tool_info_give_back_the_values() {
+    let ServerMessage::Hello { stock, tools, .. } = &every_server_message()[0] else {
+        unreachable!()
+    };
+    let stock = stock.unwrap().flat_stock().unwrap();
+    assert_eq!((stock.nx(), stock.ny(), stock.top()), (200, 120, Um(0)));
+    let wrong = StockInfo {
+        nx: 199,
+        ..every_stock()
+    };
+    assert!(wrong.flat_stock().is_none());
+    for info in tools {
+        let tool = info.tool().unwrap();
+        assert_eq!(ToolInfo::new(info.number, &tool), *info);
+    }
+}
+
+fn every_stock() -> StockInfo {
+    let ServerMessage::Hello { stock, .. } = &every_server_message()[0] else {
+        unreachable!()
+    };
+    stock.unwrap()
 }

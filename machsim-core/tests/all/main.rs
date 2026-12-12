@@ -1,4 +1,4 @@
-//! Acceptance tests of spec w51j (`specs/w51j-core-step-events-position/`), one module per topic.
+//! Acceptance tests of specs w51j, b9zd and m585 (`specs/`), one module per topic.
 //! Criterion numbers in the test names refer to that spec; expected values are written by hand
 //! from the spike's transcripts, never computed by the code under test.
 
@@ -9,18 +9,28 @@
     clippy::assert_is_empty,
     clippy::cast_precision_loss,
     clippy::cast_lossless,
-    clippy::needless_pass_by_value
+    clippy::needless_pass_by_value,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::float_cmp,
+    clippy::many_single_char_names,
+    clippy::too_many_lines
 )]
 
 mod acceptance_b9zd;
 mod acceptance_w51j;
+mod cut_m585;
 mod dependencies;
 mod fixtures;
+mod golden_m585;
 mod idle_marker;
 mod live_grblhal;
 mod machine;
 mod parse;
 mod playback;
+mod playback_m585;
+mod stock;
 mod stream;
 mod support;
 mod units;

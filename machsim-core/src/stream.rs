@@ -1,4 +1,4 @@
-//! The state stream's messages and their JSON-lines encoding (spec b9zd, `format_version` 1).
+//! The state stream's messages and their JSON-lines encoding (spec b9zd; `format_version` 2 adds the stock, spec m585).
 //!
 //! One JSON object per line, every object has `"t"` (its type). Pure functions: bytes and sockets
 //! belong to the callers.
@@ -6,10 +6,11 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{Axis, Machine, Mm, Ns, Rpm, ToolNumber};
+use crate::stock::{CellRect, Stock, StockBox, Tool, ToolKind};
+use crate::{Axis, Degrees, Machine, Mm, Ns, Rpm, ToolNumber, Um};
 
 /// The stream format this build speaks; any change of encoding or field raises it.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 /// Where the run comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +66,118 @@ impl From<&Machine> for MachineInfo {
         MachineInfo {
             name: machine.name().to_owned(),
             axes,
+        }
+    }
+}
+
+/// The stock grid of a run: box, cell size and cell counts.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StockInfo {
+    /// Lowest X.
+    pub x0: Mm,
+    /// Lowest Y.
+    pub y0: Mm,
+    /// Highest X.
+    pub x1: Mm,
+    /// Highest Y.
+    pub y1: Mm,
+    /// The uncut top.
+    pub top_z: Mm,
+    /// The bottom.
+    pub bottom_z: Mm,
+    /// Cell size.
+    pub cell: Mm,
+    /// Cells along X.
+    pub nx: u32,
+    /// Cells along Y.
+    pub ny: u32,
+}
+
+impl From<&Stock> for StockInfo {
+    fn from(stock: &Stock) -> Self {
+        let bounds = stock.bounds();
+        StockInfo {
+            x0: bounds.x0,
+            y0: bounds.y0,
+            x1: bounds.x1,
+            y1: bounds.y1,
+            top_z: bounds.top_z,
+            bottom_z: bounds.bottom_z,
+            cell: stock.cell(),
+            nx: stock.nx(),
+            ny: stock.ny(),
+        }
+    }
+}
+
+impl StockInfo {
+    /// A flat stock of this grid, or `None` when the values do not make the announced grid.
+    #[must_use]
+    pub fn flat_stock(&self) -> Option<Stock> {
+        let bounds = StockBox {
+            x0: self.x0,
+            y0: self.y0,
+            x1: self.x1,
+            y1: self.y1,
+            top_z: self.top_z,
+            bottom_z: self.bottom_z,
+        };
+        Stock::new(bounds, self.cell)
+            .ok()
+            .filter(|stock| stock.nx() == self.nx && stock.ny() == self.ny)
+    }
+}
+
+/// The tip shape of a tool table entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolShape {
+    /// Flat end mill.
+    Flat,
+    /// Ball end mill.
+    Ball,
+    /// V-bit.
+    V,
+}
+
+/// One entry of the server's tool table.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToolInfo {
+    /// The tool number.
+    pub number: ToolNumber,
+    /// The tip shape.
+    pub kind: ToolShape,
+    /// The diameter.
+    pub diameter: Mm,
+    /// The included angle of a V-bit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub angle: Option<Degrees>,
+}
+
+impl ToolInfo {
+    /// The entry of `number` for `tool`.
+    #[must_use]
+    pub fn new(number: ToolNumber, tool: &Tool) -> ToolInfo {
+        ToolInfo {
+            number,
+            kind: match tool.kind() {
+                ToolKind::Flat => ToolShape::Flat,
+                ToolKind::Ball => ToolShape::Ball,
+                ToolKind::V => ToolShape::V,
+            },
+            diameter: tool.diameter(),
+            angle: tool.angle(),
+        }
+    }
+
+    /// The tool, or `None` for values no tool has.
+    #[must_use]
+    pub fn tool(&self) -> Option<Tool> {
+        match (self.kind, self.angle) {
+            (ToolShape::Flat, _) => Tool::flat(self.diameter).ok(),
+            (ToolShape::Ball, _) => Tool::ball(self.diameter).ok(),
+            (ToolShape::V, Some(angle)) => Tool::v(self.diameter, angle).ok(),
+            (ToolShape::V, None) => None,
         }
     }
 }
@@ -138,6 +251,10 @@ pub enum ServerMessage {
         duration_ns: Option<Ns>,
         /// The control messages the source accepts.
         controls: Vec<Control>,
+        /// The stock grid; `null` when the server runs without stock.
+        stock: Option<StockInfo>,
+        /// The tool table; a number without an entry is a flat 6 mm end mill.
+        tools: Vec<ToolInfo>,
     },
     /// The tool is at this position (machine coordinates, mm).
     Position {
@@ -150,7 +267,22 @@ pub enum ServerMessage {
         /// Z.
         z: Mm,
     },
-    /// The client clears its trail; the path up to `at_ns` follows.
+    /// New absolute heights of a rectangle of stock cells (the bounding rectangle of the cells that changed).
+    StockDelta {
+        /// Simulated time.
+        at_ns: Ns,
+        /// First column.
+        i0: u32,
+        /// First row.
+        j0: u32,
+        /// Columns.
+        w: u32,
+        /// Rows.
+        h: u32,
+        /// Heights in micrometres, row-major (`h` rows of `w`).
+        heights_um: Vec<Um>,
+    },
+    /// The client clears its trail and sets every stock cell to `top_z`; the path up to `at_ns` follows.
     Reset {
         /// Simulated time the path runs up to.
         at_ns: Ns,
@@ -271,22 +403,103 @@ pub fn encode_client(message: &ClientMessage) -> String {
     encode(message)
 }
 
-/// Reads a server line; `None` for a blank line.
+/// Just the type and version of a line.
+#[derive(Deserialize)]
+struct VersionProbe {
+    t: String,
+    format_version: u32,
+}
+
+/// Reads a server line; `None` for a blank line. A `StockDelta` must hold `w * h` heights.
 ///
 /// # Errors
 /// [`StreamError`] naming `line` (the caller's 1-based count) or the unsupported `format_version`.
 pub fn decode_server(line: usize, text: &str) -> Result<Option<ServerMessage>, StreamError> {
-    let message: Option<ServerMessage> = decode(line, text)?;
-    if let Some(ServerMessage::Hello { format_version, .. }) = &message
-        && *format_version != FORMAT_VERSION
-    {
-        return Err(StreamError::Version {
+    let message: Option<ServerMessage> = decode(line, text).map_err(|error| {
+        // A `Hello` of another format may lack fields of this one; its version is the better message.
+        match serde_json::from_str::<VersionProbe>(text) {
+            Ok(probe) if probe.t == "Hello" && probe.format_version != FORMAT_VERSION => {
+                StreamError::Version {
+                    line,
+                    found: probe.format_version,
+                    supported: FORMAT_VERSION,
+                }
+            }
+            _ => error,
+        }
+    })?;
+    match &message {
+        Some(ServerMessage::Hello { format_version, .. }) if *format_version != FORMAT_VERSION => {
+            Err(StreamError::Version {
+                line,
+                found: *format_version,
+                supported: FORMAT_VERSION,
+            })
+        }
+        Some(ServerMessage::StockDelta {
+            w, h, heights_um, ..
+        }) if heights_um.len() as u64 != u64::from(*w) * u64::from(*h) => Err(StreamError::Line {
             line,
-            found: *format_version,
-            supported: FORMAT_VERSION,
-        });
+            text: format!(
+                "StockDelta has {} heights, w * h is {}",
+                heights_um.len(),
+                u64::from(*w) * u64::from(*h)
+            ),
+        }),
+        _ => Ok(message),
     }
-    Ok(message)
+}
+
+/// Reads the server lines of one connection: [`decode_server`], and a `StockDelta` must lie inside the grid of the
+/// last `Hello` (which must have a stock).
+#[derive(Clone, Debug, Default)]
+pub struct ServerDecoder {
+    grid: Option<(u32, u32)>,
+}
+
+impl ServerDecoder {
+    /// A decoder that has not seen a `Hello` yet.
+    #[must_use]
+    pub fn new() -> ServerDecoder {
+        ServerDecoder::default()
+    }
+
+    /// Reads one line; `None` for a blank line.
+    ///
+    /// # Errors
+    /// [`StreamError`] as [`decode_server`], or a `StockDelta` outside the grid naming `line`.
+    pub fn decode(
+        &mut self,
+        line: usize,
+        text: &str,
+    ) -> Result<Option<ServerMessage>, StreamError> {
+        let message = decode_server(line, text)?;
+        match &message {
+            Some(ServerMessage::Hello { stock, .. }) => {
+                self.grid = stock.map(|stock| (stock.nx, stock.ny));
+            }
+            Some(ServerMessage::StockDelta { i0, j0, w, h, .. }) => {
+                let rect = CellRect {
+                    i0: *i0,
+                    j0: *j0,
+                    w: *w,
+                    h: *h,
+                };
+                if !self.grid.is_some_and(|(nx, ny)| rect.fits(nx, ny)) {
+                    return Err(StreamError::Line {
+                        line,
+                        text: format!(
+                            "StockDelta {w} x {h} at ({i0}, {j0}) lies outside the stock grid {}",
+                            self.grid
+                                .map_or("(none)".to_owned(), |(nx, ny)| format!("{nx} x {ny}"))
+                        ),
+                    });
+                }
+            }
+            _ => {}
+        }
+        Ok(message)
+    }
 }
 
 /// Reads a client line; `None` for a blank line.

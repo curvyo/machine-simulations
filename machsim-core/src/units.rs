@@ -33,6 +33,32 @@ pub struct Steps(pub i64);
 )]
 pub struct Mm(pub f64);
 
+/// A volume in cubic millimetres.
+#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
+pub struct Mm3(pub f64);
+
+/// A height in whole micrometres (the stock's resolution); serialised as a plain integer.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+pub struct Um(pub i32);
+
+/// An angle in degrees.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
+pub struct Degrees(pub f64);
+
 /// Motor steps per millimetre of axis travel.
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 pub struct StepsPerMm(pub f64);
@@ -123,5 +149,21 @@ impl AxisMask {
         (0..MAX_AXES)
             .map(Axis)
             .filter(move |&axis| self.contains(axis))
+    }
+}
+
+impl Um {
+    /// The nearest whole micrometre of `mm`, saturating at the `i32` range (about +-2 km).
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn from_mm(mm: Mm) -> Um {
+        // `as` saturates and maps NaN to 0; heights stay far inside the range.
+        Um((mm.0 * 1000.0).round() as i32)
+    }
+
+    /// The height in millimetres.
+    #[must_use]
+    pub fn to_mm(self) -> Mm {
+        Mm(f64::from(self.0) / 1000.0)
     }
 }
