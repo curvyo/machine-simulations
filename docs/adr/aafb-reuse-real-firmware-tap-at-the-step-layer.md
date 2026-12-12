@@ -168,4 +168,24 @@ status report (that report is the cross-check of epic criterion 1). Wire form an
    `grbl.on_spindle_programmed` instead.
 4. QEMU is unverified on this host and needs packages the customer installs. LinuxCNC works (table above).
 
+## Spike 2: more controllers (2026-12-12, issue #9)
+
+Branch `spike/more-controllers` (`spike/README.md`, never merged): build and run scripts, patches,
+event files of two runs each. Same host, no root; PlatformIO in `firmware/venv`. Program: the
+3-axis fixture; none of the three runnable controllers knows G81, so their Z has 7 250 steps instead
+of grblHAL's 19 250 (X 33 000, Y 20 500, final 0, 0, 1250 steps as grblHAL apart from the holes).
+
+| | Host build | Tap | Clock and determinism | Speed | Front end, protocol | Licence | Verdict |
+|---|---|---|---|---|---|---|---|
+| FluidNC `166deb8` | Yes, upstream POSIX target `pio run -e linux_x86_64`, 29 s; a 4-line fix for glibc 2.44 (`B10000000` macro clash). | Patch: stepping engine `Tap` (105-line new file; engines are a plug-in table) plus 3-line hooks on GPIO writes and PWM duty. | Simulated 1 MHz, the sum of the step-timer periods; advances only while stepping (idle, `G4` and spindle delays are 0, idle markers at timer start/stop). Two runs identical in every interval. | 15.6 s simulated in 0.16 s. | stdin console and telnet (`$Telnet/Port`, default 23 needs root and the emulator's `bind()` retries forever; binds all interfaces; replies did not come back over telnet in the spike). Grbl 1.1 compatible. | GPL-3.0-or-later | **Feasible, first.** Size M. |
+| g2core `2007f9b` | Yes, upstream `sim/` (2026, unmodified motion sources); needs `-m32`: the Arch `lib32-glibc`/`lib32-gcc-libs` packages unpacked into `firmware/` and linked statically. | **No patch**: `--steps` writes every pulse (`tick motor dir`); `--out` records output pins, segments and replies. | Simulated 400 kHz DDA tick (2.5 us), including dwell and idle. Byte-identical recordings. One step over per axis (final 1, 1, 1251) and Y/Z steps 1 tick apart: to investigate. | 23.4 s simulated in 0.69 s. | Files only (program and setup in, replies recorded); a pty or TCP front end needs a host `xio`. g2core text/JSON protocol, not GRBL. | GPL-2.0 (BeRTOS exception for components) | **Feasible, second.** Size M. |
+| Marlin `e7f30d6` | Yes, upstream LINUX HAL `pio run -e linux_native`, 8 s, with a CNC configuration (no extruder, spindle on/off only: the HAL has no `PWM_PIN`). | **No code patch**: the HAL's own `GPIO_LOGGING` define logs every pin edge. | Host wall clock and POSIX timer signals: real time only (3 busy threads), steps and directions equal, 60 644 of 60 748 intervals differ (up to 182 us), as grbl-sim. | Real time. | stdin/stdout only (unflushed). Marlin dialect. | GPL-3.0-or-later | **Feasible only via `NATIVE_SIM`** (MarlinSimUI, its own virtual clock; needs SDL2, OpenGL, GLM and a window: to verify). Size L. |
+| Smoothieware `91fe428`, V2 `2543c4c` | No: LPC1769 (mbed) and STM32H745 (FreeRTOS) only; tests run on the board. | `StepTicker`/`Pin` write MCU registers directly. | - | - | - | GPL-3.0 | **Not feasible**: needs a new host HAL; QEMU has no LPC17xx or STM32H7 machine. |
+| RepRapFirmware `6f8cc39` | No: Duet SAME70/SAME54 boards only, hardware layer in CoreN2G. | M37 "simulation mode" only estimates print time on the board. | - | - | - | GPL-3.0 | **Not feasible**: needs a host port of CoreN2G; QEMU has no SAME70/SAME5x machine. |
+
+Consequences (Proposal): the step-event model holds unchanged for all three; ticks differ per
+firmware (1 MHz, 400 kHz, 16 MHz) and the adapter converts them as before. A firmware whose clock
+stops while idle (FluidNC) needs its idle markers to carry the gap, like the yq50 rebasing. Issues:
+one per feasible controller (FluidNC, g2core, Marlin).
+
 **Frage yw06 (TAP)** (asked on issue #2, 2026-12-11): A: accept with changes (grblHAL with the `-E` patch, grbl-sim dropped, LinuxCNC via HAL sampler, QEMU later); B: keep grbl-sim as a second GRBL target. Default A; the factory builds on A.
