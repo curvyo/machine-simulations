@@ -456,7 +456,9 @@ fn c23_the_key_g_shows_and_hides_the_panel_and_the_key_map_has_no_duplicates() {
 }
 
 /// Criterion 19 in the real area: a wheel turn over the rows (which the scroll area consumes) switches follow off,
-/// and the panel does not snap back to the running line afterwards.
+/// and the panel does not snap back to the running line afterwards. The wheel moves the area, so the shown-row
+/// comparison (`area_showed`) is what catches it here (the test fails without it); the explicit wheel check in
+/// `ui/gcode.rs` only adds the case of a wheel turn at the end of the list, where nothing moves.
 #[test]
 fn c19_a_wheel_turn_in_the_drawn_area_stops_following_and_the_panel_stays() {
     let mut h = recorded(400);
@@ -501,6 +503,80 @@ fn c19_a_wheel_turn_in_the_drawn_area_stops_following_and_the_panel_stays() {
     assert!(
         panel.first_row > at_line + 20,
         "stays where the user left it: {} after {at_line}",
+        panel.first_row
+    );
+}
+
+/// Criterion 19, the scroll bar: dragging its handle moves the area without a wheel event, which only the comparison of
+/// the shown first row with the expected one can see. The handle sits at the right edge of the area; a press on it
+/// and a move down must stop following and leave the panel where the drag put it.
+#[test]
+fn c19_a_scroll_bar_drag_stops_following_and_the_panel_stays() {
+    let mut h = recorded(400);
+    h.feed(line(1, 22));
+    let ctx = egui::Context::default();
+    let mut panel = GcodePanel::default();
+    let frame = |panel: &mut GcodePanel, events: Vec<egui::Event>, time: f64| {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(320.0, 600.0),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(raw, |ui| {
+            gcode::show(ui, h.sim(), panel, time, &mut |_| {});
+        });
+        output.textures_delta.clear();
+        panel.follow_line(h.sim());
+    };
+    for i in 0..3 {
+        frame(&mut panel, Vec::new(), f64::from(i));
+    }
+    assert!(panel.follow);
+    let at_line = panel.first_row;
+    // Hover the bar first so that it is wide enough to hit, then press near its top (the area is at line 22 of 400)
+    // and drag far down.
+    let x = 316.0;
+    let hover = vec![egui::Event::PointerMoved(egui::pos2(x, 60.0))];
+    frame(&mut panel, hover, 3.0);
+    let pointer = |event: egui::Event| vec![event];
+    frame(
+        &mut panel,
+        pointer(egui::Event::PointerButton {
+            pos: egui::pos2(x, 60.0),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }),
+        3.1,
+    );
+    for (i, y) in [200.0, 400.0, 560.0].into_iter().enumerate() {
+        frame(
+            &mut panel,
+            pointer(egui::Event::PointerMoved(egui::pos2(x, y))),
+            3.2 + i as f64 * 0.1,
+        );
+    }
+    frame(
+        &mut panel,
+        pointer(egui::Event::PointerButton {
+            pos: egui::pos2(x, 560.0),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }),
+        3.6,
+    );
+    for i in 4..12 {
+        frame(&mut panel, Vec::new(), f64::from(i));
+    }
+    assert!(!panel.follow, "a bar drag stops following");
+    assert!(
+        panel.first_row > at_line + 20,
+        "stays where the drag left it: {} after {at_line}",
         panel.first_row
     );
 }
