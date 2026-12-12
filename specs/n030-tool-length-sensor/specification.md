@@ -1,6 +1,6 @@
 # Tool length sensor: tool setter and touch plate
 
-Status: In progress
+Status: Done (PR #43)
 Priority: Should
 Origin: Customer (issue #34, 2026-12-12)
 
