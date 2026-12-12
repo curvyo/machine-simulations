@@ -88,6 +88,11 @@ impl Playback {
                     at_ns: at,
                     triggered,
                 }),
+                FirmwareEvent::Line { at, line } => {
+                    if !self.quiet_lines {
+                        out.push(ServerMessage::Line { at_ns: at, line });
+                    }
+                }
                 FirmwareEvent::Step { .. } | FirmwareEvent::Idle { .. } => {}
             }
             // invariant: every step's axes were checked against the machine when the events came in.

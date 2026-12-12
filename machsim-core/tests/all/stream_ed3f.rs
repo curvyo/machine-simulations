@@ -67,13 +67,14 @@ fn full_hello(format_version: u32) -> ServerMessage {
                 .to_owned(),
         }],
         probes: machsim_core::probe::Probes::default(),
+        program: None,
     }
 }
 
 #[test]
 fn c14_every_new_server_message_round_trips_as_one_line() {
     let messages = vec![
-        full_hello(4),
+        full_hello(5),
         ServerMessage::ToolChange {
             at_ns: Ns(10),
             from: Some(ToolNumber(1)),
@@ -109,7 +110,7 @@ fn c14_every_new_server_message_round_trips_as_one_line() {
         assert!(!line.contains('\n'), "{line}");
         assert_eq!(decode_server(1, &line).unwrap(), Some(message), "{line}");
     }
-    let hello = encode_server(&full_hello(4));
+    let hello = encode_server(&full_hello(5));
     for field in [
         r#""config":"#,
         r#""available":"#,
@@ -169,7 +170,7 @@ fn c14_a_hello_of_format_1_or_2_fails_naming_both_versions() {
             StreamError::Version {
                 line: 3,
                 found,
-                supported: 4
+                supported: 5
             }
         );
         // A format-2 server's Hello lacks the new fields; the version is still the message.
@@ -178,7 +179,7 @@ fn c14_a_hello_of_format_1_or_2_fails_naming_both_versions() {
         );
         let text = decode_server(1, &old).unwrap_err().to_string();
         assert!(
-            text.contains(&format!("format {found}")) && text.contains("speaks 4"),
+            text.contains(&format!("format {found}")) && text.contains("speaks 5"),
             "{text}"
         );
     }

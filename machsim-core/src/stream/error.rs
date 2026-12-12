@@ -16,4 +16,6 @@ pub enum ErrorCode {
     Failed,
     /// A configuration file is missing or invalid; the old configuration stays.
     Config,
+    /// `SeekLine` named a line at or after which nothing moves.
+    NoMotion,
 }

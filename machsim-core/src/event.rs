@@ -49,6 +49,13 @@ pub enum FirmwareEvent {
         /// The input is triggered.
         triggered: bool,
     },
+    /// The block the firmware starts to step belongs to this program line (spec 8s5x); 0 means no line.
+    Line {
+        /// When the first step of the block follows.
+        at: Ns,
+        /// The 1-based program line, or 0.
+        line: u32,
+    },
     /// The core starts (`idle`) or stops waiting for the sender or a tool-change acknowledgement.
     /// Simulated time spent between the two depends on the host, not on the machine; callers that
     /// need a reproducible stream rebase it (spec yq50 part B). It does not change the machine.
@@ -70,6 +77,7 @@ impl FirmwareEvent {
             | FirmwareEvent::Coolant { at, .. }
             | FirmwareEvent::ToolChanged { at, .. }
             | FirmwareEvent::Probe { at, .. }
+            | FirmwareEvent::Line { at, .. }
             | FirmwareEvent::Idle { at, .. } => at,
         }
     }
@@ -84,6 +92,7 @@ impl FirmwareEvent {
             | FirmwareEvent::Coolant { at, .. }
             | FirmwareEvent::ToolChanged { at, .. }
             | FirmwareEvent::Probe { at, .. }
+            | FirmwareEvent::Line { at, .. }
             | FirmwareEvent::Idle { at, .. } => *at = t,
         }
         event

@@ -9,13 +9,15 @@ mod run;
 
 use crate::changer::{Change, Changer, Timeline};
 use crate::cut::{StockRun, ToolTable};
+use crate::lines;
 use crate::probe::Probes;
 use crate::stock::Stock;
 use crate::stream::{
     Available, ChangerInfo, ConfigNames, Control, FORMAT_VERSION, MachineInfo, MaterialInfo,
-    ServerMessage, Source, SpeedFactor, StockInfo, ToolInfo, WarningLine,
+    PROGRAM_CHUNK, ProgramInfo, ServerMessage, Source, SpeedFactor, StockInfo, ToolInfo,
+    WarningLine,
 };
-use crate::{ApplyError, FirmwareEvent, Machine, MachineState, Ns, Run, Steps};
+use crate::{ApplyError, FirmwareEvent, Machine, MachineState, Ns, Program, Run, Steps};
 
 /// Positions are sampled at most this often in simulated time (10 ms).
 const SAMPLE_NS: u64 = 10_000_000;
@@ -93,6 +95,12 @@ pub struct Playback {
     raw_last: Option<Ns>,
     /// What `Hello` says about the configuration.
     config: HelloConfig,
+    /// The program of the run, if it has one (spec 8s5x).
+    program: Option<Program>,
+    /// `Line` messages are held back (a seek or a late client replays the events up to a time and sends one `Line`).
+    quiet_lines: bool,
+    /// A late live client was told the history is coming: the first push sends one `Line` for all of it.
+    catching_up: bool,
 }
 
 fn check(machine: &Machine, events: &[FirmwareEvent]) -> Result<(), ApplyError> {
@@ -113,11 +121,10 @@ impl Playback {
     /// [`ApplyError`] when an event does not fit the machine.
     pub fn recorded(run: &Run) -> Result<Playback, ApplyError> {
         check(run.machine(), run.events())?;
-        Ok(Playback::new(
-            run.machine().clone(),
-            run.events().to_vec(),
-            false,
-        ))
+        Ok(
+            Playback::new(run.machine().clone(), run.events().to_vec(), false)
+                .with_program(run.program().cloned()),
+        )
     }
 
     /// Follows a live run on `machine`; events come in through [`Playback::push`].
@@ -150,6 +157,9 @@ impl Playback {
             warned: 0,
             raw_last: None,
             config: HelloConfig::default(),
+            program: None,
+            quiet_lines: false,
+            catching_up: false,
         }
     }
 
@@ -172,6 +182,44 @@ impl Playback {
     pub fn with_config(mut self, config: HelloConfig) -> Playback {
         self.config = config;
         self
+    }
+
+    /// The same playback with the program the run was made from (spec 8s5x).
+    #[must_use]
+    pub fn with_program(mut self, program: Option<Program>) -> Playback {
+        self.program = program;
+        self
+    }
+
+    /// The `Program` messages that follow `Hello`; none for a run without a program.
+    #[must_use]
+    pub fn program_messages(&self) -> Vec<ServerMessage> {
+        let Some(program) = &self.program else {
+            return Vec::new();
+        };
+        program
+            .lines()
+            .chunks(PROGRAM_CHUNK)
+            .enumerate()
+            .map(|(index, lines)| ServerMessage::Program {
+                // A program has at most 100 000 lines; the sizes here are far below `u32::MAX`.
+                first: u32::try_from(index * PROGRAM_CHUNK + 1).unwrap_or(u32::MAX),
+                lines: lines.to_vec(),
+            })
+            .collect()
+    }
+
+    /// Whether the client is told the program line: the run has a program or `Line` markers.
+    pub(super) fn sends_lines(&self) -> bool {
+        self.program.is_some() || lines::has_lines(&self.events)
+    }
+
+    /// The `Line` message for the state now.
+    pub(super) fn line_message(&self, at: Ns) -> ServerMessage {
+        ServerMessage::Line {
+            at_ns: at,
+            line: self.state.line(),
+        }
     }
 
     /// The speed.
@@ -212,7 +260,12 @@ impl Playback {
             controls: if self.live {
                 Vec::new()
             } else {
-                vec![Control::Play, Control::Pause, Control::Speed, Control::Seek]
+                let mut controls =
+                    vec![Control::Play, Control::Pause, Control::Speed, Control::Seek];
+                if lines::has_lines(&self.events) {
+                    controls.push(Control::SeekLine);
+                }
+                controls
             },
             stock: self.stock().map(StockInfo::from),
             tools: self
@@ -228,6 +281,10 @@ impl Playback {
             material: self.config.material.clone(),
             warnings: self.config.warnings.clone(),
             probes: self.config.probes,
+            program: self.program.as_ref().map(|program| ProgramInfo {
+                // A program has at most 100 000 lines.
+                lines: u32::try_from(program.len()).unwrap_or(u32::MAX),
+            }),
         }
     }
 

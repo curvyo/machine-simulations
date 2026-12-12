@@ -1,12 +1,14 @@
 //! Parser of the firmware tap's event file, one event per line.
 //!
 //! Lines: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <rpm>`, `<tick> C <flood> <mist>`,
-//! `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50), `<tick> P <0|1>` (probe input, spec n030; files without these parse as before); a set direction bit
-//! means negative. Blank lines are ignored.
+//! `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50), `<tick> P <0|1>` (probe input, spec n030),
+//! `<tick> L <line>` (program line, spec 8s5x; files without these parse as before); a set direction bit
+//! means negative. `0 G <n> <text>` is line `n` of the program the run was made from: the block of such lines (1 up,
+//! no gap) stands at tick 0 before every other event. Blank lines are ignored.
 
 use std::str::{FromStr, SplitWhitespace};
 
-use crate::{AxisMask, ClockRate, FirmwareEvent, Rpm, Ticks, ToolNumber};
+use crate::{AxisMask, ClockRate, FirmwareEvent, Program, Rpm, Ticks, ToolNumber};
 
 /// A line of the event file that could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -21,7 +23,7 @@ pub struct ParseError {
 /// What is wrong with an event line.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParseErrorKind {
-    /// The tag is not `S`, `M`, `C`, `T`, `I` or `P`.
+    /// The tag is not `S`, `M`, `C`, `T`, `I`, `P`, `L` or `G`.
     #[error("unknown event tag `{0}`")]
     UnknownTag(String),
     /// The line ends before this field.
@@ -49,6 +51,17 @@ pub enum ParseErrorKind {
     /// A step event without any axis.
     #[error("step mask is 0")]
     EmptyStepMask,
+    /// A program line (`G`) that is not the next number (the block runs 1, 2, 3 ... without a gap).
+    #[error("program line {found} where {expected} is next")]
+    ProgramLineNumber {
+        /// The number the block needs next.
+        expected: u32,
+        /// The number found.
+        found: u32,
+    },
+    /// A program line after an event of another kind, or at a tick other than 0.
+    #[error("program lines (`G`) belong at tick 0 before every other event")]
+    ProgramPlace,
     /// The tick is smaller than the one of the line before.
     #[error("tick {tick} is before the previous tick {previous}")]
     TickWentBack {
@@ -59,12 +72,30 @@ pub enum ParseErrorKind {
     },
 }
 
+/// A parsed event file: the events and the program block, if the file has one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EventFile {
+    /// The program the run was made from (`G` lines), if the file embeds it.
+    pub program: Option<Program>,
+    /// The events, in file order.
+    pub events: Vec<FirmwareEvent>,
+}
+
 /// Parses an event file; events keep the order of the file (equal ticks stay in file order).
 ///
 /// # Errors
 /// The first bad line, with its number; later lines are not looked at.
 pub fn parse_events(text: &str, clock: ClockRate) -> Result<Vec<FirmwareEvent>, ParseError> {
+    parse_event_file(text, clock).map(|file| file.events)
+}
+
+/// [`parse_events`] that also returns the program block (`0 G <n> <text>` lines).
+///
+/// # Errors
+/// The first bad line, with its number; later lines are not looked at.
+pub fn parse_event_file(text: &str, clock: ClockRate) -> Result<EventFile, ParseError> {
     let mut events = Vec::new();
+    let mut program: Vec<String> = Vec::new();
     let mut previous: Option<u64> = None;
     for (index, raw) in text.lines().enumerate() {
         if raw.trim().is_empty() {
@@ -74,6 +105,12 @@ pub fn parse_events(text: &str, clock: ClockRate) -> Result<Vec<FirmwareEvent>, 
             line: index + 1,
             kind,
         };
+        if let Some((tick, rest)) = program_line(raw) {
+            let misplaced = tick != "0" || !events.is_empty();
+            let text = parse_program_line(rest, program.len(), misplaced).map_err(error)?;
+            program.push(text);
+            continue;
+        }
         let (tick, event) = parse_line(raw, clock).map_err(error)?;
         if let Some(previous) = previous
             && tick < previous
@@ -83,7 +120,43 @@ pub fn parse_events(text: &str, clock: ClockRate) -> Result<Vec<FirmwareEvent>, 
         previous = Some(tick);
         events.push(event);
     }
-    Ok(events)
+    Ok(EventFile {
+        program: (!program.is_empty()).then(|| Program::new(program)),
+        events,
+    })
+}
+
+/// The tick text and the part after the tag of a `<tick> G <n> <text>` line; `None` for other lines.
+fn program_line(raw: &str) -> Option<(&str, &str)> {
+    let (tick, rest) = raw.trim_start().split_once(char::is_whitespace)?;
+    let rest = rest.trim_start();
+    let after = rest.strip_prefix('G')?;
+    // `G` must be a whole word: the tag, not the start of another one.
+    if !after.is_empty() && !after.starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some((tick, after))
+}
+
+/// One program line: `<n> <text>` where the text is everything after the single space behind `n`.
+fn parse_program_line(rest: &str, have: usize, misplaced: bool) -> Result<String, ParseErrorKind> {
+    if misplaced {
+        return Err(ParseErrorKind::ProgramPlace);
+    }
+    let rest = rest.trim_start();
+    let (number, text) = rest.split_once(' ').unwrap_or((rest, ""));
+    if number.is_empty() {
+        return Err(ParseErrorKind::MissingField("program line number"));
+    }
+    let found: u32 = number.parse().map_err(|_| ParseErrorKind::BadNumber {
+        field: "program line number",
+        text: number.to_owned(),
+    })?;
+    let expected = u32::try_from(have + 1).unwrap_or(u32::MAX);
+    if found != expected {
+        return Err(ParseErrorKind::ProgramLineNumber { expected, found });
+    }
+    Ok(text.to_owned())
 }
 
 fn parse_line(line: &str, clock: ClockRate) -> Result<(u64, FirmwareEvent), ParseErrorKind> {
@@ -123,6 +196,10 @@ fn parse_line(line: &str, clock: ClockRate) -> Result<(u64, FirmwareEvent), Pars
         "P" => FirmwareEvent::Probe {
             at,
             triggered: flag(&mut fields, "triggered")?,
+        },
+        "L" => FirmwareEvent::Line {
+            at,
+            line: number(&mut fields, "line")?,
         },
         "I" => FirmwareEvent::Idle {
             at,

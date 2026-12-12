@@ -1,6 +1,6 @@
 # G-code panel: the program in the window, the running line highlighted
 
-Status: Ready
+Status: In progress
 Priority: Should
 Origin: Customer (issue #38, 2026-12-12); clicking a line to seek is a Proposal
 
@@ -8,8 +8,8 @@ Issue: https://github.com/curvyo/machine-simulations/issues/38. Epic: [mw9q](../
 Depends on: [b9zd](../b9zd-server-and-3d-view/specification.md) (Done: stream, server, app, playback),
 [yq50](../yq50-front-ends-run-alone/specification.md) (Done: tap patch, `machsim-ctl run`, idle rebasing),
 [ed3f](../ed3f-configuration-files-and-tool-changer/specification.md) (Done: stream 3, panels).
-Stream version: this spec takes the next free `format_version`. Written as **5** because
-[n030](../n030-tool-length-sensor/specification.md) (Ready, not built) takes 4; whichever is built second
+Stream version: this spec takes the next free `format_version`, **5** (n030 is built and took 4; it is merged). Written as 5 because
+[n030](../n030-tool-length-sensor/specification.md) takes 4; whichever is built second
 renumbers (one constant and the criteria's number).
 
 ## Goal

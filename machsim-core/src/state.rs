@@ -59,6 +59,7 @@ pub struct MachineState {
     coolant: CoolantState,
     tool: Option<ToolNumber>,
     probe: bool,
+    line: u32,
 }
 
 impl MachineState {
@@ -74,6 +75,7 @@ impl MachineState {
             coolant: CoolantState::default(),
             tool: None,
             probe: false,
+            line: 0,
         }
     }
 
@@ -110,6 +112,7 @@ impl MachineState {
             }
             FirmwareEvent::ToolChanged { tool, .. } => self.tool = Some(tool),
             FirmwareEvent::Probe { triggered, .. } => self.probe = triggered,
+            FirmwareEvent::Line { line, .. } => self.line = line,
             FirmwareEvent::Idle { .. } => {}
         }
         Ok(reports)
@@ -155,6 +158,12 @@ impl MachineState {
     #[must_use]
     pub fn probe(&self) -> bool {
         self.probe
+    }
+
+    /// The program line the firmware is at (spec 8s5x); 0 for none.
+    #[must_use]
+    pub fn line(&self) -> u32 {
+        self.line
     }
 
     /// The current tool, if the firmware has announced one.

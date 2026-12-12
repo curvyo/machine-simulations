@@ -107,6 +107,7 @@ fn atc_hello(source: Source) -> ServerMessage {
             text: "atc-router.toml: slot 6 holds tool 9".to_owned(),
         }],
         probes: machsim_core::probe::Probes::default(),
+        program: None,
     }
 }
 
@@ -142,6 +143,7 @@ fn manual_hello() -> ServerMessage {
         material: None,
         warnings: Vec::new(),
         probes: machsim_core::probe::Probes::default(),
+        program: None,
     }
 }
 
@@ -435,11 +437,11 @@ fn c28_the_panels_keep_their_content_when_disconnected_and_the_next_hello_replac
     // Another format: the b9zd message, nothing more interpreted.
     h.event(NetEvent::Unsupported {
         found: 4,
-        supported: 4,
+        supported: 5,
     });
     assert_eq!(
         readout::status(h.sim()),
-        "stream format 4 not supported, this app speaks 4"
+        "stream format 4 not supported, this app speaks 5"
     );
 }
 
@@ -481,6 +483,7 @@ fn c15_the_stock_is_drawn_in_the_material_colour_and_the_built_in_stock_in_wood(
             material,
             warnings,
             probes: machsim_core::probe::Probes::default(),
+            program: None,
         }
     };
     let top_colour = |h: &mut Harness| {

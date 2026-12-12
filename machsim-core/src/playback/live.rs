@@ -32,6 +32,7 @@ impl Playback {
         let Some(at) = events.last().map(FirmwareEvent::at) else {
             return Vec::new();
         };
+        self.catching_up = true;
         let mut out = vec![ServerMessage::Reset { at_ns: at }];
         out.extend(self.catch_up_stock(history));
         out.extend(running_change(&changes, at));
@@ -60,7 +61,17 @@ impl Playback {
                 .push(event, &mut self.events, &mut self.changes);
         }
         let target = self.events.last().map_or(self.now, FirmwareEvent::at);
-        Ok(self.run_to(target, true, Last::IfChanged))
+        // A late client gets the path so far and then one `Line` for all of it, not one per line it passed.
+        self.quiet_lines = self.catching_up;
+        let mut out = self.run_to(target, true, Last::IfChanged);
+        if self.catching_up {
+            self.quiet_lines = false;
+            self.catching_up = false;
+            if self.sends_lines() {
+                out.push(self.line_message(self.now));
+            }
+        }
+        Ok(out)
     }
 
     /// The live run is over: `Ended` once.
