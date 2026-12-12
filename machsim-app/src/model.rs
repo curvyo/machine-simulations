@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use bevy::math::Vec3;
 use bevy::prelude::Resource;
-use machsim_core::stream::{Control, ServerMessage, Source, SpeedFactor};
+use machsim_core::stream::{Control, ServerMessage, Source, SpeedFactor, ToolInfo};
 use machsim_core::{Ns, Rpm};
 
 use crate::net::NetEvent;
@@ -46,6 +46,8 @@ pub struct Info {
     pub duration: Option<Ns>,
     /// Control messages the source accepts.
     pub controls: Vec<Control>,
+    /// The server's tool table.
+    pub tools: Vec<ToolInfo>,
 }
 
 /// The tool path so far.
@@ -197,6 +199,7 @@ impl Sim {
                 machine,
                 duration_ns,
                 controls,
+                tools,
                 ..
             } => {
                 trail.clear();
@@ -211,6 +214,7 @@ impl Sim {
                     travel: machine.axes.iter().map(|a| (a.min.0, a.max.0)).collect(),
                     duration: duration_ns,
                     controls,
+                    tools,
                 });
             }
             ServerMessage::Position { at_ns, x, y, z } => {
@@ -243,6 +247,7 @@ impl Sim {
                 self.ended = true;
             }
             ServerMessage::Error { text, .. } => self.error = Some(text),
+            // The stock is folded by `stock::StockView`.
             ServerMessage::StockDelta { .. } => {}
         }
     }

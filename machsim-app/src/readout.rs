@@ -106,3 +106,17 @@ pub fn status(sim: &Sim) -> String {
         },
     }
 }
+
+/// The stock line: the removed volume the client estimates from the received heights, or `no stock`.
+#[must_use]
+pub fn stock(view: &crate::stock::StockView) -> String {
+    view.removed_volume().map_or_else(
+        || "no stock".to_owned(),
+        |volume| {
+            format!(
+                "removed {:.1} mm^3 (client estimate from the received heights)",
+                volume.0
+            )
+        },
+    )
+}

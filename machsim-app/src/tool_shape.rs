@@ -1,0 +1,110 @@
+//! The tool as drawn: the solids of its tip and shank, from the server's tool table and the current tool number.
+
+use bevy::prelude::Resource;
+use machsim_core::stock::{Tool, ToolKind};
+use machsim_core::{Mm, ToolNumber};
+
+use crate::model::Sim;
+
+/// Length of the straight shank above the tip shape, in mm.
+pub const SHANK: f32 = 40.0;
+
+/// A solid along the tool axis (Z up, the tip at the origin).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Solid {
+    /// A cylinder.
+    Cylinder {
+        /// Radius.
+        radius: f32,
+        /// Length along Z.
+        height: f32,
+    },
+    /// A sphere.
+    Sphere {
+        /// Radius.
+        radius: f32,
+    },
+    /// A cone with its apex pointing down.
+    Cone {
+        /// Radius of the base (at the top).
+        radius: f32,
+        /// Length along Z.
+        height: f32,
+    },
+}
+
+/// A solid and the Z of its centre above the tip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    /// The solid.
+    pub solid: Solid,
+    /// Centre height above the tip.
+    pub centre_z: f32,
+}
+
+/// The tool the scene shows now.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct ShownTool(pub Tool);
+
+impl Default for ShownTool {
+    fn default() -> Self {
+        ShownTool(Tool::default_flat())
+    }
+}
+
+/// The tool of the current number in `Hello.tools`; a number without an entry, or none yet, is the flat 6 mm.
+#[must_use]
+pub fn current_tool(sim: &Sim) -> Tool {
+    let Some(number) = sim.tool else {
+        return Tool::default_flat();
+    };
+    sim.info
+        .as_ref()
+        .and_then(|info| {
+            info.tools
+                .iter()
+                .find(|entry| entry.number == ToolNumber(number))
+        })
+        .and_then(machsim_core::stream::ToolInfo::tool)
+        .unwrap_or_else(Tool::default_flat)
+}
+
+// Tool sizes are a few mm, far inside f32's exact range.
+#[allow(clippy::cast_possible_truncation)]
+fn f(value: Mm) -> f32 {
+    value.0 as f32
+}
+
+/// The solids of `tool`: flat = cylinder, ball = hemisphere tip and cylinder, V = cone tip and cylinder.
+#[must_use]
+pub fn parts(tool: &Tool) -> Vec<Part> {
+    let r = f(tool.radius());
+    let shank = |from: f32| Part {
+        solid: Solid::Cylinder {
+            radius: r,
+            height: SHANK,
+        },
+        centre_z: from + SHANK / 2.0,
+    };
+    match tool.kind() {
+        ToolKind::Flat => vec![shank(0.0)],
+        ToolKind::Ball => vec![
+            Part {
+                solid: Solid::Sphere { radius: r },
+                centre_z: r,
+            },
+            shank(r),
+        ],
+        ToolKind::V => {
+            let half = tool.angle().map_or(45.0, |a| a.0 / 2.0);
+            let height = f(Mm(tool.radius().0 / half.to_radians().tan()));
+            vec![
+                Part {
+                    solid: Solid::Cone { radius: r, height },
+                    centre_z: height / 2.0,
+                },
+                shank(height),
+            ]
+        }
+    }
+}

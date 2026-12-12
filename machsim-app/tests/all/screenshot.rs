@@ -1,4 +1,4 @@
-//! Criterion 27: the picture of a whole run. Needs a display and a GPU (or software Vulkan, e.g.
+//! b9zd criterion 27 and m585 criterion 25: the picture of a whole run with the cut stock. Needs a display and a GPU (or software Vulkan, e.g.
 //! lavapipe) and the built `machsim-server`, so it is ignored in the gate.
 //! Run by hand: `cargo build -p machsim-server -p machsim-app && cargo nextest run -p machsim-app --run-ignored only`.
 
@@ -66,4 +66,14 @@ fn c27_the_app_draws_the_whole_run_and_saves_a_picture() {
         .filter(|p| p[0] > 200 && (100..190).contains(&p[1]) && p[2] < 90)
         .count();
     assert!(trail >= 1_000, "{trail} trail-coloured pixels");
+    // The stock is wood-coloured (red over green over blue, clearly warm); lit, shaded by depth or not, its pixels
+    // keep that hue. The tester or lead views the PNG for the pocket, the three holes and the arc groove.
+    let wood = pixels
+        .chunks(channels)
+        .filter(|p| {
+            p[0] > p[1] && p[1] > p[2] && i32::from(p[0]) - i32::from(p[2]) >= 40 && p[0] >= 80
+        })
+        .count();
+    assert!(wood >= 1_000, "{wood} stock-coloured pixels");
+    println!("picture: {}", picture.display());
 }

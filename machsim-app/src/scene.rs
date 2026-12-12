@@ -8,10 +8,15 @@ use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseSc
 use bevy::prelude::*;
 use machsim_core::stream::ClientMessage;
 
+use machsim_core::stock::CellRect;
+
 use crate::camera::{Drag, DragState, OrbitCamera};
 use crate::controls::{Intent, Intents, PanelShown, key_intent, messages};
-use crate::model::{Sim, Trail};
+use crate::model::{Connection, Sim, Trail};
 use crate::net::NetEvent;
+use crate::stock::StockView;
+use crate::stock_mesh::{SideMesh, TopMesh, touches_border};
+use crate::tool_shape::{ShownTool, current_tool};
 
 /// Pixels of a smooth-scroll wheel that count as one line.
 const PIXELS_PER_LINE: f32 = 40.0;
@@ -31,6 +36,23 @@ pub struct Head;
 /// The tool on the head; its origin is the tool tip.
 #[derive(Component)]
 pub struct Tool;
+
+/// The stock block on the table, in machine coordinates (its meshes are children; hidden without a stock).
+#[derive(Component)]
+pub struct StockBlock;
+
+/// The stock's mesh data as the scene keeps it; `visuals` copies it into Bevy meshes when `revision` changes.
+#[derive(Resource, Default, Debug)]
+pub struct StockGeometry {
+    /// The top surface.
+    pub top: Option<TopMesh>,
+    /// The sides and the bottom.
+    pub sides: Option<SideMesh>,
+    /// Raised whenever the data changes.
+    pub revision: u64,
+    /// The top vertices written by the last change (positions, colours or normals).
+    pub last_written: CellRect,
+}
 
 /// Where the moving parts are, in scene coordinates (mm), for a tool position.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,6 +118,9 @@ impl Plugin for ScenePlugin {
             .init_resource::<DragState>()
             .init_resource::<OrbitCamera>()
             .init_resource::<TravelBox>()
+            .init_resource::<StockView>()
+            .init_resource::<StockGeometry>()
+            .init_resource::<ShownTool>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<AccumulatedMouseMotion>()
@@ -107,11 +132,14 @@ impl Plugin for ScenePlugin {
                 Update,
                 (
                     drain_inbox,
+                    follow_stock,
+                    follow_tool,
                     place_parts,
                     reframe_on_hello,
                     keys_to_intents,
                     camera_input,
                     apply_intents,
+                    show_stock,
                     apply_camera,
                 )
                     .chain(),
@@ -121,6 +149,7 @@ impl Plugin for ScenePlugin {
 
 fn spawn_machine(mut commands: Commands) {
     commands.spawn((Base, Transform::default(), Visibility::default()));
+    commands.spawn((StockBlock, Transform::default(), Visibility::Hidden));
     commands
         .spawn((Bridge, Transform::default(), Visibility::default()))
         .with_children(|bridge| {
@@ -136,14 +165,72 @@ fn spawn_machine(mut commands: Commands) {
         });
 }
 
-fn drain_inbox(inbox: Res<Inbox>, mut sim: ResMut<Sim>, mut trail: ResMut<Trail>) {
+fn drain_inbox(
+    inbox: Res<Inbox>,
+    mut sim: ResMut<Sim>,
+    mut trail: ResMut<Trail>,
+    mut stock: ResMut<StockView>,
+) {
     // A poisoned lock only means a panic elsewhere; the receiver is still good.
     let receiver = inbox
         .0
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     while let Ok(event) = receiver.try_recv() {
+        if let NetEvent::Message(message) = &event
+            && !matches!(sim.connection, Connection::Unsupported { .. })
+        {
+            stock.apply(message);
+        }
         sim.apply(event, &mut trail);
+    }
+}
+
+/// Once per frame: the mesh data follows every stock change that arrived since the last frame.
+fn follow_stock(mut view: ResMut<StockView>, mut geometry: ResMut<StockGeometry>) {
+    let view = &mut *view;
+    if view.rebuild {
+        view.rebuild = false;
+        view.dirty = CellRect::EMPTY;
+        geometry.top = view.grid.as_ref().map(TopMesh::build);
+        geometry.sides = view.grid.as_ref().map(SideMesh::build);
+        geometry.last_written = view
+            .grid
+            .as_ref()
+            .map_or(CellRect::EMPTY, machsim_core::stock::Stock::full);
+        geometry.revision += 1;
+        return;
+    }
+    let dirty = std::mem::take(&mut view.dirty);
+    let (Some(grid), Some(top)) = (&view.grid, &mut geometry.top) else {
+        return;
+    };
+    if dirty.is_empty() {
+        return;
+    }
+    let written = top.update(grid, dirty);
+    if touches_border(grid, dirty) {
+        geometry.sides = Some(SideMesh::build(grid));
+    }
+    geometry.last_written = written;
+    geometry.revision += 1;
+}
+
+fn follow_tool(sim: Res<Sim>, mut shown: ResMut<ShownTool>) {
+    let tool = current_tool(&sim);
+    if shown.0 != tool {
+        shown.0 = tool;
+    }
+}
+
+fn show_stock(view: Res<StockView>, mut block: Single<&mut Visibility, With<StockBlock>>) {
+    let wanted = if view.visible && view.grid.is_some() {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    if **block != wanted {
+        **block = wanted;
     }
 }
 
@@ -237,10 +324,16 @@ fn apply_intents(
     mut trail: ResMut<Trail>,
     mut panel: ResMut<PanelShown>,
     mut camera: ResMut<OrbitCamera>,
+    mut stock: ResMut<StockView>,
 ) {
     for intent in intents.0.drain(..) {
         match intent {
             Intent::ToggleTrail => trail.visible = !trail.visible,
+            Intent::ToggleStock => {
+                if stock.grid.is_some() {
+                    stock.visible = !stock.visible;
+                }
+            }
             Intent::TogglePanel => panel.0 = !panel.0,
             Intent::Frame => {
                 if let Some((min, max)) = travel.0 {

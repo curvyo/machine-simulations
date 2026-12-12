@@ -41,6 +41,8 @@ pub enum Intent {
     SpeedStep(usize),
     /// Show or hide the trail.
     ToggleTrail,
+    /// Show or hide the stock.
+    ToggleStock,
     /// Show or hide the readout panel.
     TogglePanel,
     /// Frame the travel box.
@@ -70,6 +72,7 @@ pub fn key_intent(key: KeyCode, shift: bool) -> Option<Intent> {
         KeyCode::BracketRight => Intent::SpeedUp,
         KeyCode::KeyF => Intent::Frame,
         KeyCode::KeyT => Intent::ToggleTrail,
+        KeyCode::KeyS => Intent::ToggleStock,
         KeyCode::Tab => Intent::TogglePanel,
         KeyCode::Digit1 => Intent::View(View::Front),
         KeyCode::Digit3 => Intent::View(View::Side),

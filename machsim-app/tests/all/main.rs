@@ -1,4 +1,4 @@
-//! Acceptance tests of spec b9zd part B (criteria 18 to 26): the scene logic under `MinimalPlugins`
+//! Acceptance tests of spec b9zd part B (criteria 18 to 26) and spec m585 part B (19 to 24): the scene logic under `MinimalPlugins`
 //! with an in-process stream, no window and no GPU. Criterion numbers are in the test names.
 
 // Helpers in integration tests are not `#[test]` functions, so clippy.toml does not cover them.
@@ -18,4 +18,5 @@ mod controls;
 mod readout;
 mod scene;
 mod screenshot;
+mod stock_m585;
 mod support;

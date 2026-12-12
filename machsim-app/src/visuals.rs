@@ -1,14 +1,21 @@
-//! What the window shows of the scene: primitives for the machine, the travel box, grid, axes and trail.
+//! What the window shows of the scene: primitives for the machine, stock and tool meshes, the travel box, grid, axes
+//! and trail.
 
 use std::f32::consts::FRAC_PI_2;
 
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::PerspectiveProjection;
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::camera::FOV_Y_DEGREES;
 use crate::model::Trail;
-use crate::scene::{Base, Bridge, Carriage, Head, MainCamera, Tool, TravelBox, ViewAspect};
+use crate::scene::{
+    Base, Bridge, Carriage, Head, MainCamera, StockBlock, StockGeometry, Tool, TravelBox,
+    ViewAspect,
+};
+use crate::tool_shape::{ShownTool, Solid, parts};
 
 const TRAIL: Color = Color::srgb(1.0, 0.55, 0.1);
 const BOX: Color = Color::srgb(0.75, 0.75, 0.78);
@@ -33,7 +40,16 @@ impl Plugin for VisualsPlugin {
                 ..default()
             })
             .add_systems(Startup, (spawn_camera_and_light, track_aspect))
-            .add_systems(Update, (attach_meshes, track_aspect, draw_lines));
+            .add_systems(
+                Update,
+                (
+                    attach_meshes,
+                    track_aspect,
+                    draw_lines,
+                    sync_stock,
+                    sync_tool,
+                ),
+            );
     }
 }
 
@@ -72,7 +88,6 @@ fn attach_meshes(
     bridge: Query<Entity, Added<Bridge>>,
     carriage: Query<Entity, Added<Carriage>>,
     head: Query<Entity, Added<Head>>,
-    tool: Query<Entity, Added<Tool>>,
 ) {
     let mut part = |parent: Entity, size: Vec3, center: Vec3, color: Color| {
         let child = commands
@@ -134,22 +149,6 @@ fn attach_meshes(
             PART,
         );
     }
-    for entity in &tool {
-        let child = commands
-            .spawn((
-                Mesh3d(meshes.add(Cylinder::new(3.0, 40.0))),
-                MeshMaterial3d(materials.add(StandardMaterial {
-                    base_color: STEEL,
-                    metallic: 0.8,
-                    perceptual_roughness: 0.35,
-                    ..default()
-                })),
-                // The cylinder stands along Y by default; lay it along Z with its tip at the origin.
-                Transform::from_xyz(0.0, 0.0, 20.0).with_rotation(Quat::from_rotation_x(FRAC_PI_2)),
-            ))
-            .id();
-        commands.entity(entity).add_child(child);
-    }
 }
 
 fn draw_lines(mut gizmos: Gizmos, trail: Res<Trail>, travel: Res<TravelBox>) {
@@ -184,5 +183,170 @@ fn draw_lines(mut gizmos: Gizmos, trail: Res<Trail>, travel: Res<TravelBox>) {
     }
     if trail.visible && trail.len() > 1 {
         gizmos.linestrip(trail.points().copied(), TRAIL);
+    }
+}
+
+/// The top surface of the stock (a child of the stock block).
+#[derive(Component)]
+struct StockTop;
+/// The sides and bottom of the stock (a child of the stock block).
+#[derive(Component)]
+struct StockSides;
+/// One solid of the drawn tool (a child of the tool).
+#[derive(Component)]
+struct ToolSolid;
+
+fn triangles(
+    positions: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    colours: &[[f32; 4]],
+    indices: &[u32],
+) -> Mesh {
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions.to_vec())
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals.to_vec())
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours.to_vec())
+    .with_inserted_indices(Indices::U32(indices.to_vec()))
+}
+
+/// Puts `mesh` into the child marked `M` of `parent`, spawning it the first time.
+fn put_mesh<M: Component>(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    material: &Handle<StandardMaterial>,
+    parent: Entity,
+    existing: Option<&Mesh3d>,
+    (marker, mesh): (M, Mesh),
+) {
+    if let Some(handle) = existing
+        && let Some(mut slot) = meshes.get_mut(&handle.0)
+    {
+        *slot = mesh;
+        return;
+    }
+    let child = commands
+        .spawn((
+            marker,
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(material.clone()),
+            Transform::default(),
+        ))
+        .id();
+    commands.entity(parent).add_child(child);
+}
+
+/// Copies the stock's mesh data into the Bevy meshes whenever it changed (at most once per frame).
+fn sync_stock(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    geometry: Res<StockGeometry>,
+    block: Single<Entity, With<StockBlock>>,
+    top: Query<(Entity, &Mesh3d), With<StockTop>>,
+    sides: Query<(Entity, &Mesh3d), (With<StockSides>, Without<StockTop>)>,
+    mut seen: Local<u64>,
+    mut material: Local<Option<Handle<StandardMaterial>>>,
+) {
+    if *seen == geometry.revision {
+        return;
+    }
+    *seen = geometry.revision;
+    let material = material
+        .get_or_insert_with(|| {
+            materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                perceptual_roughness: 0.85,
+                cull_mode: None,
+                double_sided: true,
+                ..default()
+            })
+        })
+        .clone();
+    let (Some(top_data), Some(side_data)) = (&geometry.top, &geometry.sides) else {
+        for (entity, _) in top.iter().chain(sides.iter()) {
+            commands.entity(entity).despawn();
+        }
+        return;
+    };
+    let top_mesh = triangles(
+        &top_data.positions,
+        &top_data.normals,
+        &top_data.colours,
+        &top_data.indices,
+    );
+    let side_mesh = triangles(
+        &side_data.positions,
+        &side_data.normals,
+        &side_data.colours,
+        &side_data.indices,
+    );
+    let existing_top = top.iter().next().map(|(_, mesh)| mesh);
+    let existing_sides = sides.iter().next().map(|(_, mesh)| mesh);
+    put_mesh(
+        &mut commands,
+        &mut meshes,
+        &material,
+        *block,
+        existing_top,
+        (StockTop, top_mesh),
+    );
+    put_mesh(
+        &mut commands,
+        &mut meshes,
+        &material,
+        *block,
+        existing_sides,
+        (StockSides, side_mesh),
+    );
+}
+
+/// Rebuilds the drawn tool when its shape changes: diameter and tip from the tool table, tip at the origin.
+fn sync_tool(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    shown: Res<ShownTool>,
+    tool: Single<Entity, With<Tool>>,
+    solids: Query<Entity, With<ToolSolid>>,
+    mut drawn: Local<Option<ShownTool>>,
+) {
+    if drawn.as_ref() == Some(&*shown) {
+        return;
+    }
+    *drawn = Some(*shown);
+    for entity in &solids {
+        commands.entity(entity).despawn();
+    }
+    let material = materials.add(StandardMaterial {
+        base_color: STEEL,
+        metallic: 0.8,
+        perceptual_roughness: 0.35,
+        ..default()
+    });
+    for part in parts(&shown.0) {
+        // Bevy's solids stand along Y; the tool stands along Z with its cone apex pointing down.
+        let (mesh, rotation) = match part.solid {
+            Solid::Cylinder { radius, height } => (
+                meshes.add(Cylinder::new(radius, height)),
+                Quat::from_rotation_x(FRAC_PI_2),
+            ),
+            Solid::Sphere { radius } => (meshes.add(Sphere::new(radius)), Quat::IDENTITY),
+            Solid::Cone { radius, height } => (
+                meshes.add(Cone { radius, height }),
+                Quat::from_rotation_x(-FRAC_PI_2),
+            ),
+        };
+        let child = commands
+            .spawn((
+                ToolSolid,
+                Mesh3d(mesh),
+                MeshMaterial3d(material.clone()),
+                Transform::from_xyz(0.0, 0.0, part.centre_z).with_rotation(rotation),
+            ))
+            .id();
+        commands.entity(*tool).add_child(child);
     }
 }
