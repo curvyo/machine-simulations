@@ -1,6 +1,6 @@
 # Stock removal for 3-axis cutting, live in the view
 
-Status: In progress
+Status: Done (PR #17); criterion 25 (screenshot) not verified on a GPU
 Priority: Must
 Origin: Customer (epic mw9q, slice 4)
 
