@@ -1,14 +1,16 @@
 //! One client's session: Hello, then the playback or the live feed until the client leaves.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use machsim_core::Ns;
 use machsim_core::playback::Playback;
-use machsim_core::stream::{ErrorCode, ServerMessage};
+use machsim_core::stream::{ClientMessage, ErrorCode, ServerMessage};
+use machsim_core::{FirmwareEvent, Ns};
 
 use crate::conn::{Conn, Inbound};
 use crate::live::Live;
+use crate::setup::{Request, Setup};
 
 /// One wall tick: 1/60 s.
 const TICK: Duration = Duration::from_nanos(16_666_667);
@@ -22,8 +24,73 @@ fn bad_message(text: String) -> ServerMessage {
     }
 }
 
+/// A recorded run: its events, and the configuration and playback a new client starts with (the last good
+/// `Configure` or `Reload` changes them for later clients too).
+pub struct Recorded {
+    events: Vec<FirmwareEvent>,
+    current: Mutex<(Request, Playback)>,
+}
+
+impl Recorded {
+    pub fn new(events: Vec<FirmwareEvent>, request: Request, playback: Playback) -> Recorded {
+        Recorded {
+            events,
+            current: Mutex::new((request, playback)),
+        }
+    }
+
+    fn current(&self) -> MutexGuard<'_, (Request, Playback)> {
+        // A panicked holder leaves a whole value; reading on is better than a second panic.
+        self.current
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// `Configure` or `Reload`: reads the files again; if all are valid, `playback` starts over paused at 0 with the
+    /// same speed (`Hello`, `Reset`, the whole grid, `State`), else `Error config` and nothing changes.
+    fn reconfigure(&self, message: &ClientMessage, playback: &mut Playback) -> Vec<ServerMessage> {
+        let mut current = self.current();
+        let mut request = current.0.clone();
+        if let ClientMessage::Configure {
+            machine,
+            tools,
+            material,
+        } = message
+        {
+            let names = &mut request.names;
+            for (name, slot) in [
+                (machine, &mut names.machine),
+                (tools, &mut names.tools),
+                (material, &mut names.material),
+            ] {
+                if name.is_some() {
+                    slot.clone_from(name);
+                }
+            }
+        }
+        let fresh = Setup::load(&request).and_then(|setup| setup.recorded(&self.events));
+        match fresh {
+            Ok(mut fresh) => {
+                *current = (request, fresh.clone());
+                drop(fresh.handle(&ClientMessage::Speed {
+                    factor: playback.speed(),
+                }));
+                let mut out = vec![fresh.hello()];
+                out.extend(fresh.handle(&ClientMessage::Seek { at_ns: 0 }));
+                *playback = fresh;
+                out
+            }
+            Err(text) => vec![ServerMessage::Error {
+                code: ErrorCode::Config,
+                text,
+            }],
+        }
+    }
+}
+
 /// Plays a recorded run to one client; returns when it leaves, a write fails or `stop` is set.
-pub fn recorded(mut conn: Conn, mut playback: Playback, stop: &AtomicBool) -> std::io::Result<()> {
+pub fn recorded(mut conn: Conn, source: &Recorded, stop: &AtomicBool) -> std::io::Result<()> {
+    let mut playback = source.current().1.clone();
     conn.send(&[playback.hello()])?;
     conn.send(&playback.begin())?;
     let mut last = Instant::now();
@@ -35,6 +102,12 @@ pub fn recorded(mut conn: Conn, mut playback: Playback, stop: &AtomicBool) -> st
             next.saturating_duration_since(Instant::now())
         };
         match conn.inbox.recv_timeout(wait) {
+            Ok(Inbound::Message(
+                message @ (ClientMessage::Configure { .. } | ClientMessage::Reload),
+            )) => {
+                let out = source.reconfigure(&message, &mut playback);
+                conn.send(&out)?;
+            }
             Ok(Inbound::Message(message)) => conn.send(&playback.handle(&message))?,
             Ok(Inbound::Bad(text)) => conn.send(&[bad_message(text)])?,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
@@ -63,11 +136,8 @@ pub fn live(
     conn.send(&[playback.hello()])?;
     let history = source.since(0);
     let mut taken = history.events.len();
-    if let Some(last) = history.events.last() {
-        // A late client: the path so far follows, and the stock so far comes as one whole grid.
-        conn.send(&[ServerMessage::Reset { at_ns: last.at() }])?;
-        conn.send(&playback.catch_up_stock(&history.events))?;
-    }
+    // A late client: `Reset`, the stock so far as one whole grid and a running tool change; the path so far follows.
+    conn.send(&playback.late_join(&history.events))?;
     conn.send(&playback.begin())?;
     let mut ended = false;
     let mut update = history;

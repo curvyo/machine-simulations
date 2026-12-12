@@ -4,6 +4,7 @@ mod args;
 mod conn;
 mod live;
 mod session;
+mod setup;
 mod socket;
 
 use std::io::{Read, Write};
@@ -16,15 +17,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use machsim_core::cut::ToolTable;
-use machsim_core::playback::Playback;
-use machsim_core::stock::Stock;
 use machsim_core::stream::{ErrorCode, ServerMessage, encode_server};
-use machsim_core::{ClockRate, Machine, Run, parse_events};
+use machsim_core::{ClockRate, FirmwareEvent, parse_events};
 
 use crate::args::{Args, Input};
 use crate::conn::Conn;
 use crate::live::Live;
+use crate::session::Recorded;
+use crate::setup::Setup;
 
 const ACCEPT_POLL: Duration = Duration::from_millis(20);
 /// How long a failed live run may keep its client informed before the server exits.
@@ -34,9 +34,10 @@ const SESSION_GRACE: Duration = Duration::from_secs(2);
 
 /// Where clients get their messages from.
 enum Source {
-    Recorded(Box<Playback>),
-    /// The live source and the stock and tools every client's playback starts with.
-    Live(Live, Option<Stock>, ToolTable),
+    /// The recorded events and the configuration they play with now.
+    Recorded(Box<Recorded>),
+    /// The live source and the configuration every client's playback starts with.
+    Live(Live, Box<Setup>),
 }
 
 fn main() -> ExitCode {
@@ -63,12 +64,17 @@ fn execute(args: &Args) -> Result<()> {
             .context("install signal handlers")?;
     }
     let path = args.socket.clone().unwrap_or_else(socket::default_path);
-    // A recorded file is checked before the socket exists. A live run listens first, so that a firmware
-    // that fails to start or exits early can still tell the client why.
+    // The configuration and a recorded file are checked before the socket exists. A live run listens first, so that
+    // a firmware that fails to start or exits early can still tell the client why.
+    let setup = Setup::load(&args.request).map_err(anyhow::Error::msg)?;
     let (bound, source) = match &args.input {
-        Input::Events(events) => {
-            let playback = load(events)?.with_cutting(args.stock.clone(), args.tools.clone());
-            (socket::bind(&path)?, Source::Recorded(Box::new(playback)))
+        Input::Events(file) => {
+            let events = load(file)?;
+            let playback = setup
+                .recorded(&events)
+                .map_err(|error| anyhow::anyhow!("{}: {error}", file.display()))?;
+            let recorded = Recorded::new(events, args.request.clone(), playback);
+            (socket::bind(&path)?, Source::Recorded(Box::new(recorded)))
         }
         Input::Live {
             gcode,
@@ -77,10 +83,7 @@ fn execute(args: &Args) -> Result<()> {
         } => {
             let bound = socket::bind(&path)?;
             let live = Live::start(gcode, firmware.as_deref(), *speed, Arc::clone(&stop))?;
-            (
-                bound,
-                Source::Live(live, args.stock.clone(), args.tools.clone()),
-            )
+            (bound, Source::Live(live, Box::new(setup)))
         }
     };
     let busy = Arc::new(AtomicBool::new(false));
@@ -121,8 +124,8 @@ fn release(source: Arc<Source>) {
     drop(source);
 }
 
-/// The recorded file as a playback, paused at 0.
-fn load(path: &Path) -> Result<Playback> {
+/// The events of a recorded file.
+fn load(path: &Path) -> Result<Vec<FirmwareEvent>> {
     let file = std::fs::File::open(path)
         .with_context(|| format!("cannot read the event file {}", path.display()))?;
     let mut text = String::new();
@@ -142,9 +145,7 @@ fn load(path: &Path) -> Result<Playback> {
         "{}: the event file has no events",
         path.display()
     );
-    let run = Run::new(Machine::generic_3axis(), events)
-        .with_context(|| format!("{}", path.display()))?;
-    Playback::recorded(&run).with_context(|| format!("{}", path.display()))
+    Ok(events)
 }
 
 /// Starts a session thread, or tells a second client that the server is busy.
@@ -169,12 +170,8 @@ fn accept(
 fn serve(stream: UnixStream, source: &Source, stop: &AtomicBool) -> std::io::Result<()> {
     let conn = Conn::new(stream)?;
     match source {
-        Source::Recorded(playback) => session::recorded(conn, (**playback).clone(), stop),
-        Source::Live(live, stock, tools) => {
-            let playback =
-                Playback::live(Machine::generic_3axis()).with_cutting(stock.clone(), tools.clone());
-            session::live(conn, playback, live, stop)
-        }
+        Source::Recorded(recorded) => session::recorded(conn, recorded, stop),
+        Source::Live(live, setup) => session::live(conn, setup.live(), live, stop),
     }
 }
 
