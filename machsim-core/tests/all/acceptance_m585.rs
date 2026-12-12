@@ -511,7 +511,8 @@ fn c4_pocket_depth_and_volume() {
     let mut checked_inside = 0;
     for (i, j, cx, cy) in cells(&stock) {
         let d = distance_to_rect(cx, cy, 43.0, 43.0, 57.0, 57.0);
-        if d <= 2.9 {
+        // Lead note 2026-12-12 on criterion 4: full depth is measured from the tool-centre path.
+        if distance_to_zigzag(cx, cy) <= 2.9 {
             checked_inside += 1;
             assert!(
                 (depth(&stock, i, j) - 3.0).abs() <= 0.01,
@@ -1368,4 +1369,34 @@ fn helper_v_angle_limits_are_enforced() {
 #[test]
 fn helper_tool_radius_is_half_the_diameter() {
     assert!((flat6().radius().0 - 3.0).abs() < 1e-12);
+}
+
+/// Distance from (x, y) to the centre-line zig-zag of criterion 4: rows Y = 43, 46, 49, 52, 55, 57
+/// from X 43 to 57 and back, joined at alternate ends.
+fn distance_to_zigzag(x: f64, y: f64) -> f64 {
+    let rows = [43.0, 46.0, 49.0, 52.0, 55.0, 57.0];
+    let mut points = Vec::new();
+    for (k, row) in rows.iter().enumerate() {
+        let (a, b) = if k % 2 == 0 {
+            (43.0, 57.0)
+        } else {
+            (57.0, 43.0)
+        };
+        points.push((a, *row));
+        points.push((b, *row));
+    }
+    points
+        .windows(2)
+        .map(|w| {
+            let ((x0, y0), (x1, y1)) = (w[0], w[1]);
+            let (dx, dy) = (x1 - x0, y1 - y0);
+            let len2 = dx * dx + dy * dy;
+            let t = if len2 == 0.0 {
+                0.0
+            } else {
+                (((x - x0) * dx + (y - y0) * dy) / len2).clamp(0.0, 1.0)
+            };
+            (x - (x0 + t * dx)).hypot(y - (y0 + t * dy))
+        })
+        .fold(f64::INFINITY, f64::min)
 }
