@@ -196,8 +196,9 @@ fn follow_stock(mut view: ResMut<StockView>, mut geometry: ResMut<StockGeometry>
     if view.rebuild {
         view.rebuild = false;
         view.dirty = CellRect::EMPTY;
-        geometry.top = view.grid.as_ref().map(TopMesh::build);
-        geometry.sides = view.grid.as_ref().map(SideMesh::build);
+        let colour = view.colour;
+        geometry.top = view.grid.as_ref().map(|grid| TopMesh::build(grid, colour));
+        geometry.sides = view.grid.as_ref().map(|grid| SideMesh::build(grid, colour));
         geometry.last_written = view
             .grid
             .as_ref()
@@ -214,7 +215,7 @@ fn follow_stock(mut view: ResMut<StockView>, mut geometry: ResMut<StockGeometry>
     }
     let written = top.update(grid, dirty);
     if touches_border(grid, dirty) {
-        geometry.sides = Some(SideMesh::build(grid));
+        geometry.sides = Some(SideMesh::build(grid, view.colour));
     }
     geometry.last_written = written;
     geometry.revision += 1;

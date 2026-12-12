@@ -7,6 +7,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::camera::PerspectiveProjection;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use bevy::render::view::Tonemapping;
 use bevy::window::PrimaryWindow;
 
 use crate::camera::FOV_Y_DEGREES;
@@ -68,6 +69,9 @@ fn spawn_camera_and_light(mut commands: Commands) {
             ..default()
         }),
         Transform::default(),
+        // Bevy's default (TonyMcMapface) needs the `tonemapping_luts` feature and draws every mesh magenta without
+        // it; Reinhard on luminance needs no lookup table and keeps the hues of the stock and the highlight.
+        Tonemapping::ReinhardLuminance,
     ));
     commands.spawn((
         DirectionalLight {

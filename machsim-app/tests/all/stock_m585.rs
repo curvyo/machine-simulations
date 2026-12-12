@@ -10,7 +10,7 @@ use machsim_app::net::NetEvent;
 use machsim_app::readout;
 use machsim_app::scene::{StockBlock, StockGeometry};
 use machsim_app::stock::StockView;
-use machsim_app::stock_mesh::{SideMesh, TopMesh};
+use machsim_app::stock_mesh::{SideMesh, TOP_COLOUR, TopMesh};
 use machsim_app::tool_shape::{ShownTool, Solid, parts};
 use machsim_core::stock::{CellRect, Stock, StockBox, Tool, ToolKind};
 use machsim_core::stream::{ServerMessage, ToolInfo, ToolShape};
@@ -126,7 +126,7 @@ fn c20_a_delta_moves_exactly_its_vertices_and_their_neighbours_normals() {
     assert!(after.normals[(20 * 200 + 9) as usize][0] > 0.1);
     // The data equals a fresh build from the same heights.
     let grid = view(&h).grid.clone().unwrap();
-    assert_eq!(after, TopMesh::build(&grid));
+    assert_eq!(after, TopMesh::build(&grid, TOP_COLOUR));
 
     h.feed(ServerMessage::Reset { at_ns: Ns(0) });
     let reset = geometry(&h).top.clone().unwrap();
@@ -194,8 +194,8 @@ fn thread_cpu() -> Duration {
 fn c21_rebuild_and_a_32_by_32_delta_stay_within_their_cpu_ceilings() {
     let mut grid = default_stock_info().flat_stock().unwrap();
     let start = thread_cpu();
-    let mut mesh = TopMesh::build(&grid);
-    let sides = SideMesh::build(&grid);
+    let mut mesh = TopMesh::build(&grid, TOP_COLOUR);
+    let sides = SideMesh::build(&grid, TOP_COLOUR);
     let build = thread_cpu().checked_sub(start).unwrap();
     let rect = CellRect {
         i0: 80,

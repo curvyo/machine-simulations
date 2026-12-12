@@ -439,3 +439,82 @@ fn c28_the_panels_keep_their_content_when_disconnected_and_the_next_hello_replac
         "stream format 4 not supported, this app speaks 3"
     );
 }
+
+#[test]
+fn c15_the_stock_is_drawn_in_the_material_colour_and_the_built_in_stock_in_wood() {
+    use machsim_app::scene::StockGeometry;
+    use machsim_app::stock::material_colour;
+    use machsim_app::stock_mesh::TOP_COLOUR;
+    use machsim_core::stream::MaterialInfo;
+
+    let with_material = |material: Option<MaterialInfo>| {
+        let ServerMessage::Hello {
+            format_version,
+            source,
+            machine,
+            duration_ns,
+            controls,
+            tools,
+            config,
+            available,
+            changer,
+            warnings,
+            ..
+        } = atc_hello(Source::Recorded)
+        else {
+            unreachable!()
+        };
+        ServerMessage::Hello {
+            format_version,
+            source,
+            machine,
+            duration_ns,
+            controls,
+            stock: Some(crate::support::default_stock_info()),
+            tools,
+            config,
+            available,
+            changer,
+            material,
+            warnings,
+        }
+    };
+    let top_colour = |h: &mut Harness| {
+        h.app.update();
+        let geometry = h.app.world().resource::<StockGeometry>();
+        let colour = geometry.top.as_ref().unwrap().colours[0];
+        let side = geometry.sides.as_ref().unwrap().colours[0];
+        (colour, side)
+    };
+    assert_eq!(
+        material_colour("#9fd3e6"),
+        Some([159.0 / 255.0, 211.0 / 255.0, 230.0 / 255.0])
+    );
+    assert_eq!(material_colour("blue"), None);
+
+    let mut h = Harness::new();
+    h.event(NetEvent::Connected);
+    h.feed(with_material(Some(MaterialInfo {
+        name: "Acrylic".to_owned(),
+        color: "#9fd3e6".to_owned(),
+    })));
+    let (top, side) = top_colour(&mut h);
+    let acrylic = material_colour("#9fd3e6").unwrap();
+    assert_eq!(
+        top,
+        [acrylic[0], acrylic[1], acrylic[2], 1.0],
+        "the uncut top is the material colour"
+    );
+    assert!(
+        side[2] > side[0],
+        "the sides are a shade of the blue material: {side:?}"
+    );
+
+    h.feed(with_material(None));
+    let (top, _) = top_colour(&mut h);
+    assert_eq!(
+        top,
+        [TOP_COLOUR[0], TOP_COLOUR[1], TOP_COLOUR[2], 1.0],
+        "built-in stock: wood"
+    );
+}

@@ -5,7 +5,7 @@
 
 use machsim_core::stock::{CellRect, Stock};
 
-/// The uncut top: light wood (UX notes).
+/// The uncut top of the built-in stock (no material file): light wood (UX notes).
 pub const TOP_COLOUR: [f32; 3] = [0.86, 0.69, 0.47];
 /// The shade at the stock's full depth, as a fraction of the top colour.
 pub const DEEPEST_SHADE: f32 = 0.6;
@@ -17,6 +17,8 @@ const SIDE_SHADE: f32 = 0.7;
 pub struct TopMesh {
     nx: u32,
     ny: u32,
+    /// The colour of the uncut top.
+    colour: [f32; 3],
     /// Positions in mm.
     pub positions: Vec<[f32; 3]>,
     /// Unit normals from the neighbouring heights.
@@ -38,16 +40,17 @@ fn height(stock: &Stock, i: u32, j: u32) -> f64 {
     stock.height(i, j).map_or(0.0, |h| h.to_mm().0)
 }
 
-/// The colour of a surface at height `h`: the top colour, darker by depth down to [`DEEPEST_SHADE`] at the bottom.
+/// The colour of a surface at height `h`: the top colour `colour`, darker by depth down to [`DEEPEST_SHADE`] at the
+/// bottom.
 #[must_use]
-pub fn shade(stock: &Stock, h: f64) -> [f32; 4] {
+pub fn shade(stock: &Stock, h: f64, colour: [f32; 3]) -> [f32; 4] {
     let (top, bottom) = (stock.top().to_mm().0, stock.bottom().to_mm().0);
     let depth = ((top - h) / (top - bottom)).clamp(0.0, 1.0);
     let factor = 1.0 - (1.0 - DEEPEST_SHADE) * mm(depth);
     [
-        TOP_COLOUR[0] * factor,
-        TOP_COLOUR[1] * factor,
-        TOP_COLOUR[2] * factor,
+        colour[0] * factor,
+        colour[1] * factor,
+        colour[2] * factor,
         1.0,
     ]
 }
@@ -70,14 +73,15 @@ fn normal(stock: &Stock, i: u32, j: u32) -> [f32; 3] {
 }
 
 impl TopMesh {
-    /// The whole top surface.
+    /// The whole top surface, its uncut top in `colour`.
     #[must_use]
-    pub fn build(stock: &Stock) -> TopMesh {
+    pub fn build(stock: &Stock, colour: [f32; 3]) -> TopMesh {
         let (nx, ny) = (stock.nx(), stock.ny());
         let count = nx as usize * ny as usize;
         let mut mesh = TopMesh {
             nx,
             ny,
+            colour,
             positions: vec![[0.0; 3]; count],
             normals: vec![[0.0, 0.0, 1.0]; count],
             colours: vec![[0.0; 4]; count],
@@ -108,7 +112,7 @@ impl TopMesh {
                 let h = height(stock, i, j);
                 let index = (j * self.nx + i) as usize;
                 self.positions[index] = [mm(x.0), mm(y.0), mm(h)];
-                self.colours[index] = shade(stock, h);
+                self.colours[index] = shade(stock, h, self.colour);
             }
         }
         let (i0, j0) = (rect.i0.saturating_sub(1), rect.j0.saturating_sub(1));
@@ -162,9 +166,9 @@ struct SidePoint {
 }
 
 impl SideMesh {
-    /// The four sides and the bottom face.
+    /// The four sides and the bottom face, the uncut top in `colour`.
     #[must_use]
-    pub fn build(stock: &Stock) -> SideMesh {
+    pub fn build(stock: &Stock, colour: [f32; 3]) -> SideMesh {
         let mut mesh = SideMesh::default();
         let b = stock.bounds();
         let c = stock.cell().0;
@@ -223,9 +227,9 @@ impl SideMesh {
         ];
         let bottom = b.bottom_z.0;
         for (points, outward) in sides {
-            mesh.side(stock, &points, outward, bottom);
+            mesh.side(stock, &points, outward, bottom, colour);
         }
-        mesh.bottom(stock);
+        mesh.bottom(stock, colour);
         mesh
     }
 
@@ -243,15 +247,22 @@ impl SideMesh {
         self.indices.extend_from_slice(&[a, b, c, a, c, d]);
     }
 
-    fn side(&mut self, stock: &Stock, points: &[SidePoint], outward: [f32; 3], bottom: f64) {
+    fn side(
+        &mut self,
+        stock: &Stock,
+        points: &[SidePoint],
+        outward: [f32; 3],
+        bottom: f64,
+        top_colour: [f32; 3],
+    ) {
         let up = [0.0, 0.0, 1.0];
         let wall = {
-            let [r, g, b] = TOP_COLOUR;
+            let [r, g, b] = top_colour;
             [r * SIDE_SHADE, g * SIDE_SHADE, b * SIDE_SHADE, 1.0]
         };
         let mut previous: Option<[u32; 3]> = None;
         for point in points {
-            let colour = shade(stock, point.h);
+            let colour = shade(stock, point.h, top_colour);
             let inner = self.vertex([point.inner[0], point.inner[1], point.h], up, colour);
             let rim = self.vertex([point.edge[0], point.edge[1], point.h], up, colour);
             let top = self.vertex([point.edge[0], point.edge[1], point.h], outward, wall);
@@ -266,11 +277,11 @@ impl SideMesh {
         }
     }
 
-    fn bottom(&mut self, stock: &Stock) {
+    fn bottom(&mut self, stock: &Stock, top_colour: [f32; 3]) {
         let b = stock.bounds();
         let z = b.bottom_z.0;
         let down = [0.0, 0.0, -1.0];
-        let colour = shade(stock, z);
+        let colour = shade(stock, z, top_colour);
         let corners = [
             self.vertex([b.x0.0, b.y0.0, z], down, colour),
             self.vertex([b.x0.0, b.y1.0, z], down, colour),
