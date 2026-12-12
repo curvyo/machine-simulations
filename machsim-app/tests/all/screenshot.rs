@@ -1,0 +1,69 @@
+//! Criterion 27: the picture of a whole run. Needs a display and a GPU (or software Vulkan, e.g.
+//! lavapipe) and the built `machsim-server`, so it is ignored in the gate.
+//! Run by hand: `cargo build -p machsim-server -p machsim-app && cargo nextest run -p machsim-app --run-ignored only`.
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn c27_the_app_draws_the_whole_run_and_saves_a_picture() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("app-shot");
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (socket, picture) = (dir.join("s.sock"), dir.join("out.png"));
+
+    let mut server = Command::new(root.join("target/debug/machsim-server"))
+        .arg("--events")
+        .arg(root.join("tests/fixtures/3axis-fast-a.events.txt.gz"))
+        .arg("--socket")
+        .arg(&socket)
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("build machsim-server first: cargo build -p machsim-server");
+    let end = Instant::now() + Duration::from_secs(20);
+    while !socket.exists() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let mut app = Command::new(env!("CARGO_BIN_EXE_machsim-app"))
+        .arg("--socket")
+        .arg(&socket)
+        .arg("--screenshot")
+        .arg(&picture)
+        .spawn()
+        .unwrap();
+    let end = Instant::now() + Duration::from_secs(300);
+    let status = loop {
+        if let Some(status) = app.try_wait().unwrap() {
+            break status;
+        }
+        assert!(Instant::now() < end, "the app did not finish");
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    drop(server.kill());
+    drop(server.wait());
+    assert!(status.success(), "{status}");
+
+    let decoder = png::Decoder::new(std::io::BufReader::new(
+        std::fs::File::open(&picture).unwrap(),
+    ));
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    let channels = info.color_type.samples();
+    let pixels = &pixels[..info.buffer_size()];
+    let first = &pixels[..channels];
+    assert!(
+        pixels.chunks(channels).any(|pixel| pixel != first),
+        "a single colour"
+    );
+    // The trail is orange (1.0, 0.55, 0.1).
+    let trail = pixels
+        .chunks(channels)
+        .filter(|p| p[0] > 200 && (100..190).contains(&p[1]) && p[2] < 90)
+        .count();
+    assert!(trail >= 1_000, "{trail} trail-coloured pixels");
+}

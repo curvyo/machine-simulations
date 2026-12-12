@@ -1,0 +1,185 @@
+//! The link to `machsim-server`: a thread that connects (retrying), reads stream lines and writes controls.
+
+use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use machsim_core::stream::{
+    ClientMessage, ServerMessage, StreamError, decode_server, encode_client,
+};
+
+/// How often the thread looks at the socket and at the controls to send.
+const POLL: Duration = Duration::from_millis(20);
+
+/// What the link tells the app.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NetEvent {
+    /// There is no server at the socket (sent at every retry).
+    Waiting,
+    /// A connection is open.
+    Connected,
+    /// A stream message.
+    Message(ServerMessage),
+    /// The connection ended.
+    Closed,
+    /// The server's `Hello` has another `format_version`; the link stops.
+    Unsupported {
+        /// The server's version.
+        found: u32,
+        /// This app's version.
+        supported: u32,
+    },
+    /// A line that is not a message of this format (the text says why).
+    BadLine(String),
+}
+
+/// How to reach the server.
+#[derive(Clone, Debug)]
+pub struct NetConfig {
+    /// The socket path.
+    pub socket: PathBuf,
+    /// Pause between two connection attempts.
+    pub retry: Duration,
+}
+
+/// Stops the link thread when dropped.
+pub struct Guard {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            drop(thread.join());
+        }
+    }
+}
+
+/// The app's end of the link.
+pub struct Link {
+    /// Events from the server.
+    pub events: Receiver<NetEvent>,
+    /// Controls to the server; dropped while not connected.
+    pub controls: Sender<ClientMessage>,
+    /// Keeps the thread running.
+    pub guard: Guard,
+}
+
+/// Starts the link thread.
+#[must_use]
+pub fn spawn(config: NetConfig) -> Link {
+    let (event_sender, events) = mpsc::channel();
+    let (controls, outbox) = mpsc::channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let thread = {
+        let stop = Arc::clone(&stop);
+        thread::spawn(move || run(&config, &event_sender, &outbox, &stop))
+    };
+    Link {
+        events,
+        controls,
+        guard: Guard {
+            stop,
+            thread: Some(thread),
+        },
+    }
+}
+
+fn run(
+    config: &NetConfig,
+    events: &Sender<NetEvent>,
+    outbox: &Receiver<ClientMessage>,
+    stop: &AtomicBool,
+) {
+    while !stop.load(Ordering::Relaxed) {
+        if let Ok(connection) = UnixStream::connect(&config.socket) {
+            if events.send(NetEvent::Connected).is_err() {
+                return;
+            }
+            let ended = session(connection, events, outbox, stop);
+            if ended == Session::Unsupported || events.send(NetEvent::Closed).is_err() {
+                return;
+            }
+        } else {
+            // Controls sent while nobody listens must not be replayed to the next server.
+            while outbox.try_recv().is_ok() {}
+            if events.send(NetEvent::Waiting).is_err() {
+                return;
+            }
+            sleep_unless_stopped(config.retry, stop);
+        }
+    }
+}
+
+fn sleep_unless_stopped(total: Duration, stop: &AtomicBool) {
+    let mut left = total;
+    while !left.is_zero() && !stop.load(Ordering::Relaxed) {
+        let nap = left.min(POLL);
+        thread::sleep(nap);
+        left -= nap;
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum Session {
+    Closed,
+    Unsupported,
+}
+
+fn session(
+    stream: UnixStream,
+    events: &Sender<NetEvent>,
+    outbox: &Receiver<ClientMessage>,
+    stop: &AtomicBool,
+) -> Session {
+    if stream.set_read_timeout(Some(POLL)).is_err() {
+        return Session::Closed;
+    }
+    let Ok(mut writer) = stream.try_clone() else {
+        return Session::Closed;
+    };
+    let mut reader = BufReader::new(stream);
+    let mut line = Vec::new();
+    let mut number = 0;
+    while !stop.load(Ordering::Relaxed) {
+        while let Ok(message) = outbox.try_recv() {
+            let text = format!("{}\n", encode_client(&message));
+            if writer.write_all(text.as_bytes()).is_err() {
+                return Session::Closed;
+            }
+        }
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) => return Session::Closed,
+            Ok(_) if line.ends_with(b"\n") => {
+                number += 1;
+                let text = String::from_utf8_lossy(&line).into_owned();
+                line.clear();
+                let event = match decode_server(number, &text) {
+                    Ok(Some(message)) => NetEvent::Message(message),
+                    Ok(None) => continue,
+                    Err(StreamError::Version {
+                        found, supported, ..
+                    }) => {
+                        drop(events.send(NetEvent::Unsupported { found, supported }));
+                        return Session::Unsupported;
+                    }
+                    Err(error) => NetEvent::BadLine(error.to_string()),
+                };
+                if events.send(event).is_err() {
+                    return Session::Unsupported;
+                }
+            }
+            Ok(_) => {}
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(_) => return Session::Closed,
+        }
+    }
+    Session::Closed
+}

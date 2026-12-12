@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["machsim-core", "machsim-firmware-io", "machsim-ctl", "machsim-server"]
+members = ["machsim-core", "machsim-firmware-io", "machsim-ctl", "machsim-server", "machsim-app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,6 +20,35 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 serde = { version = "1", default-features = false, features = ["std", "derive"] }
 # JSON lines of the state stream; `float_roundtrip` so that encode then decode is exact. MIT OR Apache-2.0.
 serde_json = { version = "1", default-features = false, features = ["std", "float_roundtrip"] }
+
+# The 3D app (ADR p789), pinned to one exact version and bumped on purpose; MIT OR Apache-2.0.
+# No default features: no audio (alsa), no gamepad (udev), no 2D, UI or glTF; X11 only (winit loads
+# the X11 libraries at run time, and XWayland serves Wayland sessions), so building needs no extra system package.
+bevy = { version = "=0.20.1", default-features = false, features = [
+    "std",
+    "multi_threaded",
+    "async_executor",
+    "bevy_asset",
+    "bevy_log",
+    "bevy_winit",
+    "x11",
+    "bevy_window",
+    "bevy_render",
+    "bevy_core_pipeline",
+    "bevy_pbr",
+    "bevy_mesh",
+    "bevy_camera",
+    "bevy_light",
+    "bevy_color",
+    "bevy_image",
+    "bevy_shader",
+    "bevy_material",
+    "bevy_gizmos",
+    "bevy_gizmos_render",
+    "png",
+] }
+# egui panels in the Bevy window; the version that matches Bevy 0.20. MIT.
+bevy_egui = { version = "=0.43.2", default-features = false, features = ["render", "default_fonts"] }
 
 # Binary errors (CLAUDE.md §5). MIT OR Apache-2.0.
 anyhow = "1"

@@ -1,0 +1,88 @@
+//! The 3D view of the machine state stream: a Bevy scene with egui controls, a client of `machsim-server`.
+//!
+//! The scene logic (`scene`, `model`, `camera`, `controls`, `readout`) runs without a window;
+//! `visuals` and `ui` add what needs one.
+
+// Bevy systems take their parameters (`Res`, `Query`, `Commands`) by value, and some need many of them.
+#![allow(
+    clippy::needless_pass_by_value,
+    clippy::type_complexity,
+    clippy::too_many_arguments
+)]
+
+pub mod camera;
+pub mod controls;
+pub mod model;
+pub mod net;
+pub mod readout;
+pub mod scene;
+pub mod screenshot;
+pub mod ui;
+pub mod visuals;
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use bevy::prelude::*;
+use bevy_egui::{EguiPlugin, EguiPrimaryContextPass};
+
+use crate::model::Sim;
+use crate::scene::{Inbox, Outbox, ScenePlugin};
+
+/// How often the link looks for the server while it is not there.
+const RETRY: Duration = Duration::from_secs(1);
+
+/// Keeps the link thread alive for as long as the app runs.
+#[derive(Resource)]
+struct LinkGuard(#[allow(dead_code)] net::Guard);
+
+/// What `machsim-app` was asked to do.
+pub struct AppConfig {
+    /// The server's socket.
+    pub socket: PathBuf,
+    /// Play the run to its end, save a picture here and exit.
+    pub screenshot: Option<PathBuf>,
+}
+
+/// `$XDG_RUNTIME_DIR/machsim.sock`, else `/tmp/machsim-<uid>.sock` (the server's default).
+#[must_use]
+pub fn default_socket() -> PathBuf {
+    use std::os::unix::fs::MetadataExt;
+    match std::env::var_os("XDG_RUNTIME_DIR") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir).join("machsim.sock"),
+        _ => {
+            let uid = std::fs::metadata("/proc/self").map_or(0, |meta| meta.uid());
+            PathBuf::from(format!("/tmp/machsim-{uid}.sock"))
+        }
+    }
+}
+
+/// Opens the window and runs until it is closed (or the screenshot is taken).
+pub fn run(config: AppConfig) -> AppExit {
+    let link = net::spawn(net::NetConfig {
+        socket: config.socket.clone(),
+        retry: RETRY,
+    });
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "Machine Simulations".to_owned(),
+            resolution: (1280, 800).into(),
+            ..default()
+        }),
+        ..default()
+    }))
+    .add_plugins(EguiPlugin::default())
+    .insert_resource(Sim::new(config.socket))
+    .insert_resource(Inbox(Mutex::new(link.events)))
+    .insert_resource(Outbox(link.controls))
+    .insert_resource(LinkGuard(link.guard))
+    .add_plugins((ScenePlugin, visuals::VisualsPlugin))
+    .add_systems(EguiPrimaryContextPass, ui::draw);
+    if let Some(path) = config.screenshot {
+        app.insert_resource(screenshot::ScreenshotJob::new(path))
+            .add_systems(Update, screenshot::drive);
+    }
+    app.run()
+}
