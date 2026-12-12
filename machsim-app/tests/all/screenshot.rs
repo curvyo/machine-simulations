@@ -16,36 +16,39 @@ fn c27_the_app_draws_the_whole_run_and_saves_a_picture() {
     std::fs::create_dir_all(&dir).unwrap();
     let (socket, picture) = (dir.join("s.sock"), dir.join("out.png"));
 
-    let mut server = Command::new(root.join("target/debug/machsim-server"))
-        .arg("--events")
-        .arg(root.join("tests/fixtures/3axis-fast-a.events.txt.gz"))
-        .arg("--socket")
-        .arg(&socket)
-        .stderr(Stdio::inherit())
-        .spawn()
-        .expect("build machsim-server first: cargo build -p machsim-server");
+    let mut server = crate::reap::Reaped(
+        Command::new(root.join("target/debug/machsim-server"))
+            .arg("--events")
+            .arg(root.join("tests/fixtures/3axis-fast-a.events.txt.gz"))
+            .arg("--socket")
+            .arg(&socket)
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("build machsim-server first: cargo build -p machsim-server"),
+    );
     let end = Instant::now() + Duration::from_secs(20);
     while !socket.exists() && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(50));
     }
 
-    let mut app = Command::new(env!("CARGO_BIN_EXE_machsim-app"))
-        .arg("--socket")
-        .arg(&socket)
-        .arg("--screenshot")
-        .arg(&picture)
-        .spawn()
-        .unwrap();
+    let mut app = crate::reap::Reaped(
+        Command::new(env!("CARGO_BIN_EXE_machsim-app"))
+            .arg("--socket")
+            .arg(&socket)
+            .arg("--screenshot")
+            .arg(&picture)
+            .spawn()
+            .unwrap(),
+    );
     let end = Instant::now() + Duration::from_secs(300);
     let status = loop {
-        if let Some(status) = app.try_wait().unwrap() {
+        if let Some(status) = app.0.try_wait().unwrap() {
             break status;
         }
         assert!(Instant::now() < end, "the app did not finish");
         std::thread::sleep(Duration::from_millis(200));
     };
-    drop(server.kill());
-    drop(server.wait());
+    crate::reap::kill_tree(&mut server.0);
     assert!(status.success(), "{status}");
 
     let decoder = png::Decoder::new(std::io::BufReader::new(
@@ -91,40 +94,42 @@ fn shoot(
     drop(std::fs::remove_dir_all(&dir));
     std::fs::create_dir_all(&dir).unwrap();
     let (socket, picture) = (dir.join("s.sock"), dir.join("out.png"));
-    let mut server = Command::new(root.join("target/debug/machsim-server"))
-        .current_dir(&root)
-        .args(server_args)
-        .arg("--socket")
-        .arg(&socket)
-        .stderr(Stdio::inherit())
-        .spawn()
-        .expect("build machsim-server first: cargo build -p machsim-server");
+    let mut server = crate::reap::Reaped(
+        Command::new(root.join("target/debug/machsim-server"))
+            .current_dir(&root)
+            .args(server_args)
+            .arg("--socket")
+            .arg(&socket)
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("build machsim-server first: cargo build -p machsim-server"),
+    );
     let end = Instant::now() + Duration::from_secs(20);
     while !socket.exists() && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(50));
     }
-    let mut app = Command::new(env!("CARGO_BIN_EXE_machsim-app"))
-        .arg("--socket")
-        .arg(&socket)
-        .arg("--screenshot")
-        .arg(&picture)
-        .args(app_args)
-        .spawn()
-        .unwrap();
+    let mut app = crate::reap::Reaped(
+        Command::new(env!("CARGO_BIN_EXE_machsim-app"))
+            .arg("--socket")
+            .arg(&socket)
+            .arg("--screenshot")
+            .arg(&picture)
+            .args(app_args)
+            .spawn()
+            .unwrap(),
+    );
     let end = Instant::now() + Duration::from_secs(300);
     let status = loop {
-        if let Some(status) = app.try_wait().unwrap() {
+        if let Some(status) = app.0.try_wait().unwrap() {
             break status;
         }
         if Instant::now() >= end {
-            drop(app.kill());
-            drop(app.wait());
-            break app.wait().unwrap();
+            crate::reap::kill_tree(&mut app.0);
+            break app.0.wait().unwrap();
         }
         std::thread::sleep(Duration::from_millis(200));
     };
-    drop(server.kill());
-    drop(server.wait());
+    crate::reap::kill_tree(&mut server.0);
     assert!(status.success(), "{status}");
     let decoder = png::Decoder::new(std::io::BufReader::new(
         std::fs::File::open(&picture).unwrap(),

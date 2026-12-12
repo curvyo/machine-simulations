@@ -15,6 +15,8 @@ mod config_ed3f;
 mod dependencies;
 mod live;
 mod process;
+#[path = "../../../tests/support/reap.rs"]
+mod reap;
 mod recorded;
 mod stock_m585;
 mod support;

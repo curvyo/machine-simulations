@@ -10,16 +10,18 @@ slow-timeout = { period = "30s", terminate-after = 3 }
 [profile.nightly]
 slow-timeout = { period = "120s" }
 
-# The live tests run the real simulator and compare timing between runs: one at a time, so that host load from the
-# others does not show up as jitter in the step clock (spec yq50). LinuxCNC runs alone too: one lock file and fixed
-# shared-memory keys (spec td2h).
+# Everything that starts firmware, a server, a command-line front end or a renderer, and the cargo builds the ignored
+# tests run, takes turns: one group, one test at a time. The live tests compare timing between runs (spec yq50) and
+# any other process, even a stand-in that only sleeps, shows up as jitter or as an unexpected leftover process in
+# them; LinuxCNC has one lock file and fixed shared-memory keys (spec td2h); the screenshot tests load the CPU for
+# seconds (issue 15). Pure logic tests (`machsim-core` without the live and build tests) still run in parallel.
 [test-groups.firmware-live]
 max-threads = 1
 
 [[profile.default.overrides]]
-filter = "test(live) | test(linuxcnc) | binary(linuxcnc)"
+filter = "package(machsim-ctl) | package(machsim-server) | package(machsim-firmware-io) | package(machsim-app) | test(live) | test(linuxcnc) | test(c14_core_builds)"
 test-group = "firmware-live"
 
 [[profile.nightly.overrides]]
-filter = "test(live) | test(linuxcnc) | binary(linuxcnc)"
+filter = "package(machsim-ctl) | package(machsim-server) | package(machsim-firmware-io) | package(machsim-app) | test(live) | test(linuxcnc) | test(c14_core_builds)"
 test-group = "firmware-live"
