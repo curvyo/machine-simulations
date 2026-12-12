@@ -97,6 +97,7 @@ fn execute(args: &Args) -> Result<()> {
                 gcode,
                 firmware.as_deref(),
                 *speed,
+                setup.rules.clone(),
                 Arc::clone(&stop),
             )?;
             (bound, Source::Live(live, Box::new(setup)))

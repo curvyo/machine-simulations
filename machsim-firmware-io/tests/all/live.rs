@@ -16,6 +16,7 @@ fn start(name: &str, speed: f64) -> (Simulator, std::path::PathBuf) {
         events: events.clone(),
         speed,
         setup: vec!["$341=0".to_owned()],
+        probe_rules: None,
     })
     .unwrap();
     (simulator, events)

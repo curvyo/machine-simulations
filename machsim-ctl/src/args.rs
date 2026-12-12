@@ -23,10 +23,19 @@ pub struct Run {
     pub exit_when_idle: bool,
     pub idle_gap: f64,
     pub rebased: Option<PathBuf>,
+    /// The configuration folder (`--config`).
+    pub config: PathBuf,
+    /// The machine file stem (`--machine`).
+    pub machine: Option<String>,
+    /// The tool library file stem (`--tools`).
+    pub tools: Option<String>,
+    /// The material file stem (`--material`).
+    pub material: Option<String>,
 }
 
 pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port>] [--pty] [--controller grblhal|linuxcnc] [--gcode <file>] [--firmware <path>] [--speed <factor>] \
-[--setup <line>]... [--exit-when-idle] [--idle-gap <seconds>] [--rebased <file>]";
+[--setup <line>]... [--exit-when-idle] [--idle-gap <seconds>] [--rebased <file>] \
+[--config <dir>] [--machine <name>] [--tools <name>] [--material <name>]";
 
 /// Parses the arguments after the program name.
 pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
@@ -46,6 +55,10 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
         exit_when_idle: false,
         idle_gap: 1.0,
         rebased: None,
+        config: PathBuf::from("config"),
+        machine: None,
+        tools: None,
+        material: None,
     };
     let mut have_events = false;
     let mut speed_given = false;
@@ -69,6 +82,10 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
             "--exit-when-idle" => run.exit_when_idle = true,
             "--idle-gap" => run.idle_gap = non_negative(&value("--idle-gap")?, "--idle-gap")?,
             "--rebased" => run.rebased = Some(PathBuf::from(value("--rebased")?)),
+            "--config" => run.config = PathBuf::from(value("--config")?),
+            "--machine" => run.machine = Some(value("--machine")?),
+            "--tools" => run.tools = Some(value("--tools")?),
+            "--material" => run.material = Some(value("--material")?),
             other => return Err(format!("unknown argument `{other}`; {USAGE}")),
         }
     }

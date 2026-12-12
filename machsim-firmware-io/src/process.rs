@@ -50,6 +50,9 @@ pub struct Config {
     pub speed: f64,
     /// Lines sent to the firmware before any sender is let in; each must be answered `ok`.
     pub setup: Vec<String>,
+    /// The contact rules of the probe input (`machsim_core::probe::Rules::text`), written next to the settings file and
+    /// passed as `-P`; without them the probe input stays what stdin's `p` makes it (spec n030, ADR neer).
+    pub probe_rules: Option<String>,
 }
 
 /// How [`Simulator::stop`] ended the process.
@@ -84,16 +87,28 @@ impl Simulator {
         }
         let workdir = fresh_dir()?;
         let port = free_port()?;
-        let child = Command::new(&config.executable)
-            .args([
-                "-n",
-                "-t",
-                &config.speed.to_string(),
-                "-p",
-                &port.to_string(),
-                "-E",
-            ])
-            .arg(&config.events)
+        let mut command = Command::new(&config.executable);
+        command.args([
+            "-n",
+            "-t",
+            &config.speed.to_string(),
+            "-p",
+            &port.to_string(),
+            "-E",
+        ]);
+        command.arg(&config.events);
+        if let Some(rules) = &config.probe_rules {
+            let file = workdir.join("probe.rules");
+            if let Err(source) = std::fs::write(&file, rules) {
+                drop(std::fs::remove_dir_all(&workdir));
+                return Err(Error::Io {
+                    what: "write the probe rules",
+                    source,
+                });
+            }
+            command.arg("-P").arg(file);
+        }
+        let child = command
             .current_dir(&workdir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
