@@ -63,7 +63,7 @@ verdict to the PR or issue and links the screenshot (committed only if a test us
 
 ## Frage
 
-**Frage grfx (GPU)**: A: install `vulkan-swrast` here and run the screenshot tests in CI with
+**Frage grfx (GPU)** (answered A, 2026-12-12: vulkan-swrast is installed on the build machine; no RunPod for now): A: install `vulkan-swrast` here and run the screenshot tests in CI with
 lavapipe; no RunPod for now (recommended, free). B: RunPod with you starting and stopping the pod;
 the factory gets only the SSH key. C: RunPod with an API key so the factory starts and stops the pod
 itself per batch (cheapest in minutes, needs the key on the build machine). Default: A.
