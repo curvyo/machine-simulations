@@ -14,7 +14,7 @@ use crate::scene::{UiHover, ViewRect};
 use crate::stock::StockView;
 
 /// Width of the Setup panel in points.
-const SETUP_WIDTH: f32 = 300.0;
+const SETUP_WIDTH: f32 = 440.0;
 /// Width of the readout panel in points.
 const READOUT_WIDTH: f32 = 190.0;
 const ERROR: egui::Color32 = egui::Color32::LIGHT_RED;
