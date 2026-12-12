@@ -1,0 +1,180 @@
+//! Criteria 15 to 17 with the stand-in firmware (the real simulator test is `#[ignore]`).
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::time::Duration;
+
+use machsim_core::stream::{ClientMessage, ErrorCode, ServerMessage, Source, SpeedFactor};
+
+use crate::support::{Client, Server, positions, scratch, stand_in};
+
+fn check_run(out: &[ServerMessage]) {
+    let shown = positions(out);
+    let (_, last) = shown.last().unwrap();
+    for (axis, expected) in last.iter().zip([0.0, 0.0, 5.0]) {
+        assert!((axis - expected).abs() <= 0.004, "{last:?}");
+    }
+    assert!(matches!(out.last(), Some(ServerMessage::Ended { .. })));
+    let tools: Vec<u32> = out
+        .iter()
+        .filter_map(|m| match m {
+            ServerMessage::Tool { tool, .. } => Some(tool.0),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tools, [1, 2]);
+}
+
+fn hello_is_live(client: &mut Client) {
+    let ServerMessage::Hello {
+        source,
+        duration_ns,
+        controls,
+        ..
+    } = client.read()
+    else {
+        panic!("not a Hello");
+    };
+    assert_eq!(source, Source::Live);
+    assert_eq!(duration_ns, None);
+    assert!(controls.is_empty());
+}
+
+#[test]
+fn c15_a_live_run_streams_positions_and_ends_where_the_program_ends() {
+    let mut server = Server::live(&scratch("c15"), "grblhal-3axis.nc", &stand_in());
+    let mut client = server.connect();
+    hello_is_live(&mut client);
+    let out = client.until_ended();
+    check_run(&out);
+}
+
+#[test]
+fn c16_controls_of_a_live_run_are_unsupported_and_change_nothing() {
+    let mut server = Server::live(&scratch("c16"), "grblhal-3axis.nc", &stand_in());
+    let mut client = server.connect();
+    hello_is_live(&mut client);
+    for message in [
+        ClientMessage::Pause,
+        ClientMessage::Speed {
+            factor: SpeedFactor::Max,
+        },
+        ClientMessage::Seek { at_ns: 0 },
+    ] {
+        client.send(&message);
+    }
+    let mut errors = 0;
+    let mut out = Vec::new();
+    loop {
+        let message = client.read();
+        match &message {
+            ServerMessage::Error { code, .. } => {
+                assert_eq!(*code, ErrorCode::Unsupported);
+                errors += 1;
+            }
+            ServerMessage::Ended { .. } => {
+                out.push(message);
+                break;
+            }
+            _ => out.push(message),
+        }
+    }
+    assert_eq!(errors, 3);
+    check_run(&out);
+}
+
+#[test]
+fn c17_a_late_client_gets_the_path_so_far_and_a_leaving_client_does_not_stop_the_run() {
+    let mut server = Server::live(&scratch("c17"), "grblhal-3axis.nc", &stand_in());
+    let mut first = server.connect();
+    hello_is_live(&mut first);
+    drop(first); // leaves at once
+    std::thread::sleep(Duration::from_secs(1));
+    let mut late = loop {
+        let mut client = server.connect();
+        match client.read() {
+            ServerMessage::Hello { .. } => break client,
+            ServerMessage::Error {
+                code: ErrorCode::Busy,
+                ..
+            } => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            other => panic!("{other:?}"),
+        }
+    };
+    let out = late.until_ended();
+    check_run(&out);
+    // History first: a Reset before the first Position unless the run had not started.
+    let first_position = out
+        .iter()
+        .position(|m| matches!(m, ServerMessage::Position { .. }));
+    let reset = out
+        .iter()
+        .position(|m| matches!(m, ServerMessage::Reset { .. }));
+    if let Some(reset) = reset {
+        assert!(reset < first_position.unwrap());
+    }
+}
+
+#[test]
+fn c17_a_firmware_that_exits_early_gives_an_error_and_a_failing_server() {
+    let dir = scratch("c17-exit");
+    let script = dir.join("dying_firmware.py");
+    std::fs::write(
+        &script,
+        r#"#!/usr/bin/env python3
+import socket, sys, time
+port = int(sys.argv[sys.argv.index("-p") + 1])
+open(sys.argv[sys.argv.index("-E") + 1], "w").close()
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", port)); s.listen(1)
+c, _ = s.accept()
+for line in c.makefile():
+    if line.strip() == "" or line.startswith("$"):
+        c.sendall(b"ok\r\n")             # the first line and the setup
+    else:
+        time.sleep(1.5)                  # the program starts; a client connects meanwhile
+        sys.exit(3)
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut server = Server::live(&dir, "grblhal-3axis.nc", Path::new(&script));
+    let mut client = server.connect();
+    hello_is_live(&mut client);
+    let error = loop {
+        if let ServerMessage::Error { code, text } = client.read() {
+            break (code, text);
+        }
+    };
+    assert_eq!(error.0, ErrorCode::Failed);
+    assert!(error.1.contains("exited early"), "{}", error.1);
+    let (status, stderr) = server.wait(20);
+    assert_eq!(status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("exited early"), "{stderr}");
+}
+
+#[test]
+#[ignore = "needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c15_the_real_simulator_runs_the_program_and_ends_at_the_recorded_position() {
+    let firmware = machsim_firmware_io::locate(None).unwrap();
+    let dir = scratch("c15-real");
+    let gcode = crate::support::fixture("grblhal-3axis.nc");
+    let mut server = Server::start(
+        &dir,
+        &[
+            "--live",
+            "--gcode",
+            gcode.to_str().unwrap(),
+            "--firmware",
+            firmware.to_str().unwrap(),
+            "--speed",
+            "0",
+        ],
+    );
+    let mut client = server.connect();
+    hello_is_live(&mut client);
+    let out = client.until_ended();
+    check_run(&out);
+}
