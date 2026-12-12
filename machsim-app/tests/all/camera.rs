@@ -176,3 +176,16 @@ fn c24_f_frames_the_box_again_and_the_number_keys_pick_views() {
     camera.view(View::Top);
     assert!(camera.transform().translation.z > camera.target.z + 1.0);
 }
+
+#[test]
+fn issue36_a_press_over_the_bar_belongs_to_the_ui_even_before_egui_knows() {
+    use bevy_egui::egui::{Pos2, Rect, vec2};
+    use machsim_app::ui::pointer_on_ui;
+    let free = Rect::from_min_size(Pos2::new(300.0, 0.0), vec2(700.0, 700.0));
+    // The timeline slider sits in the bottom bar, below the free rect; egui has not seen the press yet.
+    assert!(pointer_on_ui(Some(Pos2::new(600.0, 740.0)), free, false));
+    assert!(pointer_on_ui(Some(Pos2::new(100.0, 300.0)), free, false));
+    assert!(!pointer_on_ui(Some(Pos2::new(600.0, 300.0)), free, false));
+    assert!(pointer_on_ui(Some(Pos2::new(600.0, 300.0)), free, true));
+    assert!(!pointer_on_ui(None, free, false));
+}
