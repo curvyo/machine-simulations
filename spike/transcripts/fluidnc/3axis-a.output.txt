@@ -1,0 +1,67 @@
+[MSG:INFO: FluidNC v4.x.x (HEAD-166deb8-dirty) https://github.com/bdring/FluidNC]
+[MSG:INFO: Local filesystem is native_localfs]
+[MSG:INFO: Configuration file:config.yaml]
+[MSG:INFO: Machine machsim 3-axis tap]
+[MSG:INFO: Board None]
+[MSG:INFO: Stepping:Tap Pulse:2us Dsbl Delay:0us Dir Delay:0us Idle Delay:255ms]
+[MSG:INFO: Axis count 3]
+[MSG:INFO: Axis X (-300.004,0.004)]
+[MSG:INFO:   Motor0]
+[MSG:INFO:     standard_stepper Step:gpio.0 Dir:gpio.3 Disable:NO_PIN]
+[MSG:INFO: Axis Y (-300.004,0.004)]
+[MSG:INFO:   Motor0]
+[MSG:INFO:     standard_stepper Step:gpio.1 Dir:gpio.4 Disable:NO_PIN]
+[MSG:INFO: Axis Z (-300.004,0.004)]
+[MSG:INFO:   Motor0]
+[MSG:INFO:     standard_stepper Step:gpio.2 Dir:gpio.5 Disable:NO_PIN]
+[MSG:INFO: Kinematic system: Cartesian]
+[MSG:INFO: Telnet started on port 23023]
+[MSG:INFO: HTTP command registered]
+[MSG:INFO: PWM Spindle Ena:gpio.7 Out:gpio.6 Dir:NO_PIN Freq:5000Hz Period:200]
+[MSG:INFO: Flood coolant gpio.8]
+[MSG:INFO: Mist coolant gpio.9]
+
+Grbl 4.x [FluidNC v4.x.x (HEAD-166deb8-dirty) (linux-capture) '$' for help]
+ok
+ok
+ok
+[MSG:INFO: Current T:-1 Selected T:1]
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+[MSG:ERR: Bad GCode: G98 G81 X5 Y20 Z-3 R2 F200]
+error:20
+[MSG:ERR: Unsupported GCode command]
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+[MSG:INFO: Current T:1 Selected T:2]
+ok
+ok
+ok
+ok
+[MSG:INFO: Program End]
+ok
+terminate called without an active exception

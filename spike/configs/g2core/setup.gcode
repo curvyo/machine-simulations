@@ -1,0 +1,25 @@
+(machsim spike: g2core-sim setup, 250 steps/mm on motors 1-3 = X Y Z, axes enabled, motors powered in cycle)
+{xam:1}
+{yam:1}
+{zam:1}
+{1ma:0}
+{2ma:1}
+{3ma:2}
+{1sa:1.8}
+{2sa:1.8}
+{3sa:1.8}
+{1mi:16}
+{2mi:16}
+{3mi:16}
+{1tr:12.8}
+{2tr:12.8}
+{3tr:12.8}
+{1pm:2}
+{2pm:2}
+{3pm:2}
+{xvm:5000}
+{yvm:5000}
+{zvm:5000}
+{xfr:5000}
+{yfr:5000}
+{zfr:5000}

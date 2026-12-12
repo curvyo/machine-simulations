@@ -1,0 +1,108 @@
+   1.000 > G21 G90 G17 G94
+   1.000 < x86_64 Initialized
+   1.000 < start
+   1.000 < PowerUp
+   1.000 < Marlin bugfix-2.1.x
+   1.000 < echo: Last Updated: 2026-12-11 | Author: (MarlinFirmware)
+   1.000 < echo: Compiled: Dec 12 2026 14:30:09
+   1.000 < echo: Free Memory: 0  PlannerBufferBytes: 1472
+   1.000 < //action:notification Hardcoded Default Settings Loaded
+   1.000 < echo:Hardcoded Default Settings Loaded
+   1.000 < echo:; Linear Units:
+   1.000 < echo:  G21 ; (mm)
+   1.000 < echo:; Temperature Units:
+   1.000 < echo:  M149 C ; Units in Celsius
+   1.000 < echo:; Steps per unit:
+   1.000 < echo:  M92 X250.00 Y250.00 Z250.00
+   1.000 < echo:; Max feedrates (units/s):
+   1.001 < echo:  M203 X100.00 Y100.00 Z50.00
+   1.001 < echo:; Max Acceleration (units/s2):
+   1.001 < echo:  M201 X500.00 Y500.00 Z500.00
+   1.001 < echo:; Acceleration (units/s2) (P<print-accel> R<retract-accel> T<travel-accel>):
+   1.001 < echo:  M204 P3000.00 R3000.00 T3000.00
+   1.001 < echo:; Advanced (B<min_segment_time_us> S<min_feedrate> T<min_travel_feedrate> J<junc_dev>):
+   1.001 < echo:  M205 B20000 S0.00 T0.00 J0.01
+   1.001 < echo:; Home offset:
+   1.001 < echo:  M206 X0.00 Y0.00 Z0.00
+   1.001 < //action:prompt_end
+   1.001 < ok
+   1.001 > G54
+   1.001 < echo:Unknown command: "G54"
+   1.001 < ok
+   1.001 > T1 M6
+   1.001 < ok
+   1.001 > M3 S12000
+   1.001 < ok
+   1.001 > M8
+   1.001 < ok
+   1.001 > G0 Z5
+   1.001 < ok
+   1.001 > G0 X0 Y0
+   1.001 < ok
+   1.001 > G1 Z-1 F300
+   1.001 < ok
+   1.001 > G1 X20 F800
+   1.001 < ok
+   1.001 > G1 Y10
+   1.001 < ok
+   1.001 > G1 X0
+   1.001 < ok
+   1.001 > G1 Y0
+   1.001 < ok
+   1.001 > G1 X2 Y2
+   1.001 < ok
+   1.001 > G1 X18
+   1.001 < ok
+   1.001 > G1 Y8
+   1.001 < ok
+   1.001 > G1 X2
+   1.001 < ok
+   1.001 > G1 Y2
+   1.001 < ok
+   1.001 > G0 Z5
+   1.001 < ok
+   1.001 > G98 G81 X5 Y20 Z-3 R2 F200
+   1.001 < echo:Unknown command: "G98 G81 X5 Y20 Z-3 R2 F200"
+   1.001 < ok
+   1.001 > X10
+   1.001 < echo:Unknown command: "X10"
+   1.001 < ok
+   1.001 > X15
+   1.002 < echo:Unknown command: "X15"
+   1.002 < ok
+   1.002 > G80
+   1.002 < echo:Unknown command: "G80"
+   1.002 < ok
+   1.002 > G0 X20 Y20
+   1.002 < ok
+   1.002 > G1 Z-1 F300
+   1.002 < ok
+   1.002 > G2 X30 Y20 I5 J0 F600
+   3.002 < echo:busy: processing
+   5.002 < echo:busy: processing
+   7.002 < echo:busy: processing
+   9.002 < echo:busy: processing
+  11.002 < echo:busy: processing
+  13.002 < echo:busy: processing
+  15.002 < echo:busy: processing
+  15.255 < ok
+  15.255 > G0 Z5
+  15.299 < ok
+  15.299 > M9
+  16.541 < ok
+  16.541 > M5
+  16.541 < ok
+  16.541 > T2 M6
+  16.541 < ok
+  16.541 > M3 S8000
+  16.541 < ok
+  16.541 > G1 X0 Y0 F1000
+  16.541 < ok
+  16.541 > M5
+  18.540 < echo:busy: processing
+  18.887 < ok
+  18.887 > M30
+  18.887 < echo:Unknown command: "M30"
+  18.887 < ok
+  18.887 > M400
+  18.887 < ok

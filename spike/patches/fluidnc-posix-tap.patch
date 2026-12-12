@@ -1,0 +1,157 @@
+diff --git a/FluidNC/capture/PwmPin.cpp b/FluidNC/capture/PwmPin.cpp
+index f5bf04b..b95d3e4 100644
+--- a/FluidNC/capture/PwmPin.cpp
++++ b/FluidNC/capture/PwmPin.cpp
+@@ -13,6 +13,9 @@ PwmPin::PwmPin(pinnum_t gpio, bool invert, uint32_t frequency) : _gpio(gpio), _f
+ }
+ 
+ // cppcheck-suppress unusedFunction
+-void PwmPin::setDuty(uint32_t duty) {}
++extern "C" void tap_log(char kind, int a, int b);
++void PwmPin::setDuty(uint32_t duty) {
++    tap_log('P', _gpio, duty);
++}
+ 
+ PwmPin::~PwmPin() {}
+diff --git a/FluidNC/capture/gpio.cpp b/FluidNC/capture/gpio.cpp
+index e2ffba5..3e08634 100644
+--- a/FluidNC/capture/gpio.cpp
++++ b/FluidNC/capture/gpio.cpp
+@@ -7,7 +7,10 @@
+ #include "Protocol.h"
+ #include "Driver/fluidnc_gpio.h"
+ 
+-void gpio_write(pinnum_t pin, bool value) {}
++extern "C" void tap_log(char kind, int a, int b);
++void gpio_write(pinnum_t pin, bool value) {
++    tap_log('G', pin, value);
++}
+ bool gpio_read(pinnum_t pin) {
+     return 0;
+ }
+diff --git a/FluidNC/posix/Console.cpp b/FluidNC/posix/Console.cpp
+index 48950ab..3fbf599 100644
+--- a/FluidNC/posix/Console.cpp
++++ b/FluidNC/posix/Console.cpp
+@@ -102,6 +102,10 @@
+ #    undef B4000000
+ #endif
+ 
++#ifdef B10000000
++#    undef B10000000
++#endif
++
+ #include "Serial.h"  // allChannels
+ #include "Driver/Console.h"
+ 
+diff --git a/FluidNC/posix/tap_engine.cpp b/FluidNC/posix/tap_engine.cpp
+new file mode 100644
+index 0000000..47776ab
+--- /dev/null
++++ b/FluidNC/posix/tap_engine.cpp
+@@ -0,0 +1,105 @@
++// Spike (machine-simulations, spike/more-controllers): stepping engine "Tap" for the POSIX build.
++// Runs the stepper ISR as fast as possible like the "Simulator" engine and writes one line per
++// step group to the file named by $FLUIDNC_TAP, stamped with a simulated 1 MHz tick (the sum of
++// the ISR periods FluidNC asked for). Convention: step pins gpio.0..2 = X..Z, direction pins
++// gpio.3..5. Line format as the grblHAL tap: "<tick> S <step_bits> <dir_bits>", "<tick> G <pin>
++// <level>" for other GPIO writes, "<tick> P <pin> <duty>" for PWM, "<tick> I <0|1>" idle markers.
++// GPL-3.0-or-later like FluidNC.
++
++#include "Platform.h"
++#include "Driver/step_engine.h"
++#include <cstdio>
++#include <cstdlib>
++
++static FILE*    tap_file  = nullptr;
++static uint64_t tap_ticks = 0;  // simulated 1 MHz ticks
++static uint32_t cur_ticks = 0;
++static uint8_t  step_bits = 0;
++static uint8_t  dir_bits  = 0;
++static bool (*tap_pulse)(void);
++
++extern "C" void tap_log(char kind, int a, int b) {
++    if (!tap_file) {
++        const char* p = getenv("FLUIDNC_TAP");
++        if (!p) {
++            return;
++        }
++        tap_file = fopen(p, "w");
++        if (!tap_file) {
++            return;
++        }
++    }
++    fprintf(tap_file, "%llu %c %d %d\n", (unsigned long long)tap_ticks, kind, a, b);
++}
++
++static uint32_t init_engine(uint32_t dir_delay_us, uint32_t pulse_delay_us, uint32_t& frequency, bool (*callback)(void)) {
++    frequency = STEPPING_FREQUENCY;
++    tap_pulse = callback;
++    return pulse_delay_us;
++}
++static uint32_t init_step_pin(pinnum_t step_pin, bool step_invert) {
++    return step_pin;
++}
++static void set_dir_pin(pinnum_t pin, bool level) {
++    if (pin >= 3 && pin < 6) {
++        uint8_t bit = 1 << (pin - 3);
++        dir_bits    = level ? (dir_bits | bit) : (dir_bits & ~bit);
++    }
++}
++static void finish_dir() {}
++static void start_step() {
++    step_bits = 0;
++}
++static void set_step_pin(pinnum_t pin, bool level) {
++    if (level && pin < 3) {
++        step_bits |= 1 << pin;
++    }
++}
++static void finish_step() {
++    if (step_bits) {
++        tap_log('S', step_bits, dir_bits & step_bits);
++    }
++}
++static bool start_unstep() {
++    return true;  // nothing to clear, no pulse width in simulated time
++}
++static void     finish_unstep() {}
++static uint32_t max_pulses_per_sec() {
++    return 500000;
++}
++static void set_timer_ticks(uint32_t ticks) {
++    cur_ticks = ticks;
++}
++static void start_timer() {
++    tap_log('I', 0, 0);
++    while (tap_pulse()) {
++        tap_ticks += cur_ticks;
++    }
++    tap_ticks += cur_ticks;
++    if (tap_file) {
++        fflush(tap_file);
++    }
++}
++static void stop_timer() {
++    tap_log('I', 1, 0);
++}
++
++// clang-format off
++static step_engine_t engine = {
++    "Tap",
++    init_engine,
++    init_step_pin,
++    set_dir_pin,
++    finish_dir,
++    start_step,
++    set_step_pin,
++    finish_step,
++    start_unstep,
++    finish_unstep,
++    max_pulses_per_sec,
++    set_timer_ticks,
++    start_timer,
++    stop_timer
++};
++// clang-format on
++REGISTER_STEP_ENGINE(Tap, &engine);
