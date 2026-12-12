@@ -39,6 +39,9 @@ pub struct ToolInfo {
     /// Cutting length (shown, not simulated).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<Mm>,
+    /// From the spindle's gauge line to the tip (spec n030); 0 for a tool without one.
+    #[serde(default)]
+    pub gauge_length: Mm,
 }
 
 impl ToolInfo {
@@ -57,6 +60,7 @@ impl ToolInfo {
             name: None,
             flutes: None,
             length: None,
+            gauge_length: Mm(0.0),
         }
     }
 
@@ -68,6 +72,7 @@ impl ToolInfo {
             info.name = Some(details.name.clone());
             info.flutes = details.flutes;
             info.length = details.length;
+            info.gauge_length = details.gauge_length;
         }
         info
     }

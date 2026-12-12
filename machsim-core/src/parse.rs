@@ -1,7 +1,7 @@
 //! Parser of the firmware tap's event file, one event per line.
 //!
 //! Lines: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <rpm>`, `<tick> C <flood> <mist>`,
-//! `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50; files without it parse as before); a set direction bit
+//! `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50), `<tick> P <0|1>` (probe input, spec n030; files without these parse as before); a set direction bit
 //! means negative. Blank lines are ignored.
 
 use std::str::{FromStr, SplitWhitespace};
@@ -21,7 +21,7 @@ pub struct ParseError {
 /// What is wrong with an event line.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParseErrorKind {
-    /// The tag is not `S`, `M`, `C`, `T` or `I`.
+    /// The tag is not `S`, `M`, `C`, `T`, `I` or `P`.
     #[error("unknown event tag `{0}`")]
     UnknownTag(String),
     /// The line ends before this field.
@@ -119,6 +119,10 @@ fn parse_line(line: &str, clock: ClockRate) -> Result<(u64, FirmwareEvent), Pars
         "T" => FirmwareEvent::ToolChanged {
             at,
             tool: ToolNumber(number(&mut fields, "tool")?),
+        },
+        "P" => FirmwareEvent::Probe {
+            at,
+            triggered: flag(&mut fields, "triggered")?,
         },
         "I" => FirmwareEvent::Idle {
             at,

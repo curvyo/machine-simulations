@@ -76,7 +76,7 @@ impl Harness {
 
 pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> ServerMessage {
     ServerMessage::Hello {
-        format_version: 3,
+        format_version: 4,
         source,
         machine: MachineInfo {
             name: "generic-3axis".to_owned(),

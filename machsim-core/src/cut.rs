@@ -23,6 +23,8 @@ pub struct ToolDetails {
     pub flutes: Option<u32>,
     /// Cutting length.
     pub length: Option<Mm>,
+    /// From the spindle's gauge line to the tool tip; the tip is at machine Z minus this (spec n030).
+    pub gauge_length: Mm,
 }
 
 /// Tool numbers to tools; a number without an entry is [`Tool::default_flat`].
@@ -66,6 +68,14 @@ impl ToolTable {
     #[must_use]
     pub fn details(&self, number: ToolNumber) -> Option<&ToolDetails> {
         self.details.get(&number)
+    }
+
+    /// The gauge length of the tool with this number; 0 for none yet, a number without an entry and a tool without one.
+    #[must_use]
+    pub fn gauge_length(&self, number: Option<ToolNumber>) -> Mm {
+        number
+            .and_then(|number| self.details.get(&number))
+            .map_or(Mm(0.0), |details| details.gauge_length)
     }
 
     /// The tool for a current tool number (none yet: the default).
@@ -242,9 +252,12 @@ impl StockRun {
         self.pending.push(here);
     }
 
+    /// Cuts along the path of the tool tip: the machine position minus the gauge length in Z.
     fn cut(&mut self, from: [f64; 3], to: [f64; 3]) {
         let tool = self.tool();
-        let rect = self.stock.remove(&tool, from.map(Mm), to.map(Mm));
+        let gauge = self.tools.gauge_length(self.state.tool()).0;
+        let tip = |[x, y, z]: [f64; 3]| [Mm(x), Mm(y), Mm(z - gauge)];
+        let rect = self.stock.remove(&tool, tip(from), tip(to));
         self.changed = self.changed.union(rect);
     }
 }

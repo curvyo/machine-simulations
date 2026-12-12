@@ -18,6 +18,7 @@ const DIAMETER_MAX: f64 = 100.0;
 const ANGLE: (f64, f64) = (10.0, 170.0);
 const FLUTES: (u32, u32) = (1, 20);
 const LENGTH_MAX: f64 = 500.0;
+const GAUGE_LENGTH: (f64, f64) = (0.0, 500.0);
 
 /// A tool library's values.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +49,7 @@ struct RawTool {
     angle: Option<Spanned<f64>>,
     flutes: Option<Spanned<i64>>,
     length: Option<Spanned<f64>>,
+    gauge_length: Option<Spanned<f64>>,
 }
 
 /// Reads a tool library; `file` is the name the errors carry.
@@ -119,12 +121,23 @@ fn tool_entry(
         .as_ref()
         .map(|length| source.positive(length, "length", LENGTH_MAX, " mm").map(Mm))
         .transpose()?;
+    let gauge_length = entry
+        .gauge_length
+        .as_ref()
+        .map(|gauge| {
+            source
+                .within(gauge, "gauge_length", GAUGE_LENGTH, " mm")
+                .map(Mm)
+        })
+        .transpose()?
+        .unwrap_or(Mm(0.0));
     Ok((
         tool,
         ToolDetails {
             name: entry.name,
             flutes,
             length,
+            gauge_length,
         },
     ))
 }

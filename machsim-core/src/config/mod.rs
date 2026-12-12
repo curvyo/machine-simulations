@@ -18,8 +18,10 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use toml::Spanned;
 
+use crate::Mm;
 use crate::changer::Changer;
 use crate::cut::ToolTable;
+use crate::probe::Probes;
 use crate::stream::{WarningCode, WarningLine};
 
 /// The file format this build reads.
@@ -170,6 +172,37 @@ impl<'a> Source<'a> {
                 )
             })
     }
+}
+
+/// The pads of a run: the setter, and the plate lying on a stock whose top is `stock_top`. A plate without a stock is
+/// left out with one `plate_without_stock` warning.
+#[must_use]
+pub fn probes_of(
+    machine_file: &str,
+    config: &MachineConfig,
+    stock_top: Option<Mm>,
+) -> (Probes, Vec<WarningLine>) {
+    let mut warnings = Vec::new();
+    let plate = match (config.plate, stock_top) {
+        (Some(plate), Some(top)) => Some(plate.on_stock(top)),
+        (Some(_), None) => {
+            warnings.push(WarningLine {
+                code: WarningCode::PlateWithoutStock,
+                text: format!(
+                    "{machine_file}: the touch plate needs a stock to lie on; it is left out"
+                ),
+            });
+            None
+        }
+        (None, _) => None,
+    };
+    (
+        Probes {
+            setter: config.setter,
+            plate,
+        },
+        warnings,
+    )
 }
 
 /// One `unknown_slot_tool` warning per magazine slot whose tool `tools` lacks; none for the built-in (empty) table.

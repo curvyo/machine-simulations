@@ -1,4 +1,4 @@
-//! The machine file: name, the X, Y and Z axes, and the tool changer.
+//! The machine file: name, the X, Y and Z axes, the tool changer, and the tool setter and touch plate.
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -6,6 +6,7 @@ use toml::Spanned;
 
 use super::{ConfigError, Source};
 use crate::changer::{Changer, ChangerKind, Rack, Slot};
+use crate::probe::{PlateSpec, ToolSetter};
 use crate::{AxisConfig, Machine, Mm, Ns, StepsPerMm, ToolNumber};
 
 /// Limits of the machine file (Proposal, spec ed3f): steps per mm, travel and rack coordinates (mm), change time (s).
@@ -15,6 +16,9 @@ const CHANGE_TIME_S: (f64, f64) = (0.0, 600.0);
 const PITCH_MAX: f64 = 10_000.0;
 const SLOT: (u32, u32) = (1, 99);
 const TOOL: (u32, u32) = (1, 99);
+const SETTER_DIAMETER_MAX: f64 = 100.0;
+const PLATE_SIZE_MAX: f64 = 500.0;
+const PLATE_THICKNESS_MAX: f64 = 100.0;
 
 /// A machine file's values.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,6 +27,10 @@ pub struct MachineConfig {
     pub machine: Machine,
     /// The tool changer.
     pub changer: Changer,
+    /// The fixed tool setter, if the file has `[tool_setter]`.
+    pub setter: Option<ToolSetter>,
+    /// The touch plate, if the file has `[touch_plate]`; its top is known once the stock is.
+    pub plate: Option<PlateSpec>,
 }
 
 #[derive(Deserialize)]
@@ -33,6 +41,27 @@ struct RawMachine {
     name: String,
     axis: RawAxes,
     changer: Option<Spanned<RawChanger>>,
+    tool_setter: Option<RawSetter>,
+    touch_plate: Option<RawPlate>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSetter {
+    x: Spanned<f64>,
+    y: Spanned<f64>,
+    diameter: Spanned<f64>,
+    top_z: Spanned<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPlate {
+    x: Spanned<f64>,
+    y: Spanned<f64>,
+    width: Spanned<f64>,
+    depth: Spanned<f64>,
+    thickness: Spanned<f64>,
 }
 
 #[derive(Deserialize)]
@@ -89,7 +118,41 @@ pub fn parse_machine(file: &str, text: &str) -> Result<MachineConfig, ConfigErro
     // invariant: the axes were checked above with the same rules as `Machine::new`.
     let machine =
         Machine::new(raw.name, axes).map_err(|error| source.error(&(0..0), error.to_string()))?;
-    Ok(MachineConfig { machine, changer })
+    let setter = raw
+        .tool_setter
+        .as_ref()
+        .map(|setter| setter_of(&source, setter))
+        .transpose()?;
+    let plate = raw
+        .touch_plate
+        .as_ref()
+        .map(|plate| plate_of(&source, plate))
+        .transpose()?;
+    Ok(MachineConfig {
+        machine,
+        changer,
+        setter,
+        plate,
+    })
+}
+
+fn setter_of(source: &Source<'_>, raw: &RawSetter) -> Result<ToolSetter, ConfigError> {
+    Ok(ToolSetter {
+        x: Mm(source.within(&raw.x, "x", COORDINATE, " mm")?),
+        y: Mm(source.within(&raw.y, "y", COORDINATE, " mm")?),
+        diameter: Mm(source.positive(&raw.diameter, "diameter", SETTER_DIAMETER_MAX, " mm")?),
+        top_z: Mm(source.within(&raw.top_z, "top_z", COORDINATE, " mm")?),
+    })
+}
+
+fn plate_of(source: &Source<'_>, raw: &RawPlate) -> Result<PlateSpec, ConfigError> {
+    Ok(PlateSpec {
+        x: Mm(source.within(&raw.x, "x", COORDINATE, " mm")?),
+        y: Mm(source.within(&raw.y, "y", COORDINATE, " mm")?),
+        width: Mm(source.positive(&raw.width, "width", PLATE_SIZE_MAX, " mm")?),
+        depth: Mm(source.positive(&raw.depth, "depth", PLATE_SIZE_MAX, " mm")?),
+        thickness: Mm(source.positive(&raw.thickness, "thickness", PLATE_THICKNESS_MAX, " mm")?),
+    })
 }
 
 fn axis_config(source: &Source<'_>, axis: &RawAxis) -> Result<AxisConfig, ConfigError> {

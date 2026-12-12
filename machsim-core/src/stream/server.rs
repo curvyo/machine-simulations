@@ -6,6 +6,7 @@ use super::{
     Available, ChangerInfo, ConfigNames, Control, ErrorCode, MachineInfo, MaterialInfo, Source,
     SpeedFactor, StockInfo, ToolInfo, WarningCode, WarningLine,
 };
+use crate::probe::Probes;
 use crate::{Axis, Mm, Ns, Rpm, ToolNumber, Um};
 
 /// A message from the server to the client.
@@ -42,6 +43,9 @@ pub enum ServerMessage {
         material: Option<MaterialInfo>,
         /// Warnings about the configuration (for example `unknown_slot_tool`).
         warnings: Vec<WarningLine>,
+        /// The tool setter and the touch plate; both `null` without them.
+        #[serde(default)]
+        probes: Probes,
     },
     /// The tool is at this position (machine coordinates, mm).
     Position {
@@ -100,6 +104,13 @@ pub enum ServerMessage {
         at_ns: Ns,
         /// The tool.
         tool: ToolNumber,
+    },
+    /// The probe input changed (spec n030).
+    Probe {
+        /// When.
+        at_ns: Ns,
+        /// The input is triggered.
+        triggered: bool,
     },
     /// The machine stops for a tool change; `Tool` follows at `at_ns + duration_ns`.
     ToolChange {

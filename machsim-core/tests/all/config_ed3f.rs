@@ -43,9 +43,12 @@ fn stems(folder: &str) -> Vec<String> {
 
 #[test]
 fn c1_every_shipped_file_parses_and_validates() {
-    assert_eq!(stems("machines"), ["atc-router", "hobby-router"]);
-    assert_eq!(stems("tools"), ["atc-tools", "hobby-tools"]);
-    assert_eq!(stems("materials"), ["acrylic", "pine"]);
+    assert_eq!(
+        stems("machines"),
+        ["atc-router", "hobby-router", "probe-router"]
+    );
+    assert_eq!(stems("tools"), ["atc-tools", "hobby-tools", "probe-tools"]);
+    assert_eq!(stems("materials"), ["acrylic", "pine", "pine-probe"]);
     for stem in stems("machines") {
         let (name, text) = shipped("machines", &stem);
         parse_machine(&name, &text).unwrap();

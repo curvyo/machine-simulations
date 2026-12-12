@@ -1,0 +1,9 @@
+format_version = 1
+name = "Test tools"
+
+[[tool]]
+number = 1
+name = "Flat end mill 6 mm"
+kind = "flat"
+diameter = 6
+gauge_length = 501

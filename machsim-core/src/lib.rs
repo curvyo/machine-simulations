@@ -11,6 +11,7 @@ mod event;
 mod machine;
 mod parse;
 pub mod playback;
+pub mod probe;
 mod run;
 mod state;
 pub mod stock;

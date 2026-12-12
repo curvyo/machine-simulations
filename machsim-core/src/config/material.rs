@@ -20,7 +20,7 @@ pub struct Material {
     pub name: String,
     /// `#rrggbb`.
     pub color: String,
-    /// The blank: its top at Z 0, its bottom at minus the thickness.
+    /// The blank: its top at `[stock] top_z` (default Z 0), its bottom the thickness below.
     pub bounds: StockBox,
     /// The cell size of the heightmap.
     pub cell: Mm,
@@ -45,6 +45,7 @@ struct RawStock {
     y1: Spanned<f64>,
     thickness: Spanned<f64>,
     cell: Spanned<f64>,
+    top_z: Option<Spanned<f64>>,
 }
 
 fn is_colour(text: &str) -> bool {
@@ -83,13 +84,17 @@ pub fn parse_material(file: &str, text: &str) -> Result<Material, ConfigError> {
     }
     let thickness = source.positive(&stock.thickness, "thickness", THICKNESS_MAX, " mm")?;
     let cell = source.within(&stock.cell, "cell", CELL, " mm")?;
+    let top_z = match &stock.top_z {
+        Some(top) => source.within(top, "top_z", COORDINATE, " mm")?,
+        None => 0.0,
+    };
     let bounds = StockBox {
         x0: Mm(x0),
         y0: Mm(y0),
         x1: Mm(x1),
         y1: Mm(y1),
-        top_z: Mm(0.0),
-        bottom_z: Mm(-thickness),
+        top_z: Mm(top_z),
+        bottom_z: Mm(top_z - thickness),
     };
     match Stock::new(bounds, Mm(cell)) {
         Ok(_) => {}
