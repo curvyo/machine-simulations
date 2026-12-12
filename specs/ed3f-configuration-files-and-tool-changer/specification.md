@@ -1,6 +1,6 @@
 # Configuration files, tool table and tool changer
 
-Status: In progress
+Status: Done (PR #20)
 Priority: Must
 Origin: Customer (epic mw9q, slice 5)
 
