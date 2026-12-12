@@ -51,6 +51,7 @@ impl Live {
         gcode: &Path,
         firmware: Option<&Path>,
         speed: f64,
+        probe_rules: Option<String>,
         stop: Arc<AtomicBool>,
     ) -> Result<Live> {
         let program = std::fs::read_to_string(gcode)
@@ -67,9 +68,15 @@ impl Live {
             let (log, stop) = (Arc::clone(&log), Arc::clone(&stop));
             thread::spawn(move || {
                 let outcome = match controller {
-                    Controller::Grblhal => {
-                        start_and_work(firmware.as_deref(), speed, &program, &events, &log, &stop)
-                    }
+                    Controller::Grblhal => start_and_work(
+                        firmware.as_deref(),
+                        speed,
+                        probe_rules,
+                        &program,
+                        &events,
+                        &log,
+                        &stop,
+                    ),
                     Controller::Linuxcnc => {
                         start_and_work_linuxcnc(firmware.as_deref(), &gcode, &events, &log, &stop)
                     }
@@ -117,6 +124,7 @@ fn lock(log: &Mutex<Log>) -> MutexGuard<'_, Log> {
 fn start_and_work(
     firmware: Option<&Path>,
     speed: f64,
+    probe_rules: Option<String>,
     program: &str,
     events: &Path,
     log: &Arc<Mutex<Log>>,
@@ -127,6 +135,7 @@ fn start_and_work(
         events: events.to_path_buf(),
         speed,
         setup: vec!["$341=0".to_owned()],
+        probe_rules,
     })?;
     let address = simulator.listen_tcp(0)?;
     work(simulator, address, program, events, log, stop)

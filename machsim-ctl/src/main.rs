@@ -1,6 +1,7 @@
 //! `machsim-ctl run`: starts the tapped firmware simulator without a UI and writes its event file.
 
 mod args;
+mod rules;
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -49,7 +50,12 @@ fn execute(run: &Run) -> Result<()> {
             .context("install signal handlers")?;
     }
     let events = std::path::absolute(&run.events).context("event file path")?;
+    // The files are read and checked before any firmware starts.
+    let probe_rules = rules::rules_of(run)?;
     if run.controller == Controller::Linuxcnc {
+        if probe_rules.is_some() {
+            bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
+        }
         return execute_linuxcnc(run, &events, &signalled);
     }
     let mut simulator = Simulator::start(&Config {
@@ -57,6 +63,7 @@ fn execute(run: &Run) -> Result<()> {
         events: events.clone(),
         speed: run.speed,
         setup: run.setup.clone(),
+        probe_rules,
     })?;
     let mut out = std::io::stdout();
     if let Some(port) = run.tcp {

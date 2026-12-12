@@ -93,3 +93,14 @@ fn issue37_events_in_the_group_never_go_back_before_an_event_after_the_last_step
         "100 S 1 0\n130 C 0 0\n130 M 0 0 0\n1100 S 1 0\n"
     );
 }
+
+#[test]
+fn n030_p_events_move_with_their_step_and_with_a_tool_change_like_m_and_c() {
+    // A P right after its step keeps the step's tick; one after a tool change in an idle group goes to the tick of
+    // the event before it.
+    let text = "100 S 4 4\n100 P 1\n150 I 1\n160 T 2\n160 P 0\n900 I 0\n950 S 4 0\n950 P 1\n";
+    assert_eq!(
+        rebase_idle(text, 1000).unwrap(),
+        "100 S 4 4\n100 P 1\n100 T 2\n100 P 0\n1100 S 4 0\n1100 P 1\n"
+    );
+}

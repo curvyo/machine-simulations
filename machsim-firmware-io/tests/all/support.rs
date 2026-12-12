@@ -30,6 +30,7 @@ pub fn config(executable: PathBuf, events: &Path) -> Config {
         events: events.to_path_buf(),
         speed: 0.0,
         setup: vec!["$341=0".to_owned()],
+        probe_rules: None,
     }
 }
 

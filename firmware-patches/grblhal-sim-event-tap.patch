@@ -1,12 +1,14 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..62a5d8a 100644
+index 246471e..d4db6f2 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,58 @@
+@@ -32,6 +32,188 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
 +#include <inttypes.h>
++#include <stdio.h>
++#include <stdlib.h>
 +#include <pthread.h>
 +#include "grbl/planner.h"
 +#include "grbl/state_machine.h"
@@ -17,14 +19,122 @@ index 246471e..62a5d8a 100644
 +// (the core thread may read the clock a little late), so the file's ticks never go back.
 +static pthread_mutex_t event_lock = PTHREAD_MUTEX_INITIALIZER;
 +static uint64_t event_last_tick;
-+#define EVENT(fmt, ...) do { if(args.event_out_file) { \
-+    pthread_mutex_lock(&event_lock); \
++#define EVENT_WRITE(fmt, ...) do { \
 +    uint64_t machine_tick = sim.masterclock - sim.held_ticks; \
 +    uint64_t event_tick = machine_tick < event_last_tick ? event_last_tick : machine_tick; \
 +    event_last_tick = event_tick; \
 +    fprintf(args.event_out_file, "%" PRIu64 " " fmt "\n", event_tick, __VA_ARGS__); \
-+    fflush(args.event_out_file); \
++    fflush(args.event_out_file); } while(0)
++#define EVENT(fmt, ...) do { if(args.event_out_file) { \
++    pthread_mutex_lock(&event_lock); \
++    EVENT_WRITE(fmt, __VA_ARGS__); \
 +    pthread_mutex_unlock(&event_lock); } } while(0)
++
++// -P probe rules (spec n030, ADR neer): the probe input is driven by contact rules in steps, evaluated after every step
++// pulse and every tool change on the simulator's own step counters, so the level is a function of the step count and
++// the tool number only. Rule file: "machsim-probe 1", then "disc <tool> <xc> <yc> <rx> <ry> <z>" (an ellipse in steps)
++// and "box <tool> <x0> <y0> <x1> <y1> <z>" lines; a rule triggers when the Z step count is at or below z and X, Y are
++// inside. Tool 0 rules apply to every tool that has none of its own. A level change is written as "<tick> P <0|1>".
++#define PROBE_RULES_MAX 512
++
++typedef struct {
++    bool disc;
++    uint32_t tool;
++    int64_t a, b, c, d, z; // disc: xc yc rx ry; box: x0 y0 x1 y1
++} probe_rule_t;
++
++static probe_rule_t probe_rules[PROBE_RULES_MAX];
++static unsigned probe_rule_count;
++static volatile bool probe_level;
++static int64_t probe_steps[3];
++static uint32_t probe_tool;
++
++static void probe_load (const char *name)
++{
++    FILE *file = fopen(name, "r");
++    char line[256];
++
++    if(!file) {
++        printf("Error opening : %s\n", name);
++        exit(-1);
++    }
++    if(!fgets(line, sizeof(line), file) || strncmp(line, "machsim-probe 1", 15) != 0) {
++        printf("Error: %s is not a machsim-probe 1 file\n", name);
++        exit(-1);
++    }
++    while(fgets(line, sizeof(line), file)) {
++        probe_rule_t rule = {0};
++        char kind[8];
++        long long tool, v[5];
++
++        if(line[0] == '\n' || line[0] == '\0')
++            continue;
++        if(sscanf(line, "%7s %lld %lld %lld %lld %lld %lld", kind, &tool, &v[0], &v[1], &v[2], &v[3], &v[4]) != 7 ||
++           (strcmp(kind, "disc") != 0 && strcmp(kind, "box") != 0) || tool < 0 || probe_rule_count == PROBE_RULES_MAX) {
++            printf("Error: bad rule in %s: %s", name, line);
++            exit(-1);
++        }
++        rule.disc = kind[0] == 'd';
++        rule.tool = (uint32_t)tool;
++        rule.a = v[0]; rule.b = v[1]; rule.c = v[2]; rule.d = v[3]; rule.z = v[4];
++        probe_rules[probe_rule_count++] = rule;
++    }
++    fclose(file);
++}
++
++static bool probe_inside (const probe_rule_t *rule)
++{
++    if(rule->disc) {
++        __int128 dx = (__int128)(probe_steps[0] - rule->a), dy = (__int128)(probe_steps[1] - rule->b);
++        __int128 rx = rule->c, ry = rule->d;
++
++        return (dx * ry) * (dx * ry) + (dy * rx) * (dy * rx) <= (rx * ry) * (rx * ry);
++    }
++    return rule->a <= probe_steps[0] && probe_steps[0] <= rule->c && rule->b <= probe_steps[1] && probe_steps[1] <= rule->d;
++}
++
++static bool probe_eval (void)
++{
++    uint32_t wanted = 0;
++
++    for(unsigned i = 0; i < probe_rule_count; i++) {
++        if(probe_tool != 0 && probe_rules[i].tool == probe_tool) {
++            wanted = probe_tool;
++            break;
++        }
++    }
++    for(unsigned i = 0; i < probe_rule_count; i++) {
++        if(probe_rules[i].tool == wanted && probe_steps[2] <= probe_rules[i].z && probe_inside(&probe_rules[i]))
++            return true;
++    }
++    return false;
++}
++
++// With event_lock held.
++static void probe_update (void)
++{
++    bool level = probe_eval();
++
++    if(level != probe_level) {
++        probe_level = level;
++        if(args.event_out_file)
++            EVENT_WRITE("P %u", (unsigned)level);
++    }
++}
++
++// After the S line of a step pulse: count the step, evaluate, write a change.
++static void probe_stepped (unsigned axes, unsigned dirs)
++{
++    if(!probe_rule_count)
++        return;
++    pthread_mutex_lock(&event_lock);
++    for(unsigned axis = 0; axis < 3; axis++) {
++        if(axes >> axis & 1)
++            probe_steps[axis] += (dirs >> axis & 1) ? -1 : 1;
++    }
++    probe_update();
++    pthread_mutex_unlock(&event_lock);
++}
 +
 +// Idle marker, written by the simulator thread: "I 1" when the core has nothing to do but wait for the sender (state
 +// Idle or waiting for a tool change, no planned block, no dwell or other delay running), "I 0" when it is busy again:
@@ -50,18 +160,38 @@ index 246471e..62a5d8a 100644
 +    }
 +}
 +
++// A G38 line synchronises with the move before it and then sets up the probe. Whether the poll sees the Idle state in
++// between depends on the host, so the probe start itself closes the wait: a move ahead of a probe always ends in an idle
++// span up to the probe's first step, however fast the sender was (spec n030).
++static on_probe_start_ptr on_probe_start;
++
++static bool onProbeStart (axes_signals_t axes, float *target, plan_line_data_t *pl_data)
++{
++    if(!idle) {
++        idle = true;
++        EVENT("I %u", 1u);
++    }
++    return on_probe_start ? on_probe_start(axes, target, pl_data) : true;
++}
++
 +static on_tool_changed_ptr on_tool_changed;
 +
 +static void onToolChanged (tool_data_t *tool)
 +{
 +    EVENT("T %" PRIu32, (uint32_t)tool->tool_id);
++    if(probe_rule_count) {
++        pthread_mutex_lock(&event_lock);
++        probe_tool = (uint32_t)tool->tool_id;
++        probe_update();
++        pthread_mutex_unlock(&event_lock);
++    }
 +    if(on_tool_changed)
 +        on_tool_changed(tool);
 +}
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -159,6 +211,11 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +341,12 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
@@ -70,10 +200,20 @@ index 246471e..62a5d8a 100644
 +            EVENT("I %u", 0u);
 +        }
 +        EVENT("S %u %u", (unsigned)stepper->step_out.bits, (unsigned)stepper->dir_out.bits);
++        probe_stepped((unsigned)stepper->step_out.bits, (unsigned)stepper->dir_out.bits);
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -276,6 +333,7 @@ probe_state_t probeGetState (void)
+@@ -267,6 +455,8 @@ probe_state_t probeGetState (void)
+     probe_state_t state = {0};
+ 
+     state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
++    if(probe_rule_count)
++        state.triggered = probe_level;
+ 
+     state.triggered ^= probe_invert;
+ 
+@@ -276,6 +466,7 @@ probe_state_t probeGetState (void)
  // Start or stop spindle
  static void spindleSetState (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
@@ -81,7 +221,7 @@ index 246471e..62a5d8a 100644
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
  
-@@ -294,6 +352,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
+@@ -294,6 +485,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
  // Start or stop spindle
  static void spindleSetStateVariable (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
@@ -89,7 +229,7 @@ index 246471e..62a5d8a 100644
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
  
-@@ -323,6 +382,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -323,6 +515,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
  
  static void coolantSetState (coolant_state_t mode)
  {
@@ -97,12 +237,14 @@ index 246471e..62a5d8a 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -444,6 +504,13 @@ __attribute__((weak)) void board_init (void)
+@@ -444,6 +637,15 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
 +    // The core starts out waiting for the sender: the span begins at tick 0, whatever the boot takes on this host.
 +    idle = true;
++    if(args.probe_rules_file)
++        probe_load(args.probe_rules_file);
 +    if(args.event_out_file) {
 +        fputs("0 I 1\n", args.event_out_file);
 +        fflush(args.event_out_file);
@@ -111,17 +253,20 @@ index 246471e..62a5d8a 100644
      mcu_reset();
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
-@@ -460,6 +527,9 @@ bool driver_init ()
+@@ -460,6 +662,12 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
 +    on_tool_changed = grbl.on_tool_changed;
 +    grbl.on_tool_changed = onToolChanged;
 +
++    on_probe_start = grbl.on_probe_start;
++    grbl.on_probe_start = onProbeStart;
++
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -561,6 +631,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +769,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
@@ -130,18 +275,19 @@ index 246471e..62a5d8a 100644
  
      if(delay.ms && --delay.ms == 0) {
 diff --git a/src/main.c b/src/main.c
-index a992e7d..7a4ca92 100644
+index a992e7d..8df1a99 100644
 --- a/src/main.c
 +++ b/src/main.c
-@@ -73,6 +73,7 @@ void print_usage(const char* badarg)
+@@ -73,6 +73,8 @@ void print_usage(const char* badarg)
        "    -g <response file> : file to report responses from grbl.  default = stdout\n"
        "    -b <block file>    : file to report each block executed.  default = stdout\n"
        "    -s <step file>     : file to report each step executed.  default = stderr\n"
 +      "    -E <event file>    : file to report each step pulse and spindle/coolant/tool event with its clock tick.\n"
++      "    -P <rules file>    : drive the probe input from contact rules in steps (machsim-probe 1) and report changes as P events.\n"
        "    -e <EEPROM file>   : file containing grblHAL settings.  default = EEPROM.DAT\n"
        "    -p <port>          : port to open raw telnet communication.\n"
  	  "    -d <directory>     : directory to mount as local filing system.\n"
-@@ -285,6 +286,15 @@ int main(int argc, char *argv[])
+@@ -285,6 +287,20 @@ int main(int argc, char *argv[])
                      }
                      break;
  
@@ -154,10 +300,15 @@ index a992e7d..7a4ca92 100644
 +                    }
 +                    break;
 +
++                case 'P': //Probe rules file
++                    argv++; argc--;
++                    args.probe_rules_file = *argv;
++                    break;
++
                  case 'e': //EEPROM file
                      argv++; argc--;
                      set_eeprom_name(*argv);
-@@ -440,7 +450,7 @@ int main(int argc, char *argv[])
+@@ -440,7 +456,7 @@ int main(int argc, char *argv[])
          }
  
          server_addr.sin_family = AF_INET;
@@ -166,7 +317,7 @@ index a992e7d..7a4ca92 100644
          server_addr.sin_port = htons(args.port);
  
          if (bind(socket_fd, (struct sockaddr *) &server_addr, addrlen) < 0) {
-@@ -500,6 +510,8 @@ int main(int argc, char *argv[])
+@@ -500,6 +516,8 @@ int main(int argc, char *argv[])
      // close the files we opened
  	if (args.block_out_file != stdout && args.block_out_file != args.serial_out_file)
  		fclose(args.block_out_file);
@@ -188,7 +339,7 @@ index f45a809..5796578 100644
                      }
                      if(timer[i].irq_enable && isr_enter()) {
 diff --git a/src/simulator.h b/src/simulator.h
-index 6f9f3e6..9d39478 100644
+index 6f9f3e6..ed63c98 100644
 --- a/src/simulator.h
 +++ b/src/simulator.h
 @@ -38,6 +38,7 @@ typedef struct sim_vars {
@@ -199,10 +350,11 @@ index 6f9f3e6..9d39478 100644
      volatile uint32_t grbl_pulse; // grbl thread main-loop heartbeat; 0 until the boot sequence (which flushes the input stream) is done
      enum {exit_NO, exit_REQ, exit_OK} exit;
      float speedup; // current factor how much faster/slower sim time is compared to real time
-@@ -62,6 +63,7 @@ typedef struct arg_vars {
+@@ -62,6 +63,8 @@ typedef struct arg_vars {
      FILE *block_out_file;
      FILE *step_out_file;
      FILE *serial_out_file;
++    const char *probe_rules_file; // -P: contact rules that drive the probe input (spec n030)
 +    FILE *event_out_file;   // -E: one line per step pulse and output change, stamped with the master clock tick
      float speedup;          // desired factor how much faster/slower sim time is compared to real time. 0 means "a fast at possible"
      double step_time;       // Minimum time step for printing stepper values, in sim time. Given by user via command line

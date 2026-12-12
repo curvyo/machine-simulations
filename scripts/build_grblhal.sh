@@ -49,6 +49,7 @@ fi
 mkdir -p build
 cd build
 # -include math.h: stepper2.c uses powf before including math.h, which GCC 14+ rejects.
-"$CMAKE" .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="-include math.h" > /dev/null
+# -DNGC_EXPRESSIONS_ENABLE=1: a program can store and use the probe result (#5063, #100 = ..., G43.1 Z[...]), spec n030.
+"$CMAKE" .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="-include math.h -DNGC_EXPRESSIONS_ENABLE=1" > /dev/null
 make -j"$(nproc)" > /dev/null
 echo "built $SRC/build/grblHAL_sim"
