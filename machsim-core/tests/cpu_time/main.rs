@@ -1,7 +1,8 @@
 //! Spec m585 criterion 11: CPU-time ceilings of `StockRun`, measured as thread CPU time (CLAUDE.md §5), never wall time.
 //!
 //! Ceilings are at least five times the first measurement (2026-12-12, this machine): the measured values are
-//! printed so that the PR can record them and a regression shows long before the ceiling.
+//! printed so that the PR can record them and a regression shows long before the ceiling. Issue 33 (default cell
+//! 0.15 mm): the fixture on the default stock measured 82 to 92 ms, the zig-zag (explicit 0.5 mm cell) 154 ms.
 
 #![allow(clippy::unwrap_used, clippy::cast_precision_loss)]
 

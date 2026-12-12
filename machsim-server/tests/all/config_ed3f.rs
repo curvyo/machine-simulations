@@ -339,7 +339,11 @@ fn c18_configure_restarts_the_run_with_the_new_machine_and_a_bad_name_keeps_the_
     let ServerMessage::StockDelta { i0, j0, w, h, .. } = out[2] else {
         panic!("not a StockDelta: {:?}", out[2]);
     };
-    assert_eq!((i0, j0, w, h), (0, 0, 200, 120), "the whole grid");
+    assert_eq!(
+        (i0, j0, w, h),
+        (0, 0, 667, 400),
+        "the whole grid (issue 33: 0.15 mm)"
+    );
     assert!(matches!(
         out.last(),
         Some(ServerMessage::State {
@@ -539,7 +543,7 @@ fn c21_flags_win_over_files_and_files_over_built_ins() {
         (stock.x1, stock.y1, stock.bottom_z),
         (Mm(50.0), Mm(50.0), Mm(-10.0))
     );
-    assert_eq!(stock.cell, Mm(0.5), "the material's cell");
+    assert_eq!(stock.cell, Mm(0.15), "the material's cell");
     assert_eq!(machine.name, "Hobby router");
     assert_eq!(material.unwrap().name, "Pine");
 

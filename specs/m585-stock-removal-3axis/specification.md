@@ -33,11 +33,11 @@ checked in CI ("the pocket is 3 mm deep", "nothing was cut below Z -8").
 
 In:
 - `Stock`: a heightmap over a box in machine coordinates (X, Y, top Z, bottom Z) with an explicit
-  `cell` size in mm (default 0.5 mm; allowed 0.05 to 5 mm; at most 4 000 000 cells, else an error).
+  `cell` size in mm (default 0.5 mm, *0.15 mm since issue 33, lead note 2026-12-12 in [adrs.md](adrs.md)*; allowed 0.05 to 5 mm; at most 4 000 000 cells, else an error).
   One height per cell, stored as integer micrometres (4 bytes per cell), read at the cell centre:
   cell (i, j) has its centre at `(x0 + (i + 0.5) cell, y0 + (j + 0.5) cell)`. **(Proposal)**
 - Default stock (until slice 5 has config files): X 0..100, Y 0..60, Z -20..0 mm in machine
-  coordinates (top at Z 0, as G-code programs with G54 at the machine origin expect), 200 x 120 cells.
+  coordinates (top at Z 0, as G-code programs with G54 at the machine origin expect), 200 x 120 cells (*667 x 400 at 0.15 mm since issue 33*).
   Flags of `machsim-server`: `--stock <x0>,<y0>,<x1>,<y1>,<thickness>`, `--cell <mm>`, `--no-stock`
   (Frage zfyz). **(Proposal)**
 - Tools as Rust values: flat end mill, ball end mill, V-bit (included angle 10 to 170 degrees), each with a

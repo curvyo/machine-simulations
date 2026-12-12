@@ -136,16 +136,14 @@ fn c15_seek_sends_reset_the_whole_grid_and_a_replay_repeats_the_bytes() {
     });
     assert!(matches!(client.read(), ServerMessage::Reset { at_ns } if at_ns.0 == t));
     let full = client.read();
+    let (nx, ny) = (default_stock().nx(), default_stock().ny());
     let ServerMessage::StockDelta {
-        i0: 0,
-        j0: 0,
-        w: 200,
-        h: 120,
-        ..
+        i0: 0, j0: 0, w, h, ..
     } = full
     else {
         panic!("not the whole grid: {full:?}");
     };
+    assert_eq!((w, h), (nx, ny), "the whole grid");
     let mut grid = default_stock();
     apply(&mut grid, &full);
     let mut core = core_run();
@@ -362,10 +360,10 @@ fn late_client_rebuilds_the_stock(mut server: Server) {
             ServerMessage::StockDelta {
                 i0: 0,
                 j0: 0,
-                w: 200,
-                h: 120,
+                w,
+                h,
                 ..
-            }
+            } if (w, h) == (default_stock().nx(), default_stock().ny())
         ),
         "{full:?}"
     );

@@ -1,13 +1,13 @@
 //! Spec m585 criteria 9 and 10: `StockRun` fed with firmware events, and the recorded fixtures on the default stock.
 
 use machsim_core::cut::{StockRun, ToolTable};
-use machsim_core::stock::{DEFAULT_CELL, Stock, StockBox, Tool};
+use machsim_core::stock::{Stock, StockBox, Tool};
 use machsim_core::{
     ClockRate, Degrees, FirmwareEvent, Machine, Mm, Ns, Rpm, ToolNumber, parse_events,
 };
 
 use crate::stock::test_stock;
-use crate::support::{fixture, polyline_events, step};
+use crate::support::{GOLDEN_CELL, fixture, polyline_events, step};
 
 fn spindle(at: u64, on: bool) -> FirmwareEvent {
     FirmwareEvent::Spindle {
@@ -158,7 +158,7 @@ fn fixture_events(name: &str) -> Vec<FirmwareEvent> {
 }
 
 fn default_run() -> StockRun {
-    let stock = Stock::new(StockBox::default_box(), DEFAULT_CELL).unwrap();
+    let stock = Stock::new(StockBox::default_box(), GOLDEN_CELL).unwrap();
     StockRun::new(&Machine::generic_3axis(), stock, ToolTable::new())
 }
 

@@ -585,7 +585,7 @@ fn c3_hobby_tools_and_pine_have_the_values_of_the_spec() {
         ("y0", 0.0),
         ("x1", 100.0),
         ("y1", 60.0),
-        ("cell", 0.5),
+        ("cell", 0.15),
     ] {
         assert_eq!(
             leaf(stock, &[word]).and_then(|v| v.as_f64()),

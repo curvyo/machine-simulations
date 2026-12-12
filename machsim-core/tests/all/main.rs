@@ -35,6 +35,7 @@ mod parse;
 mod playback;
 mod playback_m585;
 mod stock;
+mod stock_issue33;
 mod stream;
 mod stream_ed3f;
 mod support;

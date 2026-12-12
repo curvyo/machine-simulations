@@ -4,16 +4,16 @@
 
 use machsim_core::cut::{StockRun, ToolTable};
 use machsim_core::playback::Playback;
-use machsim_core::stock::{CellRect, DEFAULT_CELL, Stock, StockBox};
+use machsim_core::stock::{CellRect, Stock, StockBox};
 use machsim_core::stream::{ClientMessage, ServerMessage, SpeedFactor, encode_server};
 use machsim_core::{ClockRate, FirmwareEvent, Machine, Ns, Run, Um, parse_events};
 
-use crate::support::{fixture, polyline_events};
+use crate::support::{GOLDEN_CELL, fixture, polyline_events};
 
 const TICK: Ns = Ns(16_666_667);
 
 fn default_stock() -> Stock {
-    Stock::new(StockBox::default_box(), DEFAULT_CELL).unwrap()
+    Stock::new(StockBox::default_box(), GOLDEN_CELL).unwrap()
 }
 
 fn fast_a() -> Vec<FirmwareEvent> {
