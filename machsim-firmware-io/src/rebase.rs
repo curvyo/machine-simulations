@@ -52,27 +52,7 @@ pub fn rebase_idle(text: &str, gap: u64) -> Result<String, RebaseError> {
         let tag = fields.next().ok_or(error("missing tag"))?;
         let new_tick = match tag {
             "I" => {
-                match fields.next() {
-                    Some("1") => match group.as_mut() {
-                        None => {
-                            group = Some(Group {
-                                busy: 0,
-                                busy_since: None,
-                            });
-                        }
-                        Some(group) => {
-                            if let Some(since) = group.busy_since.take() {
-                                group.busy += tick.saturating_sub(since);
-                            }
-                        }
-                    },
-                    Some("0") => {
-                        if let Some(group) = group.as_mut() {
-                            group.busy_since.get_or_insert(tick);
-                        }
-                    }
-                    _ => return Err(error("idle marker is not 0 or 1")),
-                }
+                idle_marker(&mut group, tick, fields.next()).map_err(error)?;
                 continue;
             }
             "S" => {
@@ -93,6 +73,36 @@ pub fn rebase_idle(text: &str, gap: u64) -> Result<String, RebaseError> {
         out.push('\n');
     }
     Ok(out)
+}
+
+/// Applies one `I` line: `1` opens a group or ends a busy stretch, `0` starts one.
+fn idle_marker(
+    group: &mut Option<Group>,
+    tick: u64,
+    marker: Option<&str>,
+) -> Result<(), &'static str> {
+    match marker {
+        Some("1") => match group.as_mut() {
+            None => {
+                *group = Some(Group {
+                    busy: 0,
+                    busy_since: None,
+                });
+            }
+            Some(group) => {
+                if let Some(since) = group.busy_since.take() {
+                    group.busy += tick.saturating_sub(since);
+                }
+            }
+        },
+        Some("0") => {
+            if let Some(group) = group.as_mut() {
+                group.busy_since.get_or_insert(tick);
+            }
+        }
+        _ => return Err("idle marker is not 0 or 1"),
+    }
+    Ok(())
 }
 
 fn shifted(tick: u64, shift: i128) -> Option<u64> {

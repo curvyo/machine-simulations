@@ -1,5 +1,7 @@
 //! The tool library file: a name and numbered tools with shape, size and the details shown in the panel.
 
+use std::ops::Range;
+
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use toml::Spanned;
@@ -72,48 +74,57 @@ pub fn parse_tools(file: &str, text: &str) -> Result<ToolLibrary, ConfigError> {
                 ),
             ));
         }
-        let diameter = Mm(source.positive(&entry.diameter, "diameter", DIAMETER_MAX, " mm")?);
-        let tool = match (entry.kind, &entry.angle) {
-            (ToolShape::V, Some(angle)) => Tool::v(
-                diameter,
-                Degrees(source.within(angle, "angle", ANGLE, " degrees")?),
-            ),
-            (ToolShape::V, None) => {
-                return Err(source.error(
-                    &span,
-                    "missing key `angle` (10 to 170 degrees) for kind = \"v\"",
-                ));
-            }
-            (_, Some(angle)) => {
-                return Err(source.error(&angle.span(), "`angle` is only for kind = \"v\""));
-            }
-            (ToolShape::Flat, None) => Tool::flat(diameter),
-            (ToolShape::Ball, None) => Tool::ball(diameter),
-        }
-        // invariant: the diameter and angle were checked against the same limits as `Tool`'s.
-        .map_err(|error| source.error(&span, error.to_string()))?;
-        let flutes = entry
-            .flutes
-            .as_ref()
-            .map(|flutes| source.whole(flutes, "flutes", FLUTES))
-            .transpose()?;
-        let length = entry
-            .length
-            .as_ref()
-            .map(|length| source.positive(length, "length", LENGTH_MAX, " mm").map(Mm))
-            .transpose()?;
-        tools.insert_described(
-            number,
-            tool,
-            ToolDetails {
-                name: entry.name,
-                flutes,
-                length,
-            },
-        );
+        let (tool, details) = tool_entry(&source, &span, entry)?;
+        tools.insert_described(number, tool, details);
     }
     Ok(ToolLibrary {
         name: raw.name,
         tools,
     })
+}
+
+/// The tool and its details from one `[[tool]]` entry; `span` is the entry, for errors about its shape.
+fn tool_entry(
+    source: &Source,
+    span: &Range<usize>,
+    entry: RawTool,
+) -> Result<(Tool, ToolDetails), ConfigError> {
+    let diameter = Mm(source.positive(&entry.diameter, "diameter", DIAMETER_MAX, " mm")?);
+    let tool = match (entry.kind, &entry.angle) {
+        (ToolShape::V, Some(angle)) => Tool::v(
+            diameter,
+            Degrees(source.within(angle, "angle", ANGLE, " degrees")?),
+        ),
+        (ToolShape::V, None) => {
+            return Err(source.error(
+                span,
+                "missing key `angle` (10 to 170 degrees) for kind = \"v\"",
+            ));
+        }
+        (_, Some(angle)) => {
+            return Err(source.error(&angle.span(), "`angle` is only for kind = \"v\""));
+        }
+        (ToolShape::Flat, None) => Tool::flat(diameter),
+        (ToolShape::Ball, None) => Tool::ball(diameter),
+    }
+    // invariant: the diameter and angle were checked against the same limits as `Tool`'s.
+    .map_err(|error| source.error(span, error.to_string()))?;
+    let flutes = entry
+        .flutes
+        .as_ref()
+        .map(|flutes| source.whole(flutes, "flutes", FLUTES))
+        .transpose()?;
+    let length = entry
+        .length
+        .as_ref()
+        .map(|length| source.positive(length, "length", LENGTH_MAX, " mm").map(Mm))
+        .transpose()?;
+    Ok((
+        tool,
+        ToolDetails {
+            name: entry.name,
+            flutes,
+            length,
+        },
+    ))
 }
