@@ -84,6 +84,13 @@ fn status_line(ui: &mut egui::Ui, sim: &Sim) {
 fn tool_table(ui: &mut egui::Ui, sim: &Sim) {
     ui.separator();
     ui.strong("Tool table");
+    egui::ScrollArea::horizontal()
+        .id_salt("tool-table")
+        .show(ui, |ui| tool_grid(ui, sim));
+}
+
+/// The rows of the tool table, with the gauge length (spec n030) as the last column.
+fn tool_grid(ui: &mut egui::Ui, sim: &Sim) {
     egui::Grid::new("tools")
         .num_columns(6)
         .striped(true)
