@@ -1,23 +1,24 @@
 //! The live source: a firmware simulator run by `machsim-firmware-io`, a sender for the program,
 //! and the growing event file as a list of events the clients read.
 
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::io::{Read, Seek, SeekFrom};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use machsim_core::{ClockRate, FirmwareEvent, parse_events};
-use machsim_firmware_io::{Config, LinuxCnc, LinuxCncConfig, Simulator, locate, locate_linuxcnc};
+use machsim_core::{ClockRate, FirmwareEvent, Program, parse_events};
+use machsim_firmware_io::{
+    Config, LinuxCnc, LinuxCncConfig, Simulator, locate, locate_linuxcnc, number_lines,
+    program_block, send_program,
+};
 
 use crate::args::Controller;
 
 const POLL: Duration = Duration::from_millis(10);
-const TOOL_WAIT: Duration = Duration::from_secs(60);
-const REPLY_WAIT: Duration = Duration::from_secs(300);
 const IDLE_WAIT: Duration = Duration::from_secs(60);
 const STOP_WAIT: Duration = Duration::from_secs(5);
 
@@ -42,6 +43,7 @@ pub struct Live {
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
     workdir: PathBuf,
+    program: Program,
 }
 
 impl Live {
@@ -59,6 +61,11 @@ impl Live {
         }
         let program = std::fs::read_to_string(gcode)
             .with_context(|| format!("cannot read the G-code file {}", gcode.display()))?;
+        if controller == Controller::Grblhal {
+            // A line the firmware cannot take is refused before anything starts, naming the line.
+            number_lines(&program)?;
+        }
+        let shown = Program::from_text(&program);
         let workdir = std::env::temp_dir().join(format!("machsim-server-{}", std::process::id()));
         drop(std::fs::remove_dir_all(&workdir));
         std::fs::create_dir_all(&workdir).context("cannot create a working directory")?;
@@ -94,7 +101,13 @@ impl Live {
             stop,
             worker: Some(worker),
             workdir,
+            program: shown,
         })
+    }
+
+    /// The program the run was started with.
+    pub fn program(&self) -> &Program {
+        &self.program
     }
 
     /// The events from index `from` on, whether the run is over, and why it failed if it did.
@@ -139,6 +152,7 @@ fn start_and_work(
         speed,
         setup: vec!["$341=0".to_owned()],
         probe_rules,
+        program: Some(program.to_owned()),
     })?;
     let address = simulator.listen_tcp(0)?;
     work(simulator, address, program, events, log, stop)
@@ -163,7 +177,7 @@ fn start_and_work_linuxcnc(
         let result = linuxcnc.run_program(&gcode, Duration::from_hours(6), &cancel);
         (linuxcnc, result)
     });
-    let mut tail = Tail::new(events);
+    let mut tail = Tail::new(events, 0);
     while !runner.is_finished() {
         let new = tail.poll()?;
         lock(log).events.extend(new);
@@ -194,13 +208,14 @@ fn work(
     let sender = {
         let (program, sent) = (program.to_owned(), Arc::clone(&sent));
         thread::spawn(move || {
-            let result = send_program(address, &program);
+            let result = send_program(address, &program).map_err(anyhow::Error::from);
             sent.store(true, Ordering::Relaxed);
             result
         })
     };
     let mut sender = Some(sender);
-    let mut tail = Tail::new(events);
+    // The event file starts with the program block; the events follow it.
+    let mut tail = Tail::new(events, program_block(program).len() as u64);
     let outcome = loop {
         if stop.load(Ordering::Relaxed) {
             break Ok(());
@@ -241,10 +256,10 @@ struct Tail {
 }
 
 impl Tail {
-    fn new(path: &Path) -> Tail {
+    fn new(path: &Path, offset: u64) -> Tail {
         Tail {
             path: path.to_path_buf(),
-            offset: 0,
+            offset,
             partial: String::new(),
         }
     }
@@ -267,81 +282,6 @@ impl Tail {
         parse_events(&complete, ClockRate::GRBLHAL_SIM)
             .context("the firmware wrote an event line that cannot be read")
     }
-}
-
-/// Sends the program line by line: wait for `ok`, and `~` once the firmware waits for a tool change.
-fn send_program(address: SocketAddr, program: &str) -> Result<()> {
-    let stream = TcpStream::connect(address).context("connect to the firmware")?;
-    stream.set_read_timeout(Some(REPLY_WAIT))?;
-    let mut writer = stream.try_clone()?;
-    let mut reader = BufReader::new(stream);
-    for line in program.lines() {
-        writer.write_all(format!("{line}\n").as_bytes())?;
-        let reply = read_reply(&mut reader)?;
-        if !reply.starts_with("ok") {
-            anyhow::bail!("the firmware rejected `{line}`: {reply}");
-        }
-        if changes_tool(line) {
-            let end = Instant::now() + TOOL_WAIT;
-            loop {
-                writer.write_all(b"?")?;
-                if read_status(&mut reader)?.starts_with("<Tool") {
-                    break;
-                }
-                anyhow::ensure!(Instant::now() < end, "the firmware did not wait for `~`");
-                thread::sleep(Duration::from_millis(20));
-            }
-            writer.write_all(b"~")?;
-        }
-    }
-    Ok(())
-}
-
-/// Lines until `ok` or `error`; returns that line.
-fn read_reply(reader: &mut impl BufRead) -> Result<String> {
-    loop {
-        let line = read_line(reader)?;
-        if line.starts_with("ok") || line.starts_with("error") {
-            return Ok(line);
-        }
-    }
-}
-
-fn read_status(reader: &mut impl BufRead) -> Result<String> {
-    loop {
-        let line = read_line(reader)?;
-        if line.starts_with('<') {
-            return Ok(line);
-        }
-    }
-}
-
-fn read_line(reader: &mut impl BufRead) -> Result<String> {
-    let mut line = String::new();
-    let read = reader
-        .read_line(&mut line)
-        .context("read from the firmware")?;
-    anyhow::ensure!(read > 0, "the firmware closed the connection");
-    Ok(line.trim_end().to_owned())
-}
-
-/// A line with an `M6` word outside comments.
-fn changes_tool(line: &str) -> bool {
-    let mut code = String::new();
-    let mut depth = 0_u32;
-    for c in line.chars() {
-        match c {
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
-            ';' if depth == 0 => break,
-            _ if depth == 0 => code.push(c.to_ascii_uppercase()),
-            _ => {}
-        }
-    }
-    let code: Vec<char> = code.chars().filter(|c| !c.is_whitespace()).collect();
-    code.windows(3)
-        .any(|w| w[0] == 'M' && w[1] == '6' && !w[2].is_ascii_digit())
-        || code.ends_with(&['M', '6'])
 }
 
 #[cfg(test)]

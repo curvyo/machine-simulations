@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use machsim_core::playback::Playback;
 use machsim_core::stream::{ClientMessage, ErrorCode, ServerMessage};
-use machsim_core::{FirmwareEvent, Ns};
+use machsim_core::{FirmwareEvent, Ns, Program};
 
 use crate::conn::{Conn, Inbound};
 use crate::live::Live;
@@ -28,13 +28,20 @@ fn bad_message(text: String) -> ServerMessage {
 /// `Configure` or `Reload` changes them for later clients too).
 pub struct Recorded {
     events: Vec<FirmwareEvent>,
+    program: Option<Program>,
     current: Mutex<(Request, Playback)>,
 }
 
 impl Recorded {
-    pub fn new(events: Vec<FirmwareEvent>, request: Request, playback: Playback) -> Recorded {
+    pub fn new(
+        events: Vec<FirmwareEvent>,
+        program: Option<Program>,
+        request: Request,
+        playback: Playback,
+    ) -> Recorded {
         Recorded {
             events,
+            program,
             current: Mutex::new((request, playback)),
         }
     }
@@ -68,7 +75,8 @@ impl Recorded {
                 }
             }
         }
-        let fresh = Setup::load(&request).and_then(|setup| setup.recorded(&self.events));
+        let fresh = Setup::load(&request)
+            .and_then(|setup| setup.recorded(&self.events, self.program.as_ref()));
         match fresh {
             Ok(mut fresh) => {
                 *current = (request, fresh.clone());
@@ -76,6 +84,7 @@ impl Recorded {
                     factor: playback.speed(),
                 }));
                 let mut out = vec![fresh.hello()];
+                out.extend(fresh.program_messages());
                 out.extend(fresh.handle(&ClientMessage::Seek { at_ns: 0 }));
                 *playback = fresh;
                 out
@@ -92,6 +101,7 @@ impl Recorded {
 pub fn recorded(mut conn: Conn, source: &Recorded, stop: &AtomicBool) -> std::io::Result<()> {
     let mut playback = source.current().1.clone();
     conn.send(&[playback.hello()])?;
+    conn.send(&playback.program_messages())?;
     conn.send(&playback.begin())?;
     let mut last = Instant::now();
     let mut next = last + TICK;
@@ -134,6 +144,7 @@ pub fn live(
     stop: &AtomicBool,
 ) -> std::io::Result<()> {
     conn.send(&[playback.hello()])?;
+    conn.send(&playback.program_messages())?;
     let history = source.since(0);
     let mut taken = history.events.len();
     // A late client: `Reset`, the stock so far as one whole grid and a running tool change; the path so far follows.
