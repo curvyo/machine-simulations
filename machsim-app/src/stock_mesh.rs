@@ -11,6 +11,9 @@ pub const TOP_COLOUR: [f32; 3] = [0.86, 0.69, 0.47];
 pub const DEEPEST_SHADE: f32 = 0.6;
 /// The sides are this much darker than the top.
 const SIDE_SHADE: f32 = 0.7;
+/// Squares of the top mesh per chunk side: a change re-uploads only the chunks holding its vertices (Proposal,
+/// issue 33).
+pub const CHUNK: u32 = 64;
 
 /// The top surface: vertex (i, j) at index `j * nx + i`, at the cell centre and the cell height.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,6 +58,10 @@ pub fn shade(stock: &Stock, h: f64, colour: [f32; 3]) -> [f32; 4] {
     ]
 }
 
+/// The vertex normal from the 3 x 3 neighbourhood (Sobel weights 1, 2, 1 across the slope, issue 33): the slopes of
+/// the neighbouring rows and columns are averaged in, so the stairs a round wall makes in the grid are lit as one
+/// smooth wall instead of treads along the axes. Reads only the direct neighbours, so a change moves the normals of
+/// its cells and their neighbours only.
 fn normal(stock: &Stock, i: u32, j: u32) -> [f32; 3] {
     let c = stock.cell().0;
     let (il, ir) = (i.saturating_sub(1), (i + 1).min(stock.nx() - 1));
@@ -66,8 +73,26 @@ fn normal(stock: &Stock, i: u32, j: u32) -> [f32; 3] {
             (b - a) / (f64::from(span) * c)
         }
     };
-    let dx = slope(height(stock, il, j), height(stock, ir, j), ir - il);
-    let dy = slope(height(stock, i, jd), height(stock, i, ju), ju - jd);
+    let weighted =
+        |f: &dyn Fn(u32) -> f64, lo: u32, mid: u32, hi: u32| (f(lo) + 2.0 * f(mid) + f(hi)) / 4.0;
+    let dx = weighted(
+        &|row| slope(height(stock, il, row), height(stock, ir, row), ir - il),
+        jd,
+        j,
+        ju,
+    );
+    let dy = weighted(
+        &|column| {
+            slope(
+                height(stock, column, jd),
+                height(stock, column, ju),
+                ju - jd,
+            )
+        },
+        il,
+        i,
+        ir,
+    );
     let length = (dx * dx + dy * dy + 1.0).sqrt();
     [mm(-dx / length), mm(-dy / length), mm(1.0 / length)]
 }
@@ -131,6 +156,101 @@ impl TopMesh {
             w: i1 - i0 + 1,
             h: j1 - j0 + 1,
         }
+    }
+}
+
+/// One chunk of the top mesh: the vertices of columns `i0 ..= i0 + w - 1` and rows `j0 ..= j0 + h - 1` (the seam
+/// vertices are shared with the next chunk) and the triangles of the squares between them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChunkMesh {
+    i0: u32,
+    j0: u32,
+    w: u32,
+    /// Positions in mm.
+    pub positions: Vec<[f32; 3]>,
+    /// Unit normals.
+    pub normals: Vec<[f32; 3]>,
+    /// Colours (linear RGBA).
+    pub colours: Vec<[f32; 4]>,
+    /// Two triangles per square, indexing this chunk's vertices.
+    pub indices: Vec<u32>,
+}
+
+impl ChunkMesh {
+    /// The cell (i, j) of the chunk's vertex `k`.
+    #[must_use]
+    pub fn cell_of(&self, k: usize) -> (u32, u32) {
+        // invariant: a chunk has at most (CHUNK + 1)^2 vertices.
+        let k = u32::try_from(k).unwrap_or(u32::MAX);
+        (self.i0 + k % self.w, self.j0 + k / self.w)
+    }
+}
+
+/// The chunk indexes along one axis whose vertex span `c * CHUNK ..= (c + 1) * CHUNK` holds a vertex of `lo ..= hi`.
+fn chunk_span(lo: u32, hi: u32, count: u32) -> std::ops::RangeInclusive<u32> {
+    let last = count.saturating_sub(1);
+    (lo.saturating_sub(1) / CHUNK).min(last)..=(hi / CHUNK).min(last)
+}
+
+impl TopMesh {
+    /// Chunks along X and Y (at least one each).
+    #[must_use]
+    pub fn chunks(&self) -> (u32, u32) {
+        let count = |n: u32| n.saturating_sub(1).div_ceil(CHUNK).max(1);
+        (count(self.nx), count(self.ny))
+    }
+
+    /// The vertex data of chunk (`ci`, `cj`), copied out of the whole mesh.
+    #[must_use]
+    pub fn chunk(&self, ci: u32, cj: u32) -> ChunkMesh {
+        let (i0, j0) = (ci * CHUNK, cj * CHUNK);
+        let i1 = ((ci + 1) * CHUNK).min(self.nx.saturating_sub(1));
+        let j1 = ((cj + 1) * CHUNK).min(self.ny.saturating_sub(1));
+        let (w, h) = ((i1 + 1).saturating_sub(i0), (j1 + 1).saturating_sub(j0));
+        let count = w as usize * h as usize;
+        let mut chunk = ChunkMesh {
+            i0,
+            j0,
+            w,
+            positions: Vec::with_capacity(count),
+            normals: Vec::with_capacity(count),
+            colours: Vec::with_capacity(count),
+            indices: Vec::with_capacity(
+                w.saturating_sub(1) as usize * h.saturating_sub(1) as usize * 6,
+            ),
+        };
+        for j in j0..=j1.max(j0) {
+            let start = (j * self.nx + i0) as usize;
+            let row = start..start + w as usize;
+            chunk
+                .positions
+                .extend_from_slice(&self.positions[row.clone()]);
+            chunk.normals.extend_from_slice(&self.normals[row.clone()]);
+            chunk.colours.extend_from_slice(&self.colours[row]);
+        }
+        for row in 0..h.saturating_sub(1) {
+            for column in 0..w.saturating_sub(1) {
+                let corner = row * w + column;
+                let (right, up) = (corner + 1, corner + w);
+                chunk
+                    .indices
+                    .extend_from_slice(&[corner, right, up + 1, corner, up + 1, up]);
+            }
+        }
+        chunk
+    }
+
+    /// The chunks holding a vertex of `rect`, row by row.
+    #[must_use]
+    pub fn chunks_touching(&self, rect: CellRect) -> Vec<(u32, u32)> {
+        if rect.is_empty() || !rect.fits(self.nx, self.ny) {
+            return Vec::new();
+        }
+        let (cx, cy) = self.chunks();
+        let columns = chunk_span(rect.i0, rect.i0 + rect.w - 1, cx);
+        chunk_span(rect.j0, rect.j0 + rect.h - 1, cy)
+            .flat_map(|cj| columns.clone().map(move |ci| (ci, cj)))
+            .collect()
     }
 }
 

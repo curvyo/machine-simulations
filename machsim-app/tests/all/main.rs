@@ -23,6 +23,7 @@ mod reap;
 mod scene;
 mod screenshot;
 mod setup_ed3f;
+mod stock_issue33;
 mod stock_m585;
 mod support;
 mod view_issue21;
