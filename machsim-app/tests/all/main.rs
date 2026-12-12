@@ -28,4 +28,5 @@ mod setup_ed3f;
 mod stock_issue33;
 mod stock_m585;
 mod support;
+mod tester_8s5x;
 mod view_issue21;
