@@ -18,6 +18,7 @@ use crate::framing::{Framing, with_cutter, work_box};
 use crate::machine_shape::{MachineShape, ShapeInput};
 use crate::model::{Connection, Sim, Trail};
 use crate::net::NetEvent;
+use crate::pads::sync_probes;
 use crate::rack::{highlight_rack, sync_rack};
 use crate::stock::StockView;
 use crate::stock_mesh::{SideMesh, TopMesh, touches_border};
@@ -43,26 +44,6 @@ pub struct Head;
 /// nut drawn on it.
 #[derive(Component)]
 pub struct Tool;
-
-/// Height of the tool setter's body below its pad (mm).
-pub const SETTER_HEIGHT: f32 = 20.0;
-
-/// The fixed tool setter: a cylinder on the table whose top is the pad (spec n030). The entity's transform is the centre of
-/// the cylinder; `visuals` draws it.
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub struct SetterPad {
-    /// Diameter of the cylinder.
-    pub diameter: f32,
-    /// Height of the cylinder.
-    pub height: f32,
-}
-
-/// The touch plate lying on the stock: a box. The entity's transform is its centre.
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub struct PlatePad {
-    /// Size along X, Y and Z.
-    pub size: Vec3,
-}
 
 /// Whether the machine frame (gantry, carriage, Z plate and spindle body) is drawn; off by default (issue 32, `M`).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -294,53 +275,6 @@ fn show_stock(view: Res<StockView>, mut block: Single<&mut Visibility, With<Stoc
     };
     if **block != wanted {
         **block = wanted;
-    }
-}
-
-/// Every new `Hello` replaces the tool setter and the touch plate: one entity each, none without them.
-#[allow(clippy::cast_possible_truncation)]
-fn sync_probes(
-    mut commands: Commands,
-    sim: Res<Sim>,
-    old: Query<Entity, Or<(With<SetterPad>, With<PlatePad>)>>,
-    mut seen: Local<u32>,
-) {
-    if *seen == sim.hello_serial {
-        return;
-    }
-    *seen = sim.hello_serial;
-    for entity in &old {
-        commands.entity(entity).despawn();
-    }
-    let Some(info) = &sim.info else { return };
-    if let Some(setter) = info.probes.setter {
-        let centre = Vec3::new(
-            setter.x.0 as f32,
-            setter.y.0 as f32,
-            setter.top_z.0 as f32 - SETTER_HEIGHT / 2.0,
-        );
-        commands.spawn((
-            SetterPad {
-                diameter: setter.diameter.0 as f32,
-                height: SETTER_HEIGHT,
-            },
-            Transform::from_translation(centre),
-            Visibility::default(),
-        ));
-    }
-    if let Some(plate) = info.probes.plate {
-        let thickness = plate.thickness.0 as f32;
-        commands.spawn((
-            PlatePad {
-                size: Vec3::new(plate.width.0 as f32, plate.depth.0 as f32, thickness),
-            },
-            Transform::from_translation(Vec3::new(
-                plate.x.0 as f32,
-                plate.y.0 as f32,
-                plate.top_z.0 as f32 - thickness / 2.0,
-            )),
-            Visibility::default(),
-        ));
     }
 }
 

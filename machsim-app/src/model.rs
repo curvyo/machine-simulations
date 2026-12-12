@@ -331,6 +331,7 @@ impl Sim {
         self.config_error = None;
         self.change = None;
         self.probe = false;
+        self.tool = None;
         self.warnings.clear();
         for warning in warnings {
             self.warn(Ns(0), warning.text);
@@ -366,6 +367,8 @@ impl Sim {
                 // A seek into a wait repeats its `ToolChange` right after, and into a contact its `Probe`.
                 self.change = None;
                 self.probe = false;
+                // The replay from 0 announces the tool again; before its first change there is none.
+                self.tool = None;
             }
             ServerMessage::OutOfTravel { .. } => self.out_of_travel = true,
             ServerMessage::State {

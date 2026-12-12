@@ -6,7 +6,7 @@ use toml::Spanned;
 
 use super::{ConfigError, Source};
 use crate::changer::{Changer, ChangerKind, Rack, Slot};
-use crate::probe::{PlateSpec, ToolSetter};
+use crate::probe::{DISC_RADIUS_MAX, PlateSpec, ToolSetter};
 use crate::{AxisConfig, Machine, Mm, Ns, StepsPerMm, ToolNumber};
 
 /// Limits of the machine file (Proposal, spec ed3f): steps per mm, travel and rack coordinates (mm), change time (s).
@@ -116,12 +116,12 @@ pub fn parse_machine(file: &str, text: &str) -> Result<MachineConfig, ConfigErro
         Some(changer) => changer_of(&source, changer)?,
     };
     // invariant: the axes were checked above with the same rules as `Machine::new`.
-    let machine =
-        Machine::new(raw.name, axes).map_err(|error| source.error(&(0..0), error.to_string()))?;
+    let machine = Machine::new(raw.name, axes.clone())
+        .map_err(|error| source.error(&(0..0), error.to_string()))?;
     let setter = raw
         .tool_setter
         .as_ref()
-        .map(|setter| setter_of(&source, setter))
+        .map(|setter| setter_of(&source, setter, &axes))
         .transpose()?;
     let plate = raw
         .touch_plate
@@ -136,11 +136,39 @@ pub fn parse_machine(file: &str, text: &str) -> Result<MachineConfig, ConfigErro
     })
 }
 
-fn setter_of(source: &Source<'_>, raw: &RawSetter) -> Result<ToolSetter, ConfigError> {
+fn setter_of(
+    source: &Source<'_>,
+    raw: &RawSetter,
+    axes: &[AxisConfig],
+) -> Result<ToolSetter, ConfigError> {
+    let diameter = source.positive(&raw.diameter, "diameter", SETTER_DIAMETER_MAX, " mm")?;
+    // The contact rules count whole steps: the radius must be 1 to DISC_RADIUS_MAX steps on X and on Y.
+    for (name, axis) in ["X", "Y"].into_iter().zip(axes) {
+        let radius = (diameter / 2.0 * axis.steps_per_mm.0).round();
+        #[allow(clippy::cast_precision_loss)]
+        let max = DISC_RADIUS_MAX as f64;
+        if radius < 1.0 {
+            return Err(source.error(
+                &raw.diameter.span(),
+                format!(
+                    "`diameter` {diameter} mm is a radius under one step on {name} ({} steps per mm)",
+                    axis.steps_per_mm.0
+                ),
+            ));
+        }
+        if radius > max {
+            return Err(source.error(
+                &raw.diameter.span(),
+                format!(
+                    "`diameter` {diameter} mm is a radius of {radius} steps on {name}; allowed: at most {DISC_RADIUS_MAX}"
+                ),
+            ));
+        }
+    }
     Ok(ToolSetter {
         x: Mm(source.within(&raw.x, "x", COORDINATE, " mm")?),
         y: Mm(source.within(&raw.y, "y", COORDINATE, " mm")?),
-        diameter: Mm(source.positive(&raw.diameter, "diameter", SETTER_DIAMETER_MAX, " mm")?),
+        diameter: Mm(diameter),
         top_z: Mm(source.within(&raw.top_z, "top_z", COORDINATE, " mm")?),
     })
 }

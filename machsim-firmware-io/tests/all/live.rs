@@ -258,3 +258,44 @@ fn c12_live_a_program_on_the_pty_gets_the_firmware_reply() {
     }
     assert!(text.contains("[VER:"), "{text}");
 }
+
+/// Whether the simulator starts with this rule file.
+fn starts_with_rules(name: &str, rules: &str) -> bool {
+    let events = scratch(name).join("events.txt");
+    let started = Simulator::start(&Config {
+        executable: locate(None).unwrap(),
+        events,
+        speed: 0.0,
+        setup: vec!["$341=0".to_owned()],
+        probe_rules: Some(rules.to_owned()),
+    });
+    match started {
+        Ok(mut simulator) => {
+            simulator.stop(Duration::from_secs(5)).unwrap();
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+#[test]
+#[ignore = "needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn the_patch_checks_the_rule_header_and_bounds() {
+    assert!(starts_with_rules(
+        "rules-ok",
+        "machsim-probe 1\ndisc 0 70000 40000 1250 1250 -17500\nbox 0 1 1 5 5 0\n"
+    ));
+    for (name, rules) in [
+        ("header-suffix", "machsim-probe 1x\ndisc 0 0 0 5 5 0\n"),
+        ("header-version", "machsim-probe 10\ndisc 0 0 0 5 5 0\n"),
+        ("rx-zero", "machsim-probe 1\ndisc 0 0 0 0 5 0\n"),
+        ("ry-zero", "machsim-probe 1\ndisc 0 0 0 5 0 0\n"),
+        ("rx-too-big", "machsim-probe 1\ndisc 0 0 0 65536 5 0\n"),
+        (
+            "centre-too-big",
+            "machsim-probe 1\ndisc 0 1099511627777 0 5 5 0\n",
+        ),
+    ] {
+        assert!(!starts_with_rules(name, rules), "{name} was accepted");
+    }
+}

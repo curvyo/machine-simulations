@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use machsim_core::{ClockRate, FirmwareEvent, parse_events};
 use machsim_firmware_io::{Config, LinuxCnc, LinuxCncConfig, Simulator, locate, locate_linuxcnc};
 
@@ -54,6 +54,9 @@ impl Live {
         probe_rules: Option<String>,
         stop: Arc<AtomicBool>,
     ) -> Result<Live> {
+        if controller == Controller::Linuxcnc && probe_rules.is_some() {
+            bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
+        }
         let program = std::fs::read_to_string(gcode)
             .with_context(|| format!("cannot read the G-code file {}", gcode.display()))?;
         let workdir = std::env::temp_dir().join(format!("machsim-server-{}", std::process::id()));
@@ -339,4 +342,27 @@ fn changes_tool(line: &str) -> bool {
     code.windows(3)
         .any(|w| w[0] == 'M' && w[1] == '6' && !w[2].is_ascii_digit())
         || code.ends_with(&['M', '6'])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linuxcnc_refuses_a_machine_with_probe_rules() {
+        let error = Live::start(
+            Controller::Linuxcnc,
+            Path::new("/nonexistent.nc"),
+            None,
+            1.0,
+            Some("machsim-probe 1\n".to_owned()),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .err()
+        .expect("the combination is refused");
+        assert!(
+            error.to_string().contains("needs --controller grblhal"),
+            "{error:#}"
+        );
+    }
 }

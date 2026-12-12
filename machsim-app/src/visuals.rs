@@ -15,13 +15,14 @@ use crate::cutter::{
     Holder, Surface, collet_surface, nose_surface, nut_surface, shank_radius, tool_surface,
 };
 use crate::machine_shape::HOLDER;
-use crate::model::{Sim, Trail};
+use crate::model::Trail;
+use crate::pads::{colour_pads, dress_probes};
 use crate::rack::RackSlot;
 use crate::scene::{
-    Base, Bridge, Carriage, FrameShown, Head, Machine, MainCamera, PlatePad, SetterPad, StockBlock,
-    StockGeometry, Tool, TravelBox, ViewAspect, ViewRect,
+    Base, Bridge, Carriage, FrameShown, Head, Machine, MainCamera, Tool, TravelBox, ViewAspect,
+    ViewRect,
 };
-use crate::stock_mesh::ChunkMesh;
+use crate::stock_draw::sync_stock;
 use crate::tool_shape::{ShownTool, ToolDetail};
 
 const TRAIL: Color = Color::srgb(1.0, 0.55, 0.1);
@@ -34,15 +35,6 @@ const FRAME: Color = Color::srgb(0.28, 0.36, 0.46);
 const HIGHLIGHT: Color = Color::srgb(1.0, 0.45, 0.0);
 /// Grid cell size in mm.
 const CELL: f32 = 10.0;
-/// The tool setter's body: dark grey.
-const SETTER_BODY: Color = Color::srgb(0.24, 0.25, 0.28);
-/// The pads' tops while the probe input is open: a lighter grey for the setter, copper for the plate.
-const SETTER_PAD: Color = Color::srgb(0.74, 0.75, 0.78);
-const PLATE_PAD: Color = Color::srgb(0.72, 0.45, 0.2);
-/// The pads' tops while the probe input is triggered; green is used nowhere else in the scene.
-const TRIGGERED: Color = Color::srgb(0.1, 0.85, 0.25);
-/// Thickness of a pad's top face, laid on the body (mm).
-const FACE: f32 = 0.3;
 /// The collet nut: darker steel than the tool, so the tool stands out against it.
 const NUT: Color = Color::srgb(0.42, 0.44, 0.48);
 /// The spindle nose: the frame's dark blue-grey.
@@ -299,167 +291,9 @@ fn draw_lines(
     }
 }
 
-/// One chunk (column, row) of the stock's top surface (a child of the stock block).
-#[derive(Component)]
-struct StockChunk(u32, u32);
-/// The sides and bottom of the stock (a child of the stock block).
-#[derive(Component)]
-struct StockSides;
 /// One solid of the drawn tool (a child of the tool).
 #[derive(Component)]
 struct ToolSolid;
-
-fn triangles(
-    positions: &[[f32; 3]],
-    normals: &[[f32; 3]],
-    colours: &[[f32; 4]],
-    indices: &[u32],
-) -> Mesh {
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::default(),
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions.to_vec())
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals.to_vec())
-    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours.to_vec())
-    .with_inserted_indices(Indices::U32(indices.to_vec()))
-}
-
-/// Puts `mesh` into the child marked `M` of `parent`, spawning it the first time.
-fn put_mesh<M: Component>(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    material: &Handle<StandardMaterial>,
-    parent: Entity,
-    existing: Option<&Mesh3d>,
-    (marker, mesh): (M, Mesh),
-) {
-    if let Some(handle) = existing
-        && let Some(mut slot) = meshes.get_mut(&handle.0)
-    {
-        *slot = mesh;
-        return;
-    }
-    let child = commands
-        .spawn((
-            marker,
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(material.clone()),
-            Transform::default(),
-        ))
-        .id();
-    commands.entity(parent).add_child(child);
-}
-
-/// The material of the stock, made once and kept in `cache`.
-fn stock_material(
-    cache: &mut Option<Handle<StandardMaterial>>,
-    materials: &mut Assets<StandardMaterial>,
-) -> Handle<StandardMaterial> {
-    cache
-        .get_or_insert_with(|| {
-            materials.add(StandardMaterial {
-                base_color: Color::WHITE,
-                perceptual_roughness: 0.85,
-                cull_mode: None,
-                double_sided: true,
-                ..default()
-            })
-        })
-        .clone()
-}
-
-/// What `sync_stock` uploaded last: the geometry's revision and generation.
-#[derive(Default)]
-struct Uploaded {
-    revision: u64,
-    generation: Option<u64>,
-}
-
-/// Copies the stock's mesh data into the Bevy meshes whenever it changed (at most once per frame): a new grid makes
-/// every top chunk anew, a change re-uploads only the chunks holding its vertices (issue 33).
-#[allow(clippy::too_many_arguments)]
-fn sync_stock(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    geometry: Res<StockGeometry>,
-    block: Single<Entity, With<StockBlock>>,
-    chunks: Query<(Entity, &StockChunk, &Mesh3d)>,
-    sides: Query<(Entity, &Mesh3d), (With<StockSides>, Without<StockChunk>)>,
-    mut uploaded: Local<Uploaded>,
-    mut material: Local<Option<Handle<StandardMaterial>>>,
-) {
-    if uploaded.revision == geometry.revision {
-        return;
-    }
-    let one_change = geometry.revision == uploaded.revision + 1
-        && uploaded.generation == Some(geometry.generation);
-    uploaded.revision = geometry.revision;
-    let material = stock_material(&mut material, &mut materials);
-    let (Some(top_data), Some(side_data)) = (&geometry.top, &geometry.sides) else {
-        for entity in chunks.iter().map(|c| c.0).chain(sides.iter().map(|s| s.0)) {
-            commands.entity(entity).despawn();
-        }
-        uploaded.generation = None;
-        return;
-    };
-    if one_change {
-        let wanted = top_data.chunks_touching(geometry.last_written);
-        for (_, chunk, mesh) in &chunks {
-            if wanted.contains(&(chunk.0, chunk.1))
-                && let Some(mut slot) = meshes.get_mut(&mesh.0)
-            {
-                *slot = chunk_mesh(top_data.chunk(chunk.0, chunk.1));
-            }
-        }
-    } else {
-        for (entity, ..) in &chunks {
-            commands.entity(entity).despawn();
-        }
-        let (cx, cy) = top_data.chunks();
-        for cj in 0..cy {
-            for ci in 0..cx {
-                let child = commands
-                    .spawn((
-                        StockChunk(ci, cj),
-                        Mesh3d(meshes.add(chunk_mesh(top_data.chunk(ci, cj)))),
-                        MeshMaterial3d(material.clone()),
-                        Transform::default(),
-                    ))
-                    .id();
-                commands.entity(*block).add_child(child);
-            }
-        }
-        uploaded.generation = Some(geometry.generation);
-    }
-    let side_mesh = triangles(
-        &side_data.positions,
-        &side_data.normals,
-        &side_data.colours,
-        &side_data.indices,
-    );
-    let existing_sides = sides.iter().next().map(|(_, mesh)| mesh);
-    put_mesh(
-        &mut commands,
-        &mut meshes,
-        &material,
-        *block,
-        existing_sides,
-        (StockSides, side_mesh),
-    );
-}
-
-fn chunk_mesh(chunk: ChunkMesh) -> Mesh {
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::default(),
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, chunk.positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, chunk.normals)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, chunk.colours)
-    .with_inserted_indices(Indices::U32(chunk.indices))
-}
 
 /// A cutter surface as a Bevy mesh; its shade becomes a grey vertex colour under the material's colour.
 fn surface_mesh(surface: Surface) -> Mesh {
@@ -583,86 +417,5 @@ fn sync_tool(
             ))
             .id();
         commands.entity(parent).add_child(child);
-    }
-}
-
-/// The top face of a pad: its colour follows the probe input.
-#[derive(Component, Clone, Copy)]
-struct PadFace {
-    /// The colour while the input is open.
-    open: Color,
-}
-
-/// Draws a tool setter or a touch plate that is new: the body and a thin top face on it.
-fn dress_probes(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    setters: Query<(Entity, &SetterPad), Added<SetterPad>>,
-    plates: Query<(Entity, &PlatePad), Added<PlatePad>>,
-) {
-    let plain = |materials: &mut Assets<StandardMaterial>, colour: Color| {
-        materials.add(StandardMaterial {
-            base_color: colour,
-            perceptual_roughness: 0.6,
-            ..default()
-        })
-    };
-    for (entity, setter) in &setters {
-        let radius = setter.diameter / 2.0;
-        // A cylinder mesh has its axis along Y: turn it to Z.
-        let upright = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-        let body = commands
-            .spawn((
-                Mesh3d(meshes.add(Cylinder::new(radius, setter.height))),
-                MeshMaterial3d(plain(&mut materials, SETTER_BODY)),
-                Transform::from_rotation(upright),
-            ))
-            .id();
-        let face = commands
-            .spawn((
-                PadFace { open: SETTER_PAD },
-                Mesh3d(meshes.add(Cylinder::new(radius * 0.8, FACE))),
-                MeshMaterial3d(plain(&mut materials, SETTER_PAD)),
-                Transform::from_xyz(0.0, 0.0, setter.height / 2.0 + FACE / 2.0)
-                    .with_rotation(upright),
-            ))
-            .id();
-        commands.entity(entity).add_children(&[body, face]);
-    }
-    for (entity, plate) in &plates {
-        let size = plate.size;
-        let body = commands
-            .spawn((
-                Mesh3d(meshes.add(Cuboid::new(size.x, size.y, size.z))),
-                MeshMaterial3d(plain(&mut materials, Color::srgb(0.5, 0.31, 0.14))),
-                Transform::default(),
-            ))
-            .id();
-        let face = commands
-            .spawn((
-                PadFace { open: PLATE_PAD },
-                Mesh3d(meshes.add(Cuboid::new(size.x * 0.9, size.y * 0.9, FACE))),
-                MeshMaterial3d(plain(&mut materials, PLATE_PAD)),
-                Transform::from_xyz(0.0, 0.0, size.z / 2.0 + FACE / 2.0),
-            ))
-            .id();
-        commands.entity(entity).add_children(&[body, face]);
-    }
-}
-
-/// The pads' top faces are green while the probe input is triggered.
-fn colour_pads(
-    sim: Res<Sim>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    faces: Query<(&PadFace, &MeshMaterial3d<StandardMaterial>)>,
-) {
-    for (face, material) in &faces {
-        let wanted = if sim.probe { TRIGGERED } else { face.open };
-        if let Some(mut material) = materials.get_mut(&material.0)
-            && material.base_color != wanted
-        {
-            material.base_color = wanted;
-        }
     }
 }

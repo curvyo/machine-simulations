@@ -2,7 +2,7 @@ diff --git a/src/driver.c b/src/driver.c
 index 246471e..d4db6f2 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,188 @@
+@@ -32,6 +32,208 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -35,7 +35,13 @@ index 246471e..d4db6f2 100644
 +// the tool number only. Rule file: "machsim-probe 1", then "disc <tool> <xc> <yc> <rx> <ry> <z>" (an ellipse in steps)
 +// and "box <tool> <x0> <y0> <x1> <y1> <z>" lines; a rule triggers when the Z step count is at or below z and X, Y are
 +// inside. Tool 0 rules apply to every tool that has none of its own. A level change is written as "<tick> P <0|1>".
++// Bounds, checked in probe_load, that keep all integer arithmetic in 64 bits: a disc radius is 1 to 65535 steps (a zero
++// radius would be no area at all), so (rx * ry)^2 < 2^64 and each term of the ellipse test is at most that; centre,
++// box edge and z values are at most 2^40 in magnitude, so the differences to a step count (which moves by one per
++// pulse, far less than 2^62 in any run) cannot overflow int64.
 +#define PROBE_RULES_MAX 512
++#define PROBE_RADIUS_MAX 65535
++#define PROBE_VALUE_MAX (1LL << 40)
 +
 +typedef struct {
 +    bool disc;
@@ -58,7 +64,7 @@ index 246471e..d4db6f2 100644
 +        printf("Error opening : %s\n", name);
 +        exit(-1);
 +    }
-+    if(!fgets(line, sizeof(line), file) || strncmp(line, "machsim-probe 1", 15) != 0) {
++    if(!fgets(line, sizeof(line), file) || strcmp(line, "machsim-probe 1\n") != 0) {
 +        printf("Error: %s is not a machsim-probe 1 file\n", name);
 +        exit(-1);
 +    }
@@ -75,6 +81,16 @@ index 246471e..d4db6f2 100644
 +            exit(-1);
 +        }
 +        rule.disc = kind[0] == 'd';
++        for(unsigned i = 0; i < 5; i++) {
++            if(v[i] < -PROBE_VALUE_MAX || v[i] > PROBE_VALUE_MAX) {
++                printf("Error: value out of range in %s: %s", name, line);
++                exit(-1);
++            }
++        }
++        if(tool > 0xFFFFFFFFLL || (rule.disc && (v[2] < 1 || v[2] > PROBE_RADIUS_MAX || v[3] < 1 || v[3] > PROBE_RADIUS_MAX))) {
++            printf("Error: tool or disc radius out of range in %s: %s", name, line);
++            exit(-1);
++        }
 +        rule.tool = (uint32_t)tool;
 +        rule.a = v[0]; rule.b = v[1]; rule.c = v[2]; rule.d = v[3]; rule.z = v[4];
 +        probe_rules[probe_rule_count++] = rule;
@@ -85,10 +101,14 @@ index 246471e..d4db6f2 100644
 +static bool probe_inside (const probe_rule_t *rule)
 +{
 +    if(rule->disc) {
-+        __int128 dx = (__int128)(probe_steps[0] - rule->a), dy = (__int128)(probe_steps[1] - rule->b);
-+        __int128 rx = rule->c, ry = rule->d;
++        int64_t sx = probe_steps[0] - rule->a, sy = probe_steps[1] - rule->b;
++        uint64_t rx = (uint64_t)rule->c, ry = (uint64_t)rule->d;
++        uint64_t dx = (uint64_t)(sx < 0 ? -sx : sx), dy = (uint64_t)(sy < 0 ? -sy : sy);
 +
-+        return (dx * ry) * (dx * ry) + (dy * rx) * (dy * rx) <= (rx * ry) * (rx * ry);
++        if(rx < 1 || rx > PROBE_RADIUS_MAX || ry < 1 || ry > PROBE_RADIUS_MAX || dx > rx || dy > ry)
++            return false; // a zero radius is an empty area
++        uint64_t a = (dx * ry) * (dx * ry), b = (dy * rx) * (dy * rx), limit = (rx * ry) * (rx * ry);
++        return a <= limit && b <= limit - a;
 +    }
 +    return rule->a <= probe_steps[0] && probe_steps[0] <= rule->c && rule->b <= probe_steps[1] && probe_steps[1] <= rule->d;
 +}
@@ -191,7 +211,7 @@ index 246471e..d4db6f2 100644
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -159,6 +341,12 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +361,12 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
@@ -204,7 +224,7 @@ index 246471e..d4db6f2 100644
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -267,6 +455,8 @@ probe_state_t probeGetState (void)
+@@ -267,6 +475,8 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -213,7 +233,7 @@ index 246471e..d4db6f2 100644
  
      state.triggered ^= probe_invert;
  
-@@ -276,6 +466,7 @@ probe_state_t probeGetState (void)
+@@ -276,6 +486,7 @@ probe_state_t probeGetState (void)
  // Start or stop spindle
  static void spindleSetState (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
@@ -221,7 +241,7 @@ index 246471e..d4db6f2 100644
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
  
-@@ -294,6 +485,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
+@@ -294,6 +505,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
  // Start or stop spindle
  static void spindleSetStateVariable (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
@@ -229,7 +249,7 @@ index 246471e..d4db6f2 100644
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
  
-@@ -323,6 +515,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -323,6 +535,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
  
  static void coolantSetState (coolant_state_t mode)
  {
@@ -237,7 +257,7 @@ index 246471e..d4db6f2 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -444,6 +637,15 @@ __attribute__((weak)) void board_init (void)
+@@ -444,6 +657,15 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
@@ -253,7 +273,7 @@ index 246471e..d4db6f2 100644
      mcu_reset();
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
-@@ -460,6 +662,12 @@ bool driver_init ()
+@@ -460,6 +682,12 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -266,7 +286,7 @@ index 246471e..d4db6f2 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -561,6 +769,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +789,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {

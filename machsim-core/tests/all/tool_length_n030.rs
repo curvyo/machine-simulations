@@ -135,7 +135,7 @@ fn c13_the_p_events_of_the_recording_are_the_transitions_the_core_computes() {
         ("tool-length-fixed.events.txt.gz", "32.5"),
     ] {
         let job = job(file, gauge);
-        let computed = transitions(&job.model.rules(), &job.machine.machine, &job.events);
+        let computed = transitions(&job.model.rules(), &job.machine.machine, &job.events).unwrap();
         // The recording's P events, each with the number of non-P events before it: the step it follows.
         let mut recorded = Vec::new();
         let mut others = 0_usize;

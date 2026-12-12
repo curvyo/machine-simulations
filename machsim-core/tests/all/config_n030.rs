@@ -93,12 +93,24 @@ fn load(name: &str) -> Result<(), ConfigError> {
 #[test]
 fn c2_each_error_fixture_gives_one_line_with_the_hand_written_position() {
     // (fixture, line, column, words the message must hold), written by hand from the fixture files.
-    let cases: [(&str, usize, usize, &[&str]); 7] = [
+    let cases: [(&str, usize, usize, &[&str]); 9] = [
         (
             "machine-setter-diameter-0.toml",
             22,
             12,
             &["`diameter`", "above 0", "100"],
+        ),
+        (
+            "machine-setter-radius-under-one-step.toml",
+            22,
+            12,
+            &["`diameter`", "under one step", "X"],
+        ),
+        (
+            "machine-setter-radius-over-limit.toml",
+            22,
+            12,
+            &["`diameter`", "65535", "X"],
         ),
         (
             "machine-plate-width-501.toml",

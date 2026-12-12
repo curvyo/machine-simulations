@@ -2,8 +2,9 @@
 //! and the probe state in the readout, under `MinimalPlugins` without a window.
 
 use bevy::prelude::*;
+use machsim_app::pads::{PlatePad, SetterPad};
 use machsim_app::readout;
-use machsim_app::scene::{Head, PlatePad, SetterPad};
+use machsim_app::scene::Head;
 use machsim_app::setup_panel::tool_rows;
 use machsim_core::probe::{Probes, ToolSetter, TouchPlate};
 use machsim_core::stream::{ServerMessage, ToolInfo, ToolShape};
@@ -151,6 +152,31 @@ fn c21_the_tool_hangs_its_gauge_length_below_the_head() {
         .copied()
         .unwrap();
     near(last, Vec3::new(10.0, 20.0, -38.5));
+}
+
+#[test]
+fn c21_a_reset_and_a_new_hello_forget_the_tool_and_its_gauge_length() {
+    let mut h = Harness::new();
+    h.feed(probe_hello(true));
+    h.feed(ServerMessage::Tool {
+        at_ns: Ns(0),
+        tool: ToolNumber(1),
+    });
+    h.feed(position(1, 10.0, 20.0, -5.0));
+    near(h.tip(), Vec3::new(10.0, 20.0, -45.0));
+    // A seek back before the first tool change: the gauge length of T1 no longer applies.
+    h.feed(ServerMessage::Reset { at_ns: Ns(0) });
+    h.feed(position(0, 10.0, 20.0, -5.0));
+    near(h.tip(), Vec3::new(10.0, 20.0, -5.0));
+    near(h.translation::<Head>(), Vec3::new(10.0, 20.0, -5.0));
+    // The same for a new Hello.
+    h.feed(ServerMessage::Tool {
+        at_ns: Ns(2),
+        tool: ToolNumber(1),
+    });
+    h.feed(probe_hello(true));
+    h.feed(position(3, 10.0, 20.0, -5.0));
+    near(h.tip(), Vec3::new(10.0, 20.0, -5.0));
 }
 
 #[test]
