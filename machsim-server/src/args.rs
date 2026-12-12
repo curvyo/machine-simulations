@@ -69,51 +69,23 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--gcode" => gcode = Some(PathBuf::from(value("--gcode")?)),
             "--firmware" => firmware = Some(PathBuf::from(value("--firmware")?)),
             "--socket" => socket = Some(PathBuf::from(value("--socket")?)),
-            "--controller" => {
-                controller = match value("--controller")?.as_str() {
-                    "grblhal" => Controller::Grblhal,
-                    "linuxcnc" => Controller::Linuxcnc,
-                    other => {
-                        return Err(format!("--controller `{other}` is not grblhal or linuxcnc"));
-                    }
-                };
-            }
+            "--controller" => controller = controller_named(&value("--controller")?)?,
             "--speed" => {
                 speed_given = true;
-                let text = value("--speed")?;
-                speed = match text.parse::<f64>() {
-                    Ok(speed) if speed.is_finite() && speed >= 0.0 => speed,
-                    _ => return Err(format!("--speed `{text}` is not a number of 0 or more")),
-                };
+                speed = speed_factor(&value("--speed")?)?;
             }
             "--config" => dir = PathBuf::from(value("--config")?),
             "--machine" => names.machine = Some(value("--machine")?),
             "--tools" => names.tools = Some(value("--tools")?),
             "--material" => names.material = Some(value("--material")?),
             "--stock" => stock = Some(stock_box(&value("--stock")?)?),
-            "--cell" => {
-                let text = value("--cell")?;
-                cell = Some(Mm(text
-                    .parse::<f64>()
-                    .map_err(|_| format!("--cell `{text}` is not a number"))?));
-            }
+            "--cell" => cell = Some(Mm(millimetres(&value("--cell")?)?)),
             "--no-stock" => no_stock = true,
             "--tool" => tools.push(tool(&value("--tool")?)?),
             other => return Err(format!("unknown argument `{other}`; {USAGE}")),
         }
     }
-    let input = match (events, live, gcode) {
-        (Some(events), false, None) => Input::Events(events),
-        (None, true, Some(gcode)) => Input::Live {
-            controller,
-            gcode,
-            firmware,
-            speed,
-        },
-        (None, true, None) => return Err(format!("--live needs --gcode; {USAGE}")),
-        (None, false, _) => return Err(format!("--events or --live is required; {USAGE}")),
-        _ => return Err(format!("--events and --live exclude each other; {USAGE}")),
-    };
+    let input = input(events, live, gcode, controller, firmware, speed)?;
     if controller == Controller::Linuxcnc && speed_given && (speed - 1.0).abs() > f64::EPSILON {
         return Err(
             "--speed must be 1 with --controller linuxcnc: LinuxCNC runs in real time only"
@@ -134,6 +106,52 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             no_stock,
             tools,
         },
+    })
+}
+
+/// A `--speed` value: a number of 0 or more.
+fn speed_factor(text: &str) -> Result<f64, String> {
+    match text.parse::<f64>() {
+        Ok(speed) if speed.is_finite() && speed >= 0.0 => Ok(speed),
+        _ => Err(format!("--speed `{text}` is not a number of 0 or more")),
+    }
+}
+
+/// A `--cell` value: a number of millimetres.
+fn millimetres(text: &str) -> Result<f64, String> {
+    text.parse::<f64>()
+        .map_err(|_| format!("--cell `{text}` is not a number"))
+}
+
+/// The controller a `--controller` value names.
+fn controller_named(text: &str) -> Result<Controller, String> {
+    match text {
+        "grblhal" => Ok(Controller::Grblhal),
+        "linuxcnc" => Ok(Controller::Linuxcnc),
+        other => Err(format!("--controller `{other}` is not grblhal or linuxcnc")),
+    }
+}
+
+/// The input the flags name: a recorded file or a live run, never both.
+fn input(
+    events: Option<PathBuf>,
+    live: bool,
+    gcode: Option<PathBuf>,
+    controller: Controller,
+    firmware: Option<PathBuf>,
+    speed: f64,
+) -> Result<Input, String> {
+    Ok(match (events, live, gcode) {
+        (Some(events), false, None) => Input::Events(events),
+        (None, true, Some(gcode)) => Input::Live {
+            controller,
+            gcode,
+            firmware,
+            speed,
+        },
+        (None, true, None) => return Err(format!("--live needs --gcode; {USAGE}")),
+        (None, false, _) => return Err(format!("--events or --live is required; {USAGE}")),
+        _ => return Err(format!("--events and --live exclude each other; {USAGE}")),
     })
 }
 

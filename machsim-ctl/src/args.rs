@@ -58,15 +58,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
             }
             "--tcp" => run.tcp = Some(number(&value("--tcp")?, "--tcp")?),
             "--pty" => run.pty = true,
-            "--controller" => {
-                run.controller = match value("--controller")?.as_str() {
-                    "grblhal" => Controller::Grblhal,
-                    "linuxcnc" => Controller::Linuxcnc,
-                    other => {
-                        return Err(format!("--controller `{other}` is not grblhal or linuxcnc"));
-                    }
-                };
-            }
+            "--controller" => run.controller = controller_named(&value("--controller")?)?,
             "--gcode" => run.gcode = Some(PathBuf::from(value("--gcode")?)),
             "--firmware" => run.firmware = Some(PathBuf::from(value("--firmware")?)),
             "--speed" => {
@@ -80,6 +72,24 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
             other => return Err(format!("unknown argument `{other}`; {USAGE}")),
         }
     }
+    check(&run, have_events, speed_given)?;
+    if run.tcp.is_none() && !run.pty {
+        run.tcp = Some(0);
+    }
+    Ok(run)
+}
+
+/// The controller a `--controller` value names.
+fn controller_named(text: &str) -> Result<Controller, String> {
+    match text {
+        "grblhal" => Ok(Controller::Grblhal),
+        "linuxcnc" => Ok(Controller::Linuxcnc),
+        other => Err(format!("--controller `{other}` is not grblhal or linuxcnc")),
+    }
+}
+
+/// Refuses the flag combinations that cannot run together.
+fn check(run: &Run, have_events: bool, speed_given: bool) -> Result<(), String> {
     if !have_events {
         return Err(format!("--events is required; {USAGE}"));
     }
@@ -102,10 +112,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
                 .to_owned(),
         );
     }
-    if run.tcp.is_none() && !run.pty {
-        run.tcp = Some(0);
-    }
-    Ok(run)
+    Ok(())
 }
 
 fn number(text: &str, name: &str) -> Result<u16, String> {

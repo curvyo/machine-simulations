@@ -61,12 +61,17 @@ fn main() -> ExitCode {
     }
 }
 
+/// Sets `stop` when the process gets SIGINT or SIGTERM.
+fn install_signals(stop: &Arc<AtomicBool>) -> Result<()> {
+    for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
+        signal_hook::flag::register(signal, Arc::clone(stop)).context("install signal handlers")?;
+    }
+    Ok(())
+}
+
 fn execute(args: &Args) -> Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
-    for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
-        signal_hook::flag::register(signal, Arc::clone(&stop))
-            .context("install signal handlers")?;
-    }
+    install_signals(&stop)?;
     let path = args.socket.clone().unwrap_or_else(socket::default_path);
     // The configuration and a recorded file are checked before the socket exists. A live run listens first, so that
     // a firmware that fails to start or exits early can still tell the client why.
