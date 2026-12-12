@@ -33,8 +33,8 @@ pub enum Error {
     /// The pty could not be opened.
     #[error("cannot open a pty: {0}")]
     Pty(String),
-    /// A system call failed.
-    #[error("{what}: {source}")]
+    /// A system call failed; the cause is the error's source, so printing the chain shows it once.
+    #[error("{what}")]
     Io {
         /// What was being done.
         what: &'static str,

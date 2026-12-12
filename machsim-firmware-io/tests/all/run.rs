@@ -1,6 +1,6 @@
 //! Criteria 1 to 4, 7, 8 and 11 against the stand-in; 13 to 17 with the pty in `pty.rs`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use machsim_firmware_io::{Error, Simulator, StopOutcome, locate};
@@ -147,4 +147,42 @@ fn c08_a_client_that_leaves_without_ctrl_f_does_not_stop_the_simulator() {
 fn c11_the_gate_needs_no_firmware() {
     // The stand-in is a script in the repository; nothing under firmware/ is read.
     assert!(stand_in().is_file());
+}
+
+/// Walks the error chain the way a binary prints it (`{error:#}`).
+fn printed(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut next = error.source();
+    while let Some(cause) = next {
+        text = format!("{text}: {cause}");
+        next = cause.source();
+    }
+    text
+}
+
+#[test]
+fn issue22_locate_returns_an_absolute_path_whatever_the_working_directory() {
+    let dir = scratch("i22a");
+    std::fs::write(dir.join("fw"), "").unwrap();
+    std::env::set_current_dir(&dir).unwrap();
+    let relative = locate(Some(Path::new("fw"))).unwrap();
+    assert!(relative.is_absolute(), "{}", relative.display());
+    assert!(relative.is_file());
+    // The built simulator is found from a directory that is not the repository root.
+    let built = locate(None).unwrap();
+    assert!(built.is_absolute(), "{}", built.display());
+    assert!(built.is_file());
+}
+
+#[test]
+fn issue22_a_failed_start_names_its_cause_once() {
+    let dir = scratch("i22b");
+    let not_executable = dir.join("fw");
+    std::fs::write(&not_executable, "").unwrap();
+    let error = Simulator::start(&config(not_executable, &dir.join("e.txt")))
+        .err()
+        .unwrap();
+    let text = printed(&error);
+    assert!(text.starts_with("start firmware"), "{text}");
+    assert_eq!(text.matches("Permission denied").count(), 1, "{text}");
 }
