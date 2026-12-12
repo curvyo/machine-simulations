@@ -22,7 +22,7 @@ const CANCEL_POLL: Duration = Duration::from_millis(100);
 /// What goes to the firmware for each physical line of `program`: `Some("N<line> <text>")`, or `None` for a blank line
 /// (not sent, but counted). A `N` word at the start of a line is replaced; a line that starts with `$` is a setting
 /// and a line that is only `%` is the program demarcation: both go as they are, because the firmware only knows
-/// them as a whole line. A leading `/` (block delete) stays in front of the `N` word.
+/// them as a whole line. A leading `/` (block delete) stays in front of the `N` word, or of a whole-line command.
 ///
 /// # Errors
 /// [`Error::ProgramTooLong`] over 100 000 lines, [`Error::LineTooLong`] for the first line over 240 bytes, and
@@ -54,8 +54,9 @@ pub fn number_lines(program: &str) -> Result<Vec<Option<String>>, Error> {
             let code = without_line_number(text);
             Ok(if code.is_empty() {
                 None
-            } else if code.starts_with('$') || (code == "%" && slash.is_empty()) {
-                Some(code.to_owned())
+            } else if code.starts_with('$') || code == "%" {
+                // Whole-line commands: no N word, and the slash stays where the author put it.
+                Some(format!("{slash}{code}"))
             } else {
                 Some(format!("{slash}N{line} {code}"))
             })
@@ -249,6 +250,19 @@ mod tests {
                 Some("/N4 G1 X1".to_owned()),
                 None,
                 Some("%".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_block_deleted_whole_line_command_keeps_its_slash_and_gets_no_n_word() {
+        let lines = number_lines("/%\n/$H\n/ $X").unwrap();
+        assert_eq!(
+            lines,
+            vec![
+                Some("/%".to_owned()),
+                Some("/$H".to_owned()),
+                Some("/$X".to_owned()),
             ]
         );
     }
