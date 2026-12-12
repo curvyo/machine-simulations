@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use bevy::math::Vec3;
 use bevy::prelude::Resource;
+use machsim_core::probe::Probes;
 use machsim_core::stream::{
     Available, ChangerInfo, ConfigNames, Control, ErrorCode, MaterialInfo, ServerMessage, Source,
     SpeedFactor, ToolInfo,
@@ -61,6 +62,8 @@ pub struct Info {
     pub changer: ChangerInfo,
     /// The material of the stock.
     pub material: Option<MaterialInfo>,
+    /// The tool setter and the touch plate.
+    pub probes: Probes,
 }
 
 /// A tool change the machine is waiting for.
@@ -154,6 +157,8 @@ impl Trail {
 }
 
 /// The folded stream: connection, what `Hello` said, and the latest value of everything else.
+// The latest value of each switch the stream reports is a bool of its own; a bit set would hide what they are.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Resource, Debug)]
 pub struct Sim {
     /// The socket path, for the status text.
@@ -188,6 +193,8 @@ pub struct Sim {
     pub config_error: Option<String>,
     /// The tool change in progress.
     pub change: Option<ChangeShown>,
+    /// The probe input is triggered (a tool touches the setter or the plate).
+    pub probe: bool,
     /// Warnings, newest first, at most [`WARNINGS_CAP`].
     pub warnings: VecDeque<WarningShown>,
 }
@@ -213,8 +220,29 @@ impl Sim {
             error: None,
             config_error: None,
             change: None,
+            probe: false,
             warnings: VecDeque::new(),
         }
+    }
+
+    /// The gauge length of the current tool in mm: from the spindle's gauge line to its tip; 0 before the first change
+    /// and for a tool without one.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn gauge_length(&self) -> f32 {
+        let (Some(info), Some(number)) = (&self.info, self.tool) else {
+            return 0.0;
+        };
+        info.tools
+            .iter()
+            .find(|entry| entry.number == ToolNumber(number))
+            .map_or(0.0, |entry| entry.gauge_length.0 as f32)
+    }
+
+    /// The tool tip in mm: the machine position (the gauge line) lowered by the gauge length.
+    #[must_use]
+    pub fn tip(&self) -> Vec3 {
+        self.position - Vec3::new(0.0, 0.0, self.gauge_length())
     }
 
     /// Whether the configuration can change (a recorded run; a live run keeps its files).
@@ -287,6 +315,7 @@ impl Sim {
             changer,
             material,
             warnings,
+            probes,
             ..
         } = message
         else {
@@ -301,6 +330,7 @@ impl Sim {
         self.at = Ns(0);
         self.config_error = None;
         self.change = None;
+        self.probe = false;
         self.warnings.clear();
         for warning in warnings {
             self.warn(Ns(0), warning.text);
@@ -316,6 +346,7 @@ impl Sim {
             available,
             changer,
             material,
+            probes,
         });
     }
 
@@ -327,13 +358,14 @@ impl Sim {
                 self.at = at_ns;
                 // Millimetres fit an f32 far below its resolution needs here.
                 self.position = Vec3::new(x.0 as f32, y.0 as f32, z.0 as f32);
-                trail.push(self.position);
+                trail.push(self.tip());
             }
             ServerMessage::Reset { .. } => {
                 trail.clear();
                 self.ended = false;
-                // A seek into a wait repeats its `ToolChange` right after.
+                // A seek into a wait repeats its `ToolChange` right after, and into a contact its `Probe`.
                 self.change = None;
+                self.probe = false;
             }
             ServerMessage::OutOfTravel { .. } => self.out_of_travel = true,
             ServerMessage::State {
@@ -379,6 +411,7 @@ impl Sim {
                     until: Ns(at_ns.0.saturating_add(duration_ns.0)),
                 });
             }
+            ServerMessage::Probe { triggered, .. } => self.probe = triggered,
             ServerMessage::Warning { at_ns, text, .. } => self.warn(at_ns, text),
             ServerMessage::Error {
                 code: ErrorCode::Config,

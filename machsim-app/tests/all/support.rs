@@ -96,6 +96,7 @@ pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> Ser
         changer: machsim_core::stream::ChangerInfo::from(&machsim_core::changer::Changer::default()),
         material: None,
         warnings: Vec::new(),
+        probes: machsim_core::probe::Probes::default(),
     }
 }
 
@@ -166,5 +167,6 @@ pub fn stock_hello(
         changer: machsim_core::stream::ChangerInfo::from(&machsim_core::changer::Changer::default()),
         material: None,
         warnings: Vec::new(),
+        probes: machsim_core::probe::Probes::default(),
     }
 }

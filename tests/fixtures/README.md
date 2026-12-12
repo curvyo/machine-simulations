@@ -6,7 +6,7 @@ Recorded once by the spike of issue #2 (branch `spike/firmware-tap`, `spike/READ
 - Simulator: [grblHAL Simulator](https://github.com/grblHAL/Simulator) `63fd410`, core `ed377fe`, with
   `firmware-patches/grblhal-sim-event-tap.patch` (the spike's `-E` tap, unchanged).
 - Event line: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <rpm>`, `<tick> C <flood> <mist>`,
-  `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50; none of the fixtures below has it); 16 MHz tick; bit 0 = X, 1 = Y, 2 = Z; direction bit set = negative.
+  `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50; none of the fixtures below has it), `<tick> P <0|1>` (probe input, spec n030; only the tool-length fixtures have it); 16 MHz tick; bit 0 = X, 1 = Y, 2 = Z; direction bit set = negative.
 - Expected values in the tests are written by hand from the spike's `summary.txt` and the `?` replies
   in the `*.transcript.txt` files here (default machine: 250 steps/mm).
 
@@ -33,3 +33,17 @@ spindle speed, tool number, `motion.in-position`). Events are in the same format
 Dialect: `grblhal-3axis.nc` ran unchanged on LinuxCNC; no line needed a change. The differences that show are in the
 numbers: grblHAL took 20 498 Y steps and LinuxCNC 20 488 for the same path (both end at Y 0), and Y reaches 6 249 steps on
 grblHAL and 6 250 on LinuxCNC.
+
+## Tool length (spec n030), recorded 2026-12-12
+
+grblHAL Simulator `63fd410`, core `ed377fe`, with the tap patch of this repository (`-P` contact rules, built with
+`NGC_EXPRESSIONS_ENABLE`), `$341=0`, run with `machsim-ctl run --config config --machine probe-router --tools probe-tools
+--material pine-probe --rebased` and a TCP sender that answers `T<n> M6` with `~`. Events are rebased (gap 1 s). The
+transcripts hold the probe results (`[PRB:...]`), the work offset and tool length offset of `$#` and the final status.
+Replaced by hand with this README updated, never by a test.
+
+| Fixture | Input | Expected |
+|---|---|---|
+| `tool-length.events.txt.gz`, `tool-length.transcript.txt` | `tool-length.nc`, config as shipped | PRB -10.000 (plate), -30.000 (T1 setter), -37.500 (T2 setter); TLO -7.500; G54 Z -20.000; six `P` lines; stock cut 2.000 mm along Y 40 and 1.000 mm along Y 50 |
+| `tool-length-t2-35.5.events.txt.gz`, `tool-length-t2-35.5.transcript.txt` | `tool-length.nc`, `probe-tools` with T2 `gauge_length = 35.5` | T2 setter PRB -34.500, TLO -4.500; cut 2 still 1.000 mm deep |
+| `tool-length-fixed.events.txt.gz`, `tool-length-fixed.transcript.txt` | `tool-length-fixed.nc`, config as shipped | PRB -10.000, -30.000; TLO -7.500 (given); the same stock as `tool-length` cell for cell; with T2 at 35.5 cut 2 is 4.000 mm deep |

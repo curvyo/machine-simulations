@@ -30,6 +30,7 @@ fn tool(number: u32, kind: ToolShape, diameter: f64, angle: Option<f64>) -> Tool
         name: Some(format!("Tool {number}")),
         flutes: Some(2),
         length: Some(Mm(20.0)),
+        gauge_length: machsim_core::Mm(0.0),
     }
 }
 
@@ -105,6 +106,7 @@ fn atc_hello(source: Source) -> ServerMessage {
             code: WarningCode::UnknownSlotTool,
             text: "atc-router.toml: slot 6 holds tool 9".to_owned(),
         }],
+        probes: machsim_core::probe::Probes::default(),
     }
 }
 
@@ -139,6 +141,7 @@ fn manual_hello() -> ServerMessage {
         },
         material: None,
         warnings: Vec::new(),
+        probes: machsim_core::probe::Probes::default(),
     }
 }
 
@@ -436,7 +439,7 @@ fn c28_the_panels_keep_their_content_when_disconnected_and_the_next_hello_replac
     });
     assert_eq!(
         readout::status(h.sim()),
-        "stream format 4 not supported, this app speaks 3"
+        "stream format 4 not supported, this app speaks 4"
     );
 }
 
@@ -477,6 +480,7 @@ fn c15_the_stock_is_drawn_in_the_material_colour_and_the_built_in_stock_in_wood(
             changer,
             material,
             warnings,
+            probes: machsim_core::probe::Probes::default(),
         }
     };
     let top_colour = |h: &mut Harness| {

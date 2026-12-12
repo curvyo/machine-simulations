@@ -85,9 +85,13 @@ fn tool_table(ui: &mut egui::Ui, sim: &Sim) {
     ui.separator();
     ui.strong("Tool table");
     egui::Grid::new("tools")
-        .num_columns(5)
+        .num_columns(6)
         .striped(true)
         .show(ui, |ui| {
+            for heading in ["Tool", "Name", "Shape", "Flutes", "Length", "Gauge"] {
+                ui.weak(heading);
+            }
+            ui.end_row();
             for row in setup_panel::tool_rows(sim) {
                 let cell = |ui: &mut egui::Ui, text: &str| {
                     if row.current {
@@ -102,6 +106,7 @@ fn tool_table(ui: &mut egui::Ui, sim: &Sim) {
                     &row.kind_and_size,
                     &row.flutes,
                     &row.length,
+                    &row.gauge,
                 ] {
                     cell(ui, text);
                 }

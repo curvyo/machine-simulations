@@ -178,6 +178,43 @@ fn ed3f_c29_the_atc_example_during_a_tool_change_shows_the_rack_and_the_highligh
     println!("picture: {}", picture.display());
 }
 
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn n030_c23_the_probe_router_run_shows_the_setter_the_plate_and_the_green_pads_at_the_contacts() {
+    // The `P 1` lines of tests/fixtures/tool-length.events.txt.gz are at 8.367 s (T1 on the plate), 55.263 s (T1 on the
+    // setter) and 148.018 s (T2 on the setter); each contact lasts at least 1.6 s. Pictures half a second after them.
+    for (name, at) in [
+        ("app-shot-n030-plate", "8.9"),
+        ("app-shot-n030-setter-t1", "55.8"),
+        ("app-shot-n030-setter-t2", "148.5"),
+    ] {
+        let (pixels, channels, picture) = shoot(
+            name,
+            &[
+                "--events",
+                "tests/fixtures/tool-length.events.txt.gz",
+                "--config",
+                "config",
+                "--machine",
+                "probe-router",
+                "--tools",
+                "probe-tools",
+                "--material",
+                "pine-probe",
+            ],
+            // `F` frames the whole machine, so that the setter at the back of the table is in the picture.
+            &["--screenshot-at", at, "--screenshot-key", "f"],
+        );
+        // The triggered pads are green (0.1, 0.85, 0.25): green clearly above red and blue; no other part is green.
+        let green = pixels
+            .chunks(channels)
+            .filter(|p| p[1] > 150 && p[0] < 110 && p[2] < 130)
+            .count();
+        assert!(green >= 20, "{name}: {green} green pixels");
+        println!("picture: {}", picture.display());
+    }
+}
+
 mod no_server {
     //! Issue 22: a screenshot run without a server ends with an error instead of waiting for it.
 

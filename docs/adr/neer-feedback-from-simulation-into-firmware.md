@@ -93,3 +93,14 @@ same `-P` handling in its tap.
   not covered. When one of those is specified, A ("ask on read" while probing) is the extension, with
   its own ADR, and B stays for the cases it covers.
 - No new crate, no new dependency.
+
+## Dated notes
+
+- 2026-12-12 (spec n030, issue 34): built as decided. Measured with the real grblHAL: the probe reports the contact step
+  (`[PRB:...,-30.000:1]`, the `P 1` line follows the `S` line of that step at the same tick), and the Z axis runs on 149
+  to 150 steps (0.6 mm) while it stops from F200 (not the 139 steps a deceleration of 10 mm/s^2 gives), so a program
+  that sets the work zero after a probe goes back to `#5063` first. `NGC_EXPRESSIONS_ENABLE=1` builds and `#5063`
+  holds the probe result, so no fallback was needed. A move followed by a `G38` line is a sync point whose idle
+  marker depended on the host (the state is Idle with no block for a moment); the patch now writes `I 1` at the probe
+  start, so the rebased stream, and with it the `P` ticks, is the same in every run (criterion 12). The simulator's
+  CPU time with `-P` was 4 percent above the same run without it (criterion 15).

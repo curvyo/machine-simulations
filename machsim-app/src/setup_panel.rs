@@ -33,6 +33,8 @@ pub struct ToolRow {
     pub flutes: String,
     /// Cutting length, `-` if not given.
     pub length: String,
+    /// Gauge length with 3 decimals (mm), `0.000 mm` for a tool without one.
+    pub gauge: String,
     /// The tool in the spindle.
     pub current: bool,
 }
@@ -126,6 +128,7 @@ pub fn tool_rows(sim: &Sim) -> Vec<ToolRow> {
             length: tool
                 .length
                 .map_or_else(|| "-".to_owned(), |l| millimetres(l.0)),
+            gauge: format!("{:.3} mm", tool.gauge_length.0),
             current: sim.tool == Some(tool.number.0),
         })
         .collect()

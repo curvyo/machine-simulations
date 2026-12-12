@@ -26,6 +26,7 @@ fn detail(flutes: u32, length: f64) -> ToolDetail {
     ToolDetail {
         flutes: Some(flutes),
         length: Some(Mm(length)),
+        gauge_length: machsim_core::Mm(0.0),
     }
 }
 
@@ -375,6 +376,7 @@ fn issue32_the_shown_tool_carries_the_tables_flutes_and_length() {
             name: None,
             flutes: Some(4),
             length: Some(Mm(22.0)),
+            gauge_length: machsim_core::Mm(0.0),
         }],
     ));
     h.feed(ServerMessage::Tool {
