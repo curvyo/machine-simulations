@@ -73,9 +73,21 @@ pub fn draw(
     if view.0 != rect {
         view.0 = rect;
     }
-    hover.pointer = ctx.is_pointer_over_egui() || ctx.egui_wants_pointer_input();
+    hover.pointer = pointer_on_ui(
+        ctx.pointer_hover_pos(),
+        free,
+        ctx.is_pointer_over_egui() || ctx.egui_wants_pointer_input(),
+    );
     hover.keyboard = ctx.egui_wants_keyboard_input();
     Ok(())
+}
+
+/// Whether a mouse press at `pointer` belongs to egui: egui says so, or the pointer is outside the `free` rect the
+/// panels leave for the 3D view. The second test is needed because egui only knows that a widget uses the pointer
+/// after the press, which is one frame too late for the camera, and ignores the background layer the panels live on.
+#[must_use]
+pub fn pointer_on_ui(pointer: Option<egui::Pos2>, free: egui::Rect, egui_says: bool) -> bool {
+    egui_says || pointer.is_some_and(|pos| !free.contains(pos))
 }
 
 /// The part of the window the panels leave for the 3D view, in physical pixels (`None` when empty).
