@@ -32,7 +32,7 @@ answered in a comment and closed.
 2. **Triage** each new issue: type (feature, bug, chore, question, epic), size, dependencies. An
    epic is split into issues, one per slice, linked from the epic. Comment the plan in at most ten
    lines, label `factory:triaged`.
-3. **Pick** the oldest triaged issue whose dependencies are closed. Only one issue builds at a time
+3. **Pick** the oldest triaged bug whose dependencies are closed, else the oldest triaged issue (bugs before features: they slow down every later build). Only one issue builds at a time
    (one checkout, CLAUDE.md §4); spec and doc work of other issues may run in parallel.
 4. **Spec**: feature and epic slices get `specs/<id>-<slug>/` (product owner; architect for ADRs).
    Bugs and chores need no spec, only a failing test.
