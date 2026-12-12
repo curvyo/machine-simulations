@@ -3,8 +3,9 @@
 Run CNC controller firmware and software without a machine, tap its stepper outputs, and watch the
 machine, tools and cut material in 3D. Rust. A sibling of [Curvyo](https://github.com/curvyo/curvyo).
 
-**Status: planning.** No code yet. The plan is in
-[`specs/mw9q-machine-simulator/`](specs/mw9q-machine-simulator/specification.md).
+**Status:** GRBL family (grblHAL) works end to end: run a G-code job on the real firmware, watch the
+machine cut the stock in 3D, configure machines, tools, materials and a tool changer. LinuxCNC and
+more controllers are next ([issues](https://github.com/curvyo/machine-simulations/issues)).
 
 ## Idea
 
@@ -15,6 +16,105 @@ machine, tools and cut material in 3D. Rust. A sibling of [Curvyo](https://githu
 - Serial and TCP front ends, so existing G-code senders connect as to a real machine.
 
 Existing projects and what we take from them: [`docs/research/existing-solutions.md`](docs/research/existing-solutions.md).
+
+## User guide
+
+### What you need
+
+- Linux (the simulator talks over Unix sockets and ptys), Rust (the version in `rust-toolchain.toml`,
+  installed by `rustup` automatically), `git`, `gcc`, `make`, `python3`.
+- For the 3D view: any Vulkan driver. A real GPU is fine; without one, Mesa's software driver works
+  (Arch: `sudo pacman -S vulkan-swrast`, Debian/Ubuntu: `sudo apt install mesa-vulkan-drivers`).
+
+### 1. Build
+
+```bash
+git clone https://github.com/curvyo/machine-simulations.git && cd machine-simulations
+scripts/build_grblhal.sh
+cargo build --release
+```
+
+`build_grblhal.sh` fetches grblHAL's PC simulator at a pinned commit, applies our step tap
+(`firmware-patches/`) and builds it into `firmware/` (not part of the repo; GPL, run as a separate
+program). The binaries land in `target/release/`.
+
+### 2. Watch a recorded run
+
+A recorded run is a list of step events from the firmware. One ships with the repo:
+
+```bash
+target/release/machsim-server --events tests/fixtures/3axis-fast-a.events.txt.gz
+target/release/machsim-app            # in a second terminal
+```
+
+The server starts paused at 0 s. Press `Space` in the app to play.
+
+### 3. Run your own G-code on the real firmware
+
+```bash
+target/release/machsim-server --live --gcode my-job.nc --config config \
+  --machine hobby-router --tools hobby-tools --material pine
+target/release/machsim-app
+```
+
+`--speed 1` runs in real time, `--speed 0` (default) as fast as the firmware can. A live run cannot be
+paused or seeked; record it first if you want that (see 5).
+
+### 4. Use it like a real machine (G-code senders)
+
+```bash
+target/release/machsim-ctl run --events run.events.txt --tcp 23000 --pty --rebased run.rebased.txt
+```
+
+This starts grblHAL alone and offers it as a network machine on `127.0.0.1:23000` and as a serial
+port (the pty path is printed). Connect any GRBL sender (ioSender, UGS, CNCjs, Curvyo's connector)
+and run a job as on a real machine. As on the real grblHAL, a tool change (`M6`) waits for
+Cycle Start: press it in your sender (or send `~`). Everything the motors would do is written to `run.events.txt`;
+`run.rebased.txt` is the same with the waiting times of the sender removed, so it is identical for
+identical jobs. Ctrl-C stops it. Open the result later with `machsim-server --events run.rebased.txt`.
+
+### 5. The 3D view
+
+| Input | Does |
+|---|---|
+| `Space` | play / pause / replay at the end |
+| `Home` | back to 0 s |
+| `←` `→` (`Shift`: 10 s) | seek 1 s |
+| `[` `]` | slower / faster (0.1x up to max) |
+| left mouse drag, wheel | orbit, zoom |
+| right or middle mouse drag | pan |
+| `1` `3` `7` `0` | front, side, top, isometric view |
+| `F` | frame the machine |
+| `T` / `S` | trail / stock on or off |
+| `Tab` | readout panel (position, speed, tool, spindle) |
+| `P` | Setup panel: pick machine, tools, material |
+| `R` | reload the configuration files |
+
+`machsim-app --screenshot out.png [--screenshot-at <seconds>]` plays the run and saves a picture
+instead of opening a window.
+
+### 6. Machines, tools, material
+
+The files live in `config/` (`machines/`, `tools/`, `materials/`; examples: a hobby router with a
+manual tool change, an ATC router with a 6-slot rack, pine and acrylic). Copy one, change it, then
+pick it with `--machine`, `--tools`, `--material` or in the Setup panel and press `R`. Every key is
+documented in [`docs/config-formats.md`](docs/config-formats.md). An error names the file, line and
+column. For a quick test without files: `--stock x0,y0,x1,y1,thickness`, `--cell <mm>`,
+`--tool 1=flat:6` (also `ball:<d>`, `v:<d>:<angle>`).
+
+A tool change (`M6 T2`) in the program swaps the tool after the machine's change time; on an ATC
+machine the view shows the rack and the slot in use.
+
+### Limits today
+
+grblHAL only (LinuxCNC follows), 3 axes, heightmap stock (no undercuts), no probing with timed
+inputs, spindle speed is not taken from the firmware. See the open
+[issues](https://github.com/curvyo/machine-simulations/issues).
+
+### Wishes and bugs
+
+Open an issue. The project is built by an automated "software factory" from the issues
+([`docs/factory.md`](docs/factory.md)).
 
 ## Working method
 
