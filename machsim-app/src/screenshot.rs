@@ -1,5 +1,5 @@
-//! `--screenshot <png>`: plays the run at full speed to its end (or seeks to `--screenshot-at`), saves one picture
-//! and exits.
+//! `--screenshot <png>`: plays the run at full speed to its end (or seeks to `--screenshot-at`), presses the
+//! `--screenshot-key` keys, saves one picture and exits.
 
 use std::path::PathBuf;
 
@@ -8,6 +8,7 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use machsim_core::Ns;
 use machsim_core::stream::{ClientMessage, Control, SpeedFactor};
 
+use crate::controls::{Intent, Intents, key_intent};
 use crate::model::{Connection, Sim};
 use crate::scene::Outbox;
 
@@ -30,6 +31,8 @@ pub struct ScreenshotJob {
     pub at: Option<Ns>,
     /// Give up when no server has answered within this time.
     pub no_server_after: std::time::Duration,
+    /// Requests made once the run is where the picture is taken (keys such as `F`).
+    pub keys: Vec<Intent>,
     started: bool,
     settled: u32,
     ready_since: Option<std::time::Instant>,
@@ -45,6 +48,7 @@ impl ScreenshotJob {
             path,
             at,
             no_server_after: NO_SERVER_AFTER,
+            keys: Vec::new(),
             waiting_since: None,
             started: false,
             settled: 0,
@@ -61,6 +65,7 @@ pub fn drive(
     outbox: Res<Outbox>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
+    mut intents: ResMut<Intents>,
 ) {
     if sim.info.is_none() && !matches!(sim.connection, Connection::Connected) {
         let since = *job
@@ -115,6 +120,9 @@ pub fn drive(
         return;
     }
     job.settled += 1;
+    if job.ready_since.is_none() {
+        intents.0.extend(job.keys.iter().copied());
+    }
     let since = *job.ready_since.get_or_insert_with(std::time::Instant::now);
     if job.settled < SETTLE_FRAMES || since.elapsed() < SETTLE_WALL {
         return;
@@ -140,4 +148,20 @@ pub fn drive(
             }
         }
     }
+}
+
+/// The request of a key named on the command line (`f`, `0`, `1`, `3`, `7`, ...: the letter or digit of the key).
+#[must_use]
+pub fn key_named(name: &str) -> Option<Intent> {
+    let key = match name.to_ascii_lowercase().as_str() {
+        "f" => KeyCode::KeyF,
+        "t" => KeyCode::KeyT,
+        "s" => KeyCode::KeyS,
+        "0" => KeyCode::Digit0,
+        "1" => KeyCode::Digit1,
+        "3" => KeyCode::Digit3,
+        "7" => KeyCode::Digit7,
+        _ => return None,
+    };
+    key_intent(key, false)
 }

@@ -5,6 +5,8 @@ use bevy::prelude::*;
 use machsim_app::camera::{Drag, DragState, OrbitCamera, View};
 use machsim_app::controls::{Intent, Intents};
 
+use machsim_app::scene::{TravelBox, ViewAspect};
+
 use crate::support::{Harness, recorded_hello};
 
 #[test]
@@ -111,6 +113,7 @@ fn c24_the_mouse_resources_drive_the_camera_and_the_ui_flag_blocks_them() {
 
 #[test]
 fn c24_f_frames_the_box_again_and_the_number_keys_pick_views() {
+    // Issue 21: `F` frames the whole machine (which holds the travel box), `0` returns to the default framing.
     let mut h = Harness::new();
     h.feed(recorded_hello());
     let framed = *h.app.world().resource::<OrbitCamera>();
@@ -124,6 +127,33 @@ fn c24_f_frames_the_box_again_and_the_number_keys_pick_views() {
         .resource_mut::<Intents>()
         .0
         .push(Intent::Frame);
+    h.app.update();
+    let machine = *h.app.world().resource::<OrbitCamera>();
+    let (min, max) = h.app.world().resource::<TravelBox>().0.unwrap();
+    let aspect = h.app.world().resource::<ViewAspect>().0;
+    let view = machine.view_projection(aspect);
+    for corner in [
+        min,
+        max,
+        Vec3::new(min.x, max.y, min.z),
+        Vec3::new(max.x, min.y, max.z),
+    ] {
+        let clip = view * corner.extend(1.0);
+        let ndc = clip.truncate() / clip.w;
+        assert!(
+            clip.w > 0.0 && ndc.x.abs() <= 1.0 && ndc.y.abs() <= 1.0,
+            "{ndc}"
+        );
+    }
+    assert!(
+        machine.distance > framed.distance,
+        "the machine is larger than its travel"
+    );
+    h.app
+        .world_mut()
+        .resource_mut::<Intents>()
+        .0
+        .push(Intent::View(View::Isometric));
     h.app.update();
     let again = *h.app.world().resource::<OrbitCamera>();
     assert!((again.distance - framed.distance).abs() < 1e-3);

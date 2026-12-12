@@ -89,6 +89,7 @@ pub struct WarningShown {
 #[derive(Resource, Debug)]
 pub struct Trail {
     points: VecDeque<Vec3>,
+    bounds: Option<(Vec3, Vec3)>,
     /// Shown or hidden; the points stay either way.
     pub visible: bool,
 }
@@ -97,6 +98,7 @@ impl Default for Trail {
     fn default() -> Self {
         Trail {
             points: VecDeque::new(),
+            bounds: None,
             visible: true,
         }
     }
@@ -116,11 +118,21 @@ impl Trail {
             self.points.pop_front();
         }
         self.points.push_back(point);
+        self.bounds = Some(self.bounds.map_or((point, point), |(low, high)| {
+            (low.min(point), high.max(point))
+        }));
     }
 
     /// Forgets every point.
     pub fn clear(&mut self) {
         self.points.clear();
+        self.bounds = None;
+    }
+
+    /// The box around every point pushed since the last clear (points dropped at the cap stay in it).
+    #[must_use]
+    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        self.bounds
     }
 
     /// The points, oldest first.

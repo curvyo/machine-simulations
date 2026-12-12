@@ -12,12 +12,16 @@ pub const PITCH_LIMIT: f32 = 89.0;
 pub const DISTANCE_RANGE: (f32, f32) = (50.0, 5_000.0);
 /// Vertical field of view in degrees.
 pub const FOV_Y_DEGREES: f32 = 45.0;
+/// The far plane (mm): beyond the farthest zoom plus the largest machine, so that nothing framed is culled.
+pub const FAR: f32 = 50_000.0;
 /// The distance grows by this factor per line of wheel.
 const ZOOM_PER_LINE: f32 = 1.1;
 /// Panning moves the target by this fraction of the distance per pixel.
 const PAN_PER_PIXEL: f32 = 0.001;
 /// Room around the framed box.
 const FRAME_MARGIN: f32 = 1.08;
+/// Steps that centre the framed box on screen; each one shrinks the off-centre rest several times.
+const FRAME_STEPS: usize = 6;
 
 /// A named viewing direction (keys `1`, `3`, `7`, `0`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,13 +64,7 @@ impl OrbitCamera {
     /// The camera's world transform.
     #[must_use]
     pub fn transform(&self) -> Transform {
-        let (yaw, pitch) = (self.yaw.to_radians(), self.pitch.to_radians());
-        let offset = Vec3::new(
-            yaw.sin() * pitch.cos(),
-            -yaw.cos() * pitch.cos(),
-            pitch.sin(),
-        );
-        Transform::from_translation(self.target + offset * self.distance)
+        Transform::from_translation(self.target + self.offset() * self.distance)
             .looking_at(self.target, Vec3::Z)
     }
 
@@ -89,15 +87,62 @@ impl OrbitCamera {
             (self.distance * ZOOM_PER_LINE.powf(-lines)).clamp(DISTANCE_RANGE.0, DISTANCE_RANGE.1);
     }
 
-    /// Looks at the box from the current direction, from far enough that all its corners are in view.
+    /// Looks at the box from the current direction, from just far enough that all its corners are in view.
     pub fn frame(&mut self, min: Vec3, max: Vec3, aspect: f32) {
-        self.target = (min + max) / 2.0;
-        let radius = (max - min).length() / 2.0;
-        let half_y = (FOV_Y_DEGREES.to_radians() / 2.0).tan();
-        let half = half_y.min(half_y * aspect);
-        // A sphere around the box that fits the narrower field of view holds every corner.
-        let distance = radius * (1.0 + half * half).sqrt() / half;
-        self.distance = (distance * FRAME_MARGIN).clamp(DISTANCE_RANGE.0, DISTANCE_RANGE.1);
+        let centre = (min + max) / 2.0;
+        let half = (max - min) / 2.0 * FRAME_MARGIN;
+        let rotation = Transform::from_translation(Vec3::ZERO)
+            .looking_at(-self.offset(), Vec3::Z)
+            .rotation;
+        let (right, up, back) = (rotation * Vec3::X, rotation * Vec3::Y, rotation * Vec3::Z);
+        let tan_y = (FOV_Y_DEGREES.to_radians() / 2.0).tan();
+        let tan_x = tan_y * aspect;
+        // In view coordinates the corners lie around the target; centre them on screen, then step back until the
+        // farthest one is inside the field of view: a corner at depth d sits at |side| <= (distance - d) * tan.
+        let corners = [-1.0_f32, 1.0].into_iter().flat_map(|sx| {
+            [-1.0_f32, 1.0].into_iter().flat_map(move |sy| {
+                [-1.0_f32, 1.0]
+                    .into_iter()
+                    .map(move |sz| half * Vec3::new(sx, sy, sz))
+            })
+        });
+        let corners: Vec<Vec3> = corners
+            .map(|c| Vec3::new(c.dot(right), c.dot(up), c.dot(back)))
+            .collect();
+        let distance_for = |sx: f32, sy: f32| {
+            corners
+                .iter()
+                .map(|c| c.z + ((c.x - sx).abs() / tan_x).max((c.y - sy).abs() / tan_y))
+                .fold(0.0, f32::max)
+        };
+        // Perspective draws near corners larger: centre the projected corners, not the box, in a few steps.
+        let (mut sx, mut sy) = (0.0, 0.0);
+        for _ in 0..FRAME_STEPS {
+            let distance = distance_for(sx, sy);
+            let projected = |c: &Vec3| {
+                let depth = (distance - c.z).max(f32::EPSILON);
+                Vec3::new((c.x - sx) / depth, (c.y - sy) / depth, 0.0)
+            };
+            let (low, high) = corners.iter().map(projected).fold(
+                (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+                |(low, high), p| (low.min(p), high.max(p)),
+            );
+            let middle = (low + high) / 2.0 * distance;
+            sx += middle.x;
+            sy += middle.y;
+        }
+        self.target = centre + right * sx + up * sy;
+        self.distance = distance_for(sx, sy).clamp(DISTANCE_RANGE.0, DISTANCE_RANGE.1);
+    }
+
+    /// The unit vector from the target to the camera.
+    fn offset(&self) -> Vec3 {
+        let (yaw, pitch) = (self.yaw.to_radians(), self.pitch.to_radians());
+        Vec3::new(
+            yaw.sin() * pitch.cos(),
+            -yaw.cos() * pitch.cos(),
+            pitch.sin(),
+        )
     }
 
     /// Turns to a named direction, keeping target and distance.
@@ -118,6 +163,7 @@ impl OrbitCamera {
         let projection = PerspectiveProjection {
             fov: FOV_Y_DEGREES.to_radians(),
             aspect_ratio: aspect,
+            far: FAR,
             ..PerspectiveProjection::default()
         };
         projection.get_clip_from_view() * self.transform().to_matrix().inverse()

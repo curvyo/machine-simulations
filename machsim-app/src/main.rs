@@ -1,13 +1,12 @@
-//! `machsim-app [--socket <path>] [--screenshot <png> [--screenshot-at <seconds>]]`: the 3D view of a running
-//! `machsim-server`.
+//! `machsim-app [--socket <path>] [--screenshot <png> [--screenshot-at <seconds>] [--screenshot-key <key>]...]`:
+//! the 3D view of a running `machsim-server`.
 
 use std::process::ExitCode;
 
 use bevy::app::AppExit;
 use machsim_app::{AppConfig, default_socket, run};
 
-const USAGE: &str =
-    "usage: machsim-app [--socket <path>] [--screenshot <png> [--screenshot-at <seconds>]]";
+const USAGE: &str = "usage: machsim-app [--socket <path>] [--screenshot <png> [--screenshot-at <seconds>] [--screenshot-key <key>]...]";
 
 fn main() -> ExitCode {
     if std::env::args().skip(1).any(|a| a == "--help" || a == "-h") {
@@ -18,6 +17,7 @@ fn main() -> ExitCode {
         socket: default_socket(),
         screenshot: None,
         screenshot_at: None,
+        screenshot_keys: Vec::new(),
     };
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
@@ -41,6 +41,13 @@ fn main() -> ExitCode {
                     return ExitCode::from(2);
                 }
             },
+            "--screenshot-key" => {
+                let Some(intent) = machsim_app::screenshot::key_named(&value) else {
+                    eprintln!("machsim-app: --screenshot-key `{value}` is not a view key; {USAGE}");
+                    return ExitCode::from(2);
+                };
+                config.screenshot_keys.push(intent);
+            }
             other => {
                 eprintln!("machsim-app: unknown argument `{other}`; {USAGE}");
                 return ExitCode::from(2);

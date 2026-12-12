@@ -4,18 +4,21 @@
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::PerspectiveProjection;
+use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{PerspectiveProjection, Viewport};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::view::Tonemapping;
 use bevy::window::PrimaryWindow;
+use bevy_egui::PrimaryEguiContext;
 
-use crate::camera::FOV_Y_DEGREES;
+use crate::camera::{FAR, FOV_Y_DEGREES};
+use crate::machine_shape::HOLDER;
 use crate::model::Trail;
 use crate::rack::RackSlot;
 use crate::scene::{
-    Base, Bridge, Carriage, Head, MainCamera, StockBlock, StockGeometry, Tool, TravelBox,
-    ViewAspect,
+    Base, Bridge, Carriage, Head, Machine, MainCamera, StockBlock, StockGeometry, Tool, TravelBox,
+    ViewAspect, ViewRect,
 };
 use crate::tool_shape::{ShownTool, Solid, parts};
 
@@ -27,12 +30,17 @@ const PART: Color = Color::srgb(0.36, 0.45, 0.56);
 const FRAME: Color = Color::srgb(0.28, 0.36, 0.46);
 /// The slot of a running tool change; the trail is the only other orange, and it is thin.
 const HIGHLIGHT: Color = Color::srgb(1.0, 0.45, 0.0);
-/// Size of the bar block under each rack slot, in mm.
-const HOLDER: Vec3 = Vec3::new(30.0, 30.0, 6.0);
 /// Grid cell size in mm.
 const CELL: f32 = 10.0;
-/// The grid lies this far under the base.
-const GRID_Z: f32 = -135.0;
+/// The riser under the stock: darker than the frame, so the wood stands out.
+const RISER: Color = Color::srgb(0.2, 0.22, 0.25);
+
+/// The trail's lines: thicker than the box and the grid, so that the path reads over the stock.
+#[derive(Default, Reflect, GizmoConfigGroup)]
+struct TrailGizmos;
+
+/// Width of the trail in pixels.
+const TRAIL_WIDTH: f32 = 3.0;
 
 /// The meshes, light, camera and the drawing of the lines.
 pub struct VisualsPlugin;
@@ -45,11 +53,12 @@ impl Plugin for VisualsPlugin {
                 brightness: 350.0,
                 ..default()
             })
-            .add_systems(Startup, (spawn_camera_and_light, track_aspect))
+            .init_gizmo_group::<TrailGizmos>()
+            .add_systems(Startup, (spawn_camera_and_light, track_aspect, widen_trail))
             .add_systems(
                 Update,
                 (
-                    attach_meshes,
+                    sync_machine,
                     track_aspect,
                     draw_lines,
                     sync_stock,
@@ -60,12 +69,29 @@ impl Plugin for VisualsPlugin {
     }
 }
 
+/// The render layer of the egui overlay camera; no mesh or line is on it.
+const UI_LAYER: usize = 31;
+
 fn spawn_camera_and_light(mut commands: Commands) {
+    // egui draws over the whole window from its own camera, so that the 3D camera can keep to the rect between the
+    // panels; it clears nothing and sees only an empty layer.
+    commands.spawn((
+        Camera3d::default(),
+        Camera {
+            order: 1,
+            clear_color: ClearColorConfig::None,
+            ..default()
+        },
+        RenderLayers::layer(UI_LAYER),
+        Tonemapping::ReinhardLuminance,
+        PrimaryEguiContext,
+    ));
     commands.spawn((
         Camera3d::default(),
         MainCamera,
         Projection::Perspective(PerspectiveProjection {
             fov: FOV_Y_DEGREES.to_radians(),
+            far: FAR,
             ..default()
         }),
         Transform::default(),
@@ -82,107 +108,137 @@ fn spawn_camera_and_light(mut commands: Commands) {
     ));
 }
 
-fn track_aspect(window: Single<&Window, With<PrimaryWindow>>, mut aspect: ResMut<ViewAspect>) {
-    if window.height() > 0.0 {
-        aspect.0 = window.width() / window.height();
+/// The camera draws into the rect between the panels (the whole window before the UI said it); the aspect follows.
+fn track_aspect(
+    window: Single<&Window, With<PrimaryWindow>>,
+    view: Res<ViewRect>,
+    mut camera: Query<&mut Camera, With<MainCamera>>,
+    mut aspect: ResMut<ViewAspect>,
+) {
+    let size = window.physical_size();
+    // A rect from the last frame may stick out of a window that just shrank.
+    let fitted = view.0.filter(|(at, rect)| (*at + *rect).cmple(size).all());
+    let wanted = fitted.map(|(at, rect)| Viewport {
+        physical_position: at,
+        physical_size: rect,
+        ..default()
+    });
+    for mut camera in &mut camera {
+        if camera
+            .viewport
+            .as_ref()
+            .map(|v| (v.physical_position, v.physical_size))
+            != wanted
+                .as_ref()
+                .map(|v| (v.physical_position, v.physical_size))
+        {
+            camera.viewport.clone_from(&wanted);
+        }
+    }
+    // Window pixels are far inside f32's exact integers.
+    #[allow(clippy::cast_precision_loss)]
+    let (width, height) = fitted.map_or((window.width(), window.height()), |(_, rect)| {
+        (rect.x as f32, rect.y as f32)
+    });
+    if height > 0.0 {
+        aspect.0 = width / height;
     }
 }
 
-/// Gives each moving part its shape the frame after it was spawned.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn attach_meshes(
+/// One drawn box of the machine (a child of the base or a moving part).
+#[derive(Component)]
+struct MachinePart;
+
+/// Draws the machine's boxes anew whenever a `Hello` changed its shape.
+fn sync_machine(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    base: Query<Entity, Added<Base>>,
-    bridge: Query<Entity, Added<Bridge>>,
-    carriage: Query<Entity, Added<Carriage>>,
-    head: Query<Entity, Added<Head>>,
+    machine: Res<Machine>,
+    drawn: Query<Entity, With<MachinePart>>,
+    holders: (
+        Single<Entity, With<Base>>,
+        Single<Entity, With<Bridge>>,
+        Single<Entity, With<Carriage>>,
+        Single<Entity, With<Head>>,
+    ),
 ) {
-    let mut part = |parent: Entity, size: Vec3, center: Vec3, color: Color| {
-        let child = commands
-            .spawn((
-                Mesh3d(meshes.add(Cuboid::new(size.x, size.y, size.z))),
-                MeshMaterial3d(materials.add(StandardMaterial {
-                    base_color: color,
-                    perceptual_roughness: 0.7,
-                    ..default()
-                })),
-                Transform::from_translation(center),
-            ))
-            .id();
-        commands.entity(parent).add_child(child);
+    if !machine.is_changed() {
+        return;
+    }
+    for entity in &drawn {
+        commands.entity(entity).despawn();
+    }
+    let Some(shape) = &machine.0 else { return };
+    let mut material = |color: Color| {
+        materials.add(StandardMaterial {
+            base_color: color,
+            perceptual_roughness: 0.7,
+            ..default()
+        })
     };
-    for entity in &base {
-        // The table under the travel box: its top is at Z = -100, the lowest the tool tip goes.
-        part(
-            entity,
-            Vec3::new(360.0, 260.0, 30.0),
-            Vec3::new(150.0, 100.0, -115.0),
-            FRAME,
-        );
-    }
-    for entity in &bridge {
-        // Two legs and the beam across X, at the bridge's Y.
-        part(
-            entity,
-            Vec3::new(24.0, 30.0, 200.0),
-            Vec3::new(-20.0, 0.0, -20.0),
-            PART,
-        );
-        part(
-            entity,
-            Vec3::new(24.0, 30.0, 200.0),
-            Vec3::new(320.0, 0.0, -20.0),
-            PART,
-        );
-        part(
-            entity,
-            Vec3::new(364.0, 30.0, 26.0),
-            Vec3::new(150.0, 0.0, 70.0),
-            PART,
-        );
-    }
-    for entity in &carriage {
-        part(
-            entity,
-            Vec3::new(56.0, 40.0, 50.0),
-            Vec3::new(0.0, 0.0, 70.0),
-            FRAME,
-        );
-    }
-    for entity in &head {
-        part(
-            entity,
-            Vec3::new(30.0, 30.0, 40.0),
-            Vec3::new(0.0, 0.0, 60.0),
-            PART,
-        );
+    let (frame, part, riser) = (material(FRAME), material(PART), material(RISER));
+    let groups = [
+        (*holders.0, &shape.base, &frame),
+        (*holders.1, &shape.bridge, &part),
+        (*holders.2, &shape.carriage, &frame),
+        (*holders.3, &shape.head, &part),
+    ];
+    for (parent, parts, colour) in groups {
+        for item in parts {
+            let colour = if Some(*item) == shape.riser {
+                &riser
+            } else {
+                colour
+            };
+            let child = commands
+                .spawn((
+                    MachinePart,
+                    Mesh3d(meshes.add(Cuboid::new(item.size.x, item.size.y, item.size.z))),
+                    MeshMaterial3d(colour.clone()),
+                    Transform::from_translation(item.centre),
+                ))
+                .id();
+            commands.entity(parent).add_child(child);
+        }
     }
 }
 
-fn draw_lines(mut gizmos: Gizmos, trail: Res<Trail>, travel: Res<TravelBox>) {
-    if let Some((min, max)) = travel.0 {
+fn widen_trail(mut store: ResMut<GizmoConfigStore>) {
+    store.config_mut::<TrailGizmos>().0.line.width = TRAIL_WIDTH;
+}
+
+fn draw_lines(
+    mut gizmos: Gizmos,
+    mut trail_gizmos: Gizmos<TrailGizmos>,
+    trail: Res<Trail>,
+    travel: Res<TravelBox>,
+    machine: Res<Machine>,
+) {
+    if let (Some((min, max)), Some(shape)) = (travel.0, &machine.0) {
+        let grid_z = shape.floor;
         gizmos.cube(
             Transform::from_translation((min + max) / 2.0).with_scale(max - min),
             BOX,
         );
+        // The grid lies on the floor under the whole machine.
+        let (low, high) = shape.bounds();
         let (x0, x1) = (
-            (min.x / CELL).floor() * CELL - 30.0,
-            (max.x / CELL).ceil() * CELL + 30.0,
+            (low.x / CELL).floor() * CELL - 3.0 * CELL,
+            (high.x / CELL).ceil() * CELL + 3.0 * CELL,
         );
         let (y0, y1) = (
-            (min.y / CELL).floor() * CELL - 30.0,
-            (max.y / CELL).ceil() * CELL + 30.0,
+            (low.y / CELL).floor() * CELL - 3.0 * CELL,
+            (high.y / CELL).ceil() * CELL + 3.0 * CELL,
         );
         let mut x = x0;
         while x <= x1 {
-            gizmos.line(Vec3::new(x, y0, GRID_Z), Vec3::new(x, y1, GRID_Z), GRID);
+            gizmos.line(Vec3::new(x, y0, grid_z), Vec3::new(x, y1, grid_z), GRID);
             x += CELL;
         }
         let mut y = y0;
         while y <= y1 {
-            gizmos.line(Vec3::new(x0, y, GRID_Z), Vec3::new(x1, y, GRID_Z), GRID);
+            gizmos.line(Vec3::new(x0, y, grid_z), Vec3::new(x1, y, grid_z), GRID);
             y += CELL;
         }
         // Axes at the box origin: X red, Y green, Z blue.
@@ -192,7 +248,7 @@ fn draw_lines(mut gizmos: Gizmos, trail: Res<Trail>, travel: Res<TravelBox>) {
         gizmos.line(origin, origin + Vec3::Z * 40.0, Color::srgb(0.3, 0.4, 1.0));
     }
     if trail.visible && trail.len() > 1 {
-        gizmos.linestrip(trail.points().copied(), TRAIL);
+        trail_gizmos.linestrip(trail.points().copied(), TRAIL);
     }
 }
 
