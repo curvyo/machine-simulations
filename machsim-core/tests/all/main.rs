@@ -44,5 +44,6 @@ mod stream;
 mod stream_ed3f;
 mod stream_n030;
 mod support;
+mod tester_8s5x;
 mod tool_length_n030;
 mod units;
