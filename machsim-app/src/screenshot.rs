@@ -23,6 +23,8 @@ const SETTLE_FRAMES: u32 = 30;
 /// Wall time to wait as well: a software renderer (lavapipe) compiles the mesh pipelines over seconds while frames
 /// keep coming, and a picture taken earlier misses the machine and the stock.
 const SETTLE_WALL: std::time::Duration = std::time::Duration::from_secs(5);
+/// Frames a live run waits after `Hello` before it presses its keys.
+const KEY_FRAMES: u32 = 20;
 /// How long a screenshot run waits for a server to answer before it gives up.
 pub const NO_SERVER_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 /// Frames to wait for the file after asking for the picture.
@@ -117,6 +119,10 @@ pub struct ScreenshotJob {
     started: bool,
     /// The steps of a live run are made one after the other; this one is next.
     script: usize,
+    /// The keys were pressed (live runs).
+    keys_pressed: bool,
+    /// Frames waited for the keys of a live run.
+    waited_frames: u32,
     /// A step waits until this time or this state.
     waiting: Option<(std::time::Instant, Option<machsim_core::stream::LiveState>)>,
     settled: u32,
@@ -140,6 +146,8 @@ impl ScreenshotJob {
             waiting_since: None,
             started: false,
             script: 0,
+            keys_pressed: false,
+            waited_frames: 0,
             waiting: None,
             settled: 0,
             ready_since: None,
@@ -183,7 +191,12 @@ pub fn drive(
     }
     // A live run waits in Setup: the steps are the person's actions, one after the other, and the picture follows them.
     if sim.live.is_some() {
-        if !script(&mut job, &sim, &outbox, &mut selection, &mut pads) {
+        if !script(
+            &mut job,
+            &sim,
+            &outbox,
+            (&mut selection, &mut pads, &mut intents),
+        ) {
             return;
         }
         return live_picture(&mut job, &mut commands, &mut exit);
@@ -213,9 +226,21 @@ fn script(
     job: &mut ScreenshotJob,
     sim: &Sim,
     outbox: &Outbox,
-    selection: &mut (ResMut<StockEdit>, ResMut<JobIntents>, Res<JobUi>),
-    pads: &mut PadEdit,
+    (selection, pads, intents): (
+        &mut (ResMut<StockEdit>, ResMut<JobIntents>, Res<JobUi>),
+        &mut PadEdit,
+        &mut Intents,
+    ),
 ) -> bool {
+    if !job.keys_pressed {
+        // The keys (a view) are pressed once, a few frames after `Hello`: the machine's shape is built by then.
+        job.waited_frames += 1;
+        if job.waited_frames < KEY_FRAMES {
+            return false;
+        }
+        job.keys_pressed = true;
+        intents.0.extend(job.keys.iter().copied());
+    }
     if let Some((until, state)) = job.waiting {
         let over = std::time::Instant::now() >= until;
         let arrived = state.is_some_and(|state| sim.live == Some(state));

@@ -401,3 +401,79 @@ fn issue22_a_screenshot_without_a_server_exits_non_zero_and_names_the_socket() {
         "{stderr}"
     );
 }
+
+/// Counts the accent-coloured pixels (0x4C, 0x8D, 0xFF: selection, ghost, guides) right of the 320 px left column.
+fn accent_in_view(pixels: &[u8], channels: usize) -> usize {
+    let width = pixels.len() / channels / 800;
+    pixels
+        .chunks(channels)
+        .enumerate()
+        .filter(|(index, p)| {
+            index % width > 320
+                && (0x44..=0x80).contains(&p[0])
+                && (0x80..=0xA0).contains(&p[1])
+                && p[2] >= 0xE0
+        })
+        .count()
+}
+
+/// The live run on the stand-in with `probe-demo` (the program `long-wait.nc` keeps it running for seconds).
+fn live_args() -> [&'static str; 11] {
+    [
+        "--live",
+        "--gcode",
+        "tests/fixtures/long-wait.nc",
+        "--config",
+        "config",
+        "--job",
+        "probe-demo",
+        "--controller",
+        "grblhal",
+        "--firmware",
+        "tests/stand-in/grblhal_stand_in.py",
+    ]
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn hzak_b_a_live_run_waits_in_setup_and_the_selected_plate_and_its_ghost_are_drawn() {
+    // The live run waits in Setup with the Start button; the plate is selected, a ghost of a drag shows its guides and
+    // label. The tester or lead views the PNGs for the chip "Live - Setup", the Start button, the Probes fields.
+    let (pixels, channels, _) = shoot(
+        "app-shot-hzak-b-setup",
+        &live_args(),
+        &[
+            "--screenshot-key",
+            "7",
+            "--screenshot-job",
+            "select-plate",
+            "--screenshot-job",
+            "ghost-plate:83,30",
+        ],
+    );
+    assert!(accent_in_view(&pixels, channels) >= 300);
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn hzak_b_the_run_after_start_and_after_stop_are_drawn() {
+    let (_, _, running) = shoot(
+        "app-shot-hzak-b-running",
+        &live_args(),
+        &["--screenshot-job", "start", "--screenshot-job", "wait:1"],
+    );
+    assert!(running.metadata().unwrap().len() > 0);
+    let (_, _, stopped) = shoot(
+        "app-shot-hzak-b-stopped",
+        &live_args(),
+        &[
+            "--screenshot-job",
+            "start",
+            "--screenshot-job",
+            "wait:1",
+            "--screenshot-job",
+            "stop",
+        ],
+    );
+    assert!(stopped.metadata().unwrap().len() > 0);
+}

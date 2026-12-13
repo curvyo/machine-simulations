@@ -1,7 +1,7 @@
 //! The 3D view of the machine state stream: a Bevy scene with egui controls, a client of `machsim-server`.
 //!
 //! The scene logic (`scene`, `model`, `camera`, `controls`, `cutter`, `framing`, `gcode_panel`, `machine_shape`, `pads`, `rack`, `readout`,
-//! `setup_panel`, `stock`, `stock_mesh`, `tool_shape`, and the job editing of spec hzak: `job_edit`, `stock_pick`, `stock_edit`) runs without a window;
+//! `setup_panel`, `stock`, `stock_mesh`, `tool_shape`, and the job editing of spec hzak: `job_edit`, `stock_pick`, `stock_edit`; part B: `pad_pick`, `pad_edit`, `pad_field`, `trail`) runs without a window;
 //! `visuals`, `stock_draw` and `ui` add what needs one.
 
 // Bevy systems take their parameters (`Res`, `Query`, `Commands`) by value, and some need many of them.
@@ -22,11 +22,13 @@ pub mod machine_shape;
 pub mod model;
 pub mod net;
 pub mod pad_edit;
+pub mod pad_field;
 pub mod pad_pick;
 pub mod pads;
 pub mod rack;
 pub mod readout;
 pub mod scene;
+mod scene_input;
 pub mod screenshot;
 pub mod setup_panel;
 pub mod stock;

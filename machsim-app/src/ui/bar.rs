@@ -48,7 +48,8 @@ fn transport(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Intent)) {
     if sim.supports(Control::Start) {
         start_stop(ui, sim, ask);
     }
-    let play = if sim.ended {
+    // A live run has no clock to replay: its Start button is the first one.
+    let play = if sim.ended && !sim.supports(Control::Start) {
         "replay"
     } else if sim.playing {
         "pause"

@@ -911,7 +911,10 @@ fn c21_a_live_run_disables_the_fields_and_the_handles_with_the_reason() {
     let mut h = connected(Source::Live, false);
     assert_eq!(h.sim().job_editable(), Err(LIVE_JOB_FIXED));
     // Part B (criterion 29) words the reason for a run that runs; a live `Hello` without a state counts as running.
-    assert_eq!(LIVE_JOB_FIXED, "live run running: stop it to change the job");
+    assert_eq!(
+        LIVE_JOB_FIXED,
+        "live run running: stop it to change the job"
+    );
     let mut ui = JobUi::default();
     let values = edited(&ui, h.sim(), |s| s.x = Mm(60.0));
     assert!(ui.handle(JobIntent::Commit(values), h.sim()).is_empty());

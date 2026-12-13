@@ -86,17 +86,42 @@ live test) is fixed first, as its own commit (`Closes #61`).
 ## Tasks
 
 - [x] B0 Issue #61: the FluidNC converter lags the end of a run; `flush_events` before the last read (no criterion).
-- [ ] B1 Core: `setup_lines`, live state in `Hello`, `Start`/`Stop` controls (criteria 22, 23, 25).
-- [ ] B2 Server: Setup state, `SetJob` in Setup, Start, Stop, ended, `Error running` (criteria 22, 23, 24).
-- [ ] B3 Rule file from the job at Start (criterion 26) and the real firmware: G10 L2, M61, plate probe (criterion 27, nightly).
-- [ ] B4 App model and bar: live state, Start (Space) and Stop, chip, disabled controls and tooltips (criterion 29).
-- [ ] B5 Pads: picking, clamping, snapping, moving with the stock (pure) and the selection and drag state (criterion 28).
-- [ ] B6 Probes and Work zero sections: Plate and Setter fields, anchor picker, work-zero marker (criteria 28, 30).
-- [ ] B7 Screenshot run and UI review against `ux-notes.md`.
+- [x] B1 Core: `setup_lines`, live state in `Hello`, `Start`/`Stop` controls (criteria 22, 23, 25).
+- [x] B2 Server: Setup state, `SetJob` in Setup, Start, Stop, ended, `Error running` (criteria 22, 23, 24).
+- [x] B3 Rule file from the job at Start (criterion 26) and the real firmware: G10 L2, M61, plate probe (criterion 27, nightly).
+- [x] B4 App model and bar: live state, Start (Space) and Stop, chip, disabled controls and tooltips (criterion 29).
+- [x] B5 Pads: picking, clamping, snapping, moving with the stock (pure) and the selection and drag state (criterion 28).
+- [x] B6 Probes and Work zero sections: Plate and Setter fields, anchor picker, work-zero marker (criteria 28, 30).
+- [x] B7 Screenshot run and UI review against `ux-notes.md`.
 
 ## Deviations from the spec (all Proposals, vetoable at the demo)
 
-(filled in as the part is built)
+- **Setup and Start apply to every live controller** (grblHAL, FluidNC, LinuxCNC, g2core), not only grblHAL: a live run that starts
+  at once for one controller and waits for another would be a trap. The setup lines (`M61`, `G10 L2`) and the work zero are grblHAL
+  only, as the spec says; the others get what they got before (`$341=0` stays grblHAL's).
+- **`Configure`, `Reload` and `NewJob` work in Setup and Ended too** (the spec names `SetJob`; the job choice of criterion 29 needs
+  them). While running they answer `Error running` like `SetJob`; `SaveJob` always works. Every `Hello` a change sends is followed
+  by `LiveState setup`, so a client resynchronises from one place.
+- **`Stop` outside a running run answers `Error unsupported`** ("no run is running"); the spec does not say.
+- **A missing firmware build is still reported when the server starts** (a preflight), not at `Start`; a firmware that cannot be
+  started or dies is `Error failed` and ends the server, as before.
+- **A run that ends by itself stops its firmware** at once (before, it ran until the server ended); the events stay readable.
+- **The chip is `Live · <State> · <job>`** (ux-notes) and `play` and `restart` stay in the bar, disabled, for a live run.
+- **Pads: no hover lightening** (ux-notes "Hover over a pad lightens its top by 10 %", not a criterion), arrow-key nudging is for
+  the block only, and a pad needs a click before it can be dragged (select before drag, as the block).
+- **The work-zero marker is drawn by the overlay painter** (three 20 mm lines at 60 percent, 3 px wide), not as scene meshes.
+- **Criterion 27 sees `ALARM:5` as "no contact"**: the stream carries no alarm text, so the nightly test asserts that the tool
+  runs the whole 60 mm without a `Probe` message. The `[PRB:...]` of the contact is asserted by position (within 0.6 mm, the
+  simulator's stop distance of n030).
+- **Part A tests that expected `unsupported` for `SetJob` in a live run** (acceptance and job tests of criterion 11, b9zd live
+  criteria 15 to 17, ed3f criterion 20) now press Start first and expect `Error running`: the behaviour they pinned is what Frage
+  pke1 changes. `Hello.controls` of a live run is `[Start, Stop]` (it was empty).
+- **Found with the real firmware**: grblHAL holds no tool change for `T1 M6` while T1 is the current tool; the sender lets such
+  an `M6` pass after 1 s of Idle (adrs.md, dated note). The rule file is not re-read at cycle start (note and fallback there).
+- **Sizes**: `trail.rs` (from `model.rs`), `scene_input.rs` (from `scene.rs`) and `pad_field.rs` (from `job_edit.rs`) keep every
+  module under 500 lines.
+- **Test tooling**: `--screenshot-job` knows `select-plate`, `select-setter`, `plate:x,y`, `setter:x,y`, `ghost-plate:x,y`,
+  `ghost-setter:x,y`, `anchor:<name>`, `start`, `stop` and `wait:<s>`; for a live run the steps are made one after the other.
 
 ## Validation
 
