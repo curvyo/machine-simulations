@@ -30,10 +30,14 @@ fn connect(server: &mut Server) -> Raw {
                 writer: stream,
             };
         }
-        assert!(
-            server.child.try_wait().unwrap().is_none(),
-            "the server exited before it listened"
-        );
+        if server.child.try_wait().unwrap().is_some() {
+            let mut stderr = String::new();
+            drop(std::io::Read::read_to_string(
+                server.child.stderr.as_mut().unwrap(),
+                &mut stderr,
+            ));
+            panic!("the server exited before it listened: {stderr}");
+        }
         assert!(Instant::now() < end, "the server never listened");
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -984,7 +988,7 @@ fn edge_invalid_set_job_values_are_refused_and_the_run_goes_on() {
             .all(|m| kind(m) != "Hello" && kind(m) != "Reset"),
         "a refused SetJob restarted the run"
     );
-    let reference_dir = scratch("hzak-a-edge-setjob-reference");
+    let reference_dir = scratch("hzak-a-edge-setjob-ref");
     let (_reference, mut reference, _hello) =
         connected(&reference_dir, &config, &["--job", "pine-sign"]);
     assert_eq!(positions(&after), positions(&play_out(&mut reference)));

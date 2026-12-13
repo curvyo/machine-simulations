@@ -23,8 +23,14 @@ pub fn stand_in() -> PathBuf {
     root().join("tests/stand-in/grblhal_stand_in.py")
 }
 
-/// An empty directory below the target directory, named for the test.
+/// An empty directory below the target directory, named for the test. The socket `s.sock` inside it must fit the 107
+/// bytes of a Unix socket path on the CI runner (checkout `/home/runner/work/machine-simulations/machine-simulations`),
+/// whose paths are longer than a developer's, so the name is at most 27 bytes.
 pub fn scratch(name: &str) -> PathBuf {
+    assert!(
+        name.len() <= 27,
+        "scratch name {name:?} is too long: the socket path would exceed 107 bytes on the CI runner"
+    );
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("srv-{name}"));
     drop(std::fs::remove_dir_all(&dir));
     std::fs::create_dir_all(&dir).unwrap();
