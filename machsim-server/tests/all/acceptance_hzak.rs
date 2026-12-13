@@ -984,7 +984,15 @@ fn edge_invalid_set_job_values_are_refused_and_the_run_goes_on() {
     let reference_dir = scratch("hzak-a-edge-setjob-reference");
     let (_reference, mut reference, _hello) =
         connected(&reference_dir, &config, &["--job", "pine-sign"]);
-    assert_eq!(positions(&after), positions(&play_out(&mut reference)));
+    // Corrected 2026-12-13: the `Position` at 0 arrives with the first burst, which the loop above has read while it
+    // waited for the errors; only the later ones are compared.
+    let later = |messages: &[Value]| -> Vec<Value> {
+        positions(messages)
+            .into_iter()
+            .filter(|m| m["at_ns"] != json!(0))
+            .collect()
+    };
+    assert_eq!(later(&after), later(&play_out(&mut reference)));
 }
 
 #[test]
@@ -1087,4 +1095,86 @@ fn edge_configure_with_an_unknown_job_is_an_error_and_the_run_goes_on() {
             .iter()
             .all(|m| kind(m) != "Hello" && kind(m) != "Reset")
     );
+}
+
+// Review findings (lead, 2026-12-13): choices on a job read from its file, names, the stock flag.
+
+/// Waits for the `Hello` of a restart and its closing `State`.
+fn restart_after(client: &mut Raw) -> Vec<Value> {
+    let mut messages = client.until(|m| kind(m) == "Hello");
+    messages.extend(client.until(|m| kind(m) == "State"));
+    messages
+}
+
+fn hello_of(messages: &[Value]) -> &Value {
+    messages
+        .iter()
+        .find(|m| kind(m) == "Hello")
+        .expect("no Hello")
+}
+
+#[test]
+fn review_a_machine_without_pads_can_be_chosen_for_a_job_read_from_its_file() {
+    let (dir, config) = config_copy("hzak-a-review-machine");
+    let (_server, mut client, hello) = connected(&dir, &config, &["--job", "probe-demo"]);
+    assert_eq!(hello["job"]["values"]["plate"]["x"], json!(80.0));
+    client.send(&json!({"t": "Configure", "machine": "hobby-router"}));
+    let restart = restart_after(&mut client);
+    let new_hello = hello_of(&restart);
+    assert_eq!(new_hello["config"]["machine"], json!("hobby-router"));
+    assert!(new_hello["job"]["values"]["plate"].is_null());
+    assert!(new_hello["job"]["values"]["setter"].is_null());
+    // The values differ from the file now: the job is unsaved, as after an edit.
+    assert_eq!(new_hello["job"]["dirty"], json!(true));
+}
+
+#[test]
+fn review_a_material_voids_the_stock_of_a_job_read_from_its_file() {
+    let (dir, config) = config_copy("hzak-a-review-material");
+    let (_server, mut client, _hello) = connected(&dir, &config, &["--job", "pine-sign"]);
+    client.send(&json!({"t": "Configure", "material": "acrylic"}));
+    let restart = restart_after(&mut client);
+    let new_hello = hello_of(&restart);
+    assert_eq!(new_hello["config"]["material"], json!("acrylic"));
+    // Acrylic's own blank, not the 160 x 90 x 18 block of the file.
+    assert_ne!(new_hello["stock"]["x1"], json!(210.0));
+    assert_eq!(new_hello["job"]["dirty"], json!(true));
+}
+
+#[test]
+fn review_the_names_of_a_job_file_stay_the_files_after_an_edit() {
+    let (dir, config) = config_copy("hzak-a-review-names");
+    let (_server, mut client, hello) = connected(&dir, &config, &["--job", "pine-sign"]);
+    let mut values = hello["job"]["values"].clone();
+    values["stock"]["x"] = json!(73.0);
+    client.send(&json!({"t": "SetJob", "job": values}));
+    restart_after(&mut client);
+    // The file now says acrylic; Reload reads the file again, as without the edit before.
+    let path = config.join("jobs/pine-sign.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("material = \"pine\""));
+    std::fs::write(
+        &path,
+        text.replace("material = \"pine\"", "material = \"acrylic\""),
+    )
+    .unwrap();
+    client.send(&json!({"t": "Reload"}));
+    let restart = restart_after(&mut client);
+    assert_eq!(hello_of(&restart)["config"]["material"], json!("acrylic"));
+}
+
+#[test]
+fn review_an_edit_of_a_stock_the_flag_fixes_is_an_error_not_a_silent_no_op() {
+    let (dir, config) = config_copy("hzak-a-review-flag");
+    let (_server, mut client, hello) = connected(
+        &dir,
+        &config,
+        &["--job", "pine-sign", "--stock", "0,0,50,50,10"],
+    );
+    let mut values = hello["job"]["values"].clone();
+    values["stock"]["x"] = json!(20.0);
+    client.send(&json!({"t": "SetJob", "job": values}));
+    let error = client.until(|m| kind(m) == "Error").pop().unwrap();
+    assert_eq!(error["code"], json!("job"));
+    assert!(error["text"].as_str().unwrap().contains("--stock"));
 }

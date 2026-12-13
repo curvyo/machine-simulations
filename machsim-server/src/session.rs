@@ -12,14 +12,22 @@ use machsim_core::stream::{ClientMessage, ErrorCode, ServerMessage};
 use machsim_core::{FirmwareEvent, Ns, Program};
 
 use crate::conn::{Conn, Inbound};
+use crate::files::{available, read_job};
 use crate::jobs;
 use crate::live::Live;
-use crate::setup::{Request, Setup, available, read_job};
+use crate::setup::{Request, Setup};
 
 /// One wall tick: 1/60 s.
 const TICK: Duration = Duration::from_nanos(16_666_667);
 /// How often the live event list is looked at.
 const LIVE_POLL: Duration = Duration::from_millis(20);
+
+fn bad_job(text: String) -> ServerMessage {
+    ServerMessage::Error {
+        code: ErrorCode::Job,
+        text,
+    }
+}
 
 fn bad_message(text: String) -> ServerMessage {
     ServerMessage::Error {
@@ -131,14 +139,15 @@ impl Recorded {
         }
         let mut current = self.current();
         let mut request = current.request.clone();
-        for (name, slot) in [
-            (&values.machine, &mut request.names.machine),
-            (&values.tools, &mut request.names.tools),
-            (&values.material, &mut request.names.material),
-        ] {
-            if name.is_some() {
-                slot.clone_from(name);
-            }
+        // The command line's stock (`--stock`, `--no-stock`) outranks the job's, so an edit of it cannot take effect.
+        if (request.stock.is_some() || request.no_stock)
+            && values.stock != playback.job().values.stock
+        {
+            return vec![bad_job(
+                "the stock comes from --stock or --no-stock on the command line; start the server without it to \
+                 edit the block"
+                    .to_owned(),
+            )];
         }
         request.job = Some(values.clone());
         self.apply(&mut current, request, How::SetJob, playback)
@@ -234,6 +243,10 @@ fn only_confirm_differs(old: &JobValues, new: &JobValues) -> bool {
 
 /// Applies the names of a `Configure` to `request`. A job's names replace the explicit ones it gives; the names the
 /// message gives win over the job's.
+///
+/// A new machine, tool library or material changes a job that is read from its file in the same way as an edited
+/// one: the job's values are taken from the file first, then the ones the choice makes void are dropped (another
+/// machine has other pads, another material another blank).
 fn choose(
     request: &mut Request,
     [machine, tools, material]: [&Option<String>; 3],
@@ -254,6 +267,12 @@ fn choose(
         request.job = None;
         request.saved = None;
     }
+    if (machine.is_some() || tools.is_some() || material.is_some())
+        && request.job.is_none()
+        && request.names.job.is_some()
+    {
+        request.job = Some(Setup::load(request)?.values);
+    }
     for (name, slot) in [
         (machine, &mut request.names.machine),
         (tools, &mut request.names.tools),
@@ -263,7 +282,6 @@ fn choose(
             slot.clone_from(name);
         }
     }
-    // Another machine has other pads, another material another blank: the job's values for them are void.
     if let Some(values) = &mut request.job {
         if machine.is_some() {
             (values.machine, values.plate, values.setter) = (None, None, None);
@@ -345,6 +363,7 @@ pub fn recorded(mut conn: Conn, source: &Recorded, stop: &AtomicBool) -> std::io
             }
             Ok(Inbound::Message(message)) => conn.send(&playback.handle(&message))?,
             Ok(Inbound::Bad(text)) => conn.send(&[bad_message(text)])?,
+            Ok(Inbound::BadJob(text)) => conn.send(&[bad_job(text)])?,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
         }
@@ -400,6 +419,7 @@ pub fn live(
             }
             Ok(Inbound::Message(message)) => conn.send(&playback.handle(&message))?,
             Ok(Inbound::Bad(text)) => conn.send(&[bad_message(text)])?,
+            Ok(Inbound::BadJob(text)) => conn.send(&[bad_job(text)])?,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
         }

@@ -2,6 +2,7 @@
 
 mod args;
 mod conn;
+mod files;
 mod jobs;
 mod live;
 mod session;

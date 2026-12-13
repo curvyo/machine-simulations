@@ -3,8 +3,9 @@
 //! Precedence (Frage yjr6, default A): flags, then files, then built-ins. The files are read here; parsing and
 //! validation are `machsim_core::config`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use crate::files::{Kind, available, read};
 use machsim_core::changer::Changer;
 use machsim_core::config::{
     ConfigError, JobFile, MachineConfig, Material, parse_job, parse_machine, parse_material,
@@ -17,37 +18,8 @@ use machsim_core::job::{
 use machsim_core::playback::{HelloConfig, Playback};
 use machsim_core::probe::{ContactModel, Probes};
 use machsim_core::stock::{DEFAULT_CELL, Stock, StockBox, StockError, Tool};
-use machsim_core::stream::{Available, ConfigNames, MaterialInfo, WarningCode, WarningLine};
+use machsim_core::stream::{ConfigNames, MaterialInfo, WarningCode, WarningLine};
 use machsim_core::{Axis, FirmwareEvent, Machine, Mm, Program, Run, ToolNumber};
-
-/// The four kinds of file, their folder and the flag that names one.
-#[derive(Clone, Copy)]
-enum Kind {
-    Machine,
-    Tools,
-    Material,
-    Job,
-}
-
-impl Kind {
-    fn folder(self) -> &'static str {
-        match self {
-            Kind::Machine => "machines",
-            Kind::Tools => "tools",
-            Kind::Material => "materials",
-            Kind::Job => "jobs",
-        }
-    }
-
-    fn what(self) -> &'static str {
-        match self {
-            Kind::Machine => "machine",
-            Kind::Tools => "tool library",
-            Kind::Material => "material",
-            Kind::Job => "job",
-        }
-    }
-}
 
 /// What the command line asks for: file names and the m585 overrides.
 #[derive(Clone, Debug, PartialEq)]
@@ -147,21 +119,7 @@ impl Setup {
         let job = JobInput::of(request)?;
         let names = effective_names(request, &job);
         let (machine, changer, machine_file, mut probe_config) = machine_of(request, &names, &job)?;
-        let mut tools = match &names.tools {
-            None => ToolTable::new(),
-            Some(name) => {
-                let (file, text) = named(request, Kind::Tools, name, &job, |keys| keys.tools)?;
-                parse_tools(&file, &text).map_err(|e| e.to_string())?.tools
-            }
-        };
-        let material = match &names.material {
-            None => None,
-            Some(name) => {
-                let (file, text) =
-                    named(request, Kind::Material, name, &job, |keys| keys.material)?;
-                Some(parse_material(&file, &text).map_err(|e| e.to_string())?)
-            }
-        };
+        let (mut tools, material) = libraries(request, &names, &job)?;
         let blank = material
             .as_ref()
             .map_or_else(StockBox::default_box, |m| m.bounds);
@@ -250,69 +208,6 @@ impl Setup {
     }
 }
 
-/// The job file `<dir>/jobs/<name>.toml`, read and checked.
-///
-/// # Errors
-/// A missing file or a file error, as one line.
-pub fn read_job(dir: &Path, name: &str) -> Result<JobFile, String> {
-    let (file, text) = read(dir, Kind::Job, name)?;
-    parse_job(&file, &text).map_err(|e| e.to_string())
-}
-
-/// The text of `<dir>/<folder>/<name>.toml` and the name errors carry.
-fn read(dir: &Path, kind: Kind, name: &str) -> Result<(String, String), String> {
-    let folder = dir.join(kind.folder());
-    let path = folder.join(format!("{name}.toml"));
-    let file = path.display().to_string();
-    if !folder.is_dir() {
-        return Err(format!(
-            "{} `{name}`: the folder {} does not exist",
-            kind.what(),
-            folder.display()
-        ));
-    }
-    if name.contains(['/', '\\']) || !path.is_file() {
-        let found = stems(&folder);
-        let found = if found.is_empty() {
-            "none".to_owned()
-        } else {
-            found.join(", ")
-        };
-        return Err(format!(
-            "{} `{name}`: there is no {name}.toml in {}; found: {found}",
-            kind.what(),
-            folder.display()
-        ));
-    }
-    let text =
-        std::fs::read_to_string(&path).map_err(|error| format!("{file}: cannot read: {error}"))?;
-    Ok((file, text))
-}
-
-/// The `*.toml` file stems of `folder`, sorted; none for a missing folder.
-fn stems(folder: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut out: Vec<String> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file() && path.extension().is_some_and(|e| e == "toml"))
-        .filter_map(|path| path.file_stem().map(|s| s.to_string_lossy().into_owned()))
-        .collect();
-    out.sort();
-    out
-}
-
-pub fn available(dir: &Path) -> Available {
-    Available {
-        machines: stems(&dir.join(Kind::Machine.folder())),
-        tools: stems(&dir.join(Kind::Tools.folder())),
-        materials: stems(&dir.join(Kind::Material.folder())),
-        jobs: stems(&dir.join(Kind::Job.folder())),
-    }
-}
-
 /// The job's values with everything filled in: the names in use, the stock, and the pads where they stand.
 fn values_in_force(
     names: &ConfigNames,
@@ -367,13 +262,16 @@ fn job_info(
     (info, saved)
 }
 
-/// The names in use: an explicit choice (a flag or the client's), else the job's, else the built-in.
+/// The names in use. A job read from its file yields to an explicit choice (a flag, the client's `Configure`); edited
+/// values are what the client sees in force, so their names win and an explicit choice only fills a name they lack.
 fn effective_names(request: &Request, job: &JobInput) -> ConfigNames {
     let from_job = job.names();
-    let pick = |explicit: &Option<String>, job: fn(&JobValues) -> &Option<String>| {
-        explicit
-            .clone()
-            .or_else(|| from_job.and_then(|values| job(values).clone()))
+    let pick = |explicit: &Option<String>, of_job: fn(&JobValues) -> &Option<String>| {
+        let named = from_job.and_then(|values| of_job(values).clone());
+        match job {
+            JobInput::Values(_) => named.or_else(|| explicit.clone()),
+            _ => explicit.clone().or(named),
+        }
     };
     ConfigNames {
         machine: pick(&request.names.machine, |values| &values.machine),
@@ -381,6 +279,29 @@ fn effective_names(request: &Request, job: &JobInput) -> ConfigNames {
         material: pick(&request.names.material, |values| &values.material),
         job: request.names.job.clone(),
     }
+}
+
+/// The tool library and the material the names ask for.
+fn libraries(
+    request: &Request,
+    names: &ConfigNames,
+    job: &JobInput,
+) -> Result<(ToolTable, Option<Material>), String> {
+    let tools = match &names.tools {
+        None => ToolTable::new(),
+        Some(name) => {
+            let (file, text) = named(request, Kind::Tools, name, job, |keys| keys.tools)?;
+            parse_tools(&file, &text).map_err(|e| e.to_string())?.tools
+        }
+    };
+    let material = match &names.material {
+        None => None,
+        Some(name) => {
+            let (file, text) = named(request, Kind::Material, name, job, |keys| keys.material)?;
+            Some(parse_material(&file, &text).map_err(|e| e.to_string())?)
+        }
+    };
+    Ok((tools, material))
 }
 
 /// The text of a file named by the job file: a missing one is reported at the key that names it.
@@ -509,11 +430,7 @@ fn stock(
         (Some(bounds), _) => (bounds, StockValues::from_box(&bounds), blank_cell),
         (None, Some(values)) => {
             let bounds = values.to_box();
-            (
-                bounds,
-                values,
-                effective_cell(&bounds, blank_cell).map_err(|e| format!("job: {e}"))?,
-            )
+            (bounds, values, effective_cell(&bounds, blank_cell))
         }
         (None, None) => {
             let bounds = material.map_or_else(StockBox::default_box, |m| m.bounds);
@@ -521,7 +438,13 @@ fn stock(
         }
     };
     let cell = request.cell.unwrap_or(cell);
-    Stock::new(bounds, cell)
+    // A cell the user chose with `--cell` keeps the m585 limits; the cell of a job's block may be coarser.
+    let built = if request.cell.is_some() {
+        Stock::new(bounds, cell)
+    } else {
+        Stock::new_coarse(bounds, cell)
+    };
+    built
         .map(|stock| (Some(stock), Some(values)))
         .map_err(|error| {
             let flag = match error {

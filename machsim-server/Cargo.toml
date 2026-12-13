@@ -13,10 +13,8 @@ flate2.workspace = true
 machsim-core = { path = "../machsim-core", version = "0.1.0" }
 machsim-firmware-io = { path = "../machsim-firmware-io", version = "0.1.0" }
 rustix = { workspace = true, features = ["process", "fs"] }
-signal-hook.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+signal-hook.workspace = true
 
 [lints]
 workspace = true

@@ -72,3 +72,20 @@ Dated notes (2026-12-13, ux-engineer and product owner, Proposal; each reversibl
 - **Theme module** (Part D). All colours, spacings and sizes of `ui/` in one module that mirrors `docs/design-system.md`; an icon crate
   (`egui-phosphor`, MIT) only if a release matches the pinned egui, else painter-drawn icons. Justified in the PR with licence and
   `cargo deny` output.
+
+## Lead proposals, 2026-12-13 (review of part A; vetoable at the demo)
+
+- **A job's names have one owner.** The names of edited values (`SetJob`) are the job's and win over an explicit choice
+  only for the names they carry; a job read from its file yields to flags and `Configure`. `SetJob` no longer copies the
+  job's names into the explicit choices, so `Reload` and `Configure { job }` give the same result whether an edit came
+  before.
+- **A new machine, tool library or material changes a file-backed job like an edited one** (spec scope "precedence" and
+  criterion 10 do not say): the job's values are taken from the file first, the ones the choice makes void (pads for
+  another machine, the stock for another material) are dropped, and the job is then unsaved (`dirty`).
+- **`SetJob` that cannot be read** (an unknown `anchor`, a wrong type) answers `Error job`, like one that is read but out
+  of range (criterion 7), not `bad_message`.
+- **Stock flags**: with `--stock` or `--no-stock` a `SetJob` that changes the stock is refused with `Error job` naming
+  the flag; the stream format does not grow a field for it.
+- **Cell of a job's block** reaches 100 mm (`Stock::new_coarse`), so that "a large block never fails" holds for the
+  whole range of validated sizes.
+
