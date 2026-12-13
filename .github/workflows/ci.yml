@@ -3,6 +3,7 @@
 # Every job reads the exact toolchain pinned in rust-toolchain.toml via `rustup show`
 # (the pin is the compiler the local gate uses, so CI never floats to a newer clippy).
 # The live firmware test of spec w51j is `#[ignore]` and never runs here (no firmware, no network).
+# The screenshot tests (`#[ignore]`) run in screenshots.yml.
 name: CI
 
 on:

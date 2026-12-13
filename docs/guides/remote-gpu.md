@@ -10,8 +10,13 @@ A screenshot test needs *a* Vulkan driver, not a fast GPU. Mesa's software Vulka
 (lavapipe) renders the same pictures on the CPU:
 
 - Build machine (Arch): `sudo pacman -S vulkan-swrast` once. Cost: nothing.
-- CI (GitHub, Ubuntu): `apt-get install mesa-vulkan-drivers` plus `xvfb-run`; the screenshot tests
-  can then run in CI on every PR. Cost: nothing.
+- CI (GitHub, Ubuntu): done (issue 19). `.github/workflows/screenshots.yml` installs
+  `mesa-vulkan-drivers` and `xvfb`, runs `xvfb-run -a cargo nextest run --workspace --profile screenshots
+  --run-ignored only -E 'package(machsim-app) & test(/^screenshot::/)'` on every PR that touches `machsim-app/`,
+  `machsim-core/`, `config/` or the workflow (and by hand with `workflow_dispatch`), and uploads
+  `target/screenshots/*.png` as the artifact `screenshots`. The tests use recorded fixtures only, so no firmware is
+  built. Locally the same command works after `cargo build -p machsim-server -p machsim-app` (about 70 s on lavapipe);
+  new screenshot tests go into `machsim-app/tests/all/screenshot.rs` to be picked up. Cost: nothing.
 
 Recommendation: do this first (Frage grfx A). A rented GPU is only worth it for checks lavapipe
 cannot do: real-GPU performance budgets (frame time with a big stock mesh) or driver-specific bugs.

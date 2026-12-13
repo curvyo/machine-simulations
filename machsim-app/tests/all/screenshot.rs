@@ -1,11 +1,21 @@
 //! b9zd criterion 27, m585 criterion 25 and ed3f criterion 29: the picture of a whole run with the cut stock, and of
 //! the ATC example during a tool change. Needs a display and a GPU (or software Vulkan, e.g.
 //! lavapipe) and the built `machsim-server`, so it is ignored in the gate.
-//! Run by hand: `cargo build -p machsim-server -p machsim-app && cargo nextest run -p machsim-app --run-ignored only`.
+//! Pictures are copied to `target/screenshots/`. All of them use recorded fixtures (no firmware), and CI runs exactly this
+//! module (`.github/workflows/ci.yml`, job `screenshots`). Run by hand: `cargo build -p machsim-server -p machsim-app &&
+//! xvfb-run -a cargo nextest run --workspace -E 'package(machsim-app) & test(/^screenshot::/)' --run-ignored only`.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+/// Copies a finished picture to `target/screenshots/<name>.png`, the one place a person (and the CI artifact upload)
+/// looks for them.
+fn keep(picture: &Path, name: &str) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("../screenshots");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(picture, dir.join(format!("{name}.png"))).unwrap();
+}
 
 #[test]
 #[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
@@ -50,6 +60,7 @@ fn c27_the_app_draws_the_whole_run_and_saves_a_picture() {
     };
     crate::reap::kill_tree(&mut server.0);
     assert!(status.success(), "{status}");
+    keep(&picture, "app-shot");
 
     let decoder = png::Decoder::new(std::io::BufReader::new(
         std::fs::File::open(&picture).unwrap(),
@@ -131,6 +142,7 @@ fn shoot(
     };
     crate::reap::kill_tree(&mut server.0);
     assert!(status.success(), "{status}");
+    keep(&picture, name);
     let decoder = png::Decoder::new(std::io::BufReader::new(
         std::fs::File::open(&picture).unwrap(),
     ));
