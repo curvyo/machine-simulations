@@ -84,6 +84,27 @@ fn without_line_number(text: &str) -> &str {
 /// The limits of [`number_lines`] (nothing is sent then), a connection that fails or closes, a line the firmware
 /// rejects, a tool change the firmware does not wait for, or `cancel`.
 pub fn send_program(address: SocketAddr, program: &str, cancel: &AtomicBool) -> Result<(), Error> {
+    send(address, program, cancel, true)
+}
+
+/// [`send_program`] for a firmware that does not hold for a tool change (FluidNC without a changer): `M6` gets no `~`.
+///
+/// # Errors
+/// As [`send_program`], except for the tool change.
+pub fn send_program_without_hold(
+    address: SocketAddr,
+    program: &str,
+    cancel: &AtomicBool,
+) -> Result<(), Error> {
+    send(address, program, cancel, false)
+}
+
+fn send(
+    address: SocketAddr,
+    program: &str,
+    cancel: &AtomicBool,
+    hold_for_tool: bool,
+) -> Result<(), Error> {
     let numbered = number_lines(program)?;
     let stream = TcpStream::connect(address).map_err(Error::io("connect to the firmware"))?;
     stream
@@ -102,7 +123,7 @@ pub fn send_program(address: SocketAddr, program: &str, cancel: &AtomicBool) -> 
                 reply,
             });
         }
-        if changes_tool(line) {
+        if hold_for_tool && changes_tool(line) {
             wait_for_tool_change(&mut reader, &mut writer, cancel)?;
         }
     }

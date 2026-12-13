@@ -13,8 +13,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use machsim_core::ClockRate;
 use machsim_firmware_io::{
-    Config, LinuxCnc, LinuxCncConfig, Simulator, locate, locate_linuxcnc, number_lines,
-    rebase_idle, send_program,
+    Config, FluidNcConfig, LinuxCnc, LinuxCncConfig, Simulator, locate, locate_fluidnc,
+    locate_linuxcnc, number_lines, rebase_idle, send_program, send_program_without_hold,
 };
 
 use crate::args::{Controller, Run};
@@ -59,15 +59,11 @@ fn execute(run: &Run) -> Result<()> {
         }
         return execute_linuxcnc(run, &events, &signalled);
     }
+    if run.controller == Controller::Fluidnc && probe_rules.is_some() {
+        bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
+    }
     let program = read_program(run)?;
-    let mut simulator = Simulator::start(&Config {
-        executable: locate(run.firmware.as_deref())?,
-        events: events.clone(),
-        speed: run.speed,
-        setup: run.setup.clone(),
-        probe_rules,
-        program: program.clone(),
-    })?;
+    let mut simulator = start_simulator(run, &events, probe_rules, program.clone())?;
     let mut out = std::io::stdout();
     let mut address = None;
     if let Some(port) = run.tcp {
@@ -104,6 +100,33 @@ fn execute(run: &Run) -> Result<()> {
     rebase(run, &events)
 }
 
+/// Starts the firmware the run names (grblHAL or FluidNC; LinuxCNC has its own launcher).
+fn start_simulator(
+    run: &Run,
+    events: &std::path::Path,
+    probe_rules: Option<String>,
+    program: Option<String>,
+) -> Result<Simulator> {
+    if run.controller == Controller::Fluidnc {
+        let tap = run.tap.as_deref().map(std::path::absolute).transpose()?;
+        return Ok(Simulator::start_fluidnc(&FluidNcConfig {
+            executable: locate_fluidnc(run.firmware.as_deref())?,
+            events: events.to_path_buf(),
+            program,
+            setup: run.setup.clone(),
+            tap,
+        })?);
+    }
+    Ok(Simulator::start(&Config {
+        executable: locate(run.firmware.as_deref())?,
+        events: events.to_path_buf(),
+        speed: run.speed,
+        setup: run.setup.clone(),
+        probe_rules,
+        program,
+    })?)
+}
+
 /// Reads the `--gcode` file, if any; a program the firmware cannot take is refused here, naming the line.
 fn read_program(run: &Run) -> Result<Option<String>> {
     let Some(path) = &run.gcode else {
@@ -124,7 +147,12 @@ fn send_and_stop(
     program: &str,
     signalled: &AtomicBool,
 ) -> Result<()> {
-    match send_program(address, program, signalled) {
+    let sent = if run.controller == Controller::Fluidnc {
+        send_program_without_hold(address, program, signalled)
+    } else {
+        send_program(address, program, signalled)
+    };
+    match sent {
         Ok(()) | Err(machsim_firmware_io::Error::Cancelled) => {}
         Err(error) => return Err(error.into()),
     }

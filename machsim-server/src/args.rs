@@ -18,6 +18,8 @@ pub enum Controller {
     Grblhal,
     /// LinuxCNC in sim mode (spec td2h).
     Linuxcnc,
+    /// FluidNC's POSIX build (spec 08pf).
+    Fluidnc,
 }
 
 /// Where the run comes from.
@@ -47,7 +49,7 @@ pub struct Args {
     pub request: Request,
 }
 
-pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--controller grblhal|linuxcnc] [--firmware <path>] [--speed <factor>]) \
+pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--controller grblhal|linuxcnc|fluidnc] [--firmware <path>] [--speed <factor>]) \
 [--socket <path>] [--config <dir>] [--machine <name>] [--tools <name>] [--material <name>] \
 [--stock <x0>,<y0>,<x1>,<y1>,<thickness> | --no-stock] [--cell <mm>] \
 [--tool <n>=flat:<d> | <n>=ball:<d> | <n>=v:<d>:<angle>]...";
@@ -84,6 +86,12 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--tool" => tools.push(tool(&value("--tool")?)?),
             other => return Err(format!("unknown argument `{other}`; {USAGE}")),
         }
+    }
+    if controller == Controller::Fluidnc {
+        if speed_given && speed != 0.0 {
+            return Err("--speed must be 0 with --controller fluidnc: FluidNC runs on a simulated clock and has no real-time pacing".to_owned());
+        }
+        speed = 0.0;
     }
     let input = input(events, live, gcode, controller, firmware, speed)?;
     if controller == Controller::Linuxcnc && speed_given && (speed - 1.0).abs() > f64::EPSILON {
@@ -128,7 +136,10 @@ fn controller_named(text: &str) -> Result<Controller, String> {
     match text {
         "grblhal" => Ok(Controller::Grblhal),
         "linuxcnc" => Ok(Controller::Linuxcnc),
-        other => Err(format!("--controller `{other}` is not grblhal or linuxcnc")),
+        "fluidnc" => Ok(Controller::Fluidnc),
+        other => Err(format!(
+            "--controller `{other}` is not one of grblhal, linuxcnc, fluidnc"
+        )),
     }
 }
 

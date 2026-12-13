@@ -8,6 +8,7 @@ use std::path::PathBuf;
 pub enum Controller {
     Grblhal,
     Linuxcnc,
+    Fluidnc,
 }
 
 #[derive(Debug)]
@@ -18,6 +19,8 @@ pub struct Run {
     pub tcp: Option<u16>,
     pub pty: bool,
     pub firmware: Option<PathBuf>,
+    /// Where to keep FluidNC's raw tap file (`--tap`), for recording fixtures.
+    pub tap: Option<PathBuf>,
     pub speed: f64,
     pub setup: Vec<String>,
     pub exit_when_idle: bool,
@@ -33,7 +36,7 @@ pub struct Run {
     pub material: Option<String>,
 }
 
-pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port>] [--pty] [--controller grblhal|linuxcnc] [--gcode <file>] [--firmware <path>] [--speed <factor>] \
+pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port>] [--pty] [--controller grblhal|linuxcnc|fluidnc] [--gcode <file>] [--firmware <path>] [--tap <file>] [--speed <factor>] \
 [--setup <line>]... [--exit-when-idle] [--idle-gap <seconds>] [--rebased <file>] \
 [--config <dir>] [--machine <name>] [--tools <name>] [--material <name>]";
 
@@ -50,6 +53,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
         tcp: None,
         pty: false,
         firmware: None,
+        tap: None,
         speed: 0.0,
         setup: Vec::new(),
         exit_when_idle: false,
@@ -74,6 +78,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
             "--controller" => run.controller = controller_named(&value("--controller")?)?,
             "--gcode" => run.gcode = Some(PathBuf::from(value("--gcode")?)),
             "--firmware" => run.firmware = Some(PathBuf::from(value("--firmware")?)),
+            "--tap" => run.tap = Some(PathBuf::from(value("--tap")?)),
             "--speed" => {
                 run.speed = non_negative(&value("--speed")?, "--speed")?;
                 speed_given = true;
@@ -101,7 +106,10 @@ fn controller_named(text: &str) -> Result<Controller, String> {
     match text {
         "grblhal" => Ok(Controller::Grblhal),
         "linuxcnc" => Ok(Controller::Linuxcnc),
-        other => Err(format!("--controller `{other}` is not grblhal or linuxcnc")),
+        "fluidnc" => Ok(Controller::Fluidnc),
+        other => Err(format!(
+            "--controller `{other}` is not one of grblhal, linuxcnc, fluidnc"
+        )),
     }
 }
 
@@ -123,6 +131,15 @@ fn check(run: &Run, have_events: bool, speed_given: bool) -> Result<(), String> 
                     .to_owned(),
             );
         }
+    }
+    if run.controller == Controller::Fluidnc && speed_given && run.speed != 0.0 {
+        return Err(
+            "--speed must be 0 with --controller fluidnc: FluidNC runs on a simulated clock and has no real-time pacing"
+                .to_owned(),
+        );
+    }
+    if run.tap.is_some() && run.controller != Controller::Fluidnc {
+        return Err("--tap needs --controller fluidnc".to_owned());
     }
     Ok(())
 }
