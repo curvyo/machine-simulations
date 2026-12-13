@@ -1,0 +1,74 @@
+# ADRs for "Set up the job in the app"
+
+- [whf1](../../docs/adr/whf1-machine-config-and-stock-model.md): option A (one TOML file per kind, `format_version`) gains a fourth
+  kind, `jobs/<name>.toml`; the stock model (heightmap) is unchanged. Proposed.
+- [0nvx](../../docs/adr/0nvx-crate-layout-core-io-app.md): job parsing, validation, the derived values (stock box, cell, work zero,
+  rule thresholds), the hold logic of the recorded playback and the stream messages are pure code in `machsim-core`; reading and
+  writing job files, the live states and Start/Stop in `machsim-server`; the sender's hold and continue in `machsim-firmware-io`;
+  picking, handles, the Job tab and the theme in `machsim-app`. No new crate. Proposed.
+- [neer](../../docs/adr/neer-feedback-from-simulation-into-firmware.md): the rule file is written from the job at Start and re-read by
+  the patched simulator at cycle start after a hold (note below). Proposed.
+- [aafb](../../docs/adr/aafb-reuse-real-firmware-tap-at-the-step-layer.md): the firmware stays a separate process; the tap patch stays
+  one file. Proposed.
+- [p789](../../docs/adr/p789-3d-ui-framework.md): panels stay `bevy_egui`. Accepted. [ad4v](../../docs/adr/ad4v-licence-and-firmware-boundary.md):
+  a possible icon crate must be permissive and pass `cargo deny`. Accepted.
+- Specs: [ed3f](../ed3f-configuration-files-and-tool-changer/specification.md), [n030](../n030-tool-length-sensor/specification.md),
+  [8s5x](../8s5x-gcode-panel/specification.md), [b9zd](../b9zd-server-and-3d-view/specification.md) (Frage f7vs stays: no pause or
+  seek of a live run).
+
+No new ADR file: no new crate, platform, licence or simulation model; the job is a further file of whf1's kind, and the stream change is
+a `format_version` bump. The server writing files is new and is decided below.
+
+Dated notes (2026-12-13, ux-engineer and product owner, Proposal; each reversible in one PR):
+
+- **Where the setup is kept: its own job file.** Options: (A) `config/jobs/<name>.toml` that names machine, tools and material and
+  holds only the setup values (stock box, work zero, plate and setter positions, start tool, mounts, `confirm`); (B) write the values
+  back into the material file (stock) and the machine file (plate, setter); (C) keep them in the app's memory only. A wins: a machine
+  file describes hardware that many jobs share and a material file describes a material, so B would change every other setup that uses
+  `pine` or `probe-router` when one block is resized, and rewriting hand-edited TOML loses comments and order unless a format-preserving
+  editor crate is added; C loses the setup at every restart and cannot be pinned in CI. A is what Fusion 360 (setup), CAMotics
+  (project file) and LightBurn (project) do. The server writes only into `jobs/`, through a temporary file and a rename, with a
+  restricted name (`[a-z0-9][a-z0-9_-]{0,63}`), so no path leaves the folder. The material keeps its blank as the default for a job
+  without `[stock]`, so every existing file and test keeps its meaning.
+- **Whole job per `SetJob`.** The client sends all job values, the server validates and answers with the effect (restart or `Job`).
+  Field-wise patches were rejected: they need a merge rule and an order, and a job is a few hundred bytes. The server is the truth; the
+  app shows a ghost during a drag and the real block only after the answer, so a refused value never shows as accepted.
+- **Recorded runs never change their path.** A recording is what the firmware did; moving the block, the plate or the work zero
+  restarts the playback at 0 and the same path cuts the block where it now lies (what-if). Translating the recorded path to follow a
+  new work zero was rejected: it is right only for programs without `G53`, probing and travel limits, and it would show something the
+  firmware never did. The work zero and the plate matter for live runs; in recorded runs they are saved with the job for the next live
+  run.
+- **Live Setup state** (Frage pke1, default A). The firmware starts at `Start`, not at server start, so the rule file and the setup lines
+  come from the job as it is then. Each Start uses a fresh run directory because grblHAL keeps `G54` and `TLO` in `EEPROM.DAT`: a second
+  run must not inherit the first run's offsets.
+- **Work zero as a setup line.** `G10 L2 P1 X Y Z` after `$341=0` and before the program; the program's own `G10 L20` (as in
+  `tool-length.nc`) still overrides it. Anchor `machine` sends nothing, which is today's behaviour. grblHAL only in this spec.
+- **Start tool as `M61 Q<n>`.** grblHAL's "set current tool without a change" makes the firmware's tool, its `T:` report and the probe
+  rule selection agree with the drawn tool from the start. The implementer checks in the nightly test that the pinned grblHAL accepts
+  `M61` and whether it emits `on_tool_changed` (a `T` event); if it rejects `M61`, the lead decides the fallback: the rule file's tool-0
+  lines carry the start tool's gauge and no setup line is sent. Recorded runs: the start tool is the cutter until the first `T` event.
+- **Mounts by program tool number.** "When the program asks for T2, T3 goes in" is one entry per number, stable across reloads, live and
+  recorded runs and saved jobs; a per-change list was rejected (change indices shift when the program changes). A mount added at a
+  recorded hold re-simulates the run from 0 to the hold time, so the picture always equals a run that had the mount from the start,
+  including an earlier change to the same number. In a live run a new mount applies from the hold on.
+- **Holds in the sender.** `send_program` gets a hold policy and a channel: at `<Tool` (manual changer with `confirm`) and at `<Hold:0`
+  after an `M0` line it reports the hold (line number, programmed tool) and blocks until Continue or cancel, then sends `~`. Polling `?`
+  while the `ok` of an `M0` line is outstanding covers both orders in which grblHAL may answer (not verified; the stand-in follows the
+  nightly recording). `machsim-ctl run` keeps the automatic `~`: it has no client.
+- **Rule file re-read at cycle start** (neer amendment). The rule file selects thresholds by the firmware's tool number, which a mount
+  or an `M0` change does not change. Before the `~` the server rewrites the file so that the firmware's current number carries the
+  mounted tool's thresholds, and the tap patch re-reads it when grblHAL leaves `Tool` or `Hold` for a cycle (`grbl.on_state_change`),
+  a deterministic point. If the hook or the re-read does not work in the pinned core, the lead decides the fallback: on a machine with
+  probes a live hold offers only the programmed tool, and the picker says so in its disabled tooltip.
+- **Cell grows instead of failing.** A 600 x 400 block at 0.15 mm is 10.7 million cells, over m585's limit of 4 million; the job takes the
+  next multiple of 0.05 mm that fits (0.25 mm there) and shows it, so dragging a handle never ends in an error.
+- **Picking without a new dependency.** Ray against the table plane and the block's top plane, hit tests against rectangles in XY, in
+  pure functions of camera, viewport and job values, testable headless; `bevy_picking` was not needed for boxes and handles.
+- **Select before drag.** A left drag orbits the camera today, and the block fills the middle of the view; dragging on an unselected
+  block would move it every time the customer orbits. One click selects, a drag on the selection moves it (Figma's model).
+- **Stream format 6.** `Hello.job`, `Hello.live`, `Hold`, `LiveState`, `Job` and `programmed` are fields a format 5 client would misread
+  or drop, so the version is bumped as every earlier change did. New optional fields are skipped when empty, so the format 5 messages of
+  a run without a job stay byte-identical apart from `format_version` (criterion 5).
+- **Theme module** (Part D). All colours, spacings and sizes of `ui/` in one module that mirrors `docs/design-system.md`; an icon crate
+  (`egui-phosphor`, MIT) only if a release matches the pinned egui, else painter-drawn icons. Justified in the PR with licence and
+  `cargo deny` output.
