@@ -1,6 +1,6 @@
 # FluidNC as a controller
 
-Status: In progress
+Status: Done (PR #49); Frage at0g open with default A
 Priority: Should
 Origin: Customer (epic mw9q, slice 8: more controllers)
 
@@ -110,7 +110,7 @@ Comparison:
 Determinism and idle:
 7. Given two runs of the same program with `--speed 0`, then the raw tap files are identical (the clock is the sum of timer periods:
    spike, 58 769 events, every interval equal), so the processed streams are byte-identical.
-8. Given a run with a sender that waits 5 s wall time between two lines, then the processed stream (after idle rebasing, the fixed gap
+8. Given a run with a sender that waits 5 s wall time between two lines, then the processed stream (after idle rebasing, the fixed gap (Lead note 2026-12-13, Frage at0g default A: this holds for waits while no move is pending, or shorter than the engine's 40 ms settle window; a longer stall with a move pending changes the stream, as on a real machine. See adrs.md.)
    of yq50) equals the stream without the wait; given a dwell `G4 P2`, then the processed stream keeps a 2 s gap (a dwell is firmware
    time even though FluidNC's clock does not advance in it: the adapter reads the dwell from the `I` markers around it, or the
    implementer names the marker that works in the ADR note); the tool-change line `T1 M6` stream is the same for a sender that
