@@ -40,14 +40,14 @@ In (Part A):
   `setuid`). Safe to run twice. Prints the missing system packages by name when a check fails.
 - `firmware-configs/linuxcnc/machsim-3axis/`: `.ini`, `.hal`, `tool.tbl` (T1), a G-code subset
   check: X/Y/Z as linear axes with 250 steps/mm (the `generic-3axis` machine of w51j), `stepgen`
-  in the base thread (position mode), `[DISPLAY] DISPLAY = linuxcncrsh`, tool change looped back
+  in one 25 000 ns thread (position mode; revision 2, see the lead note of 2026-12-13), `[DISPLAY] DISPLAY = linuxcncrsh`, tool change looped back
   (`iocontrol.0.tool-change` to `tool-changed`, as the stock sim configs do), soft limits wide enough for
   the fixtures' program.
 - Starting it headless: `linuxcnc <ini>` with `linuxcncrsh` as display (TCP, default port 5007, set in the ini), or
   `halrun` plus `milltask` and `linuxcncrsh` if the first does not work without a GUI; the spike picks one and says why.
 - Sending G-code: over `linuxcncrsh` (`hello`, `set enable`, `set mode auto`, `set open <file>`,
   `set run`) or the Python `linuxcnc` module, whichever works; the spike picks one and says why.
-- The tap: the standard HAL `sampler` component in the base thread on `stepgen.N.step` and
+- The tap: the standard HAL `sampler` component in the same 25 000 ns thread on `stepgen.N.step` and
   `stepgen.N.dir` (N = 0, 1, 2) plus the spindle, coolant and tool pins (`spindle.0.on`, `spindle.0.reverse`,
   `spindle.0.speed-out`, `iocontrol.0.coolant-flood`, `iocontrol.0.coolant-mist`, `iocontrol.0.tool-number`),
   read with `halsampler` (stdout). Time of an event = sample index times the base period
@@ -126,6 +126,11 @@ Part B:
 
 ## Lead notes
 
+- (2026-12-13, lead decision, issue #45, criteria 7, 12, 15) The live timing tests flaked because the config had a 25 000 ns base thread
+  and a 1 ms servo thread, which uspace without real time runs as two unsynchronised pthreads: under load the step counts of two
+  runs differed by up to 6 steps and up to 2.7 percent of the intervals by more than 2 periods. The cause is ours, so it is fixed in
+  the config (revision 2: one 25 000 ns thread for `stepgen`, `sampler` and the motion controller; `BASE_PERIOD = 0`), not by
+  widening a tolerance; the criteria and the tests are unchanged. Evidence and numbers: ADR aafb, row "Time stamps and determinism".
 - (2026-12-12, lead decision, criterion 13) A run whose `halsampler` delivers no rows at all is an error: `machsim-ctl` exits
   non-zero with one line ("halsampler delivered no samples, so the run has no events"), not 0 with an empty event file.
   SIGTERM and SIGINT stop LinuxCNC completely, including `linuxcncsvr` (it runs in a session of its own).
