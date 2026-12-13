@@ -394,3 +394,103 @@ fn c26_the_rule_file_is_written_from_the_job_at_start() {
         "{rules}"
     );
 }
+
+/// Starts the real simulator on `plate-at-job.nc` with the job `probe-demo`, `edit` applied to the job in Setup.
+/// Returns the messages up to the contact or, when there is none, up to the tool's arrival at Z -60 (then stops).
+fn real_plate_probe(name: &str, edit: impl Fn(&mut JobValues)) -> Vec<ServerMessage> {
+    let (dir, config) = config_copy(name);
+    let gcode = fixture("plate-at-job.nc");
+    let mut server = Server::start(
+        &dir,
+        &[
+            "--live",
+            "--gcode",
+            gcode.to_str().unwrap(),
+            "--config",
+            config.to_str().unwrap(),
+            "--job",
+            "probe-demo",
+            "--speed",
+            "0",
+        ],
+    );
+    let mut client = server.connect();
+    let (.., job, _) = hello(&mut client);
+    let mut values = job.values;
+    edit(&mut values);
+    client.send(&ClientMessage::SetJob { job: values });
+    client.send(&ClientMessage::Start);
+    let mut out = Vec::new();
+    loop {
+        let message = client.read();
+        let done = match &message {
+            ServerMessage::Probe {
+                triggered: true, ..
+            }
+            | ServerMessage::Ended { .. }
+            | ServerMessage::Error { .. } => true,
+            ServerMessage::Position { z, .. } => z.0 <= -59.9,
+            _ => false,
+        };
+        out.push(message);
+        if done {
+            client.send(&ClientMessage::Stop);
+            return out;
+        }
+    }
+}
+
+fn last_position(out: &[ServerMessage]) -> [f64; 3] {
+    out.iter()
+        .rev()
+        .find_map(|message| match message {
+            ServerMessage::Position { x, y, z, .. } => Some([x.0, y.0, z.0]),
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[test]
+#[ignore = "criterion 27: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c27_real_grblhal_the_plate_probe_finds_the_plate_where_the_job_puts_it() {
+    let out = real_plate_probe("hzak-b-c27", |_| {});
+    assert!(
+        out.iter().any(|m| matches!(
+            m,
+            ServerMessage::Probe {
+                triggered: true,
+                ..
+            }
+        )),
+        "no contact: {:?}",
+        last_position(&out)
+    );
+    // [PRB:80.000,40.000,-10.000:1]: the contact at the plate of the job, the gauge line 10 mm below the machine's top.
+    let at = last_position(&out);
+    for (axis, expected) in at.iter().zip([80.0, 40.0, -10.0]) {
+        assert!((axis - expected).abs() <= 0.6, "{at:?}");
+    }
+}
+
+#[test]
+#[ignore = "criterion 27: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c27_real_grblhal_with_the_plate_moved_away_the_probe_finds_nothing() {
+    let out = real_plate_probe("hzak-b-c27-away", |values| {
+        values.plate = Some(machsim_core::job::Point {
+            x: machsim_core::Mm(20.0),
+            y: machsim_core::Mm(20.0),
+        });
+    });
+    // `ALARM:5` in the firmware: the tool goes the whole 60 mm and no contact is reported.
+    assert!(
+        !out.iter().any(|m| matches!(
+            m,
+            ServerMessage::Probe {
+                triggered: true,
+                ..
+            }
+        )),
+        "a contact with the plate gone"
+    );
+    assert!(last_position(&out)[2] <= -59.9, "{:?}", last_position(&out));
+}

@@ -109,3 +109,115 @@ fn c22_the_state_follows_set_live_state() {
         assert_eq!(live, Some(state));
     }
 }
+
+fn read(path: &str) -> String {
+    std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(path),
+    )
+    .unwrap()
+}
+
+/// The rule lines read as a reference: a position is inside when it is inside a rule of the tool, else of tool 0.
+fn reference(text: &str, tool: u32, [x, y, z]: [i64; 3]) -> bool {
+    let rules: Vec<(&str, Vec<i64>)> = text
+        .lines()
+        .skip(1)
+        .map(|line| {
+            let mut words = line.split_whitespace();
+            let kind = words.next().unwrap();
+            (kind, words.map(|w| w.parse().unwrap()).collect())
+        })
+        .collect();
+    let number = i64::from(tool);
+    let wanted = if rules.iter().any(|(_, v)| v[0] == number) {
+        number
+    } else {
+        0
+    };
+    rules
+        .iter()
+        .filter(|(_, v)| v[0] == wanted)
+        .any(|(kind, v)| {
+            let inside = if *kind == "disc" {
+                let (dx, dy) = (i128::from(x - v[1]), i128::from(y - v[2]));
+                let (rx, ry) = (i128::from(v[3]), i128::from(v[4]));
+                (dx * ry) * (dx * ry) + (dy * rx) * (dy * rx) <= (rx * ry) * (rx * ry)
+            } else {
+                v[1] <= x && x <= v[3] && v[2] <= y && y <= v[4]
+            };
+            inside && z <= v[5]
+        })
+}
+
+#[test]
+fn c26_the_pads_of_probe_demo_give_the_rule_lines_and_agree_with_the_contact_function() {
+    use machsim_core::config::{parse_machine, parse_tools, probes_of};
+    use machsim_core::probe::ContactModel;
+    use machsim_core::{Steps, ToolNumber};
+
+    let mut machine =
+        parse_machine("probe-router", &read("config/machines/probe-router.toml")).unwrap();
+    // What the job `probe-demo` does to the machine file: the plate at X 80 Y 40, the setter at X 250 Y 150.
+    let plate = machine.plate.as_mut().unwrap();
+    (plate.x, plate.y) = (Mm(80.0), Mm(40.0));
+    let setter = machine.setter.as_mut().unwrap();
+    (setter.x, setter.y) = (Mm(250.0), Mm(150.0));
+    let tools = parse_tools("probe-tools", &read("config/tools/probe-tools.toml"))
+        .unwrap()
+        .tools;
+    // The `pine-probe` stock has its top at Z -60: the plate lies on it, 10 mm thick.
+    let (probes, _) = probes_of("probe-router", &machine, Some(Mm(-60.0)));
+    let model = ContactModel::new(&machine.machine, probes, &tools).unwrap();
+    let text = model.rules().text();
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(
+        lines.contains(&"box 1 16250 6250 23750 13750 -2500"),
+        "{text}"
+    );
+    assert!(
+        lines.contains(&"disc 1 62500 37500 1250 1250 -7500"),
+        "{text}"
+    );
+
+    // A fixed-seed generator (xorshift64*): 100 000 positions per tool around the pads and over the travel.
+    let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+    let mut next = move |low: i64, high: i64| {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        let value = state.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11;
+        low + i64::try_from(value % u64::try_from(high - low + 1).unwrap()).unwrap()
+    };
+    let mut triggered = 0;
+    for tool in [None, Some(1), Some(2)] {
+        for _ in 0..100_000 {
+            let (x, y) = match next(0, 3) {
+                0 => (next(58_000, 67_000), next(33_000, 42_000)),
+                1 => (next(15_000, 25_000), next(5_000, 15_000)),
+                _ => (next(0, 75_000), next(0, 45_000)),
+            };
+            let z = next(-25_000, 0);
+            let expected = reference(&text, tool.unwrap_or(0), [x, y, z]);
+            let position = [
+                Mm(x as f64 / 250.0),
+                Mm(y as f64 / 250.0),
+                Mm(z as f64 / 250.0),
+            ];
+            assert_eq!(
+                model.triggered(tool.map(ToolNumber), position),
+                expected,
+                "tool {tool:?} at {x} {y} {z}"
+            );
+            assert_eq!(
+                model
+                    .rules()
+                    .level(tool.map(ToolNumber), [Steps(x), Steps(y), Steps(z)]),
+                expected
+            );
+            triggered += usize::from(expected);
+        }
+    }
+    assert!(triggered > 1_000, "{triggered} triggered samples");
+}
