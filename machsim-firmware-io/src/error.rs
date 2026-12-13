@@ -45,6 +45,15 @@ pub enum Error {
     /// The tap file of FluidNC has a line the converter cannot read.
     #[error(transparent)]
     Tap(#[from] crate::TapError),
+    /// g2core is not built; the message names the script that builds it.
+    #[error("g2core not found at {}; build it with scripts/build_g2core.sh or pass --firmware <path>", .0.display())]
+    G2CoreMissing(PathBuf),
+    /// g2core's simulator failed; the text is the last lines of what it said.
+    #[error("g2core: {0}")]
+    G2Core(String),
+    /// The steps file or the recording of g2core has a line the adapter cannot read.
+    #[error(transparent)]
+    G2CoreConvert(#[from] crate::ConvertError),
     /// LinuxCNC is not built; the message names the script that builds it.
     #[error("LinuxCNC not found at {}; build it with scripts/build_linuxcnc.sh or pass --firmware <path>", .0.display())]
     LinuxCncMissing(PathBuf),

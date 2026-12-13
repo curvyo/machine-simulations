@@ -6,6 +6,8 @@
 
 mod fluidnc;
 mod fluidnc_live;
+mod g2core;
+mod g2core_live;
 mod linuxcnc;
 mod live;
 mod pty;
