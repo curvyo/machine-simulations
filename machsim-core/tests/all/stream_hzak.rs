@@ -1,0 +1,223 @@
+//! Spec hzak part A in the stream: criterion 5 (a run without a job speaks as format 5 did, apart from the version and
+//! the new `Hello` fields) and criterion 6 (every format 6 message round-trips as one line).
+
+use machsim_core::job::{Anchor, JobInfo, JobValues, Mount, OriginPoint, Point, StockValues};
+use machsim_core::playback::Playback;
+use machsim_core::stream::{
+    ClientMessage, ErrorCode, HoldReason, LiveState, ServerMessage, SpeedFactor, decode_client,
+    decode_server, encode_client, encode_server,
+};
+use machsim_core::{ClockRate, Machine, Mm, Ns, Run, ToolNumber, parse_events};
+
+use crate::support::fixture;
+
+fn job() -> JobInfo {
+    JobInfo {
+        name: Some("pine-sign".to_owned()),
+        dirty: true,
+        values: JobValues {
+            machine: Some("hobby-router".to_owned()),
+            tools: Some("hobby-tools".to_owned()),
+            material: Some("pine".to_owned()),
+            stock: Some(StockValues {
+                x: Mm(50.0),
+                y: Mm(40.0),
+                length: Mm(160.0),
+                width: Mm(90.0),
+                thickness: Mm(18.0),
+                top_z: Mm(-2.0),
+            }),
+            anchor: Anchor::FrontLeft,
+            plate: Some(Point {
+                x: Mm(80.0),
+                y: Mm(40.0),
+            }),
+            setter: None,
+            start_tool: Some(2),
+            confirm: true,
+            mounts: vec![Mount {
+                program: 2,
+                tool: 3,
+            }],
+        },
+        cell: Some(Mm(0.15)),
+        origin_point: Some(OriginPoint {
+            x: Mm(50.0),
+            y: Mm(40.0),
+            z: Mm(-2.0),
+        }),
+    }
+}
+
+fn recorded(name: &str) -> Playback {
+    let events = parse_events(&fixture(name), ClockRate::GRBLHAL_SIM).unwrap();
+    Playback::recorded(&Run::new(Machine::generic_3axis(), events).unwrap()).unwrap()
+}
+
+fn hello() -> ServerMessage {
+    let mut playback = recorded("stdin-min.events.txt");
+    let mut config = machsim_core::playback::HelloConfig::default();
+    config.job = job();
+    config.available.jobs = vec!["my-sign".to_owned(), "pine-sign".to_owned()];
+    config.config.job = Some("pine-sign".to_owned());
+    playback = playback.with_config(config);
+    playback.hello()
+}
+
+#[test]
+fn c6_every_format_6_message_round_trips_as_one_line() {
+    let mut live = hello();
+    if let ServerMessage::Hello { live: state, .. } = &mut live {
+        *state = Some(LiveState::Held);
+    }
+    let servers = [
+        hello(),
+        live,
+        ServerMessage::Job {
+            job: job(),
+            jobs: vec!["a".to_owned(), "pine-sign".to_owned()],
+        },
+        ServerMessage::LiveState {
+            at_ns: Ns(5),
+            state: LiveState::Setup,
+        },
+        ServerMessage::Hold {
+            at_ns: Ns(9),
+            reason: HoldReason::ToolChange,
+            from: Some(ToolNumber(1)),
+            to: Some(ToolNumber(2)),
+            suggested: Some(ToolNumber(3)),
+            line: Some(41),
+        },
+        ServerMessage::Hold {
+            at_ns: Ns(9),
+            reason: HoldReason::ProgramPause,
+            from: None,
+            to: None,
+            suggested: None,
+            line: None,
+        },
+        ServerMessage::Tool {
+            at_ns: Ns(1),
+            tool: ToolNumber(3),
+            programmed: Some(ToolNumber(2)),
+        },
+        ServerMessage::ToolChange {
+            at_ns: Ns(1),
+            from: None,
+            to: ToolNumber(3),
+            slot: None,
+            duration_ns: Ns(0),
+            programmed: Some(ToolNumber(2)),
+        },
+        ServerMessage::Error {
+            code: ErrorCode::Job,
+            text: "`length` is 0 mm".to_owned(),
+        },
+        ServerMessage::Error {
+            code: ErrorCode::Save,
+            text: "no".to_owned(),
+        },
+        ServerMessage::Error {
+            code: ErrorCode::Running,
+            text: "stop the run to change the job".to_owned(),
+        },
+        ServerMessage::Error {
+            code: ErrorCode::NotHeld,
+            text: "nothing is held".to_owned(),
+        },
+    ];
+    for message in servers {
+        let line = encode_server(&message);
+        assert!(!line.contains('\n'), "{line}");
+        assert_eq!(decode_server(1, &line).unwrap(), Some(message), "{line}");
+    }
+    let clients = [
+        ClientMessage::SetJob { job: job().values },
+        ClientMessage::SaveJob {
+            name: "my-sign".to_owned(),
+        },
+        ClientMessage::NewJob,
+        ClientMessage::Start,
+        ClientMessage::Stop,
+        ClientMessage::Continue { tool: None },
+        ClientMessage::Continue { tool: Some(3) },
+        ClientMessage::Configure {
+            machine: None,
+            tools: None,
+            material: None,
+            job: Some("pine-sign".to_owned()),
+        },
+    ];
+    for message in clients {
+        let line = encode_client(&message);
+        assert!(!line.contains('\n'), "{line}");
+        assert_eq!(decode_client(1, &line).unwrap(), Some(message), "{line}");
+    }
+    assert_eq!(
+        encode_client(&ClientMessage::Continue { tool: None }),
+        r#"{"t":"Continue"}"#
+    );
+}
+
+#[test]
+fn c6_a_format_5_hello_fails_naming_6_and_5() {
+    let line = encode_server(&hello()).replace(r#""format_version":6"#, r#""format_version":5"#);
+    let error = decode_server(1, &line).unwrap_err().to_string();
+    assert!(
+        error.contains("format 5") && error.contains("speaks 6"),
+        "{error}"
+    );
+}
+
+#[test]
+fn c5_a_run_without_a_job_says_nothing_new_in_its_messages() {
+    for name in ["3axis-fast-a.events.txt.gz", "3axis-lines.events.txt.gz"] {
+        let mut playback = recorded(name);
+        let hello = encode_server(&playback.hello());
+        assert!(
+            hello.contains(r#""job":{"name":null,"dirty":false,"#),
+            "{hello}"
+        );
+        assert!(
+            !hello.contains(r#""live""#),
+            "no `live` for a recorded run: {hello}"
+        );
+        assert!(
+            hello.contains(r#""config":{"machine":null,"tools":null,"material":null,"job":null}"#)
+        );
+        playback.handle(&ClientMessage::Speed {
+            factor: SpeedFactor::Max,
+        });
+        playback.handle(&ClientMessage::Play);
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..400 {
+            for message in playback.advance(Ns(1_000_000_000)) {
+                let value: serde_json::Value =
+                    serde_json::from_str(&encode_server(&message)).unwrap();
+                let keys: Vec<&str> = value
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .map(String::as_str)
+                    .collect();
+                let expected: Option<&[&str]> = match value["t"].as_str().unwrap() {
+                    "Position" => Some(&["t", "at_ns", "x", "y", "z"]),
+                    "StockDelta" => Some(&["t", "at_ns", "i0", "j0", "w", "h", "heights_um"]),
+                    "Tool" => Some(&["t", "at_ns", "tool"]),
+                    "ToolChange" => Some(&["t", "at_ns", "from", "to", "slot", "duration_ns"]),
+                    _ => None,
+                };
+                if let Some(expected) = expected {
+                    let mut sorted = keys.clone();
+                    sorted.sort_unstable();
+                    let mut wanted = expected.to_vec();
+                    wanted.sort_unstable();
+                    assert_eq!(sorted, wanted, "{name}: {value}");
+                    seen.insert(value["t"].as_str().unwrap().to_owned());
+                }
+            }
+        }
+        assert!(seen.contains("Position"), "{name}: {seen:?}");
+    }
+}

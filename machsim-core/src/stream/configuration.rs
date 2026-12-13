@@ -14,6 +14,9 @@ pub struct ConfigNames {
     pub tools: Option<String>,
     /// The material.
     pub material: Option<String>,
+    /// The job file (spec hzak); `None` without one.
+    #[serde(default)]
+    pub job: Option<String>,
 }
 
 /// The names (file stems) the server found in its configuration folders, sorted.
@@ -25,6 +28,9 @@ pub struct Available {
     pub tools: Vec<String>,
     /// In `materials/`.
     pub materials: Vec<String>,
+    /// In `jobs/` (spec hzak).
+    #[serde(default)]
+    pub jobs: Vec<String>,
 }
 
 /// The tool changer as the client sees it.

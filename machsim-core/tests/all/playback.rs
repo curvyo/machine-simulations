@@ -78,7 +78,7 @@ fn c03_hello_and_the_first_messages_of_a_recorded_run() {
     else {
         panic!("not a Hello");
     };
-    assert_eq!((format_version, source), (5, Source::Recorded));
+    assert_eq!((format_version, source), (6, Source::Recorded));
     assert_eq!(machine.name, "generic-3axis");
     let travel: Vec<(f64, f64)> = machine.axes.iter().map(|a| (a.min.0, a.max.0)).collect();
     assert_eq!(travel, [(0.0, 300.0), (0.0, 200.0), (-100.0, 0.0)]);
@@ -140,7 +140,7 @@ fn c04_c05_speed_max_streams_the_whole_run_on_a_10_ms_grid() {
     let tools: Vec<(Ns, u32)> = out
         .iter()
         .filter_map(|m| match m {
-            ServerMessage::Tool { at_ns, tool } => Some((*at_ns, tool.0)),
+            ServerMessage::Tool { at_ns, tool, .. } => Some((*at_ns, tool.0)),
             _ => None,
         })
         .collect();

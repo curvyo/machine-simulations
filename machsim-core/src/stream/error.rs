@@ -18,4 +18,12 @@ pub enum ErrorCode {
     Config,
     /// `SeekLine` named a line at or after which nothing moves.
     NoMotion,
+    /// `SetJob` or `NewJob` carried values that are not allowed; the old job stays (spec hzak).
+    Job,
+    /// `SaveJob` could not write the file: the name breaks the rule or the folder is not writable.
+    Save,
+    /// The job cannot change while a live run is running (spec hzak, part B).
+    Running,
+    /// `Continue` came while nothing was held (spec hzak, part C).
+    NotHeld,
 }

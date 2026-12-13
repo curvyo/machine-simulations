@@ -82,7 +82,11 @@ impl Playback {
                     mist,
                 }),
                 FirmwareEvent::ToolChanged { at, tool } => {
-                    out.push(ServerMessage::Tool { at_ns: at, tool });
+                    out.push(ServerMessage::Tool {
+                        at_ns: at,
+                        tool,
+                        programmed: None,
+                    });
                 }
                 FirmwareEvent::Probe { at, triggered } => out.push(ServerMessage::Probe {
                     at_ns: at,
@@ -179,6 +183,7 @@ fn tool_change(change: &Change, at: Ns) -> ServerMessage {
         to: change.to,
         slot: change.slot,
         duration_ns: Ns(change.end().0.saturating_sub(at.0)),
+        programmed: None,
     }
 }
 

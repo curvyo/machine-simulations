@@ -1,0 +1,8 @@
+format_version = 1
+
+[stock]
+x = 0
+y = 0
+length = 100
+width = 50
+thickness = 1001

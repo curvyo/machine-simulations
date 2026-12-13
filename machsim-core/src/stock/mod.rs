@@ -168,6 +168,15 @@ fn cells_along(length: f64, cell: f64) -> u64 {
     count
 }
 
+/// The cells `bounds` makes along X and Y at `cell` mm (the box is not checked).
+#[must_use]
+pub fn cell_counts(bounds: &StockBox, cell: Mm) -> (u64, u64) {
+    (
+        cells_along(bounds.x1.0 - bounds.x0.0, cell.0),
+        cells_along(bounds.y1.0 - bounds.y0.0, cell.0),
+    )
+}
+
 impl Stock {
     /// A flat stock filling `bounds` with cells of `cell` mm.
     ///

@@ -14,6 +14,8 @@ pub enum WarningCode {
     UnknownTool,
     /// The machine has a touch plate but the run has no stock to lay it on; the plate is left out.
     PlateWithoutStock,
+    /// The stock's footprint leaves the travel on at least one axis (spec hzak).
+    StockOutsideTravel,
 }
 
 /// A warning about the configuration, sent in `Hello`.

@@ -1,0 +1,6 @@
+format_version = 1
+machine = "hobby-router"
+
+[tool_setter]
+x = 20
+y = 20
