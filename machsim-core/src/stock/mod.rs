@@ -17,6 +17,9 @@ pub const DEFAULT_CELL: Mm = Mm(0.15);
 pub const MAX_CELLS: u64 = 4_000_000;
 const CELL_MIN: f64 = 0.05;
 const CELL_MAX: f64 = 5.0;
+/// The coarsest cell a job's block may get (spec hzak: a large block never fails, it gets coarser): a block of
+/// 100 000 x 100 000 mm needs 50 mm to stay within [`MAX_CELLS`].
+pub const JOB_CELL_MAX: f64 = 100.0;
 /// Slack (mm) of the cell size limits and of the cell count of a box that is a whole number of cells.
 const SIZE_TOLERANCE: f64 = 1e-9;
 
@@ -183,6 +186,18 @@ impl Stock {
     /// # Errors
     /// [`StockError`] naming the value that is out of range.
     pub fn new(bounds: StockBox, cell: Mm) -> Result<Stock, StockError> {
+        Stock::with_cell_limit(bounds, cell, CELL_MAX)
+    }
+
+    /// Like [`Stock::new`], but the cell may be as coarse as [`JOB_CELL_MAX`] (the cell a job's block gets).
+    ///
+    /// # Errors
+    /// [`StockError`] naming the value that is out of range.
+    pub fn new_coarse(bounds: StockBox, cell: Mm) -> Result<Stock, StockError> {
+        Stock::with_cell_limit(bounds, cell, JOB_CELL_MAX)
+    }
+
+    fn with_cell_limit(bounds: StockBox, cell: Mm, cell_max: f64) -> Result<Stock, StockError> {
         let StockBox {
             x0,
             y0,
@@ -191,7 +206,7 @@ impl Stock {
             top_z,
             bottom_z,
         } = bounds;
-        if !(cell.0 >= CELL_MIN - SIZE_TOLERANCE && cell.0 <= CELL_MAX + SIZE_TOLERANCE) {
+        if !(cell.0 >= CELL_MIN - SIZE_TOLERANCE && cell.0 <= cell_max + SIZE_TOLERANCE) {
             return Err(StockError::Cell(cell));
         }
         let finite = |v: Mm| v.0.is_finite();
