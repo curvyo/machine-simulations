@@ -1,7 +1,7 @@
 //! The processes of LinuxCNC, from shell commands to the stop sequence.
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -30,6 +30,28 @@ pub(super) fn run_halcmd(env_script: &Path, args: &str) -> Result<String, Error>
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// Whether `linuxcncrsh` on `port` answers a `hello`: it accepts connections (the kernel does that for a listening
+/// socket) before it serves them, and a client that connects in between waits for its first reply for a long time.
+fn answers_hello(port: u16) -> bool {
+    let Ok(stream) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)) else {
+        return false;
+    };
+    drop(stream.set_read_timeout(Some(Duration::from_secs(2))));
+    let Ok(mut writer) = stream.try_clone() else {
+        return false;
+    };
+    if writer
+        .write_all(b"hello EMC machsim-probe 1.0\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut reply = String::new();
+    BufReader::new(stream).read_line(&mut reply).is_ok() && reply.starts_with("HELLO ACK")
+}
+
+/// Waits until `linuxcncrsh` has answered a `hello` (so the announced port is served), or LinuxCNC exits or the
+/// deadline passes.
 pub(super) fn wait_for_port(linuxcnc: &mut Child, port: u16, workdir: &Path) -> Result<(), Error> {
     let end = Instant::now() + READY_TIMEOUT;
     while Instant::now() < end {
@@ -42,13 +64,13 @@ pub(super) fn wait_for_port(linuxcnc: &mut Child, port: u16, workdir: &Path) -> 
                 log_tail(workdir)
             )));
         }
-        if TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_ok() {
+        if answers_hello(port) {
             return Ok(());
         }
         thread::sleep(Duration::from_millis(100));
     }
     Err(Error::LinuxCnc(format!(
-        "`linuxcncrsh` did not accept a connection within 30 s: {}",
+        "`linuxcncrsh` did not answer a hello within 30 s: {}",
         log_tail(workdir)
     )))
 }

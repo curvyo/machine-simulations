@@ -83,7 +83,7 @@ pub struct LinuxCnc {
 }
 
 impl LinuxCnc {
-    /// Starts LinuxCNC and the sampler, and waits until `linuxcncrsh` accepts connections.
+    /// Starts LinuxCNC and the sampler, and waits until `linuxcncrsh` answers a hello.
     ///
     /// # Errors
     /// The port is taken, LinuxCNC exits early or never listens, or the sampler cannot be attached.

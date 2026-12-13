@@ -223,13 +223,14 @@ fn p08pf_c14_a_live_run_with_the_fluidnc_stand_in_ends_where_the_program_ends() 
     let mut client = server.connect();
     hello_is_live(&mut client);
     let out = client.until_ended();
-    // The stand-in draws no arc; the final position is the program's: X0 Y0 Z5.
-    let shown = positions(&out);
-    let (_, last) = shown.last().unwrap();
-    for (axis, expected) in last.iter().zip([0.0, 0.0, 5.0]) {
-        assert!((axis - expected).abs() <= 0.004, "{last:?}");
-    }
-    assert!(matches!(out.last(), Some(ServerMessage::Ended { .. })));
+    // What the app shows: the final position (the stand-in draws no arc: X0 Y0 Z5), the tool changes 1 and 2 and the
+    // stock cut along the path; `check_run` holds the first two.
+    check_run(&out);
+    let cuts = out
+        .iter()
+        .filter(|m| matches!(m, ServerMessage::StockDelta { .. }))
+        .count();
+    assert!(cuts > 0, "no stock cut in the live stream");
 }
 
 #[test]

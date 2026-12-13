@@ -1387,3 +1387,35 @@ fn c8_real_fluidnc_dwell_keeps_two_seconds() {
         "dwell gap {gap} ticks"
     );
 }
+
+#[test]
+#[ignore = "real FluidNC: criterion 4 (telnet), a peer that resets the connection must not end the firmware (MSG_NOSIGNAL)"]
+fn c4_real_fluidnc_keeps_running_when_a_telnet_peer_resets_the_connection() {
+    let dir = scratch("c4-reset");
+    let events = dir.join("out.txt");
+    let mut ctl = Ctl::spawn(&real_args(&events, &["--tcp", "0"]));
+    let port = ctl.tcp_port();
+    {
+        let mut peer = Telnet::connect(port);
+        // The reply of `$$` stays unread in our receive buffer, so closing the socket sends a reset (RST) instead of a
+        // FIN; the firmware's reply to the dwell then goes to a peer that is gone and `send` would raise SIGPIPE.
+        peer.writer.write_all(b"$$\n").unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        peer.writer.write_all(b"G4 P1\n").unwrap();
+    }
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(
+        ctl.child.try_wait().unwrap().is_none(),
+        "machsim-ctl or the firmware ended after the reset"
+    );
+    let mut client = Telnet::connect(port);
+    let identify = client.command("$I");
+    assert_eq!(
+        identify.last().map(String::as_str),
+        Some("ok"),
+        "$I: {identify:?}"
+    );
+    drop(client);
+    signal(ctl.pid(), "-TERM");
+    assert!(ctl.exit_within(30).success());
+}

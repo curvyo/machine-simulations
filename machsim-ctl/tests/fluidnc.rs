@@ -51,6 +51,72 @@ fn leftovers(pattern: &str) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
+/// Collects the pids of every descendant of `root_pid` until `stop` is set (polling /proc every 20 ms): what a run
+/// started, whatever else runs on the machine.
+fn watch_descendants(
+    root_pid: u32,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> std::thread::JoinHandle<std::collections::BTreeSet<u32>> {
+    std::thread::spawn(move || {
+        let mut seen = std::collections::BTreeSet::new();
+        loop {
+            let mut todo = vec![root_pid];
+            while let Some(pid) = todo.pop() {
+                let children = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+                    .unwrap_or_default();
+                for child in children
+                    .split_whitespace()
+                    .filter_map(|c| c.parse::<u32>().ok())
+                {
+                    if seen.insert(child) {
+                        todo.push(child);
+                    }
+                }
+            }
+            if stop.load(std::sync::atomic::Ordering::SeqCst) {
+                return seen;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    })
+}
+
+/// Runs `machsim-ctl run --controller fluidnc` and returns its output with the pids it started.
+fn ctl_watched(extra: &[&str]) -> (Output, std::collections::BTreeSet<u32>) {
+    let child = Command::new(env!("CARGO_BIN_EXE_machsim-ctl"))
+        .arg("run")
+        .args(["--controller", "fluidnc"])
+        .args(extra)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watcher = watch_descendants(child.id(), stop.clone());
+    let output = child.wait_with_output().unwrap();
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    (output, watcher.join().unwrap())
+}
+
+/// The pids of `started` that are still alive after a grace period of 5 s (a killed process group needs a moment).
+fn alive_after_grace(started: &std::collections::BTreeSet<u32>) -> Vec<u32> {
+    let end = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let alive: Vec<u32> = started
+            .iter()
+            .copied()
+            .filter(|pid| {
+                std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                    .is_ok_and(|stat| !stat.contains(") Z "))
+            })
+            .collect();
+        if alive.is_empty() || std::time::Instant::now() > end {
+            return alive;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn final_steps(events: &str) -> [i64; 3] {
     let mut sum = [0_i64; 3];
     for event in parse_events(events, ClockRate::GRBLHAL_SIM).unwrap() {
@@ -192,7 +258,7 @@ fn c13_a_program_line_fluidnc_rejects_stops_the_run_with_its_reply() {
 fn c10_a_job_runs_to_its_end_and_writes_events_that_sum_to_the_final_position() {
     let dir = scratch("real-job");
     let events = dir.join("out.txt");
-    let output = ctl(&[
+    let (output, started) = ctl_watched(&[
         "--gcode",
         root()
             .join("tests/fixtures/fluidnc-3axis.nc")
@@ -212,11 +278,8 @@ fn c10_a_job_runs_to_its_end_and_writes_events_that_sum_to_the_final_position() 
         final_steps(&std::fs::read_to_string(&events).unwrap()),
         [0, 0, 1250]
     );
-    assert_eq!(
-        leftovers("linux_x86_64/program"),
-        "",
-        "no process left over"
-    );
+    assert!(!started.is_empty(), "the run started no process");
+    assert_eq!(alive_after_grace(&started), Vec::<u32>::new(), "left over");
 }
 
 #[test]
@@ -261,18 +324,19 @@ fn c13_sigterm_leaves_no_process_behind_with_the_real_firmware() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watcher = watch_descendants(child.id(), stop.clone());
     std::thread::sleep(Duration::from_secs(4));
     Command::new("kill")
         .args(["-TERM", &child.id().to_string()])
         .status()
         .unwrap();
     assert!(child.wait().unwrap().success());
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    let started = watcher.join().unwrap();
     assert!(std::fs::read_to_string(&events).unwrap().ends_with('\n'));
-    assert_eq!(
-        leftovers("linux_x86_64/program"),
-        "",
-        "no process left over"
-    );
+    assert!(!started.is_empty(), "the run started no process");
+    assert_eq!(alive_after_grace(&started), Vec::<u32>::new(), "left over");
 }
 
 #[test]
