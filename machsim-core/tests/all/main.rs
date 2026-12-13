@@ -48,5 +48,6 @@ mod stream_hzak;
 mod stream_n030;
 mod support;
 mod tester_8s5x;
+mod tester_hzak;
 mod tool_length_n030;
 mod units;
