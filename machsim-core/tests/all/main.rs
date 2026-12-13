@@ -34,6 +34,7 @@ mod idle_marker;
 mod job_hzak;
 mod lines_8s5x;
 mod live_grblhal;
+mod live_setup_hzak;
 mod machine;
 mod parse;
 mod playback;

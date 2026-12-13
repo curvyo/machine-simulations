@@ -1,7 +1,7 @@
 //! Feeds the events of a live run to the clients that follow it.
 
-use crate::FirmwareEvent;
 use crate::stream::ServerMessage;
+use crate::{FirmwareEvent, Ns};
 
 use super::run::running_change;
 use super::{Last, Playback, PlaybackError, check};
@@ -72,6 +72,13 @@ impl Playback {
             }
         }
         Ok(out)
+    }
+
+    /// A live run starts over, or its job changed in Setup: `Reset` at 0 and the whole uncut grid (spec hzak, part B).
+    pub fn setup_messages(&self) -> Vec<ServerMessage> {
+        let mut out = vec![ServerMessage::Reset { at_ns: Ns(0) }];
+        out.extend(self.full_grid(Ns(0)));
+        out
     }
 
     /// The live run is over: `Ended` once.

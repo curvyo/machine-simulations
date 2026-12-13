@@ -106,6 +106,8 @@ pub struct Playback {
     quiet_lines: bool,
     /// A late live client was told the history is coming: the first push sends one `Line` for all of it.
     catching_up: bool,
+    /// Where a live run stands, as `Hello` tells it (spec hzak, part B).
+    live_state: LiveState,
 }
 
 fn check(machine: &Machine, events: &[FirmwareEvent]) -> Result<(), ApplyError> {
@@ -165,7 +167,20 @@ impl Playback {
             program: None,
             quiet_lines: false,
             catching_up: false,
+            live_state: LiveState::Running,
         }
+    }
+
+    /// The same playback of a live run in the given state (`Hello.live`).
+    #[must_use]
+    pub fn with_live_state(mut self, state: LiveState) -> Playback {
+        self.live_state = state;
+        self
+    }
+
+    /// Sets the state `Hello` tells for a live run.
+    pub fn set_live_state(&mut self, state: LiveState) {
+        self.live_state = state;
     }
 
     /// The same playback with a tool changer: every event after a tool change waits for the change time (call after
@@ -263,7 +278,7 @@ impl Playback {
             machine: MachineInfo::from(&self.machine),
             duration_ns: (!self.live).then(|| self.duration()),
             controls: if self.live {
-                Vec::new()
+                vec![Control::Start, Control::Stop]
             } else {
                 let mut controls =
                     vec![Control::Play, Control::Pause, Control::Speed, Control::Seek];
@@ -291,7 +306,7 @@ impl Playback {
                 lines: u32::try_from(program.len()).unwrap_or(u32::MAX),
             }),
             job: self.config.job.clone(),
-            live: self.live.then_some(LiveState::Running),
+            live: self.live.then_some(self.live_state),
         }
     }
 

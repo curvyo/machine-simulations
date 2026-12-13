@@ -64,3 +64,41 @@ C (manual tool change) and D (theme, tabs) are not built. Tests first for core l
 
 Gate of CLAUDE.md section 6 into a file; the `#[ignore]` suite once under `xvfb-run`; screenshots of the Job panel
 with the example job, the selected stock, after a drag, after a resize and with an invalid value.
+
+# Plan: job setup in the app, part B (hzak, issue #51)
+
+Branch `issue-51b-live-start-pads`. Part B only (criteria 22 to 30): a live run waits in Setup until Start (Frage pke1, default
+A), Stop and Start again without restarting the server, the work zero sent as `G10 L2 P1`, the touch plate and the tool setter
+placed by drag and by fields, the probe rule file written from the job at Start. Parts C (manual tool change) and D (theme, tabs)
+are not built. Tests first for core logic; criterion numbers are those of `specification.md`. Issue #61 (flaky FluidNC stand-in
+live test) is fixed first, as its own commit (`Closes #61`).
+
+## Affected crates
+
+- `machsim-core`: `job::setup_lines`, `Playback` live state (`Hello.live`, controls `Start` and `Stop`, `setup_messages`).
+- `machsim-firmware-io`: `Simulator::soft_reset` (Stop), `Simulator::flush_events` (issue #61).
+- `machsim-server`: `change` (the job changes of both sources), `live_source` (job, states, Start, Stop), `live_session`,
+  `live` (a run per Start, own run directory, own stop flag).
+- `machsim-app`: model folds `LiveState`; `pad_pick` (pure: pad picking, clamping, snapping, moving with the stock),
+  `pad_edit` (selection and drag state), Job panel Probes and Work zero sections, transport Start/Stop, chip, scene markers.
+- `tests/stand-in/grblhal_stand_in.py` logs 0x18; an ignored real-firmware test file for criteria 27 and the unverified points.
+
+## Tasks
+
+- [x] B0 Issue #61: the FluidNC converter lags the end of a run; `flush_events` before the last read (no criterion).
+- [ ] B1 Core: `setup_lines`, live state in `Hello`, `Start`/`Stop` controls (criteria 22, 23, 25).
+- [ ] B2 Server: Setup state, `SetJob` in Setup, Start, Stop, ended, `Error running` (criteria 22, 23, 24).
+- [ ] B3 Rule file from the job at Start (criterion 26) and the real firmware: G10 L2, M61, plate probe (criterion 27, nightly).
+- [ ] B4 App model and bar: live state, Start (Space) and Stop, chip, disabled controls and tooltips (criterion 29).
+- [ ] B5 Pads: picking, clamping, snapping, moving with the stock (pure) and the selection and drag state (criterion 28).
+- [ ] B6 Probes and Work zero sections: Plate and Setter fields, anchor picker, work-zero marker (criteria 28, 30).
+- [ ] B7 Screenshot run and UI review against `ux-notes.md`.
+
+## Deviations from the spec (all Proposals, vetoable at the demo)
+
+(filled in as the part is built)
+
+## Validation
+
+Gate of CLAUDE.md section 7 into a file; the `#[ignore]` suite once under `xvfb-run`; screenshots of a live run in Setup with
+the Start button, the selected plate and after a drag, the setter fields, the run after Start and after Stop.
