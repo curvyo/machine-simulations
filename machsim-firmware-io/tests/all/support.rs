@@ -16,6 +16,21 @@ pub fn stand_in() -> PathBuf {
     root().join("tests/stand-in/grblhal_stand_in.py")
 }
 
+pub fn g2core_stand_in() -> PathBuf {
+    root().join("tests/stand-in/g2core_stand_in.py")
+}
+
+/// The text of a gzip file in `tests/fixtures/`.
+pub fn gunzip(name: &str) -> String {
+    use std::io::Read;
+    let bytes = std::fs::read(root().join("tests/fixtures").join(name)).unwrap();
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(bytes.as_slice())
+        .read_to_string(&mut text)
+        .unwrap();
+    text
+}
+
 pub fn fluidnc_stand_in() -> PathBuf {
     root().join("tests/stand-in/fluidnc_stand_in.py")
 }

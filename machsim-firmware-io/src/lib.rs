@@ -9,6 +9,7 @@
 mod broker;
 mod error;
 mod fluidnc;
+mod g2core;
 mod halsampler;
 mod linuxcnc;
 mod process;
@@ -18,6 +19,9 @@ mod sender;
 
 pub use error::Error;
 pub use fluidnc::{FluidNcConfig, TapConverter, TapError, fluidnc_tap_to_events, locate_fluidnc};
+pub use g2core::{
+    ConvertError, Converted, G2CoreConfig, Rejection, g2core_to_events, locate_g2core, run_g2core,
+};
 pub use halsampler::{Converter, SamplerError, halsampler_to_events};
 pub use linuxcnc::{BASE_PERIOD_NS, LinuxCnc, LinuxCncConfig, Outcome, locate_linuxcnc};
 pub use process::{Config, Simulator, StopOutcome, locate};
