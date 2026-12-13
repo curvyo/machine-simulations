@@ -104,3 +104,7 @@ same `-P` handling in its tap.
   marker depended on the host (the state is Idle with no block for a moment); the patch now writes `I 1` at the probe
   start, so the rebased stream, and with it the `P` ticks, is the same in every run (criterion 12). The simulator's
   CPU time with `-P` was 4 percent above the same run without it (criterion 15).
+- 2026-12-13 (spec anjs, issue 54): limit switches and the door, e-stop, reset, hold and cycle start inputs are not built with
+  option A as the Consequences above expected: a switch is a step threshold, which B already evaluates. ADR
+  [f8dh](f8dh-switches-and-control-inputs-from-the-model.md) extends B to them (and ADR [kjrm](kjrm-test-harness-scenario-dump-faults.md)
+  turns the rule file into the inputs file); probe thresholds then subtract the machine's power-on `start` position.

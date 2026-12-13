@@ -10,3 +10,5 @@ Format: `docs/guides/adr-format.md`. New ids: `python3 scripts/new_id.py`.
 | [p789](p789-3d-ui-framework.md) | 3D UI framework | Accepted |
 | [whf1](whf1-machine-config-and-stock-model.md) | Machine and tool configuration, stock model | Proposed |
 | [neer](neer-feedback-from-simulation-into-firmware.md) | Feedback from the simulation into the firmware (probe input) | Proposed |
+| [kjrm](kjrm-test-harness-scenario-dump-faults.md) | Test harness: scenario file, state dump, fault injection and control socket | Proposed |
+| [f8dh](f8dh-switches-and-control-inputs-from-the-model.md) | Limit switches and control inputs driven from the machine model | Proposed |
