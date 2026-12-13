@@ -182,3 +182,10 @@ at max speed produced with the code of commit e5168b6, the last one before strea
 recorded runs of the same names without stock, `fast-a-cut` is `fast-a` with the default stock (cell 0.5 mm, so
 `StockDelta`), `changer` is two tool changes of 5 s on a manual changer. Scenarios: `format_5_scenarios` in
 `machsim-core/tests/all/stream_hzak.rs`; the test compares byte for byte.
+
+## Programs written for spec hzak (no recording)
+
+| Fixture | Use |
+|---|---|
+| `long-wait.nc` | 3 000 comment lines and two moves: keeps the stand-in firmware busy for a few seconds, so that a test can act on a live run that is still running (Stop, `Error running`). |
+| `plate-at-job.nc` | `T1 M6`, then `G53 G0` to machine X 80 Y 40 and a `G91 G38.2 Z-60 F200` probe: finds the plate of `config/jobs/probe-demo.toml` where the job puts it (nightly, criterion 27). |
