@@ -7,12 +7,14 @@ EthernetClient::connected() then retries for 5 s and reports the connection clos
 every client that was silent for 5 s and dropped its replies. Its read() and available() also block 200 ms each time
 nothing has arrived. The hosted build now peeks, reads and counts bytes on the socket itself and sends non-blocking,
 as the ESP32 branch already does for sending. GPL-3.0-or-later like FluidNC.
+The hosted build also sends with MSG_NOSIGNAL, as the path it replaces did: a peer that resets the connection
+must close one channel, not kill the process with SIGPIPE.
 
 diff --git a/FluidNC/src/WebUI/TelnetClient.cpp b/FluidNC/src/WebUI/TelnetClient.cpp
-index 9030372..4f9bc2e 100644
+index 9030372..6537116 100644
 --- a/FluidNC/src/WebUI/TelnetClient.cpp
 +++ b/FluidNC/src/WebUI/TelnetClient.cpp
-@@ -22,6 +22,26 @@
+@@ -22,6 +22,32 @@
  #define TELNET_RAW_SOCKET_SEND 1
  #include <lwip/sockets.h>  // ::send(), MSG_DONTWAIT
  #include <errno.h>
@@ -27,6 +29,12 @@ index 9030372..4f9bc2e 100644
 +#include <errno.h>
 +#endif
 +
++// A send() to a peer that reset the connection raises SIGPIPE, which would end the whole process (the Arduino-Emulator
++// path this replaces sent with MSG_NOSIGNAL).
++#ifndef MSG_NOSIGNAL
++#    define MSG_NOSIGNAL 0
++#endif
++
 +#ifdef TELNET_HOSTED_SOCKET
 +static bool socketAlive(WiFiClient* client) {
 +    char byte;
@@ -39,7 +47,7 @@ index 9030372..4f9bc2e 100644
  #endif
  
  namespace WebUI {
-@@ -45,7 +65,7 @@ namespace WebUI {
+@@ -45,7 +71,7 @@ namespace WebUI {
      }
  
      void TelnetClient::closeOnDisconnectLocked() {
@@ -48,7 +56,16 @@ index 9030372..4f9bc2e 100644
              // Latch _disconnected only once the channel is actually queued for
              // deletion.  If the kill queue is momentarily full, a later call
              // (this runs from every read/peek/poll path) will retry.
-@@ -123,10 +143,10 @@ namespace WebUI {
+@@ -114,7 +140,7 @@ namespace WebUI {
+         if (sockfd < 0) {
+             return -1;
+         }
+-        int sent = ::send(sockfd, data, len, MSG_DONTWAIT);
++        int sent = ::send(sockfd, data, len, MSG_DONTWAIT | MSG_NOSIGNAL);
+         if (sent >= 0) {
+             return sent;
+         }
+@@ -123,10 +149,10 @@ namespace WebUI {
          size_t canSend = _wifiClient->availableForWrite();
          size_t toSend  = len < canSend ? len : canSend;
          if (toSend == 0) {
@@ -61,7 +78,7 @@ index 9030372..4f9bc2e 100644
              return -1;
          }
          return (int)sent;
-@@ -201,7 +221,7 @@ namespace WebUI {
+@@ -201,7 +227,7 @@ namespace WebUI {
              return length;
          }
          xSemaphoreTake(_wifiMutex, portMAX_DELAY);
@@ -70,7 +87,7 @@ index 9030372..4f9bc2e 100644
          xSemaphoreGive(_wifiMutex);
          if (!isConnected) {
              closeOnDisconnect();
-@@ -243,7 +263,14 @@ namespace WebUI {
+@@ -243,7 +269,14 @@ namespace WebUI {
              return 0;
          }
          xSemaphoreTake(_wifiMutex, portMAX_DELAY);
@@ -85,7 +102,7 @@ index 9030372..4f9bc2e 100644
          xSemaphoreGive(_wifiMutex);
          // A byte held by peek() is readable now even if the socket has none.
          return ret + (_peekPushback >= 0 ? 1 : 0);
-@@ -255,7 +282,12 @@ namespace WebUI {
+@@ -255,7 +288,12 @@ namespace WebUI {
  
      // Raw socket read plus the disconnect bookkeeping.  Caller holds _wifiMutex.
      int TelnetClient::rawReadLocked() {

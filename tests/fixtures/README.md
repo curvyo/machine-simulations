@@ -76,7 +76,7 @@ test.
 
 | Fixture | Input | Expected |
 |---|---|---|
-| `fluidnc-3axis.tap.txt.gz` | `fluidnc-3axis.nc` | 55 732 lines: 55 422 step groups, 284 `I` lines (142 drained buffers), the pin writes and `T` lines; the converter turns it into the events file below byte for byte (gate test) |
+| `fluidnc-3axis.tap.txt.gz` | `fluidnc-3axis.nc` | 55 730 lines: 55 422 step groups, 282 `I` lines (141 drained buffers), the pin writes and `T` lines; the converter turns it into the events file below byte for byte (gate test) |
 | `fluidnc-3axis.events.txt.gz` | the same run | 32 `0 G` lines, then 55 431 events; steps X 33 000, Y 20 500, Z 7 250; final 0, 0, 1 250 (5.000 mm); `M 1 0 11880` for S12000 and `M 1 0 7920` for S8000 (PWM duty 99 and 66 of 200: one duty step under the program's value), flood on and off, tools T1 and T2; two runs byte-identical |
 | `fluidnc-3axis.transcript.txt` | the same program over telnet, by a script that numbers like the sender | `$I`, `?`, 32 numbered lines each answered `ok` (`[MSG:INFO: Current T:-1 Selected T:1]` before the first `ok` of `T1 M6`), final `<Idle\|MPos:0.000,0.000,5.000\|...>`, then `G81` answered `[MSG:ERR: Bad GCode: ...]` and `error:20` |
 | `grblhal-3axis-nog81.events.txt.gz` | `fluidnc-3axis.nc` on grblHAL (`--speed 0 --setup '$341=0' --rebased`, gap 1 s) | steps X 33 000, Y 20 498, Z 7 250; final 0, 0, 1 250 |
