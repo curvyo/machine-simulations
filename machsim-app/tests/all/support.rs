@@ -76,7 +76,7 @@ impl Harness {
 
 pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> ServerMessage {
     ServerMessage::Hello {
-        job: Default::default(),
+        job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version: 6,
         source,
@@ -158,7 +158,7 @@ pub fn stock_hello(
         unreachable!()
     };
     ServerMessage::Hello {
-        job: Default::default(),
+        job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,
         source,

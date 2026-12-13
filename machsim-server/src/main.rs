@@ -38,7 +38,7 @@ enum Source {
     /// The recorded events and the configuration they play with now.
     Recorded(Box<Recorded>),
     /// The live source and the configuration every client's playback starts with.
-    Live(Live, Mutex<Setup>),
+    Live(Live, Box<Mutex<Setup>>),
 }
 
 fn main() -> ExitCode {
@@ -103,7 +103,7 @@ fn execute(args: &Args) -> Result<()> {
                 setup.rules.clone(),
                 Arc::clone(&stop),
             )?;
-            (bound, Source::Live(live, Mutex::new(setup)))
+            (bound, Source::Live(live, Box::new(Mutex::new(setup))))
         }
     };
     let busy = Arc::new(AtomicBool::new(false));

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use machsim_core::changer::Changer;
 use machsim_core::config::{
-    ConfigError, JobFile, Material, parse_job, parse_machine, parse_material, parse_tools,
-    probes_of, slot_warnings,
+    ConfigError, JobFile, MachineConfig, Material, parse_job, parse_machine, parse_material,
+    parse_tools, probes_of, slot_warnings,
 };
 use machsim_core::cut::ToolTable;
 use machsim_core::job::{
@@ -117,17 +117,19 @@ impl JobInput {
     }
 
     /// An error in the job: in the file at `at` when the job comes from one, else a plain text.
-    fn error(&self, at: impl Fn(&JobFile) -> Option<(usize, usize)>, message: String) -> String {
+    fn error(&self, at: impl Fn(&JobFile) -> Option<(usize, usize)>, message: &str) -> String {
         match self {
-            JobInput::File(file, parsed) => at(parsed).map_or(message.clone(), |(line, column)| {
-                ConfigError {
-                    file: file.clone(),
-                    line,
-                    column,
-                    message: message.clone(),
-                }
-                .to_string()
-            }),
+            JobInput::File(file, parsed) => {
+                at(parsed).map_or(message.to_owned(), |(line, column)| {
+                    ConfigError {
+                        file: file.clone(),
+                        line,
+                        column,
+                        message: message.to_owned(),
+                    }
+                    .to_string()
+                })
+            }
             _ => format!("job: {message}"),
         }
     }
@@ -190,47 +192,13 @@ impl Setup {
         warnings.extend(plate_warnings);
         warnings.extend(travel_warning(&machine, stock.as_ref()));
         let rules = ContactModel::new(&machine, probes, &tools).map(|model| model.rules().text());
-        let values = JobValues {
-            machine: names.machine.clone(),
-            tools: names.tools.clone(),
-            material: names.material.clone(),
-            stock: stock_values,
-            anchor: wanted.anchor,
-            plate: probe_config
-                .as_ref()
-                .and_then(|(_, config)| config.plate)
-                .map(|plate| Point {
-                    x: plate.x,
-                    y: plate.y,
-                }),
-            setter: probe_config
-                .as_ref()
-                .and_then(|(_, config)| config.setter)
-                .map(|setter| Point {
-                    x: setter.x,
-                    y: setter.y,
-                }),
-            start_tool: wanted.start_tool,
-            confirm: wanted.confirm,
-            mounts: wanted.mounts,
-        };
-        let (saved, dirty) = match &job {
-            JobInput::File(..) => (Some(values.clone()), false),
-            JobInput::Values(_) => (
-                request.saved.clone(),
-                request.saved.as_ref() != Some(&values),
-            ),
-            JobInput::None => (None, false),
-        };
-        let info = JobInfo {
-            name: names.job.clone(),
-            dirty,
-            cell: stock.as_ref().map(Stock::cell),
-            origin_point: stock
-                .as_ref()
-                .and_then(|stock| origin_point(values.anchor, &stock.bounds())),
-            values: values.clone(),
-        };
+        let values = values_in_force(
+            &names,
+            wanted,
+            stock_values,
+            probe_config.as_ref().map(|(_, config)| config),
+        );
+        let (info, saved) = job_info(request, &job, &names, stock.as_ref(), &values);
         Ok(Setup {
             machine,
             changer,
@@ -345,6 +313,60 @@ pub fn available(dir: &Path) -> Available {
     }
 }
 
+/// The job's values with everything filled in: the names in use, the stock, and the pads where they stand.
+fn values_in_force(
+    names: &ConfigNames,
+    wanted: JobValues,
+    stock: Option<StockValues>,
+    pads: Option<&MachineConfig>,
+) -> JobValues {
+    JobValues {
+        machine: names.machine.clone(),
+        tools: names.tools.clone(),
+        material: names.material.clone(),
+        stock,
+        anchor: wanted.anchor,
+        plate: pads.and_then(|config| config.plate).map(|plate| Point {
+            x: plate.x,
+            y: plate.y,
+        }),
+        setter: pads.and_then(|config| config.setter).map(|setter| Point {
+            x: setter.x,
+            y: setter.y,
+        }),
+        start_tool: wanted.start_tool,
+        confirm: wanted.confirm,
+        mounts: wanted.mounts,
+    }
+}
+
+/// What `Hello` says about the job, and the values the named job has on disk: a job read from its file is saved as it
+/// is, edited values are unsaved unless they equal what was saved.
+fn job_info(
+    request: &Request,
+    job: &JobInput,
+    names: &ConfigNames,
+    stock: Option<&Stock>,
+    values: &JobValues,
+) -> (JobInfo, Option<JobValues>) {
+    let (saved, dirty) = match job {
+        JobInput::File(..) => (Some(values.clone()), false),
+        JobInput::Values(_) => (
+            request.saved.clone(),
+            request.saved.as_ref() != Some(values),
+        ),
+        JobInput::None => (None, false),
+    };
+    let info = JobInfo {
+        name: names.job.clone(),
+        dirty,
+        cell: stock.map(Stock::cell),
+        origin_point: stock.and_then(|stock| origin_point(values.anchor, &stock.bounds())),
+        values: values.clone(),
+    };
+    (info, saved)
+}
+
 /// The names in use: an explicit choice (a flag or the client's), else the job's, else the built-in.
 fn effective_names(request: &Request, job: &JobInput) -> ConfigNames {
     let from_job = job.names();
@@ -379,7 +401,7 @@ fn named(
         if explicit {
             message
         } else {
-            job.error(|file| key(&file.keys), message)
+            job.error(|file| key(&file.keys), &message)
         }
     })
 }
@@ -388,7 +410,7 @@ type MachineParts = (
     Machine,
     Changer,
     Option<String>,
-    Option<(String, machsim_core::config::MachineConfig)>,
+    Option<(String, MachineConfig)>,
 );
 
 /// The machine of the names, with its changer and the file it came from.
@@ -414,7 +436,7 @@ fn machine_of(
 
 /// Moves the plate and the setter to the job's positions; the job names a pad the machine lacks: an error.
 fn place_pads(
-    config: &mut machsim_core::config::MachineConfig,
+    config: &mut MachineConfig,
     wanted: &JobValues,
     job: &JobInput,
 ) -> Result<(), String> {
@@ -449,8 +471,8 @@ fn reject_pads(wanted: &JobValues, job: &JobInput) -> Result<(), String> {
 fn missing_pad(job: &JobInput, table: &str, what: &str) -> String {
     let message = format!("`[{table}]`: the machine has no {what}");
     match table {
-        "touch_plate" => job.error(|file| file.keys.touch_plate, message),
-        _ => job.error(|file| file.keys.tool_setter, message),
+        "touch_plate" => job.error(|file| file.keys.touch_plate, &message),
+        _ => job.error(|file| file.keys.tool_setter, &message),
     }
 }
 

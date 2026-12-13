@@ -100,26 +100,23 @@ impl Recorded {
     fn reconfigure(&self, message: &ClientMessage, playback: &mut Playback) -> Vec<ServerMessage> {
         let mut current = self.current();
         let mut request = current.request.clone();
-        match message {
-            ClientMessage::Configure {
-                machine,
-                tools,
-                material,
-                job,
-            } => {
-                if let Err(text) = choose(&mut request, [machine, tools, material], job.as_deref())
-                {
-                    return vec![ServerMessage::Error {
-                        code: ErrorCode::Config,
-                        text,
-                    }];
-                }
+        if let ClientMessage::Configure {
+            machine,
+            tools,
+            material,
+            job,
+        } = message
+        {
+            if let Err(text) = choose(&mut request, [machine, tools, material], job.as_deref()) {
+                return vec![ServerMessage::Error {
+                    code: ErrorCode::Config,
+                    text,
+                }];
             }
+        } else {
             // Reading the files again drops edited job values: the file is what is on disk.
-            _ => {
-                request.job = None;
-                request.saved = None;
-            }
+            request.job = None;
+            request.saved = None;
         }
         self.apply(&mut current, request, How::Config, playback)
     }
@@ -312,8 +309,8 @@ fn save_live(setup: &Mutex<Setup>, name: &str, playback: &mut Playback) -> Vec<S
         Ok(message) => {
             if let ServerMessage::Job { job, jobs } = &message {
                 setup.hello.job = job.clone();
-                setup.hello.config.job = job.name.clone();
-                setup.hello.available.jobs = jobs.clone();
+                setup.hello.config.job.clone_from(&job.name);
+                setup.hello.available.jobs.clone_from(jobs);
                 setup.saved = Some(setup.values.clone());
             }
             vec![message]

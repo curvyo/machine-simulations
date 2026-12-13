@@ -10,7 +10,7 @@ use machsim_core::{Axis, Degrees, Mm, Ns, Rpm, ToolNumber, Um};
 fn every_server_message() -> Vec<ServerMessage> {
     vec![
         ServerMessage::Hello {
-            job: Default::default(),
+            job: machsim_core::job::JobInfo::default(),
             live: None,
             format_version: 6,
             source: Source::Recorded,
@@ -83,7 +83,7 @@ fn every_server_message() -> Vec<ServerMessage> {
             program: None,
         },
         ServerMessage::Hello {
-            job: Default::default(),
+            job: machsim_core::job::JobInfo::default(),
             live: None,
             format_version: 6,
             source: Source::Live,

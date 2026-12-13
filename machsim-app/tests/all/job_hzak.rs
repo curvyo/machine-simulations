@@ -9,7 +9,7 @@ use bevy::math::{Vec2, Vec3};
 use bevy::prelude::{ButtonInput, KeyCode, MouseButton};
 use machsim_app::camera::{OrbitCamera, PITCH_LIMIT};
 use machsim_app::job_edit::{
-    HISTORY_MAX, JobIntent, JobUi, Pending, Typed, commit_text, format_mm,
+    FieldState, HISTORY_MAX, JobIntent, JobUi, Pending, Typed, commit_text, format_mm,
 };
 use machsim_app::job_panel;
 use machsim_app::model::{LIVE_JOB_FIXED, Sim};
@@ -172,7 +172,7 @@ fn c13_esc_restores_the_value_and_wrong_texts_send_nothing_and_mark_the_field() 
         ui.handle(JobIntent::Revert(StockField::Length), h.sim())
             .is_empty()
     );
-    assert_eq!(ui.fields[2], Default::default());
+    assert_eq!(ui.fields[2], FieldState::default());
     for text in ["0", "-5", "abc", "100001", ""] {
         let sent = ui.handle(
             JobIntent::Typed(StockField::Length, text.to_owned()),
@@ -189,7 +189,7 @@ fn c13_esc_restores_the_value_and_wrong_texts_send_nothing_and_mark_the_field() 
     }
     // Esc takes the wrong text back.
     ui.handle(JobIntent::Revert(StockField::Length), h.sim());
-    assert_eq!(ui.fields[2], Default::default());
+    assert_eq!(ui.fields[2], FieldState::default());
     // The same value again, and a value with its unit, are not new edits.
     assert_eq!(
         commit_text(&h.sim().job.values, StockField::Length, "160"),
@@ -229,20 +229,28 @@ fn at(view: &View, x: f64, y: f64) -> Vec2 {
     view.project(Vec3::new(x as f32, y as f32, TOP)).unwrap()
 }
 
-fn input(cursor: Vec2, pressed: bool, held: bool, released: bool, alt: bool) -> PointerInput {
+/// What the left button does in a frame.
+#[derive(Clone, Copy)]
+enum Edge {
+    Down,
+    Held,
+    Up,
+}
+
+fn input(cursor: Vec2, edge: Edge, alt: bool) -> PointerInput {
     PointerInput {
         cursor: Some(cursor),
-        pressed,
-        held,
-        released,
+        pressed: matches!(edge, Edge::Down),
+        held: matches!(edge, Edge::Down | Edge::Held),
+        released: matches!(edge, Edge::Up),
         alt,
         over_ui: false,
     }
 }
 
 fn click(edit: &mut StockEdit, view: &View, stock: &StockValues, at: Vec2) -> Option<StockValues> {
-    let down = edit.pointer(view, stock, TRAVEL, &input(at, true, true, false, false));
-    let up = edit.pointer(view, stock, TRAVEL, &input(at, false, false, true, false));
+    let down = edit.pointer(view, stock, TRAVEL, &input(at, Edge::Down, false));
+    let up = edit.pointer(view, stock, TRAVEL, &input(at, Edge::Up, false));
     down.or(up)
 }
 
@@ -255,16 +263,16 @@ fn drag_screen(
     alt: bool,
 ) -> (Option<StockValues>, Option<StockValues>) {
     assert_eq!(
-        edit.pointer(view, stock, TRAVEL, &input(from, true, true, false, alt)),
+        edit.pointer(view, stock, TRAVEL, &input(from, Edge::Down, alt)),
         None
     );
     assert!(edit.drag.is_some(), "the press grabbed the selected stock");
     assert_eq!(
-        edit.pointer(view, stock, TRAVEL, &input(to, false, true, false, alt)),
+        edit.pointer(view, stock, TRAVEL, &input(to, Edge::Held, alt)),
         None
     );
     let ghost = edit.ghost;
-    let sent = edit.pointer(view, stock, TRAVEL, &input(to, false, false, true, alt));
+    let sent = edit.pointer(view, stock, TRAVEL, &input(to, Edge::Up, alt));
     (ghost, sent)
 }
 
@@ -276,22 +284,12 @@ fn c14_a_click_selects_and_sends_nothing_a_drag_on_the_selection_moves_with_a_1m
     let mut edit = StockEdit::default();
     // An unselected stock: a press does not grab it (the camera orbits); a click selects.
     assert_eq!(
-        edit.pointer(
-            &view,
-            &stock,
-            TRAVEL,
-            &input(inside, true, true, false, false)
-        ),
+        edit.pointer(&view, &stock, TRAVEL, &input(inside, Edge::Down, false)),
         None
     );
     assert!(edit.drag.is_none() && !edit.selected);
     assert_eq!(
-        edit.pointer(
-            &view,
-            &stock,
-            TRAVEL,
-            &input(inside, false, false, true, false)
-        ),
+        edit.pointer(&view, &stock, TRAVEL, &input(inside, Edge::Up, false)),
         None
     );
     assert!(edit.selected, "a click on the top selects it");
@@ -318,23 +316,13 @@ fn c14_a_press_outside_the_selection_or_a_click_without_a_move_sends_nothing() {
     let mut edit = StockEdit::default();
     edit.selected = true;
     let outside = at(&view, 20.0, 20.0);
-    let down = edit.pointer(
-        &view,
-        &stock,
-        TRAVEL,
-        &input(outside, true, true, false, false),
-    );
+    let down = edit.pointer(&view, &stock, TRAVEL, &input(outside, Edge::Down, false));
     assert!(
         down.is_none() && edit.drag.is_none(),
         "the camera orbits instead"
     );
     assert_eq!(
-        edit.pointer(
-            &view,
-            &stock,
-            TRAVEL,
-            &input(outside, false, false, true, false)
-        ),
+        edit.pointer(&view, &stock, TRAVEL, &input(outside, Edge::Up, false)),
         None
     );
     assert!(!edit.selected, "a click on nothing clears the selection");
@@ -344,17 +332,12 @@ fn c14_a_press_outside_the_selection_or_a_click_without_a_move_sends_nothing() {
     assert_eq!(click(&mut edit, &view, &stock, inside), None);
     assert!(edit.selected);
     // Esc cancels a drag and restores; a second Esc clears the selection.
+    edit.pointer(&view, &stock, TRAVEL, &input(inside, Edge::Down, false));
     edit.pointer(
         &view,
         &stock,
         TRAVEL,
-        &input(inside, true, true, false, false),
-    );
-    edit.pointer(
-        &view,
-        &stock,
-        TRAVEL,
-        &input(at(&view, 160.0, 85.0), false, true, false, false),
+        &input(at(&view, 160.0, 85.0), Edge::Held, false),
     );
     assert!(edit.ghost.is_some());
     edit.escape();

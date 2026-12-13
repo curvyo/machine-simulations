@@ -52,7 +52,7 @@ fn send(stream: &mut std::os::unix::net::UnixStream, message: &ServerMessage) {
 
 fn hello(version: u32) -> ServerMessage {
     ServerMessage::Hello {
-        job: Default::default(),
+        job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version: version,
         source: Source::Recorded,

@@ -416,7 +416,7 @@ pub fn effective_cell(bounds: &StockBox, cell: Mm) -> Result<Mm, String> {
 #[must_use]
 pub fn origin_point(anchor: Anchor, bounds: &StockBox) -> Option<OriginPoint> {
     let (x0, x1, y0, y1) = (bounds.x0, bounds.x1, bounds.y0, bounds.y1);
-    let middle = |a: Mm, b: Mm| Mm((a.0 + b.0) / 2.0);
+    let middle = |a: Mm, b: Mm| Mm(a.0.midpoint(b.0));
     let (x, y) = match anchor {
         Anchor::Machine => return None,
         Anchor::FrontLeft => (x0, y0),

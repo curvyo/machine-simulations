@@ -11,7 +11,7 @@ use crate::model::Sim;
 /// Width of a number field.
 const FIELD_WIDTH: f32 = 72.0;
 /// Room at the right of a field for its unit.
-const UNIT_ROOM: f32 = 22.0;
+const UNIT_ROOM: i8 = 22;
 
 /// Draws the Job section; every request becomes an intent through `ask`.
 pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(JobIntent)) {
@@ -187,7 +187,7 @@ fn field_ui(
                         .horizontal_align(egui::Align::Max)
                         .margin(egui::Margin {
                             left: 4,
-                            right: UNIT_ROOM as i8,
+                            right: UNIT_ROOM,
                             top: 2,
                             bottom: 2,
                         }),
