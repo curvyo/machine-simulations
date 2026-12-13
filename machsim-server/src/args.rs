@@ -20,6 +20,8 @@ pub enum Controller {
     Linuxcnc,
     /// FluidNC's POSIX build (spec 08pf).
     Fluidnc,
+    /// g2core's host simulator, batch only (spec avqf).
+    G2core,
 }
 
 /// Where the run comes from.
@@ -49,7 +51,7 @@ pub struct Args {
     pub request: Request,
 }
 
-pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--controller grblhal|linuxcnc|fluidnc] [--firmware <path>] [--speed <factor>]) \
+pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--controller grblhal|linuxcnc|fluidnc|g2core] [--firmware <path>] [--speed <factor>]) \
 [--socket <path>] [--config <dir>] [--machine <name>] [--tools <name>] [--material <name>] \
 [--stock <x0>,<y0>,<x1>,<y1>,<thickness> | --no-stock] [--cell <mm>] \
 [--tool <n>=flat:<d> | <n>=ball:<d> | <n>=v:<d>:<angle>]...";
@@ -90,6 +92,12 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     if controller == Controller::Fluidnc {
         if speed_given && speed != 0.0 {
             return Err("--speed must be 0 with --controller fluidnc: FluidNC runs on a simulated clock and has no real-time pacing".to_owned());
+        }
+        speed = 0.0;
+    }
+    if controller == Controller::G2core {
+        if speed_given && speed != 0.0 {
+            return Err("--speed must be 0 with --controller g2core: g2core runs on a simulated clock and has no real-time pacing".to_owned());
         }
         speed = 0.0;
     }
@@ -137,8 +145,9 @@ fn controller_named(text: &str) -> Result<Controller, String> {
         "grblhal" => Ok(Controller::Grblhal),
         "linuxcnc" => Ok(Controller::Linuxcnc),
         "fluidnc" => Ok(Controller::Fluidnc),
+        "g2core" => Ok(Controller::G2core),
         other => Err(format!(
-            "--controller `{other}` is not one of grblhal, linuxcnc, fluidnc"
+            "--controller `{other}` is not one of grblhal, linuxcnc, fluidnc, g2core"
         )),
     }
 }

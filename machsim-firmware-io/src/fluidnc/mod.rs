@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 pub(crate) use self::pump::Pump;
 pub use self::tap::{TapConverter, TapError, fluidnc_tap_to_events};
 use crate::Error;
-use crate::process::{Process, Simulator, free_port, fresh_dir, send_setup};
+use crate::process::{Process, Simulator, free_port, fresh_dir, locate_program, send_setup};
 use crate::sender::program_block;
 
 /// Where `scripts/build_fluidnc.sh` puts the program, relative to the repository root.
@@ -23,21 +23,7 @@ const BUILT: &str = "firmware/fluidnc/.pio/build/linux_x86_64/program";
 /// # Errors
 /// [`Error::FluidNcMissing`] when the file does not exist.
 pub fn locate_fluidnc(given: Option<&Path>) -> Result<PathBuf, Error> {
-    let path = if let Some(path) = given {
-        path.to_path_buf()
-    } else if Path::new(BUILT).exists() {
-        PathBuf::from(BUILT)
-    } else {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(BUILT)
-    };
-    if path.is_file() {
-        // The program is spawned in a fresh directory, so a relative path would not find it there.
-        std::path::absolute(&path)
-            .and_then(|absolute| absolute.canonicalize())
-            .map_err(Error::io("resolve the firmware path"))
-    } else {
-        Err(Error::FluidNcMissing(path))
-    }
+    locate_program(given, BUILT, Error::FluidNcMissing)
 }
 
 /// How to start a FluidNC run.

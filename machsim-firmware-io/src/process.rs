@@ -32,20 +32,30 @@ fn block_overwritten(events: &Path, block: &str) -> bool {
 /// # Errors
 /// [`Error::FirmwareMissing`] when the file does not exist.
 pub fn locate(given: Option<&Path>) -> Result<PathBuf, Error> {
+    locate_program(given, BUILT, Error::FirmwareMissing)
+}
+
+/// The firmware program: `given` if set, else `built` (relative to the working directory, else to the repository root),
+/// as an absolute path. `missing` makes the error for a file that does not exist.
+pub(crate) fn locate_program(
+    given: Option<&Path>,
+    built: &str,
+    missing: fn(PathBuf) -> Error,
+) -> Result<PathBuf, Error> {
     let path = if let Some(path) = given {
         path.to_path_buf()
-    } else if Path::new(BUILT).exists() {
-        PathBuf::from(BUILT)
+    } else if Path::new(built).exists() {
+        PathBuf::from(built)
     } else {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(BUILT)
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(built)
     };
     if path.is_file() {
-        // The simulator is spawned in a fresh directory, so a relative path would not find it there.
+        // The program is spawned in a fresh directory, so a relative path would not find it there.
         std::path::absolute(&path)
             .and_then(|absolute| absolute.canonicalize())
             .map_err(Error::io("resolve the firmware path"))
     } else {
-        Err(Error::FirmwareMissing(path))
+        Err(missing(path))
     }
 }
 

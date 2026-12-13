@@ -9,6 +9,7 @@ pub enum Controller {
     Grblhal,
     Linuxcnc,
     Fluidnc,
+    G2core,
 }
 
 #[derive(Debug)]
@@ -21,6 +22,8 @@ pub struct Run {
     pub firmware: Option<PathBuf>,
     /// Where to keep FluidNC's raw tap file (`--tap`), for recording fixtures.
     pub tap: Option<PathBuf>,
+    /// Where to keep g2core's raw steps file and recording (`--raw`), for recording fixtures.
+    pub raw: Option<PathBuf>,
     pub speed: f64,
     pub setup: Vec<String>,
     pub exit_when_idle: bool,
@@ -36,7 +39,7 @@ pub struct Run {
     pub material: Option<String>,
 }
 
-pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port>] [--pty] [--controller grblhal|linuxcnc|fluidnc] [--gcode <file>] [--firmware <path>] [--tap <file>] [--speed <factor>] \
+pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port>] [--pty] [--controller grblhal|linuxcnc|fluidnc|g2core] [--gcode <file>] [--firmware <path>] [--tap <file>] [--raw <dir>] [--speed <factor>] \
 [--setup <line>]... [--exit-when-idle] [--idle-gap <seconds>] [--rebased <file>] \
 [--config <dir>] [--machine <name>] [--tools <name>] [--material <name>]";
 
@@ -54,6 +57,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
         pty: false,
         firmware: None,
         tap: None,
+        raw: None,
         speed: 0.0,
         setup: Vec::new(),
         exit_when_idle: false,
@@ -79,6 +83,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
             "--gcode" => run.gcode = Some(PathBuf::from(value("--gcode")?)),
             "--firmware" => run.firmware = Some(PathBuf::from(value("--firmware")?)),
             "--tap" => run.tap = Some(PathBuf::from(value("--tap")?)),
+            "--raw" => run.raw = Some(PathBuf::from(value("--raw")?)),
             "--speed" => {
                 run.speed = non_negative(&value("--speed")?, "--speed")?;
                 speed_given = true;
@@ -95,7 +100,10 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
         }
     }
     check(&run, have_events, speed_given)?;
-    if run.tcp.is_none() && (!run.pty || run.gcode.is_some()) {
+    if run.controller != Controller::G2core
+        && run.tcp.is_none()
+        && (!run.pty || run.gcode.is_some())
+    {
         run.tcp = Some(0);
     }
     Ok(run)
@@ -107,8 +115,9 @@ fn controller_named(text: &str) -> Result<Controller, String> {
         "grblhal" => Ok(Controller::Grblhal),
         "linuxcnc" => Ok(Controller::Linuxcnc),
         "fluidnc" => Ok(Controller::Fluidnc),
+        "g2core" => Ok(Controller::G2core),
         other => Err(format!(
-            "--controller `{other}` is not one of grblhal, linuxcnc, fluidnc"
+            "--controller `{other}` is not one of grblhal, linuxcnc, fluidnc, g2core"
         )),
     }
 }
@@ -140,6 +149,26 @@ fn check(run: &Run, have_events: bool, speed_given: bool) -> Result<(), String> 
     }
     if run.tap.is_some() && run.controller != Controller::Fluidnc {
         return Err("--tap needs --controller fluidnc".to_owned());
+    }
+    if run.raw.is_some() && run.controller != Controller::G2core {
+        return Err("--raw needs --controller g2core".to_owned());
+    }
+    if run.controller == Controller::G2core {
+        check_g2core(run, speed_given)?;
+    }
+    Ok(())
+}
+
+/// g2core runs a file to its end (spec avqf, Frage bmbm default A): no sender can talk to it, and its clock is simulated.
+fn check_g2core(run: &Run, speed_given: bool) -> Result<(), String> {
+    if run.tcp.is_some() || run.pty {
+        return Err("--tcp and --pty cannot be used with --controller g2core: it runs a G-code file to its end (batch only)".to_owned());
+    }
+    if run.gcode.is_none() {
+        return Err("--gcode is required with --controller g2core: it runs a G-code file to its end (batch only)".to_owned());
+    }
+    if speed_given && run.speed != 0.0 {
+        return Err("--speed must be 0 with --controller g2core: g2core runs on a simulated clock and has no real-time pacing".to_owned());
     }
     Ok(())
 }

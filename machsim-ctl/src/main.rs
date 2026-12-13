@@ -13,8 +13,9 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use machsim_core::ClockRate;
 use machsim_firmware_io::{
-    Config, FluidNcConfig, LinuxCnc, LinuxCncConfig, Simulator, locate, locate_fluidnc,
-    locate_linuxcnc, number_lines, rebase_idle, send_program, send_program_without_hold,
+    Config, FluidNcConfig, G2CoreConfig, LinuxCnc, LinuxCncConfig, Simulator, locate,
+    locate_fluidnc, locate_g2core, locate_linuxcnc, number_lines, rebase_idle, run_g2core,
+    send_program, send_program_without_hold,
 };
 
 use crate::args::{Controller, Run};
@@ -58,6 +59,12 @@ fn execute(run: &Run) -> Result<()> {
             bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
         }
         return execute_linuxcnc(run, &events, &signalled);
+    }
+    if run.controller == Controller::G2core {
+        if probe_rules.is_some() {
+            bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
+        }
+        return execute_g2core(run, &events, &signalled);
     }
     if run.controller == Controller::Fluidnc && probe_rules.is_some() {
         bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
@@ -158,6 +165,34 @@ fn send_and_stop(
     }
     let _idle = simulator.wait_idle(IDLE_WAIT);
     simulator.stop(STOP_WAIT)?;
+    rebase(run, events)
+}
+
+/// Runs g2core to the end of `--gcode` (batch): prints the event file's path first, then writes the file whole and tells
+/// on stderr which program lines g2core rejected. A signal stops the run and leaves no file.
+fn execute_g2core(run: &Run, events: &std::path::Path, signalled: &AtomicBool) -> Result<()> {
+    let program = read_program(run)?.unwrap_or_default();
+    let config = G2CoreConfig {
+        executable: locate_g2core(run.firmware.as_deref())?,
+        events: events.to_path_buf(),
+        program,
+        raw: run.raw.as_deref().map(std::path::absolute).transpose()?,
+    };
+    let mut out = std::io::stdout();
+    writeln!(out, "batch g2core {}", events.display())?;
+    out.flush()?;
+    match run_g2core(&config, signalled) {
+        Ok(rejections) => {
+            for rejection in rejections {
+                eprintln!("machsim-ctl: {}", rejection.describe());
+            }
+        }
+        Err(machsim_firmware_io::Error::Cancelled) => {
+            eprintln!("machsim-ctl: stopped by a signal, no event file written");
+            return Ok(());
+        }
+        Err(error) => return Err(error.into()),
+    }
     rebase(run, events)
 }
 
