@@ -83,9 +83,10 @@ fn c13_a_missing_install_is_one_line_naming_the_build_script() {
 }
 
 #[test]
-fn controller_must_be_grblhal_or_linuxcnc() {
-    let output = ctl(&["--controller", "fluidnc", "--events", "x.txt"]);
+fn an_unknown_controller_is_refused_and_the_message_lists_the_three() {
+    let output = ctl(&["--controller", "foo", "--events", "x.txt"]);
     assert_eq!(output.status.code(), Some(2));
+    assert!(stderr_line(&output).contains("grblhal, linuxcnc, fluidnc"));
 }
 
 #[test]

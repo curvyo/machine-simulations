@@ -199,3 +199,68 @@ fn td2h_c14_linuxcnc_runs_the_program_and_the_view_ends_where_it_ends() {
     let out = client.until_ended();
     check_run(&out);
 }
+
+fn fluidnc_stand_in() -> std::path::PathBuf {
+    crate::support::root().join("tests/stand-in/fluidnc_stand_in.py")
+}
+
+#[test]
+fn p08pf_c14_a_live_run_with_the_fluidnc_stand_in_ends_where_the_program_ends() {
+    let dir = scratch("08pf-c14");
+    let gcode = crate::support::fixture("fluidnc-3axis.nc");
+    let mut server = Server::start(
+        &dir,
+        &[
+            "--live",
+            "--controller",
+            "fluidnc",
+            "--gcode",
+            gcode.to_str().unwrap(),
+            "--firmware",
+            fluidnc_stand_in().to_str().unwrap(),
+        ],
+    );
+    let mut client = server.connect();
+    hello_is_live(&mut client);
+    let out = client.until_ended();
+    // The stand-in draws no arc; the final position is the program's: X0 Y0 Z5.
+    let shown = positions(&out);
+    let (_, last) = shown.last().unwrap();
+    for (axis, expected) in last.iter().zip([0.0, 0.0, 5.0]) {
+        assert!((axis - expected).abs() <= 0.004, "{last:?}");
+    }
+    assert!(matches!(out.last(), Some(ServerMessage::Ended { .. })));
+}
+
+#[test]
+#[ignore = "08pf criterion 14: needs FluidNC from scripts/build_fluidnc.sh"]
+fn p08pf_c14_fluidnc_runs_the_program_and_the_view_ends_where_it_ends() {
+    let dir = scratch("08pf-c14-real");
+    let gcode = crate::support::fixture("fluidnc-3axis.nc");
+    let mut server = Server::start(
+        &dir,
+        &[
+            "--live",
+            "--controller",
+            "fluidnc",
+            "--gcode",
+            gcode.to_str().unwrap(),
+        ],
+    );
+    let mut client = server.connect();
+    hello_is_live(&mut client);
+    let out = client.until_ended();
+    let shown = positions(&out);
+    let (_, last) = shown.last().unwrap();
+    for (axis, expected) in last.iter().zip([0.0, 0.0, 5.0]) {
+        assert!((axis - expected).abs() <= 0.004, "{last:?}");
+    }
+    let tools: Vec<u32> = out
+        .iter()
+        .filter_map(|m| match m {
+            ServerMessage::Tool { tool, .. } => Some(tool.0),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tools, [1, 2]);
+}

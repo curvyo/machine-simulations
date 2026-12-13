@@ -123,3 +123,39 @@ fn td2h_c11_a_speed_other_than_1_is_refused_for_linuxcnc() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("real time only"));
 }
+
+#[test]
+fn p08pf_c12_a_real_time_speed_is_refused_for_fluidnc_and_zero_is_not() {
+    let run = |speed: &str| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_machsim-server"))
+            .args([
+                "--live",
+                "--controller",
+                "fluidnc",
+                "--gcode",
+                "x.nc",
+                "--firmware",
+                "/nonexistent/program",
+                "--speed",
+                speed,
+            ])
+            .output()
+            .unwrap()
+    };
+    let refused = run("1");
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("no real-time pacing"));
+    // Zero gets past the argument check and fails later, on the missing G-code file.
+    let accepted = run("0");
+    assert!(!String::from_utf8_lossy(&accepted.stderr).contains("no real-time pacing"));
+}
+
+#[test]
+fn p08pf_c14_an_unknown_controller_exits_non_zero_listing_the_three() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_machsim-server"))
+        .args(["--live", "--controller", "foo", "--gcode", "x.nc"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("grblhal, linuxcnc, fluidnc"));
+}
