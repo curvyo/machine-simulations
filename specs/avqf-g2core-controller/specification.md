@@ -1,6 +1,6 @@
 # g2core as a controller
 
-Status: In progress; Frage bmbm open with default A
+Status: Done (PR #52); interactive front end open (Frage bmbm)
 Priority: Should
 Origin: Customer (epic mw9q, slice 9: more controllers)
 
@@ -34,7 +34,7 @@ In:
   run twice (a second run changes nothing). No root. A missing tool is named in one line.
 - The 32-bit part: `g2core-sim` builds with `-m32`. The script first tries a test compile with the system's 32-bit libraries
   (Ubuntu CI: `g++-multilib`); when that fails it unpacks the 32-bit C library and `libgcc` of the distribution in user space into the
-  gitignored `firmware/lib32-root/` and links statically (spike: Arch `lib32-glibc` and `lib32-gcc-libs`, unpacked with `tar`, no `sudo`).
+  gitignored `firmware/lib32-root/` and links statically (spike: Arch `lib32-glibc` and `lib32-gcc-libs`, unpacked with `tar`, no `sudo`). Lead note 2026-12-13: as built, only `lib32-glibc` is a pinned download; `libstdc++.a` and `libgcc.a` come from the host gcc (see adrs.md).
   The packages are fetched by pinned name from the distribution's package archive and checked against a sha256 written in the script; on
   a host that is neither it prints the exact package names to install.
 - `firmware-configs/g2core/setup.gcode` (shipped, not generated; **(Proposal)**): the spike's JSON settings (motors 1-3 on X, Y, Z, 250
