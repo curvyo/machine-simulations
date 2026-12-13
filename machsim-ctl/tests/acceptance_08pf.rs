@@ -1017,8 +1017,9 @@ fn c13_malformed_tap_output_does_not_panic_and_the_event_file_is_written() {
     let events = dir.join("out.txt");
     let wrapper = dir.join("garbage-firmware.sh");
     let body = format!(
-        "#!/bin/sh\npython3 '{}' &\npid=$!\nsleep 1.5\nprintf 'not a tap line\\n12 S 99 x\\n' >> \"$FLUIDNC_TAP\"\nwait $pid\n",
-        s(&stand_in())
+        "#!/bin/sh\npython3 '{}' &\npid=$!\necho $pid > '{}'\nsleep 1.5\nprintf 'not a tap line\\n12 S 99 x\\n' >> \"$FLUIDNC_TAP\"\nwait $pid\n",
+        s(&stand_in()),
+        s(&dir.join("child.pid"))
     );
     fs::write(&wrapper, body).unwrap();
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
@@ -1033,6 +1034,16 @@ fn c13_malformed_tap_output_does_not_panic_and_the_event_file_is_written() {
     let stderr = ctl.stderr_lines().join("\n");
     assert!(!stderr.contains("panicked"), "panic: {stderr}");
     assert!(events.exists(), "no event file after malformed tap output");
+    // The wrapper's child (the stand-in) must not outlive the tool, reparented to init.
+    let child: u32 = fs::read_to_string(dir.join("child.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(
+        wait_dead(&[child], 5).is_empty(),
+        "the firmware wrapper's child {child} is still running"
+    );
 }
 
 #[test]
@@ -1143,7 +1154,15 @@ fn c4_real_fluidnc_replies_to_identify_status_and_move() {
         "$I: {identify:?}"
     );
     assert_eq!(client.command("G0 X1"), ["ok"]);
-    assert!(is_at_1_0_0(&client.status()));
+    // `ok` means the line is planned, not that the move is done (as on a machine; the Tap build starts the cycle after
+    // its settle time of 40 ms): "after the move" is when `?` stops saying Run.
+    let mut status = client.status();
+    let end = Instant::now() + Duration::from_secs(5);
+    while status.starts_with("<Run") && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+        status = client.status();
+    }
+    assert!(is_at_1_0_0(&status), "{status}");
     drop(client);
     signal(ctl.pid(), "-TERM");
     ctl.exit_within(30);
@@ -1202,9 +1221,43 @@ fn c7_real_fluidnc_two_runs_write_identical_event_files() {
 #[test]
 #[ignore = "real FluidNC: criterion 8"]
 fn c8_real_fluidnc_wait_between_lines_changes_nothing() {
-    let waited = sent_run("c8-real-waited", None, &[("G0 X1", 5_000), ("G0 X2", 0)]);
-    let at_once = sent_run("c8-real-at-once", None, &[("G0 X1", 0), ("G0 X2", 0)]);
+    // The wait sits after a line that synchronises (`G4 P0` runs the pending move to its end in both runs). With a
+    // move still pending, a sender that stalls 5 s makes the machine decelerate to a stop at X1 and a prompt one does
+    // not, as on a real machine: that is no host time in the clock, it is a different motion (adrs.md, 2026-12-13).
+    let waited = sent_run(
+        "c8-real-waited",
+        None,
+        &[("G0 X1", 0), ("G4 P0", 5_000), ("G0 X2", 0)],
+    );
+    let at_once = sent_run(
+        "c8-real-at-once",
+        None,
+        &[("G0 X1", 0), ("G4 P0", 0), ("G0 X2", 0)],
+    );
     assert_eq!(waited, at_once);
+}
+
+#[test]
+#[ignore = "real FluidNC: criterion 8, a sender that follows up within milliseconds"]
+fn c8_real_fluidnc_follow_up_within_milliseconds_changes_nothing() {
+    // Motion lines whose next line arrives a few ms late (a loaded machine): the stream must not depend on it.
+    let program = ["G1 X20 F800", "G1 Y8", "G1 X40", "G1 X0 Y0"];
+    let late: Vec<(&str, u64)> = program.iter().map(|line| (*line, 5)).collect();
+    let prompt: Vec<(&str, u64)> = program.iter().map(|line| (*line, 0)).collect();
+    let first = sent_run("c8-real-late", None, &late);
+    let second = sent_run("c8-real-prompt", None, &prompt);
+    assert_eq!(first, second);
+}
+
+#[test]
+#[ignore = "real FluidNC: criterion 5, a job that ends in a long move"]
+fn c5_real_fluidnc_job_ending_in_a_long_move_is_written_whole() {
+    // No syncing line follows `G1 X100 F300` (20 s simulated): the tool must wait for the move, not stop on the first
+    // `Idle` that `?` answers between two drained segment buffers.
+    let text = sent_run("c5-real-long-move", None, &[("G1 X100 F300", 0)]);
+    let t = tally(&text);
+    assert_eq!(t.unsigned[0], 100 * 250, "the move was cut off");
+    assert_eq!(t.signed[0], 100 * 250);
 }
 
 #[test]

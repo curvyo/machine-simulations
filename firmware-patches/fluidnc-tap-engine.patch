@@ -4,15 +4,21 @@ Subject: [PATCH] posix: stepping engine "Tap" that writes the step events to $FL
 A new engine beside the upstream "Simulator" engine (it registers itself in the engine table with
 REGISTER_STEP_ENGINE). It runs the stepper ISR as fast as possible and writes one line per step group on a simulated
 1 MHz clock, the running sum of the step-timer periods FluidNC asked for: "<tick> S <step_bits> <dir_bits>" and the
-marker pair "<tick> I 0" / "<tick> I 1" around every drained segment buffer. The file is flushed per line. It also
-defines tap_log(), used by fluidnc-tap-pins.patch. GPL-3.0-or-later like FluidNC.
+marker pair "<tick> I 0" / "<tick> I 1" around every drained segment buffer. The file is flushed per line. The call that finds the buffer empty takes no time of its own, so
+the interval across a marker pair is the cruise interval. It also defines tap_log(), used by fluidnc-tap-pins.patch. GPL-3.0-or-later like FluidNC.
+
+Because the engine runs a whole segment buffer inside one start_timer() call, the stream used to depend on how many
+milliseconds the sender took for its next line: the main loop now holds the automatic cycle start for 40 ms after a line
+was planned (and while lines are queued), so a sender that follows up within that gives the same stream every time. And
+the status report answers Run, not Idle, while the planner still holds blocks, as a machine whose cycle does not end
+between two buffers would: a front end that polls `?` for Idle no longer stops FluidNC in the middle of a move.
 
 diff --git a/FluidNC/posix/tap_engine.cpp b/FluidNC/posix/tap_engine.cpp
 new file mode 100644
-index 0000000..8684e97
+index 0000000..3a5a9e7
 --- /dev/null
 +++ b/FluidNC/posix/tap_engine.cpp
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,133 @@
 +// machine-simulations: stepping engine "Tap" for the POSIX build.
 +// Runs the stepper ISR as fast as possible like the "Simulator" engine and writes one line per step group to the file
 +// named by $FLUIDNC_TAP, stamped with a simulated 1 MHz tick (the running sum of the step-timer periods FluidNC asked
@@ -24,6 +30,8 @@ index 0000000..8684e97
 +
 +#include "Platform.h"
 +#include "Driver/step_engine.h"
++#include <atomic>
++#include <chrono>
 +#include <cstdio>
 +#include <cstdlib>
 +
@@ -33,6 +41,30 @@ index 0000000..8684e97
 +static uint8_t  step_bits = 0;
 +static uint8_t  dir_bits  = 0;
 +static bool (*tap_pulse)(void);
++
++// How long the main loop waits after planning a line before it starts the cycle by itself. The Tap engine runs a whole
++// segment buffer inside one start_timer() call, so a cycle that starts before the sender's next line is planned would
++// finish the buffer with the move's deceleration ramp, and how far the sender got in these few milliseconds of wall
++// time would change the step stream. Waiting this long (and while lines are queued) makes the stream a function of the
++// program, as long as the sender follows up within it; a sender that stalls longer lets the machine decelerate, as it
++// would on a real one. Lines that synchronise (M30, G4, M5 ...) and a full planner start the cycle at once.
++static const int64_t SETTLE_MS = 40;
++
++static std::atomic<int64_t> last_plan_ms { -SETTLE_MS - 1 };
++
++static int64_t now_ms() {
++    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++
++// Called by plan_buffer_line() after a block was planned.
++extern "C" void tap_planned() {
++    last_plan_ms = now_ms();
++}
++
++// Asked by the main loop before it starts a cycle on its own: true while more of the program is on its way.
++extern "C" bool tap_hold_cycle_start(bool lines_queued) {
++    return lines_queued || now_ms() - last_plan_ms < SETTLE_MS;
++}
 +
 +extern "C" void tap_log(char kind, int a, int b) {
 +    if (!tap_file) {
@@ -89,12 +121,14 @@ index 0000000..8684e97
 +}
 +// The timer runs here, inside start_timer(), until the stepper ISR reports that its segment buffer is empty: the
 +// marker pair brackets one drained buffer (FluidNC starts a cycle after every program line), not an idle period.
++// The call that finds the buffer empty takes no time of its own: on a machine the same timer interrupt would have
++// loaded the next segment, and the next start_timer() call stands for it, so the interval across the pair is the
++// cruise interval.
 +static void start_timer() {
 +    tap_log('I', 0, 0);
 +    while (tap_pulse()) {
 +        tap_ticks += cur_ticks;
 +    }
-+    tap_ticks += cur_ticks;
 +    tap_log('I', 1, 0);
 +}
 +static void stop_timer() {}
@@ -118,3 +152,66 @@ index 0000000..8684e97
 +};
 +// clang-format on
 +REGISTER_STEP_ENGINE(Tap, &engine);
+diff --git a/FluidNC/src/Planner.cpp b/FluidNC/src/Planner.cpp
+index eb0b1b8..dae006a 100644
+--- a/FluidNC/src/Planner.cpp
++++ b/FluidNC/src/Planner.cpp
+@@ -9,6 +9,8 @@
+ */
+ 
+ #include "Planner.h"
++
++extern "C" void tap_planned();  // posix/tap_engine.cpp
+ #include "Machine/MachineConfig.h"
+ 
+ #include <cstdlib>  // PSoc Required for labs
+@@ -426,6 +428,7 @@ bool plan_buffer_line(float* target, plan_line_data_t* pl_data) {
+         // Finish up by recalculating the plan with the new block.
+         planner_recalculate();
+     }
++    tap_planned();
+     return true;
+ }
+ 
+diff --git a/FluidNC/src/Protocol.cpp b/FluidNC/src/Protocol.cpp
+index 099614f..aa3f0cd 100644
+--- a/FluidNC/src/Protocol.cpp
++++ b/FluidNC/src/Protocol.cpp
+@@ -8,6 +8,8 @@
+ */
+ 
+ #include "Protocol.h"
++
++extern "C" bool tap_hold_cycle_start(bool lines_queued);  // posix/tap_engine.cpp
+ #include "Event.h"
+ 
+ #include <climits>      // UINT_MAX
+@@ -587,8 +589,11 @@ void protocol_main_loop() {
+             }
+         }
+ 
+-        // Auto-cycle start any queued moves.
+-        protocol_auto_cycle_start();
++        // Auto-cycle start any queued moves. The Tap build waits until the sender has had a moment to follow up (see
++        // tap_hold_cycle_start()); a synchronising line or a full planner still starts at once.
++        if (!tap_hold_cycle_start(uxQueueMessagesWaiting(cmd_queue) > 0)) {
++            protocol_auto_cycle_start();
++        }
+         protocol_execute_realtime();  // Runtime command check point.
+         sys.process_changes();
+ 
+diff --git a/FluidNC/src/Report.cpp b/FluidNC/src/Report.cpp
+index d8496b3..659a70a 100644
+--- a/FluidNC/src/Report.cpp
++++ b/FluidNC/src/Report.cpp
+@@ -423,7 +423,9 @@ void mpos_to_wpos(float* position) {
+ const char* state_name() {
+     switch (sys.state()) {
+         case State::Idle:
+-            return "Idle";
++            // The Tap build drains one segment buffer per cycle, so the state is Idle between two drains of a move that
++            // is still running; on a machine it stays Cycle until the planner is empty.
++            return plan_get_current_block() ? "Run" : "Idle";
+         case State::Cycle:
+             return "Run";
+         case State::Hold:
