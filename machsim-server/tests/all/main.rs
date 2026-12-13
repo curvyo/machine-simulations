@@ -17,6 +17,7 @@ mod dependencies;
 mod job_hzak;
 mod lines_8s5x;
 mod live;
+mod live_hzak;
 mod probe_n030;
 mod process;
 #[path = "../../../tests/support/reap.rs"]

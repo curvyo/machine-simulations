@@ -640,7 +640,7 @@ fn c17_a_stock_outside_the_travel_is_accepted_and_warned_about() {
 }
 
 #[test]
-fn c11_a_live_run_with_a_job_has_its_stock_refuses_set_job_and_saves() {
+fn c11_a_live_run_with_a_job_has_its_stock_refuses_set_job_while_running_and_saves() {
     let (dir, config) = config_copy("c11");
     let gcode = fixture("grblhal-3axis.nc");
     let mut server = Server::start(
@@ -658,8 +658,10 @@ fn c11_a_live_run_with_a_job_has_its_stock_refuses_set_job_and_saves() {
         ],
     );
     let (mut client, hello) = first_hello(&mut server);
-    assert_eq!(hello.live, Some(machsim_core::stream::LiveState::Running));
+    // Part B (Frage pke1): the run waits in Setup; once started it keeps its job.
+    assert_eq!(hello.live, Some(machsim_core::stream::LiveState::Setup));
     assert_eq!(stock_x(&hello.stock.unwrap()), (50.0, 210.0));
+    client.send(&ClientMessage::Start);
     let values = hello.job.values;
     client.send(&ClientMessage::SetJob {
         job: values.clone(),
@@ -670,9 +672,9 @@ fn c11_a_live_run_with_a_job_has_its_stock_refuses_set_job_and_saves() {
             break (code, text);
         }
     };
-    assert_eq!(answer.0, ErrorCode::Unsupported);
+    assert_eq!(answer.0, ErrorCode::Running);
     assert!(
-        answer.1.contains("keeps the job it started with"),
+        answer.1.contains("stop the run to change the job"),
         "{}",
         answer.1
     );

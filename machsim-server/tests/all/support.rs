@@ -115,6 +115,19 @@ impl Server {
         }
     }
 
+    /// Starts the run of a live server with a client that then leaves: the run goes on without it.
+    pub fn start_run(&mut self) {
+        let mut client = self.connect();
+        assert!(matches!(client.read(), ServerMessage::Hello { .. }));
+        client.send(&ClientMessage::Start);
+        loop {
+            if let ServerMessage::LiveState { state, .. } = client.read() {
+                assert_eq!(state, machsim_core::stream::LiveState::Running);
+                return;
+            }
+        }
+    }
+
     pub fn wait(&mut self, seconds: u64) -> (std::process::ExitStatus, String) {
         let end = Instant::now() + Duration::from_secs(seconds);
         let status = loop {

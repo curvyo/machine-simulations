@@ -337,11 +337,15 @@ fn c13_a_live_run_sends_the_program_and_the_lines_as_they_arrive() {
         panic!()
     };
     assert_eq!(program.unwrap().lines, 37);
-    assert!(controls.is_empty(), "no SeekLine in a live run");
+    assert!(
+        !controls.contains(&Control::SeekLine),
+        "no SeekLine in a live run"
+    );
     let ServerMessage::Program { first, lines: text } = client.read() else {
         panic!("Program after Hello")
     };
     assert_eq!((first, text.len()), (1, 37));
+    client.send(&ClientMessage::Start);
     client.send(&ClientMessage::SeekLine { line: 7 });
     let out = client.until_ended();
     let seen: Vec<u32> = lines(&out).iter().map(|l| l.1).collect();
@@ -359,6 +363,7 @@ fn c13_a_live_run_sends_the_program_and_the_lines_as_they_arrive() {
 #[test]
 fn c13_a_late_live_client_gets_reset_the_path_so_far_and_one_line_for_it() {
     let mut server = Server::live(&scratch("8s5x-c13-late"), "grblhal-3axis.nc", &stand_in());
+    server.start_run();
     std::thread::sleep(Duration::from_secs(1));
     let end = std::time::Instant::now() + Duration::from_secs(60);
     let (mut client, mut seen) = loop {

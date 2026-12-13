@@ -339,6 +339,7 @@ fn c17_live_the_real_simulator_and_a_late_client_agree_on_the_stock() {
 /// Connects once the run has events (a `Reset` after `Hello`): then the whole grid, then live deltas; the grid at
 /// `Ended` equals the core's stock of the events the server saw.
 fn late_client_rebuilds_the_stock(mut server: Server) {
+    server.start_run();
     std::thread::sleep(Duration::from_secs(1));
     let end = std::time::Instant::now() + Duration::from_secs(60);
     let mut client = loop {
@@ -377,7 +378,7 @@ fn late_client_rebuilds_the_stock(mut server: Server) {
     }
     // The events the server saw: the event file of its firmware, still there while the server runs.
     let events_file = std::env::temp_dir()
-        .join(format!("machsim-server-{}", server.child.id()))
+        .join(format!("machsim-server-{}-1", server.child.id()))
         .join("events.txt");
     let text = std::fs::read_to_string(&events_file).unwrap();
     let events = parse_events(&text, ClockRate::GRBLHAL_SIM).unwrap();
