@@ -366,8 +366,8 @@ fn criterion_3_hello_state_and_first_position() {
         "first message is Hello, got {hello}"
     );
     assert!(
-        hello.contains("\"format_version\":5"),
-        "format_version 5 (spec 8s5x): {hello}"
+        hello.contains("\"format_version\":6"),
+        "format_version 6 (spec hzak): {hello}"
     );
     assert!(
         hello.contains("\"source\":\"recorded\""),

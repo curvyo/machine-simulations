@@ -2,6 +2,7 @@
 
 mod args;
 mod conn;
+mod jobs;
 mod live;
 mod session;
 mod setup;
@@ -11,8 +12,8 @@ use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -37,7 +38,7 @@ enum Source {
     /// The recorded events and the configuration they play with now.
     Recorded(Box<Recorded>),
     /// The live source and the configuration every client's playback starts with.
-    Live(Live, Box<Setup>),
+    Live(Live, Mutex<Setup>),
 }
 
 fn main() -> ExitCode {
@@ -82,7 +83,9 @@ fn execute(args: &Args) -> Result<()> {
             let playback = setup
                 .recorded(&events, program.as_ref())
                 .map_err(|error| anyhow::anyhow!("{}: {error}", file.display()))?;
-            let recorded = Recorded::new(events, program, args.request.clone(), playback);
+            let mut request = args.request.clone();
+            request.saved.clone_from(&setup.saved);
+            let recorded = Recorded::new(events, program, request, playback);
             (socket::bind(&path)?, Source::Recorded(Box::new(recorded)))
         }
         Input::Live {
@@ -100,7 +103,7 @@ fn execute(args: &Args) -> Result<()> {
                 setup.rules.clone(),
                 Arc::clone(&stop),
             )?;
-            (bound, Source::Live(live, Box::new(setup)))
+            (bound, Source::Live(live, Mutex::new(setup)))
         }
     };
     let busy = Arc::new(AtomicBool::new(false));
@@ -188,12 +191,14 @@ fn serve(stream: UnixStream, source: &Source, stop: &AtomicBool) -> std::io::Res
     let conn = Conn::new(stream)?;
     match source {
         Source::Recorded(recorded) => session::recorded(conn, recorded, stop),
-        Source::Live(live, setup) => session::live(
-            conn,
-            setup.live().with_program(Some(live.program().clone())),
-            live,
-            stop,
-        ),
+        Source::Live(live, setup) => {
+            let playback = setup
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .live()
+                .with_program(Some(live.program().clone()));
+            session::live(conn, playback, live, setup, stop)
+        }
     }
 }
 

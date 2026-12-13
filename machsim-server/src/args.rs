@@ -52,7 +52,7 @@ pub struct Args {
 }
 
 pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--controller grblhal|linuxcnc|fluidnc|g2core] [--firmware <path>] [--speed <factor>]) \
-[--socket <path>] [--config <dir>] [--machine <name>] [--tools <name>] [--material <name>] \
+[--socket <path>] [--config <dir>] [--job <name>] [--machine <name>] [--tools <name>] [--material <name>] \
 [--stock <x0>,<y0>,<x1>,<y1>,<thickness> | --no-stock] [--cell <mm>] \
 [--tool <n>=flat:<d> | <n>=ball:<d> | <n>=v:<d>:<angle>]...";
 
@@ -82,6 +82,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--machine" => names.machine = Some(value("--machine")?),
             "--tools" => names.tools = Some(value("--tools")?),
             "--material" => names.material = Some(value("--material")?),
+            "--job" => names.job = Some(value("--job")?),
             "--stock" => stock = Some(stock_box(&value("--stock")?)?),
             "--cell" => cell = Some(Mm(millimetres(&value("--cell")?)?)),
             "--no-stock" => no_stock = true,
@@ -121,6 +122,8 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             cell,
             no_stock,
             tools,
+            job: None,
+            saved: None,
         },
     })
 }

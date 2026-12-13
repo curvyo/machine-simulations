@@ -89,7 +89,7 @@ fn change_times(messages: &[ServerMessage]) -> Changes {
     let tools = messages
         .iter()
         .filter_map(|m| match m {
-            ServerMessage::Tool { at_ns, tool } => Some((at_ns.0, tool.0)),
+            ServerMessage::Tool { at_ns, tool, .. } => Some((at_ns.0, tool.0)),
             _ => None,
         })
         .collect();
@@ -116,7 +116,7 @@ fn c15_the_atc_example_names_its_files_and_delays_every_change_by_8_s() {
     else {
         panic!("not a Hello");
     };
-    assert_eq!(format_version, 5);
+    assert_eq!(format_version, 6);
     assert_eq!(
         (
             config.machine.as_deref(),
@@ -320,6 +320,7 @@ fn c18_configure_restarts_the_run_with_the_new_machine_and_a_bad_name_keeps_the_
     let first_lines = position_and_stock_lines(&first);
 
     client.send(&ClientMessage::Configure {
+        job: None,
         machine: Some("atc-router".to_owned()),
         tools: None,
         material: None,
@@ -367,6 +368,7 @@ fn c18_configure_restarts_the_run_with_the_new_machine_and_a_bad_name_keeps_the_
 
     // A name that does not exist: Error config, and the ATC run plays on unchanged.
     client.send(&ClientMessage::Configure {
+        job: None,
         machine: Some("laser".to_owned()),
         tools: None,
         material: None,
@@ -484,6 +486,7 @@ fn c20_configure_and_reload_are_unsupported_for_a_live_run() {
     for message in [
         ClientMessage::Reload,
         ClientMessage::Configure {
+            job: None,
             machine: Some("hobby-router".to_owned()),
             tools: None,
             material: None,
