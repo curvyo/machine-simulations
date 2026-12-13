@@ -90,7 +90,7 @@ impl Panel {
     }
 
     fn focused(&self) -> Option<egui::Id> {
-        self.ctx.memory(|memory| memory.focused())
+        self.ctx.memory(egui::Memory::focused)
     }
 
     fn click(&mut self, sim: &Sim, at: Pos2) {
