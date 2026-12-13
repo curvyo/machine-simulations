@@ -20,7 +20,6 @@ use machsim_firmware_io::{
 use crate::args::Controller;
 
 const POLL: Duration = Duration::from_millis(10);
-const IDLE_WAIT: Duration = Duration::from_secs(60);
 const STOP_WAIT: Duration = Duration::from_secs(5);
 
 /// What the firmware has produced so far.
@@ -282,11 +281,15 @@ fn start_and_work_linuxcnc(
         .join()
         .map_err(|_| anyhow::anyhow!("the LinuxCNC runner stopped unexpectedly"))?;
     linuxcnc.stop()?;
-    result?;
+    // A stop is the end the client asked for, not a failure; `Live::stop` marks the run over.
+    let stopped = matches!(result, Err(machsim_firmware_io::Error::Cancelled));
+    if !stopped {
+        result?;
+    }
     let new = tail.poll()?;
     let mut log = lock(log);
     log.events.extend(new);
-    log.ended = true;
+    log.ended |= !stopped;
     Ok(())
 }
 
@@ -317,42 +320,53 @@ fn work(
     let mut sender = Some(sender);
     // The event file starts with the program block; the events follow it.
     let mut tail = Tail::new(events, program_block(program).len() as u64);
+    let mut stopped = false;
     let outcome = loop {
         if stop.load(Ordering::Relaxed) {
-            // Stop: the firmware gets a soft reset first; what it wrote until then stays in the log.
+            // Stop: the firmware gets a soft reset first; what it wrote until then is read after it is shut down.
             simulator.soft_reset();
-            let new = tail.poll()?;
-            lock(log).events.extend(new);
+            simulator.flush_events();
+            stopped = true;
             break Ok(());
         }
         if let Some(status) = simulator.exited()?
             && !simulator.shutdown_requested()
         {
+            let new = tail.poll()?;
+            lock(log).events.extend(new);
             break Err(anyhow::anyhow!("firmware exited early ({status})"));
         }
         let new = tail.poll()?;
         lock(log).events.extend(new);
-        if sent.load(Ordering::Relaxed)
-            && let Some(handle) = sender.take()
-        {
+        if let Some(handle) = sender.take_if(|_| sent.load(Ordering::Relaxed)) {
             match handle.join() {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => break Err(error),
                 Err(_) => break Err(anyhow::anyhow!("the program sender stopped unexpectedly")),
             }
-            // The program is out; the run is over when the firmware has nothing left to do.
-            let _idle = simulator.wait_idle(IDLE_WAIT);
-            simulator.flush_events();
-            let new = tail.poll()?;
-            let mut log = lock(log);
-            log.events.extend(new);
-            log.ended = true;
-            break Ok(());
         }
-        thread::sleep(POLL);
+        if sender.is_none() {
+            // The program is out (the firmware acknowledges a line when it plans it): the run is over when the firmware
+            // has nothing left to do. Looking at `stop` and the events goes on meanwhile; this call takes 100 ms.
+            if simulator.wait_idle(Duration::ZERO) {
+                simulator.flush_events();
+                let new = tail.poll()?;
+                let mut log = lock(log);
+                log.events.extend(new);
+                log.ended = true;
+                break Ok(());
+            }
+        } else {
+            thread::sleep(POLL);
+        }
     };
     cancel.store(true, Ordering::Relaxed);
     simulator.stop(STOP_WAIT)?;
+    if stopped {
+        // The firmware flushed its files at the shutdown: the last events are in the file now.
+        let new = tail.poll()?;
+        lock(log).events.extend(new);
+    }
     outcome
 }
 

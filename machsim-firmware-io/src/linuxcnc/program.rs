@@ -38,7 +38,7 @@ impl LinuxCnc {
         loop {
             thread::sleep(Duration::from_millis(250));
             if cancel.load(Ordering::Relaxed) {
-                return Err(Error::LinuxCnc("interrupted".to_owned()));
+                return Err(Error::Cancelled);
             }
             if self.exited()?.is_some() {
                 return Err(Error::LinuxCnc(self.log_tail()));
