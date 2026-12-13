@@ -11,7 +11,7 @@ use machsim_core::{Mm, Ns, ToolNumber};
 
 fn full_hello(format_version: u32) -> ServerMessage {
     ServerMessage::Hello {
-        job: Default::default(),
+        job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,
         source: Source::Recorded,

@@ -1,6 +1,9 @@
 //! Draws the selection of the stock block over the 3D view: outline, handles, the ghost of a drag, snap guides and the
 //! dimension label. Everything is positioned by `stock_pick::View`, so what is drawn is what a press hits.
 
+// Millimetres of a stock fit an f32 far below the resolution a screen shows.
+#![allow(clippy::cast_possible_truncation)]
+
 use bevy::math::{Vec2, Vec3};
 use bevy_egui::egui;
 

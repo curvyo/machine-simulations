@@ -1207,7 +1207,7 @@ fn stock_info(nx: u32, ny: u32) -> StockInfo {
 
 fn hello(format_version: u32, stock: Option<StockInfo>) -> ServerMessage {
     ServerMessage::Hello {
-        job: Default::default(),
+        job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,
         source: Source::Recorded,

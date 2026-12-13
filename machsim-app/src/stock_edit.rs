@@ -29,7 +29,8 @@ pub struct Pointer {
     pub scale: f32,
 }
 
-/// What the pointer did this frame.
+/// What the pointer did this frame: the left button's three edges and two modifiers are facts of their own.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PointerInput {
     /// The cursor, if inside the window.

@@ -298,6 +298,8 @@ fn c17_a_stock_outside_the_travel_names_the_axes() {
     assert_eq!(stock_outside_travel(&both, x, y), ["X", "Y"]);
 }
 
+type Edit = fn(&mut StockValues);
+
 #[test]
 fn c2_values_outside_their_ranges_name_the_field() {
     let mut values = JobValues {
@@ -312,7 +314,7 @@ fn c2_values_outside_their_ranges_name_the_field() {
         ..JobValues::default()
     };
     assert_eq!(values.validate(), Ok(()));
-    let edits: [(fn(&mut StockValues), &str); 5] = [
+    let edits: [(Edit, &str); 5] = [
         (|s| s.length = Mm(0.0), "length"),
         (|s| s.width = Mm(100_001.0), "width"),
         (|s| s.thickness = Mm(1001.0), "thickness"),

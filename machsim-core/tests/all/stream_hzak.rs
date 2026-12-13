@@ -56,10 +56,18 @@ fn recorded(name: &str) -> Playback {
 
 fn hello() -> ServerMessage {
     let mut playback = recorded("stdin-min.events.txt");
-    let mut config = machsim_core::playback::HelloConfig::default();
-    config.job = job();
-    config.available.jobs = vec!["my-sign".to_owned(), "pine-sign".to_owned()];
-    config.config.job = Some("pine-sign".to_owned());
+    let config = machsim_core::playback::HelloConfig {
+        job: job(),
+        available: machsim_core::stream::Available {
+            jobs: vec!["my-sign".to_owned(), "pine-sign".to_owned()],
+            ..machsim_core::stream::Available::default()
+        },
+        config: machsim_core::stream::ConfigNames {
+            job: Some("pine-sign".to_owned()),
+            ..machsim_core::stream::ConfigNames::default()
+        },
+        ..machsim_core::playback::HelloConfig::default()
+    };
     playback = playback.with_config(config);
     playback.hello()
 }
@@ -127,10 +135,10 @@ fn c6_every_format_6_message_round_trips_as_one_line() {
             text: "nothing is held".to_owned(),
         },
     ];
-    for message in servers {
-        let line = encode_server(&message);
-        assert!(!line.contains('\n'), "{line}");
-        assert_eq!(decode_server(1, &line).unwrap(), Some(message), "{line}");
+    for sent in servers {
+        let text = encode_server(&sent);
+        assert!(!text.contains('\n'), "{text}");
+        assert_eq!(decode_server(1, &text).unwrap(), Some(sent), "{text}");
     }
     let clients = [
         ClientMessage::SetJob { job: job().values },
@@ -149,10 +157,10 @@ fn c6_every_format_6_message_round_trips_as_one_line() {
             job: Some("pine-sign".to_owned()),
         },
     ];
-    for message in clients {
-        let line = encode_client(&message);
-        assert!(!line.contains('\n'), "{line}");
-        assert_eq!(decode_client(1, &line).unwrap(), Some(message), "{line}");
+    for asked in clients {
+        let text = encode_client(&asked);
+        assert!(!text.contains('\n'), "{text}");
+        assert_eq!(decode_client(1, &text).unwrap(), Some(asked), "{text}");
     }
     assert_eq!(
         encode_client(&ClientMessage::Continue { tool: None }),

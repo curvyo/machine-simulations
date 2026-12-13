@@ -52,7 +52,9 @@ pub fn job_step_named(text: &str) -> Option<JobStep> {
         Some(("resize", value)) => pair(value).map(|(l, w)| JobStep::Resize(l, w)),
         Some(("type", value)) => {
             let (key, typed) = value.split_once('=')?;
-            let field = crate::job_edit::FIELDS.into_iter().find(|f| f.key() == key)?;
+            let field = crate::job_edit::FIELDS
+                .into_iter()
+                .find(|f| f.key() == key)?;
             Some(JobStep::Type(field, typed.to_owned()))
         }
         _ => None,
@@ -112,7 +114,7 @@ pub fn drive(
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
     mut intents: ResMut<Intents>,
-    mut edit: (ResMut<StockEdit>, ResMut<JobIntents>, Res<JobUi>),
+    mut selection: (ResMut<StockEdit>, ResMut<JobIntents>, Res<JobUi>),
 ) {
     if server_gone(&mut job, &sim, &mut exit) {
         return;
@@ -147,7 +149,7 @@ pub fn drive(
     job.settled += 1;
     if job.ready_since.is_none() {
         intents.0.extend(job.keys.iter().copied());
-        run_steps(&job.steps, &sim, &mut edit);
+        run_steps(&job.steps, &sim, &mut selection);
     }
     let since = *job.ready_since.get_or_insert_with(std::time::Instant::now);
     if job.settled < SETTLE_FRAMES || since.elapsed() < SETTLE_WALL {

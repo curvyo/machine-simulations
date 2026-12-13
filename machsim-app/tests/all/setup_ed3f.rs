@@ -73,7 +73,7 @@ fn atc_hello(source: Source) -> ServerMessage {
         unreachable!()
     };
     ServerMessage::Hello {
-        job: Default::default(),
+        job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,
         source,
@@ -129,7 +129,7 @@ fn manual_hello() -> ServerMessage {
         unreachable!()
     };
     ServerMessage::Hello {
-        job: Default::default(),
+        job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,
         source,
@@ -482,7 +482,7 @@ fn c15_the_stock_is_drawn_in_the_material_colour_and_the_built_in_stock_in_wood(
             unreachable!()
         };
         ServerMessage::Hello {
-            job: Default::default(),
+            job: machsim_core::job::JobInfo::default(),
             live: None,
             format_version,
             source,

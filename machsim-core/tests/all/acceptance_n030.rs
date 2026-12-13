@@ -474,7 +474,7 @@ fn hello(format_version: u32) -> machsim_core::stream::ServerMessage {
         Source, ToolInfo, ToolShape,
     };
     ServerMessage::Hello {
-        job: Default::default(),
+        job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,
         source: Source::Live,

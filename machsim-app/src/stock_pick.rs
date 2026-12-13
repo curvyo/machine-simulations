@@ -20,6 +20,11 @@ pub const MIN_SIZE_MM: f64 = 1.0;
 /// How far from a handle's centre a press still picks it.
 const PICK_RADIUS_PX: f32 = HANDLE_PX / 2.0 + 2.0;
 
+/// Half the vertical field of view as a tangent: how far up the view reaches per unit of depth.
+fn tan_y() -> f32 {
+    (FOV_Y_DEGREES.to_radians() / 2.0).tan()
+}
+
 /// The 3D view as the pointer sees it: the camera and the window rectangle it draws into (logical pixels).
 #[derive(Clone, Copy, Debug)]
 pub struct View {
@@ -36,10 +41,6 @@ impl View {
         self.size.x / self.size.y
     }
 
-    fn tan_y(&self) -> f32 {
-        (FOV_Y_DEGREES.to_radians() / 2.0).tan()
-    }
-
     /// Where a point of the scene (mm) appears in the window; `None` behind the camera.
     #[must_use]
     pub fn project(&self, point: Vec3) -> Option<Vec2> {
@@ -50,8 +51,8 @@ impl View {
             return None;
         }
         let ndc = Vec2::new(
-            local.x / (depth * self.tan_y() * self.aspect()),
-            local.y / (depth * self.tan_y()),
+            local.x / (depth * tan_y() * self.aspect()),
+            local.y / (depth * tan_y()),
         );
         Some(Vec2::new(
             self.origin.x + (ndc.x * 0.5 + 0.5) * self.size.x,
@@ -67,11 +68,7 @@ impl View {
             1.0 - (screen.y - self.origin.y) / self.size.y * 2.0,
         );
         let transform = self.camera.transform();
-        let local = Vec3::new(
-            ndc.x * self.tan_y() * self.aspect(),
-            ndc.y * self.tan_y(),
-            -1.0,
-        );
+        let local = Vec3::new(ndc.x * tan_y() * self.aspect(), ndc.y * tan_y(), -1.0);
         (
             transform.translation,
             (transform.rotation * local).normalize(),
@@ -97,7 +94,7 @@ impl View {
     pub fn mm_per_px(&self, point: Vec3) -> f32 {
         let transform = self.camera.transform();
         let depth = -(transform.rotation.inverse() * (point - transform.translation)).z;
-        2.0 * depth.max(f32::EPSILON) * self.tan_y() / self.size.y
+        2.0 * depth.max(f32::EPSILON) * tan_y() / self.size.y
     }
 
     /// Whether a window position is inside the viewport.
@@ -244,7 +241,7 @@ pub struct Dragged {
 
 /// The lines an edge snaps to on one axis: the travel's limits and centre, and the machine origin.
 fn lines(travel: (f64, f64)) -> [f64; 4] {
-    [travel.0, (travel.0 + travel.1) / 2.0, travel.1, 0.0]
+    [travel.0, travel.0.midpoint(travel.1), travel.1, 0.0]
 }
 
 fn on_grid(value: f64) -> f64 {

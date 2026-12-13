@@ -1,5 +1,7 @@
 //! The job file: names of the other files, the stock block, the work zero, the pads' positions and the tool settings.
 
+use std::fmt::Write as _;
+
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use toml::Spanned;
@@ -239,7 +241,9 @@ fn quote(text: &str) -> String {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
-            c if c.is_control() => out.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c if c.is_control() => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
             c => out.push(c),
         }
     }
@@ -251,46 +255,43 @@ fn quote(text: &str) -> String {
 #[must_use]
 pub fn job_toml(values: &JobValues) -> String {
     let mut out = format!("format_version = {CONFIG_FORMAT_VERSION}\n");
+    // Writing to a `String` cannot fail.
     for (key, name) in [
         ("machine", &values.machine),
         ("tools", &values.tools),
         ("material", &values.material),
     ] {
         if let Some(name) = name {
-            out.push_str(&format!("{key} = {}\n", quote(name)));
+            let _ = writeln!(out, "{key} = {}", quote(name));
         }
     }
     if let Some(stock) = &values.stock {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n[stock]\nx = {}\ny = {}\nlength = {}\nwidth = {}\nthickness = {}\ntop_z = {}\n",
             stock.x.0, stock.y.0, stock.length.0, stock.width.0, stock.thickness.0, stock.top_z.0
-        ));
+        );
     }
-    out.push_str(&format!(
-        "\n[origin]\nanchor = \"{}\"\n",
-        values.anchor.name()
-    ));
+    let _ = write!(out, "\n[origin]\nanchor = \"{}\"\n", values.anchor.name());
     for (table, point) in [
         ("touch_plate", values.plate),
         ("tool_setter", values.setter),
     ] {
         if let Some(point) = point {
-            out.push_str(&format!(
-                "\n[{table}]\nx = {}\ny = {}\n",
-                point.x.0, point.y.0
-            ));
+            let _ = write!(out, "\n[{table}]\nx = {}\ny = {}\n", point.x.0, point.y.0);
         }
     }
     out.push_str("\n[tool_change]\n");
     if let Some(tool) = values.start_tool {
-        out.push_str(&format!("start_tool = {tool}\n"));
+        let _ = writeln!(out, "start_tool = {tool}");
     }
-    out.push_str(&format!("confirm = {}\n", values.confirm));
+    let _ = writeln!(out, "confirm = {}", values.confirm);
     for mount in &values.mounts {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n[[tool_change.mount]]\nprogram = {}\ntool = {}\n",
             mount.program, mount.tool
-        ));
+        );
     }
     out
 }

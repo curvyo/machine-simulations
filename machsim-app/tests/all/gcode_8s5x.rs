@@ -46,7 +46,7 @@ fn hello_with(source: Source, controls: &[Control], program: Option<u32>) -> Ser
         unreachable!()
     };
     ServerMessage::Hello {
-        job: Default::default(),
+        job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,
         source,
