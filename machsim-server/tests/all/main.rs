@@ -13,6 +13,7 @@ mod acceptance_b9zd;
 mod acceptance_ed3f;
 mod config_ed3f;
 mod dependencies;
+mod job_hzak;
 mod lines_8s5x;
 mod live;
 mod probe_n030;
