@@ -1,6 +1,6 @@
 # g2core as a controller
 
-Status: Ready; Frage bmbm open with default A
+Status: In progress; Frage bmbm open with default A
 Priority: Should
 Origin: Customer (epic mw9q, slice 9: more controllers)
 
