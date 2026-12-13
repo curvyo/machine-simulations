@@ -37,7 +37,9 @@ pub struct TapError {
 /// (`T`) lines where the pins or the tool changed, and the idle marker `0 I 1` at its start, as the grblHAL tap writes it.
 ///
 /// The tap's clock stands still whenever the step timer is stopped, so the time a sender takes is not in it, and a
-/// stream does not depend on it. A dwell (`G4`, spindle delays) takes no ticks either, so its `D` line moves every later
+/// stream does not depend on it, as long as the sender follows up within the engine's settle time (40 ms of wall time,
+/// `firmware-patches/fluidnc-tap-engine.patch`) while a move is pending; a sender that stalls longer lets the machine
+/// decelerate to a stop, as a real one would, and the stream shows it. A dwell (`G4`, spindle delays) takes no ticks either, so its `D` line moves every later
 /// event by its length: the dwell stays firmware time. The tap's `I` pairs bracket one drained segment buffer (FluidNC
 /// starts a cycle after every program line), not an idle period, so they make no idle groups: only the first `I 0`
 /// counts, as tick 0.
@@ -113,11 +115,19 @@ impl TapConverter {
             }
             "G" => self.pin_level(tick, first, second != 0, out),
             "P" if first == u64::from(SPINDLE_PWM) => {
+                if second > PWM_PERIOD {
+                    return Err(error("PWM duty is above the PWM period"));
+                }
                 self.duty = second;
                 self.spindle_line(tick, out);
             }
             "P" => {}
-            "D" => self.dwelled += first * (TAP_HZ / 1000),
+            "D" => {
+                self.dwelled = first
+                    .checked_mul(TAP_HZ / 1000)
+                    .and_then(|ticks| self.dwelled.checked_add(ticks))
+                    .ok_or(error("dwell is too long"))?;
+            }
             "T" => {
                 let _ = writeln!(out, "{tick} T {first}");
             }
@@ -130,7 +140,8 @@ impl TapConverter {
     /// smaller than the one before (the tap's clock only moves forward, and a dwell's shift only grows).
     fn tick_of(&mut self, tap_tick: u64) -> u64 {
         let since = tap_tick.saturating_sub(self.origin.unwrap_or(tap_tick));
-        let tick = (since + self.dwelled)
+        let tick = since
+            .saturating_add(self.dwelled)
             .saturating_mul(SCALE)
             .max(self.last_tick);
         self.last_tick = tick;
@@ -258,6 +269,24 @@ mod tests {
                 "{tap:?}"
             );
         }
+    }
+
+    #[test]
+    fn numbers_that_would_overflow_are_errors_not_panics() {
+        for (tap, line) in [
+            ("0 D 18446744073709551615 0\n", 1),
+            ("0 D 18446744073709551 0\n0 D 18446744073709551 0\n", 2),
+            ("0 G 7 1\n0 P 6 18446744073709551615\n", 2),
+            ("0 P 6 201\n", 1),
+        ] {
+            assert_eq!(
+                fluidnc_tap_to_events(tap).unwrap_err().line,
+                line,
+                "{tap:?}"
+            );
+        }
+        // A dwell that fits, followed by a later tick: the sum saturates instead of overflowing.
+        assert!(fluidnc_tap_to_events("0 I 0 0\n0 D 18446744073709551 0\n9999999 S 1 0\n").is_ok());
     }
 
     #[test]

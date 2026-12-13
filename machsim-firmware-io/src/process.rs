@@ -89,6 +89,9 @@ pub struct Simulator {
 pub(crate) struct Process {
     pub(crate) child: Child,
     pub(crate) workdir: PathBuf,
+    /// The child leads its own process group (a wrapper script around the firmware has children): killing it kills
+    /// the group, so no grandchild is left behind, reparented to init.
+    pub(crate) own_group: bool,
 }
 
 impl Simulator {
@@ -144,7 +147,11 @@ impl Simulator {
                 });
             }
         };
-        let mut process = Process { child, workdir };
+        let mut process = Process {
+            child,
+            workdir,
+            own_group: false,
+        };
         let mut upstream = process.connect(port)?;
         // The firmware opens the event file before it listens: by now it has either appended or truncated.
         if block_overwritten(&config.events, &block) {
@@ -261,6 +268,13 @@ impl Process {
     }
 
     pub(crate) fn kill(&mut self) {
+        if self.own_group
+            && let Some(pid) = i32::try_from(self.child.id())
+                .ok()
+                .and_then(rustix::process::Pid::from_raw)
+        {
+            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+        }
         drop(self.child.kill());
         drop(self.child.wait());
     }
