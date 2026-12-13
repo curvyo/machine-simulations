@@ -418,7 +418,11 @@ fn c16_a_live_playback_refuses_every_control() {
     };
     assert_eq!(
         (source, duration_ns, controls),
-        (Source::Live, None, vec![])
+        (
+            Source::Live,
+            None,
+            vec![Control::Start, Control::Stop] // spec hzak criterion 22: Start and Stop, no clock controls
+        )
     );
     for message in [
         ClientMessage::Play,

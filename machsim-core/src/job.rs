@@ -446,3 +446,20 @@ pub fn stock_outside_travel(
     }
     axes
 }
+
+/// The lines a live grblHAL run is sent before its program, in this order: `$341=0` (no automatic tool-change
+/// handling), `M61 Q<n>` when the job names the tool in the spindle, and `G10 L2 P1 X Y Z` (the work zero, in
+/// machine coordinates, three decimals) when the anchor is not the machine origin (spec hzak, part B).
+#[must_use]
+pub fn setup_lines(values: &JobValues, origin: Option<OriginPoint>) -> Vec<String> {
+    let mut lines = vec!["$341=0".to_owned()];
+    if let Some(tool) = values.start_tool {
+        lines.push(format!("M61 Q{tool}"));
+    }
+    if let Some(at) = origin {
+        // Adding 0.0 turns a negative zero into a plain one.
+        let [x, y, z] = [at.x.0, at.y.0, at.z.0].map(|value| value + 0.0);
+        lines.push(format!("G10 L2 P1 X{x:.3} Y{y:.3} Z{z:.3}"));
+    }
+    lines
+}
