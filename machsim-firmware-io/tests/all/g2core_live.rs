@@ -367,3 +367,27 @@ fn c14_a_dwell_of_two_seconds_keeps_its_length_with_and_without_a_gap() {
     }
     assert!(widest(&events) >= 32_000_000);
 }
+
+#[test]
+#[ignore = "needs firmware/g2core from scripts/build_g2core.sh (criteria 3, 14)"]
+fn c14_fractional_dwells_a_tape_percent_and_a_settings_line_run_like_any_other_line() {
+    // `G4 P0.05` is recorded as `"ms":49.9999962`; a leading `%` would make g2core-sim run nothing; `$$` is answered
+    // with dozens of replies, and a rejection after it still names its own line.
+    let dir = scratch("avqf-live-oddities");
+    let text = "%\nG21 G90\nG4 P0.05\n$$\nG4 P1.2345\nG98 G81 X5\nG1 X1 F600\nM30\n%\n";
+    let events = dir.join("events.txt");
+    let rejections = run_g2core(
+        &G2CoreConfig {
+            executable: locate_g2core(None).expect(REASON),
+            events,
+            program: text.to_owned(),
+            raw: Some(dir.join("raw")),
+        },
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(rejections.len(), 1, "{rejections:?}");
+    assert_eq!(rejections[0].line, 6);
+    let steps = std::fs::read_to_string(dir.join("raw/steps.txt")).unwrap();
+    assert!(steps.lines().count() > 200, "the move did not run");
+}

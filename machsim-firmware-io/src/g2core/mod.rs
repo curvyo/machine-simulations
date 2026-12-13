@@ -48,9 +48,24 @@ pub struct G2CoreConfig {
     pub raw: Option<PathBuf>,
 }
 
+/// What goes to g2core for each physical line: [`number_lines`] without the whole-line commands. A `%` makes g2core-sim
+/// run nothing of the program (and gets no reply) and a `$` group read is answered with dozens of replies, which
+/// would shift every status after it: neither is sent.
+fn lines(program: &str) -> Result<Vec<Option<String>>, Error> {
+    let mut lines = number_lines(program)?;
+    for line in &mut lines {
+        let code = line.as_deref().map(|text| text.trim_start_matches('/'));
+        if code.is_some_and(|code| code == "%" || code.starts_with('$')) {
+            *line = None;
+        }
+    }
+    Ok(lines)
+}
+
 /// Runs `config.program` through g2core to its end, writes the event file and returns the lines g2core rejected.
 ///
-/// The program is numbered line by line (`N<physical line>`) as for the other controllers and run in a fresh directory
+/// The program is numbered line by line (`N<physical line>`) as for the other controllers (without `%` and `$` lines,
+/// `%` and `$` lines are not sent) and run in a fresh directory
 /// with the setup of `firmware-configs/g2core/setup.gcode`. `cancel` is looked at every 10 ms: when it is set the
 /// process group is killed, nothing is written and the result is [`Error::Cancelled`].
 ///
@@ -61,10 +76,17 @@ pub fn run_g2core(config: &G2CoreConfig, cancel: &AtomicBool) -> Result<Vec<Reje
     if !config.executable.is_file() {
         return Err(Error::G2CoreMissing(config.executable.clone()));
     }
-    let numbered = number_lines(&config.program)?;
+    let numbered = lines(&config.program)?;
     let workdir = fresh_dir()?;
+    let child = match spawn(&config.executable, &workdir, &numbered) {
+        Ok(child) => child,
+        Err(error) => {
+            drop(std::fs::remove_dir_all(&workdir));
+            return Err(error);
+        }
+    };
     let mut process = Process {
-        child: spawn(&config.executable, &workdir, &numbered)?,
+        child,
         workdir: workdir.clone(),
         own_group: true,
     };

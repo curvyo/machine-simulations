@@ -15,7 +15,9 @@
 //!   every synchronous command carries the `N` word of its program line. The launcher numbers each line with its
 //!   physical number, so the program text says what the command was (`M6`, `M7`, `M8`, `M9`, `M2`/`M30`). A command is
 //!   prepared a little before it runs, so its time is held back behind a dwell and behind the spindle ramp before it.
-//! - Idle (`I`): `0 I 1` at the start, and a busy stretch around a dwell that comes before the first step.
+//! - Idle (`I`): `0 I 1` at the start, and a busy stretch around a dwell that comes before the first step. A dwell
+//!   record is written when the item before the dwell is loaded, so a dwell starts at the end of the dwell or spindle
+//!   ramp before it, not at its record's tick.
 //! - Rejections: the status of g2core's reply to each program line (the first replies are the start-up messages and the
 //!   setup lines).
 //!
@@ -27,12 +29,12 @@ use super::program::{Effect, effects};
 use super::recording::{Record, parse};
 use super::status;
 use crate::Error;
-use crate::sender::{number_lines, program_block};
+use crate::sender::program_block;
 
 /// Event ticks per DDA tick: 16 MHz over 400 kHz.
 const SCALE: u64 = 40;
 /// DDA ticks per millisecond.
-const TICKS_PER_MS: u64 = 400;
+const TICKS_PER_MS: u32 = 400;
 /// The pins of `firmware-configs/g2core/setup.gcode`'s board: spindle enable, direction and PWM duty.
 const ENABLE: u64 = 4;
 const DIRECTION: u64 = 5;
@@ -125,7 +127,7 @@ pub fn g2core_to_events(
     steps: &str,
     recording: &str,
 ) -> Result<Converted, Error> {
-    let sent: Vec<usize> = number_lines(program)?
+    let sent: Vec<usize> = super::lines(program)?
         .iter()
         .enumerate()
         .filter_map(|(index, line)| line.as_ref().map(|_| index + 1))
@@ -361,13 +363,19 @@ impl Scan {
         }
     }
 
-    fn dwell(&mut self, tick: u64, ms: u64) {
-        let end = tick.saturating_add(ms.saturating_mul(TICKS_PER_MS));
-        self.hold = self.hold.max(end);
+    /// A dwell record is written when the item before the dwell is loaded, so the dwell itself starts when that item
+    /// (an earlier dwell, a spindle ramp) is over: not before `hold`.
+    fn dwell(&mut self, tick: u64, ms: f64) {
+        // invariant: g2core writes a finite, non-negative float; anything else becomes 0 and the cast saturates.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let ticks = (ms * f64::from(TICKS_PER_MS)).round().max(0.0) as u64;
+        let start = tick.max(self.hold);
+        let end = start.saturating_add(ticks);
+        self.hold = end;
         // Before the first step a dwell is busy time inside the opening idle stretch, so that rebasing keeps it.
-        if self.first_step.is_none_or(|first| tick < first) {
+        if self.first_step.is_none_or(|first| start < first) {
             self.aux
-                .push((tick.saturating_mul(SCALE), "I 0".to_owned()));
+                .push((start.saturating_mul(SCALE), "I 0".to_owned()));
             self.aux.push((end.saturating_mul(SCALE), "I 1".to_owned()));
         }
     }
