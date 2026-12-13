@@ -72,7 +72,8 @@ pub fn commit_text(values: &JobValues, field: StockField, text: &str) -> Typed {
     let Some(value) = typed.parse::<f64>().ok().filter(|v| field.allows(*v)) else {
         return Typed::Invalid(field.range_text());
     };
-    if (field.get(stock).0 - value).abs() < 1e-9 {
+    // The field shows at most three decimals: the text it showed is no edit, whatever lies behind the rounding.
+    if (field.get(stock).0 - value).abs() < 1e-9 || typed == format_mm(field.get(stock).0) {
         return Typed::Unchanged;
     }
     with_field(values, field, value).map_or(Typed::Unchanged, Typed::Send)
@@ -205,6 +206,10 @@ pub struct JobUi {
     pub name_error: Option<String>,
     /// What was sent last and no answer has changed yet; the next edit starts from it.
     optimistic: Option<JobValues>,
+    /// `SetJob` messages sent whose answer (`Hello`, `Job` or `Error job`) has not come yet.
+    in_flight: u32,
+    /// The name field has just opened and takes the focus once.
+    pub name_focus: bool,
     seen_serial: u32,
     seen_errors: u32,
 }
@@ -221,22 +226,35 @@ impl JobUi {
     /// Follows the stream: a new `Hello` or `Job` ends what was believed, an `Error job` takes the edit back.
     pub fn sync(&mut self, sim: &Sim) {
         if self.seen_serial != sim.job_serial {
+            // One answer per `SetJob` (several can arrive in one frame): the values of the last one stay believed
+            // until its answer has come.
+            let answers = sim.job_serial.wrapping_sub(self.seen_serial);
             self.seen_serial = sim.job_serial;
-            self.optimistic = None;
+            self.in_flight = self.in_flight.saturating_sub(answers);
+            if self.in_flight == 0 {
+                self.optimistic = None;
+            }
             for field in &mut self.fields {
                 field.text = None;
                 field.error = None;
             }
         }
         if self.seen_errors != sim.job_errors {
+            let refused = sim.job_errors.wrapping_sub(self.seen_errors);
             self.seen_errors = sim.job_errors;
-            self.optimistic = None;
-            self.history.rollback();
+            self.in_flight = self.in_flight.saturating_sub(refused);
+            if self.in_flight == 0 {
+                self.optimistic = None;
+            }
+            for _ in 0..refused {
+                self.history.rollback();
+            }
         }
     }
 
     fn send(&mut self, values: JobValues) -> Vec<ClientMessage> {
         self.optimistic = Some(values.clone());
+        self.in_flight += 1;
         vec![ClientMessage::SetJob { job: values }]
     }
 
@@ -273,6 +291,7 @@ impl JobUi {
             JobIntent::Save => self.save(sim),
             JobIntent::SaveAs => {
                 self.save_as = Some(sim.job.name.clone().unwrap_or_default());
+                self.name_focus = true;
                 Vec::new()
             }
             JobIntent::SaveNamed(name) => self.save_named(sim, &name),
@@ -349,6 +368,10 @@ impl JobUi {
 
     /// Asks "Discard changes?" when the job is unsaved, else does what was asked.
     fn guarded(&mut self, sim: &Sim, pending: Pending) -> Vec<ClientMessage> {
+        // A live run's job is fixed and a lost link goes nowhere: the job choice is disabled, and so is this.
+        if sim.job_editable().is_err() {
+            return Vec::new();
+        }
         if sim.job.dirty {
             self.discard = Some(pending);
             Vec::new()
@@ -360,6 +383,7 @@ impl JobUi {
     fn perform(&mut self, pending: Pending) -> Vec<ClientMessage> {
         self.history.clear();
         self.optimistic = None;
+        self.in_flight = 0;
         match pending {
             Pending::New => vec![ClientMessage::NewJob],
             Pending::Reload => vec![ClientMessage::Reload],
