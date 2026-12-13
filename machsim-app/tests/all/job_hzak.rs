@@ -84,7 +84,7 @@ fn job_hello(source: Source, dirty: bool) -> ServerMessage {
 }
 
 /// A harness that has connected and been told about `pine-sign`.
-fn connected(source: Source, dirty: bool) -> Harness {
+pub fn connected(source: Source, dirty: bool) -> Harness {
     let mut h = Harness::new();
     h.event(NetEvent::Connected);
     h.feed(job_hello(source, dirty));

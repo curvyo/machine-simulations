@@ -19,7 +19,7 @@ const LABEL_WIDTH_RIGHT: f32 = 40.0;
 const UNIT_ROOM: i8 = 26;
 
 /// Draws the Job section; every request becomes an intent through `ask`.
-pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(JobIntent)) {
+pub fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(JobIntent)) {
     ui.heading(job_panel::heading(sim));
     let editable = sim.job_editable();
     choice_row(ui, sim, ask);
