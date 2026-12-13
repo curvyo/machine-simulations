@@ -242,6 +242,14 @@ impl Simulator {
         }
     }
 
+    /// Waits until the events the firmware has written so far are in the event file. FluidNC's tap file is converted on
+    /// a thread of its own, which can lag behind the firmware: the end of a run is only known after this call.
+    pub fn flush_events(&self) {
+        if let Some(pump) = &self.pump {
+            pump.drain(Duration::from_secs(5));
+        }
+    }
+
     /// Shuts the firmware down with Ctrl-F so that it flushes its files; kills it after `timeout`.
     ///
     /// # Errors
