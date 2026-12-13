@@ -286,6 +286,49 @@ fn s8s5x_c24_the_panel_shows_the_program_with_the_running_line_highlighted_after
     println!("picture: {}", picture.display());
 }
 
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn hzak_a_the_job_panel_the_selection_and_the_ghost_are_drawn_over_the_example_job() {
+    // The recorded `3axis-lines` run with `config/jobs/pine-sign.toml`, top view, paused at 0: the block is selected and
+    // a ghost of a drag to X 3 Y 60 is shown. The selection and the ghost are the accent colour (0x4C, 0x8D, 0xFF); the
+    // tester or lead views the PNG for the Job panel with its fields, the handles, the guide and the label.
+    let (pixels, channels, picture) = shoot(
+        "app-shot-hzak-a",
+        &[
+            "--events",
+            "tests/fixtures/3axis-lines.events.txt.gz",
+            "--config",
+            "config",
+            "--job",
+            "pine-sign",
+        ],
+        &[
+            "--screenshot-at",
+            "0",
+            "--screenshot-key",
+            "7",
+            "--screenshot-job",
+            "select",
+            "--screenshot-job",
+            "ghost:3,60",
+        ],
+    );
+    let width = pixels.len() / channels / 800;
+    let accent = pixels
+        .chunks(channels)
+        .enumerate()
+        .filter(|(index, p)| {
+            // Right of the 300 px panel: the 3D view.
+            index % width > 320
+                && (0x44..=0x80).contains(&p[0])
+                && (0x80..=0xA0).contains(&p[1])
+                && p[2] >= 0xE0
+        })
+        .count();
+    assert!(accent >= 300, "{accent} accent-coloured pixels in the view");
+    println!("picture: {}", picture.display());
+}
+
 mod no_server {
     //! Issue 22: a screenshot run without a server ends with an error instead of waiting for it.
 

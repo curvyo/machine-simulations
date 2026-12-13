@@ -9,9 +9,14 @@ use crate::job_panel;
 use crate::model::Sim;
 
 /// Width of a number field.
-const FIELD_WIDTH: f32 = 72.0;
+const FIELD_WIDTH: f32 = 68.0;
+/// Height of a number field and of its label.
+const FIELD_HEIGHT: f32 = 22.0;
+/// Width of the label left of a field, and of the one right of the first field of a row.
+const LABEL_WIDTH: f32 = 58.0;
+const LABEL_WIDTH_RIGHT: f32 = 40.0;
 /// Room at the right of a field for its unit.
-const UNIT_ROOM: i8 = 22;
+const UNIT_ROOM: i8 = 26;
 
 /// Draws the Job section; every request becomes an intent through `ask`.
 pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(JobIntent)) {
@@ -128,18 +133,31 @@ fn stock_section(
         ui.weak(job_panel::NO_STOCK);
         return;
     };
-    egui::Grid::new("stock-fields")
-        .num_columns(4)
-        .spacing([8.0, 6.0])
-        .show(ui, |ui| {
-            for (index, (field, label, shown)) in fields.into_iter().enumerate() {
-                ui.label(label);
-                field_ui(ui, sim, job, (field, &shown), editable, ask);
-                if index % 2 == 1 || index == 4 {
-                    ui.end_row();
-                }
+    // Two fields per row where they pair (X and Y, Length and Width), the thickness alone.
+    for row in fields.chunks(2) {
+        ui.horizontal(|ui| {
+            for (column, (field, label, shown)) in row.iter().enumerate() {
+                let width = if column == 0 {
+                    LABEL_WIDTH
+                } else {
+                    LABEL_WIDTH_RIGHT
+                };
+                ui.add_sized([width, FIELD_HEIGHT], egui::Label::new(*label).truncate());
+                field_ui(ui, sim, job, (*field, shown), editable, ask);
             }
         });
+    }
+    for (index, state) in job.fields.iter().enumerate() {
+        if let Some(range) = &state.error {
+            ui.colored_label(
+                ERROR,
+                format!(
+                    "{}: {range}",
+                    job_panel::label(crate::job_edit::FIELDS[index])
+                ),
+            );
+        }
+    }
     if let Some(error) = &sim.job_error {
         ui.colored_label(ERROR, error);
     }
@@ -169,12 +187,16 @@ fn field_ui(
         .text
         .clone()
         .unwrap_or_else(|| shown.to_owned());
-    let stroke = if invalid {
-        egui::Stroke::new(1.5, ERROR)
-    } else {
-        egui::Stroke::NONE
-    };
-    ui.vertical(|ui| {
+    // The border keeps its width while valid, so that an error does not move the fields next to it.
+    let stroke = egui::Stroke::new(
+        1.5,
+        if invalid {
+            ERROR
+        } else {
+            egui::Color32::TRANSPARENT
+        },
+    );
+    {
         let response = egui::Frame::NONE
             .stroke(stroke)
             .corner_radius(3.0)
@@ -182,6 +204,7 @@ fn field_ui(
                 ui.add_enabled(
                     editable.is_ok(),
                     egui::TextEdit::singleline(&mut text)
+                        .min_size(egui::vec2(FIELD_WIDTH, FIELD_HEIGHT - 4.0))
                         .id(egui::Id::new(("job-field", field.key())))
                         .desired_width(FIELD_WIDTH)
                         .horizontal_align(egui::Align::Max)
@@ -228,8 +251,5 @@ fn field_ui(
                 }
             }
         }
-        if let Some(range) = &job.fields[index].error {
-            ui.colored_label(ERROR, range);
-        }
-    });
+    }
 }

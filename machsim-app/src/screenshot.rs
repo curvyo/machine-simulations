@@ -14,6 +14,7 @@ use crate::job_edit::{JobIntent, JobUi};
 use crate::model::{Connection, Sim};
 use crate::scene::Outbox;
 use crate::stock_edit::{JobIntents, StockEdit};
+use crate::stock_pick::{DragKind, Limits, drag};
 
 /// Frames to wait after the end so that the last positions are drawn.
 const SETTLE_FRAMES: u32 = 30;
@@ -34,6 +35,8 @@ pub enum JobStep {
     Move(f64, f64),
     /// Give the block this length and width (mm), as the handles would.
     Resize(f64, f64),
+    /// Show the ghost of a drag that has moved the block's corner to X, Y (mm), with its snapping, guides and label.
+    Ghost(f64, f64),
     /// Type this text into a field and leave it.
     Type(StockField, String),
 }
@@ -50,6 +53,7 @@ pub fn job_step_named(text: &str) -> Option<JobStep> {
         None if text == "select" => Some(JobStep::Select),
         Some(("move", value)) => pair(value).map(|(x, y)| JobStep::Move(x, y)),
         Some(("resize", value)) => pair(value).map(|(l, w)| JobStep::Resize(l, w)),
+        Some(("ghost", value)) => pair(value).map(|(x, y)| JobStep::Ghost(x, y)),
         Some(("type", value)) => {
             let (key, typed) = value.split_once('=')?;
             let field = crate::job_edit::FIELDS
@@ -182,6 +186,7 @@ fn run_steps(
                     changed = true;
                 }
             }
+            JobStep::Ghost(x, y) => ghost(sim, edit, (*x, *y)),
             JobStep::Type(field, text) => {
                 intents.0.push(JobIntent::Typed(*field, text.clone()));
             }
@@ -190,6 +195,28 @@ fn run_steps(
     if changed {
         intents.0.push(JobIntent::Commit(values));
     }
+}
+
+/// The ghost a drag of the selected block to `(x, y)` would show, as the pointer would make it.
+fn ghost(sim: &Sim, edit: &mut StockEdit, (x, y): (f64, f64)) {
+    let (Some(stock), Some(info)) = (sim.job.values.stock, &sim.info) else {
+        return;
+    };
+    let (Some(travel_x), Some(travel_y)) = (info.travel.first(), info.travel.get(1)) else {
+        return;
+    };
+    let limits = Limits {
+        x: *travel_x,
+        y: *travel_y,
+        threshold: 4.7,
+        snap: true,
+    };
+    let delta = (x - stock.x.0, y - stock.y.0);
+    let dragged = drag(&stock, DragKind::Move, delta, &limits);
+    edit.selected = true;
+    edit.ghost = Some(dragged.stock);
+    edit.guides = dragged.guides;
+    edit.label = Some(DragKind::Move);
 }
 
 /// Ends the job with an error when the server is gone (for good after the grace time); true when it did.
