@@ -36,7 +36,7 @@ beyond stock and machine limits, hardware-in-the-loop (kept possible by the step
 | 7 | LinuxCNC target | LinuxCNC in sim mode with a HAL tap on `stepgen` outputs, same event stream, same view. Spec: [td2h](../td2h-linuxcnc-target/specification.md). | 2, spike |
 | 8 | More controllers | FluidNC protocol check, Marlin native, Smoothieware, g2core, RepRapFirmware: one spike each, in the order the customer picks. | 6 |
 | 9 | Curvyo integration | Curvyo's CNC output and connector run in CI against slice 6. | 6, Curvyo specs |
-| 10 | Firmware images in QEMU | Run an unmodified firmware binary (AVR GRBL, STM32/ESP32 grblHAL/FluidNC) in QEMU and tap the pin outputs into the same step stream (customer idea 2026-12-11; the spike of slice 1 says how far QEMU gets). | 2, spike |
+| 10 | Firmware images in QEMU | **Dropped** (customer 2026-12-13: not needed, since grblHAL and LinuxCNC run as real software on the PC; QEMU also lacks the timers and pins of the MCU models, ADR aafb). | - |
 | 11 | 4/5-axis and lathe | Kinematics enum, dexel stock. | 4, new spec |
 
 The customer's order: slices 1 to 6 (GRBL family), then LinuxCNC (7) directly. Slices 1 and 6 can run in parallel to 2 to 4 once slice 1's result is in. Slices 7 and 8 need only the

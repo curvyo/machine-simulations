@@ -199,3 +199,5 @@ block whose line number differs from the last one written. The number is a field
 (copied from `plan_block_t.line_number` when a block is prepped); the patch file therefore also changes `stepper.h` and
 `stepper.c` of the grbl core submodule, and the build script applies it to both trees. The core is still not vendored.
 `-E` is opened for appending so that a sender can write the program block first.
+
+**Note 2026-12-13 (customer):** option D (QEMU) is dropped. The PC builds of the controllers cover the need; issue #11 is closed as not planned.
