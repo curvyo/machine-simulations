@@ -1,6 +1,6 @@
 # G-code panel: the program in the window, the running line highlighted
 
-Status: In progress
+Status: Done (PR #)
 Priority: Should
 Origin: Customer (issue #38, 2026-12-12); clicking a line to seek is a Proposal
 
