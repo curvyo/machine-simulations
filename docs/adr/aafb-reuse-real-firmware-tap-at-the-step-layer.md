@@ -235,3 +235,8 @@ block whose line number differs from the last one written. The number is a field
 `-E` is opened for appending so that a sender can write the program block first.
 
 **Note 2026-12-13 (customer):** option D (QEMU) is dropped. The PC builds of the controllers cover the need; issue #11 is closed as not planned.
+
+**Note 2026-12-13 (later, Frage phj5):** for Smoothieware and RepRapFirmware only, MCU emulation is back as a proposal, with
+Renode instead of QEMU: SmoothieV2's release image boots in Renode, reads its SD config, answers G-code and steps
+deterministically; RRF did not get that far. See [ADR vy7t](vy7t-mcu-emulation-for-firmware-without-a-pc-build.md). The
+"QEMU dropped" note above stands; the Spike 2 verdicts "Not feasible" for these two are superseded by vy7t if it is accepted.

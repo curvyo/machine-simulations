@@ -12,3 +12,4 @@ Format: `docs/guides/adr-format.md`. New ids: `python3 scripts/new_id.py`.
 | [neer](neer-feedback-from-simulation-into-firmware.md) | Feedback from the simulation into the firmware (probe input) | Proposed |
 | [kjrm](kjrm-test-harness-scenario-dump-faults.md) | Test harness: scenario file, state dump, fault injection and control socket | Proposed |
 | [f8dh](f8dh-switches-and-control-inputs-from-the-model.md) | Limit switches and control inputs driven from the machine model | Proposed |
+| [vy7t](vy7t-mcu-emulation-for-firmware-without-a-pc-build.md) | MCU emulation for firmware without a PC build (Renode for Smoothieware and RRF) | Proposed (needs-customer: Frage 2zx1) |
