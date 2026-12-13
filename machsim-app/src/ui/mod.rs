@@ -3,7 +3,7 @@
 mod bar;
 mod chip;
 pub mod gcode;
-mod job;
+pub mod job;
 mod readout_panel;
 mod setup;
 mod stock_overlay;
