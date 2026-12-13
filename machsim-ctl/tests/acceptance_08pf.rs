@@ -433,6 +433,7 @@ fn build_script() -> PathBuf {
 }
 
 #[test]
+#[ignore = "real FluidNC build: criterion 1/2, needs scripts/build_fluidnc.sh (criterion 15: no gate test needs FluidNC)"]
 fn c1_second_build_run_changes_nothing_and_takes_under_ten_seconds() {
     let program = real_program();
     let before = fs::metadata(&program).unwrap().modified().unwrap();
@@ -455,6 +456,7 @@ fn c1_second_build_run_changes_nothing_and_takes_under_ten_seconds() {
 }
 
 #[test]
+#[ignore = "real FluidNC build: criterion 1/2, needs scripts/build_fluidnc.sh (criterion 15: no gate test needs FluidNC)"]
 fn c1_touching_a_patch_without_changing_it_does_not_rebuild() {
     let patch = root().join("firmware-patches/fluidnc-tap-engine.patch");
     let status = Command::new("touch").arg(&patch).status().unwrap();
@@ -495,6 +497,7 @@ fn c1_missing_tool_exits_non_zero_with_one_line_naming_it() {
 }
 
 #[test]
+#[ignore = "real FluidNC build: criterion 1/2, needs scripts/build_fluidnc.sh (criterion 15: no gate test needs FluidNC)"]
 fn c2_firmware_patches_are_the_five_files_and_each_applies_to_the_checkout() {
     let mut names: Vec<String> = fs::read_dir(root().join("firmware-patches"))
         .unwrap()
@@ -532,6 +535,48 @@ fn c2_firmware_patches_are_the_five_files_and_each_applies_to_the_checkout() {
             "{name} applies neither forward nor in reverse to the checkout"
         );
     }
+}
+
+#[test]
+#[ignore = "real FluidNC checkout: criterion 2 and 1 (a changed patch is applied again)"]
+fn c2_a_patch_that_does_not_apply_stops_the_script_naming_the_patch() {
+    // A copy of the script with a broken fluidnc-tap-engine.patch and a shared clone of the pinned checkout: no stamp, so
+    // the patches are applied again, which is what a changed patch file triggers.
+    let base = scratch("c2-broken-patch");
+    fs::create_dir_all(base.join("scripts")).unwrap();
+    fs::create_dir_all(base.join("firmware-patches")).unwrap();
+    fs::copy(build_script(), base.join("scripts/build_fluidnc.sh")).unwrap();
+    for entry in fs::read_dir(root().join("firmware-patches")).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_name().to_string_lossy().starts_with("fluidnc-") {
+            fs::copy(
+                entry.path(),
+                base.join("firmware-patches").join(entry.file_name()),
+            )
+            .unwrap();
+        }
+    }
+    let broken = base.join("firmware-patches/fluidnc-tap-engine.patch");
+    let mut text = fs::read_to_string(&broken).unwrap();
+    text = text
+        .replace("\n+", "\n+// broken\n+")
+        .replacen("@@", "@@ -999999,1 +999999,1 @@", 1);
+    fs::write(&broken, text).unwrap();
+    fs::create_dir_all(base.join("firmware")).unwrap();
+    let clone = Command::new("git")
+        .args(["clone", "-q", "--shared"])
+        .arg(root().join("firmware/fluidnc"))
+        .arg(base.join("firmware/fluidnc"))
+        .status()
+        .unwrap();
+    assert!(clone.success());
+    let out = Command::new(bash())
+        .arg(base.join("scripts/build_fluidnc.sh"))
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "a broken patch was accepted");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("fluidnc-tap-engine.patch"), "{stderr}");
 }
 
 #[test]
@@ -863,6 +908,70 @@ fn c11_pty_bridge_answers_identify_and_status_to_a_serial_client() {
 }
 
 #[test]
+fn c11_a_second_sender_on_the_pty_is_refused_while_a_tcp_sender_is_connected() {
+    let dir = scratch("c11-second");
+    let events = dir.join("out.txt");
+    let mut ctl = Ctl::spawn(&args_for(
+        &events,
+        Some(&stand_in()),
+        &["--tcp", "0", "--pty"],
+    ));
+    let tcp = ctl.line();
+    let address: SocketAddr = tcp.strip_prefix("tcp ").expect("tcp line").parse().unwrap();
+    let path = ctl
+        .line()
+        .strip_prefix("pty ")
+        .expect("pty line")
+        .to_owned();
+    let mut first = TcpStream::connect(address).unwrap();
+    first
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    first.write_all(b"G0 X1\n").unwrap();
+    let mut first_lines = BufReader::new(first.try_clone().unwrap());
+    let mut reply = String::new();
+    first_lines.read_line(&mut reply).unwrap();
+    assert!(reply.starts_with("ok"), "{reply:?}");
+
+    let raw = Command::new("stty")
+        .args(["-F", &path, "115200", "raw", "-echo"])
+        .status()
+        .unwrap();
+    assert!(raw.success());
+    let mut second = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)
+        .unwrap();
+    second.write_all(b"G0 X5\n").unwrap();
+    let (tx, rx) = mpsc::channel::<String>();
+    let reader = second.try_clone().unwrap();
+    std::thread::spawn(move || {
+        if let Some(Ok(text)) = BufReader::new(reader).lines().next() {
+            drop(tx.send(text));
+        }
+    });
+    let refusal = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the second sender got no answer");
+    assert!(refusal.starts_with("[MSG:busy"), "{refusal:?}");
+
+    first.write_all(b"?\n").unwrap();
+    let mut status = String::new();
+    while !status.starts_with('<') {
+        status.clear();
+        first_lines.read_line(&mut status).unwrap();
+    }
+    assert!(
+        status.starts_with("<Idle|MPos:1.000,"),
+        "the second sender moved the machine: {status}"
+    );
+    drop((first, first_lines, second));
+    signal(ctl.pid(), "-TERM");
+    ctl.exit_within(30);
+}
+
+#[test]
 fn c12_speed_other_than_zero_is_refused_in_one_line() {
     let dir = scratch("c12-speed");
     let events = dir.join("out.txt");
@@ -1081,6 +1190,10 @@ fn c16_guide_says_what_to_install_and_that_g81_does_not_work() {
     assert!(
         guide.contains("scripts/build_fluidnc.sh"),
         "no build script named"
+    );
+    assert!(
+        guide.contains("Nothing beyond Python"),
+        "the guide does not say that nothing else is needed"
     );
     assert!(guide.contains("G81"), "G81 not named as unsupported");
     assert!(guide.contains("error:20"), "error:20 not named");
