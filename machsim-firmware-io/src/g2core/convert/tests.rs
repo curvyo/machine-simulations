@@ -193,6 +193,53 @@ fn a_dwell_before_the_first_step_is_busy_time_and_a_later_one_is_plain_time() {
 }
 
 #[test]
+fn a_dwell_starts_when_the_item_before_it_ends_not_when_it_is_prepared() {
+    // Real recording of three dwells in a row: each record is written while the one before runs.
+    let recording = [
+        r#"{"t":"dwell","k":173202,"ms":100}"#,
+        r#"{"t":"dwell","k":173203,"ms":700}"#,
+        r#"{"t":"dwell","k":213200,"ms":1100}"#,
+    ]
+    .join("\n");
+    let converted = convert(
+        "G4 P0.1\nG4 P0.7\nG4 P1.1\nG1 X1\n",
+        "2000000 0 0\n",
+        &recording,
+    );
+    let tick = |ticks: u64| ticks * SCALE;
+    assert_eq!(
+        lines_of(&converted),
+        [
+            "0 I 1".to_owned(),
+            format!("{} I 0", tick(173_202)),
+            format!("{} I 1", tick(213_202)),
+            format!("{} I 0", tick(213_202)),
+            format!("{} I 1", tick(493_202)),
+            format!("{} I 0", tick(493_202)),
+            format!("{} I 1", tick(933_202)),
+            format!("{} S 1 0", tick(2_000_000)),
+        ]
+    );
+}
+
+#[test]
+fn a_dwell_after_a_spindle_ramp_starts_when_the_ramp_ends() {
+    // M3 S1000 / G4 P2 / M9: the dwell is prepared at the start of the 0.2 s ramp but runs after it.
+    let mut recording = vec![
+        r#"{"t":"cmd","k":700000,"type":2,"line":1}"#.to_owned(),
+        r#"{"t":"cmd","k":786800,"type":2,"line":2}"#.to_owned(),
+        r#"{"t":"dwell","k":786802,"ms":2000}"#.to_owned(),
+    ];
+    for tick in (787_200..=866_800).step_by(400) {
+        recording.push(format!(r#"{{"t":"out","k":{tick},"pin":6,"v":0.04}}"#));
+    }
+    recording.push(r#"{"t":"cmd","k":867200,"type":2,"line":4}"#.to_owned());
+    let converted = convert("M8\nM3 S1000\nG4 P2\nM9\n", "", &recording.join("\n"));
+    let lines = lines_of(&converted);
+    assert!(lines.contains(&"66672000 C 0 0"), "{lines:?}");
+}
+
+#[test]
 fn replies_after_the_setup_answer_the_lines_sent_and_blank_lines_are_not_sent() {
     let program = "G21\n\nG98 G81 X5\n(note)\nG1 Q\n";
     let converted = convert(program, "", &replies(&[0, 131, 0, 102]));
@@ -216,6 +263,17 @@ fn replies_after_the_setup_answer_the_lines_sent_and_blank_lines_are_not_sent() 
         converted.rejections[0].describe(),
         "g2core rejected line 3 `G98 G81 X5`: Gcode command unsupported (status 131)"
     );
+}
+
+#[test]
+fn settings_and_demarcation_lines_are_not_sent_and_do_not_shift_the_replies() {
+    // g2core answers `$$` with dozens of replies and `%` with none, so neither is sent: the replies of the lines
+    // around them still belong to those lines.
+    let program = "%\nG21\n$$\nG98 G81 X5\n/%\n%\n";
+    let converted = convert(program, "", &replies(&[0, 131]));
+    assert_eq!(converted.sent, 2);
+    assert_eq!(converted.rejections.len(), 1);
+    assert_eq!(converted.rejections[0].line, 4);
 }
 
 #[test]

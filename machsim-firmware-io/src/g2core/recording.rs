@@ -10,7 +10,7 @@ pub(super) enum Record {
     /// A synchronous command (an M code, a tool change) reached the steppers; `line` is the program's `N` word.
     Cmd { tick: u64, line: u64 },
     /// A dwell of `ms` milliseconds started.
-    Dwell { tick: u64, ms: u64 },
+    Dwell { tick: u64, ms: f64 },
     /// g2core answered one input line with this status (0 is ok); `startup` for its two start-up messages.
     Reply { status: u8, startup: bool },
     /// Anything else (segments, motor power, status reports, the header, the end).
@@ -94,7 +94,15 @@ mod tests {
             parse(r#"{"t":"dwell","k":1219170,"ms":2000}"#, 1).unwrap(),
             Record::Dwell {
                 tick: 1_219_170,
-                ms: 2000
+                ms: 2000.0
+            }
+        );
+        // g2core-sim writes the milliseconds as a single-precision float (`G4 P0.05`).
+        assert_eq!(
+            parse(r#"{"t":"dwell","k":493200,"ms":49.9999962}"#, 1).unwrap(),
+            Record::Dwell {
+                tick: 493_200,
+                ms: 49.999_996_2
             }
         );
         assert_eq!(

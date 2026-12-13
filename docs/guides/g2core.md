@@ -10,8 +10,9 @@ controller is **batch only** (a G-code file in, events out).
 ## Install
 
 Python 3, `make`, git and a C++ toolchain (`g++`). The simulator is a 32-bit program: on Debian/Ubuntu install `g++-multilib`;
-on Arch nothing, the script unpacks `lib32-glibc` and `lib32-gcc-libs` (pinned versions and sha256 in the script, from the Arch
-package archive) into the gitignored `firmware/lib32-root/` and links statically. No `sudo`.
+on Arch nothing, the script unpacks `lib32-glibc` (pinned version and sha256 in the script, from the Arch
+package archive) into the gitignored `firmware/lib32-root/` and links statically; the 32-bit `libstdc++.a` and `libgcc.a` come
+from the host gcc and are not pinned. No `sudo`.
 
 ```text
 scripts/build_g2core.sh
@@ -68,3 +69,9 @@ g2core are `#[ignore]`:
 ```text
 scripts/build_g2core.sh && cargo nextest run --workspace -E 'test(/g2core|avqf/)' --run-ignored only -j 1
 ```
+
+## What is not sent
+
+A line that is only `%` and a `$` line (settings, `$$`) are not sent to g2core: `%` makes `g2core-sim` run nothing of the
+program, and `$$` is answered with dozens of replies that would shift the status of every line after it. They stay in the
+program block of the event file.

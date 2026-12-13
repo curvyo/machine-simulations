@@ -10,3 +10,8 @@ Dated notes (2026-12-13, Proposal; reversible in one PR):
 - The unusual part is the build: `-m32`. System multilib first (CI), otherwise the distribution's packages unpacked in user space and linked statically, pinned by name and sha256 (the spike used Arch `lib32-glibc-2.44+r95+ga19add984c22-1` and `lib32-gcc-libs-16.2.1+r23+gd564253eb6c8-1`; archive packages stay downloadable). No `sudo`, nothing outside the project directory.
 - Batch means the launcher runs `g2core-sim` to completion and converts afterwards; the live view of `machsim-server --live` then plays a finished event stream (as it does for recorded files), not a stream produced during the run. That is a limit of batch, named in the guide.
 - No new dependency is planned (`std::process`, existing crates).
+
+Dated notes (2026-12-13, lead proposal after the tester and review findings; reversible in one PR):
+- Only `lib32-glibc` is pinned, not `lib32-gcc-libs` as the spike and the criterion-2 text say: a static link never reads the latter (only shared objects); `libstdc++.a`, `libgcc.a` and `crtbeginT.o` come from the host gcc's `32/` directory and are not checksummed. The script no longer fetches `lib32-gcc-libs`.
+- Lines that are only `%` and `$` lines are not sent to g2core (the shared sender keeps them for the other controllers): g2core-sim runs nothing after a leading `%`, and a `$` group read answers with dozens of replies, which breaks the one-reply-per-line pairing of rejections.
+- A `dwell` record is written when the item before the dwell is loaded, so the adapter starts a dwell at the end of the dwell or spindle ramp before it; its `ms` is a single-precision float.

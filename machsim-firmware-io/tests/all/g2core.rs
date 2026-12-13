@@ -381,6 +381,23 @@ fn c16_a_failing_simulator_is_an_error_with_its_last_words_and_writes_no_events(
 }
 
 #[test]
+fn c16_a_program_that_cannot_start_leaves_no_run_directory_behind() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = script("avqf-c16-noexec", "exit 0");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let config = config(path, "avqf-c16-noexec");
+    let error = run_g2core(&config, &AtomicBool::new(false)).unwrap_err();
+    assert!(error.to_string().contains("start g2core"), "{error}");
+    let prefix = format!("machsim-{}-", std::process::id());
+    let left: Vec<_> = std::fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with(&prefix))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
 fn c16_a_run_without_an_end_record_is_an_error() {
     let config = config(
         script(
