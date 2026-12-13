@@ -1012,3 +1012,120 @@ fn the_screenshot_job_steps_are_named_on_the_command_line() {
         assert_eq!(job_step_named(wrong), None, "{wrong}");
     }
 }
+
+// ---- review findings (lead, 2026-12-13) -------------------------------------------------------------------------
+
+fn answer(h: &mut Harness, x: f64) {
+    let mut job = job_info(true);
+    job.values.stock.as_mut().unwrap().x = Mm(x);
+    h.feed(ServerMessage::Job {
+        job,
+        jobs: vec!["pine-sign".to_owned()],
+    });
+}
+
+#[test]
+fn review_the_answer_to_the_first_edit_does_not_end_the_belief_in_the_second() {
+    let mut h = connected(Source::Recorded, false);
+    let mut ui = JobUi::default();
+    ui.sync(h.sim());
+    let first = edited(&ui, h.sim(), |s| s.x = Mm(60.0));
+    ui.handle(JobIntent::Commit(first), h.sim());
+    let second = edited(&ui, h.sim(), |s| s.x = Mm(70.0));
+    ui.handle(JobIntent::Commit(second), h.sim());
+    // The server answers the first edit; the second is still on its way.
+    answer(&mut h, 60.0);
+    ui.sync(h.sim());
+    assert_eq!(ui.current(h.sim()).stock.unwrap().x, Mm(70.0));
+    // A third edit starts from the second, not from the stale answer.
+    let sent = ui.handle(
+        JobIntent::Typed(StockField::Width, "70".to_owned()),
+        h.sim(),
+    );
+    assert_eq!(set_job(&sent[0]).stock.unwrap().x, Mm(70.0));
+    answer(&mut h, 70.0);
+    answer(&mut h, 70.0);
+    ui.sync(h.sim());
+    assert_eq!(ui.current(h.sim()).stock.unwrap().x, Mm(70.0));
+    assert_eq!(h.sim().job.values.stock.unwrap().x, Mm(70.0));
+}
+
+#[test]
+fn review_three_quick_undos_walk_back_through_the_history_once_each() {
+    let mut h = connected(Source::Recorded, false);
+    let mut ui = JobUi::default();
+    ui.sync(h.sim());
+    let v0 = h.sim().job.values.clone();
+    for x in [60.0, 70.0] {
+        let values = edited(&ui, h.sim(), |s| s.x = Mm(x));
+        ui.handle(JobIntent::Commit(values), h.sim());
+        answer(&mut h, x);
+        ui.sync(h.sim());
+    }
+    let one = ui.handle(JobIntent::Undo, h.sim());
+    let two = ui.handle(JobIntent::Undo, h.sim());
+    assert_eq!(set_job(&one[0]).stock.unwrap().x, Mm(60.0));
+    assert_eq!(set_job(&two[0]).stock.unwrap().x, Mm(50.0));
+    answer(&mut h, 60.0);
+    ui.sync(h.sim());
+    // The third Ctrl+Z comes before the answer to the second: nothing is left to undo, redo holds each step once.
+    assert!(ui.handle(JobIntent::Undo, h.sim()).is_empty());
+    assert_eq!(ui.history.redo_len(), 2);
+    assert_eq!(set_job(&two[0]).stock, v0.stock);
+}
+
+#[test]
+fn review_leaving_a_field_untouched_or_showing_the_rounded_value_is_no_edit() {
+    let mut values = job_info(false).values;
+    values.stock.as_mut().unwrap().x = Mm(73.400_001_5);
+    assert_eq!(
+        commit_text(&values, StockField::X, "73.4"),
+        Typed::Unchanged
+    );
+    assert!(matches!(
+        commit_text(&values, StockField::X, "73.5"),
+        Typed::Send(_)
+    ));
+}
+
+#[test]
+fn review_a_click_on_the_selected_off_grid_block_moves_nothing() {
+    let mut stock = pine_sign();
+    stock.x = Mm(73.4);
+    stock.length = Mm(160.5);
+    let view = top_view(&stock);
+    let mut edit = StockEdit::default();
+    edit.selected = true;
+    // On the body, and on the handle of the east edge.
+    let inside = at(&view, 130.0, 85.0);
+    assert_eq!(click(&mut edit, &view, &stock, inside), None);
+    assert!(edit.ghost.is_none());
+    let east = at(
+        &view,
+        stock.x.0 + stock.length.0,
+        stock.y.0 + stock.width.0 / 2.0,
+    );
+    assert_eq!(click(&mut edit, &view, &stock, east), None);
+    // A real drag still works and carries no f32 noise.
+    let target = at(&view, 130.0 + 23.4, 85.0);
+    let (_, sent) = drag_screen(&mut edit, &view, &stock, (inside, target), true);
+    let x = sent.unwrap().x.0;
+    assert_eq!(x, (x * 1000.0).round() / 1000.0, "{x}");
+}
+
+#[test]
+fn review_the_job_choice_does_nothing_in_a_live_run_or_without_the_server() {
+    let live = connected(Source::Live, true);
+    let mut ui = JobUi::default();
+    assert!(
+        ui.handle(JobIntent::Load("my-sign".to_owned()), live.sim())
+            .is_empty()
+    );
+    assert!(ui.handle(JobIntent::New, live.sim()).is_empty());
+    assert!(ui.discard.is_none());
+    let mut gone = connected(Source::Recorded, true);
+    gone.event(NetEvent::Closed);
+    assert!(ui.handle(JobIntent::New, gone.sim()).is_empty());
+    assert!(ui.handle(JobIntent::Reload, gone.sim()).is_empty());
+    assert!(ui.discard.is_none());
+}

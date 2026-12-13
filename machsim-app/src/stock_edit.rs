@@ -63,6 +63,10 @@ pub struct ActiveDrag {
     pub start: StockValues,
     /// Where the pointer met the block's top plane (machine mm).
     pub grab: Vec2,
+    /// Where the cursor was on the screen at the press.
+    pub press: Vec2,
+    /// The cursor has gone farther than a click allows: from then on the block follows it.
+    pub moved: bool,
 }
 
 /// Arrow presses collected until the burst ends.
@@ -157,7 +161,7 @@ impl StockEdit {
                 return end;
             }
             if input.held {
-                self.follow(view, &active, travel, input);
+                self.follow(view, active, travel, input);
             }
         } else if input.released
             && let Some(press) = self.press.take()
@@ -186,6 +190,8 @@ impl StockEdit {
                 kind,
                 start: *stock,
                 grab,
+                press: cursor,
+                moved: false,
             });
             self.press = None;
         } else {
@@ -200,11 +206,17 @@ impl StockEdit {
     fn follow(
         &mut self,
         view: &View,
-        active: &ActiveDrag,
+        mut active: ActiveDrag,
         travel: ((f64, f64), (f64, f64)),
         input: &PointerInput,
     ) {
         let Some(cursor) = input.cursor else { return };
+        // A press that has not left the click radius is a click: it moves nothing, not even onto a snap line.
+        if !active.moved && cursor.distance(active.press) <= CLICK_PX {
+            return;
+        }
+        active.moved = true;
+        self.drag = Some(active);
         let top = active.start.top_z.0 as f32;
         let Some(at) = view.on_plane(cursor, top) else {
             return;
@@ -225,7 +237,7 @@ impl StockEdit {
             f64::from(at.y - active.grab.y),
         );
         let dragged = drag(&active.start, active.kind, delta, &limits);
-        self.ghost = Some(dragged.stock);
+        self.ghost = Some(micrometres(dragged.stock));
         self.guides = dragged.guides;
         self.label = Some(active.kind);
     }
@@ -244,6 +256,20 @@ impl StockEdit {
         self.ghost = None;
         Some(nudge(stock, x, y))
     }
+}
+
+/// The block with its position and size in whole micrometres: the screen gives f32 noise (73.40000152587891), a job
+/// and its file carry the value that was meant (73.4), which is what the fields show.
+fn micrometres(mut stock: StockValues) -> StockValues {
+    for value in [
+        &mut stock.x,
+        &mut stock.y,
+        &mut stock.length,
+        &mut stock.width,
+    ] {
+        value.0 = (value.0 * 1000.0).round() / 1000.0;
+    }
+    stock
 }
 
 /// The requests of this frame for the Job panel, filled by keys, drags and egui.
@@ -304,7 +330,7 @@ pub fn stock_pointer(
     mut intents: ResMut<JobIntents>,
 ) {
     let (Some(stock), Some(travel), true) = (
-        sim.job.values.stock,
+        ui.current(&sim).stock,
         travel_of(&sim),
         sim.job_editable().is_ok(),
     ) else {

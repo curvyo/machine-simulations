@@ -45,6 +45,18 @@ C (manual tool change) and D (theme, tabs) are not built. Tests first for core l
   its stock; `Reload` drops unsaved changes and reads the job file again.
 - **The stock-outside-travel warning is one line for both axes** ("along X and Y") and applies to any stock, flag or
   material included.
+- **Scrub fields work on the field's name, not inside the text field** (2026-12-13, review): dragging the label sideways
+  changes the value (1 mm per 4 px, Shift 10 mm, Alt 0.1 mm) and sends one `SetJob` on release; dragging inside the
+  text field still selects text, as a text field must. Cursors: move over the selected block, resize over a handle,
+  grabbing while dragging (built; the window cursor itself is not checked by a test).
+- **A block's cell may be coarser than 5 mm**: `Stock::new_coarse` allows up to 100 mm for the cell a job's block gets
+  (100 000 x 100 000 mm needs 50 mm); `--cell` keeps the m585 limit of 5 mm.
+- **`--stock` and `--no-stock` outrank the job**: a `SetJob` that changes the stock under either flag answers `Error job`
+  naming the flag instead of being silently dropped; edits of the other values work.
+- **Sizes** (CLAUDE.md section 5): `scene.rs` (532 lines) and `model.rs` (524) stay over 500 because the Job state and
+  its folding into `Sim` and the systems of the select-and-drag editing belong to the one resource and the one app
+  they extend; parts B and C add to them and split them then (a `job` module of `Sim` and a `systems` module of
+  `scene`). `setup.rs` was split: the files of the configuration folder are `files.rs`; `Setup::load` is under 60 lines.
 - **Test tooling**: `machsim-app --screenshot-job <step>` (`select`, `move:x,y`, `resize:l,w`, `ghost:x,y`,
   `type:<field>=<text>`) makes the job edits of a screenshot run.
 

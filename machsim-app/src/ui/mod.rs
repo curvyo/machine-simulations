@@ -94,6 +94,9 @@ pub fn draw(
         free,
         ctx.is_pointer_over_egui() || ctx.egui_wants_pointer_input(),
     );
+    if let Some(stock) = job.0.current(&sim).stock {
+        stock_overlay::cursor(ctx, &edit, &stock, &camera, free, hover.pointer);
+    }
     hover.keyboard = ctx.egui_wants_keyboard_input();
     Ok(())
 }

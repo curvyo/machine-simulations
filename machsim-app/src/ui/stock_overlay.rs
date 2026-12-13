@@ -12,7 +12,7 @@ use crate::camera::OrbitCamera;
 use crate::job_panel::dimension_label;
 use crate::model::Sim;
 use crate::stock_edit::StockEdit;
-use crate::stock_pick::{HANDLE_PX, HANDLES, View, handle_point};
+use crate::stock_pick::{HANDLE_PX, HANDLES, Handle, Hit, View, handle_point, hit_test};
 use machsim_core::job::StockValues;
 
 /// Opacity of the ghost's fill.
@@ -146,4 +146,49 @@ fn label(painter: &egui::Painter, anchor: egui::Pos2, text: &str) {
         galley,
         egui::Color32::WHITE,
     );
+}
+
+/// The mouse cursor over the 3D view: grabbing while a drag goes on, resize arrows over a handle of the selected block,
+/// the move cursor over the block (ux-notes "Size and place the block"). `over_ui` is a panel or widget under the pointer.
+pub(super) fn cursor(
+    ctx: &egui::Context,
+    edit: &StockEdit,
+    stock: &StockValues,
+    camera: &OrbitCamera,
+    free: egui::Rect,
+    over_ui: bool,
+) {
+    if edit.drag.is_some() {
+        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        return;
+    }
+    let Some(at) = ctx
+        .pointer_hover_pos()
+        .filter(|at| free.contains(*at) && !over_ui)
+    else {
+        return;
+    };
+    if !edit.selected || free.width() < 1.0 || free.height() < 1.0 {
+        return;
+    }
+    let view = View {
+        camera: *camera,
+        origin: Vec2::new(free.min.x, free.min.y),
+        size: Vec2::new(free.width(), free.height()),
+    };
+    match hit_test(&view, stock, Vec2::new(at.x, at.y), true) {
+        Some(Hit::Handle(handle)) => ctx.set_cursor_icon(resize_icon(handle)),
+        Some(Hit::Body) => ctx.set_cursor_icon(egui::CursorIcon::Move),
+        None => {}
+    }
+}
+
+/// The resize cursor of a handle (as seen in the top view).
+fn resize_icon(handle: Handle) -> egui::CursorIcon {
+    match handle {
+        Handle::West | Handle::East => egui::CursorIcon::ResizeHorizontal,
+        Handle::North | Handle::South => egui::CursorIcon::ResizeVertical,
+        Handle::SouthWest | Handle::NorthEast => egui::CursorIcon::ResizeNeSw,
+        Handle::SouthEast | Handle::NorthWest => egui::CursorIcon::ResizeNwSe,
+    }
 }
