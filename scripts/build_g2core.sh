@@ -29,16 +29,6 @@ for tool in git python3 make g++; do
 done
 
 mkdir -p "$FW"
-if [ ! -d "$SRC/.git" ]; then
-    git init -q "$SRC"
-    git -C "$SRC" remote add origin https://github.com/synthetos/g2
-fi
-if [ "$(git -C "$SRC" rev-parse -q --verify HEAD 2> /dev/null || true)" != "$COMMIT" ]; then
-    git -C "$SRC" fetch -q --depth 1 origin "$COMMIT" \
-        || { echo "error: cannot fetch g2core $COMMIT from github.com/synthetos/g2" >&2; exit 1; }
-    git -C "$SRC" checkout -q --force "$COMMIT"
-    rm -f "$FW/g2core.build-stamp"
-fi
 
 # Does a 32-bit C++ program with the standard library compile, link and run with what the system has?
 system_multilib() {
@@ -90,6 +80,17 @@ else
     MODE=lib32
     unpack_lib32
     WANT="$COMMIT lib32 $(cat "$LIB32/.sha256")"
+fi
+
+if [ ! -d "$SRC/.git" ]; then
+    git init -q "$SRC"
+    git -C "$SRC" remote add origin https://github.com/synthetos/g2
+fi
+if [ "$(git -C "$SRC" rev-parse -q --verify HEAD 2> /dev/null || true)" != "$COMMIT" ]; then
+    git -C "$SRC" fetch -q --depth 1 origin "$COMMIT" \
+        || { echo "error: cannot fetch g2core $COMMIT from github.com/synthetos/g2" >&2; exit 1; }
+    git -C "$SRC" checkout -q --force "$COMMIT"
+    rm -f "$FW/g2core.build-stamp"
 fi
 
 STAMP=$FW/g2core.build-stamp
