@@ -16,7 +16,7 @@ use std::time::Duration;
 
 pub use self::convert::{ConvertError, Converted, Rejection, g2core_to_events};
 use crate::Error;
-use crate::process::{Process, fresh_dir};
+use crate::process::{Process, fresh_dir, locate_program};
 use crate::sender::number_lines;
 
 /// Where `scripts/build_g2core.sh` puts the program, relative to the repository root.
@@ -32,21 +32,7 @@ const POLL: Duration = Duration::from_millis(10);
 /// # Errors
 /// [`Error::G2CoreMissing`] when the file does not exist.
 pub fn locate_g2core(given: Option<&Path>) -> Result<PathBuf, Error> {
-    let path = if let Some(path) = given {
-        path.to_path_buf()
-    } else if Path::new(BUILT).exists() {
-        PathBuf::from(BUILT)
-    } else {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(BUILT)
-    };
-    if path.is_file() {
-        // The program is spawned in a fresh directory, so a relative path would not find it there.
-        std::path::absolute(&path)
-            .and_then(|absolute| absolute.canonicalize())
-            .map_err(Error::io("resolve the firmware path"))
-    } else {
-        Err(Error::G2CoreMissing(path))
-    }
+    locate_program(given, BUILT, Error::G2CoreMissing)
 }
 
 /// How to run a g2core job.

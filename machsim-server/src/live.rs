@@ -12,8 +12,9 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use machsim_core::{ClockRate, FirmwareEvent, Program, parse_events};
 use machsim_firmware_io::{
-    Config, FluidNcConfig, LinuxCnc, LinuxCncConfig, Simulator, locate, locate_fluidnc,
-    locate_linuxcnc, number_lines, program_block, send_program, send_program_without_hold,
+    Config, FluidNcConfig, G2CoreConfig, LinuxCnc, LinuxCncConfig, Simulator, locate,
+    locate_fluidnc, locate_g2core, locate_linuxcnc, number_lines, program_block, run_g2core,
+    send_program, send_program_without_hold,
 };
 
 use crate::args::Controller;
@@ -89,6 +90,9 @@ impl Live {
                     ),
                     Controller::Linuxcnc => {
                         start_and_work_linuxcnc(firmware.as_deref(), &gcode, &events, &log, &stop)
+                    }
+                    Controller::G2core => {
+                        start_and_work_g2core(firmware.as_deref(), &program, &events, &log, &stop)
                     }
                 };
                 if let Err(error) = outcome {
@@ -166,6 +170,38 @@ fn start_and_work(
     };
     let address = simulator.listen_tcp(0)?;
     work(simulator, address, (program, controller), events, log, stop)
+}
+
+/// g2core runs the program to its end, then the whole event file is read at once (batch, spec avqf). A stop before
+/// the end leaves no events and no failure.
+fn start_and_work_g2core(
+    firmware: Option<&Path>,
+    program: &str,
+    events: &Path,
+    log: &Arc<Mutex<Log>>,
+    stop: &AtomicBool,
+) -> Result<()> {
+    let config = G2CoreConfig {
+        executable: locate_g2core(firmware)?,
+        events: events.to_path_buf(),
+        program: program.to_owned(),
+        raw: None,
+    };
+    match run_g2core(&config, stop) {
+        Ok(rejections) => {
+            for rejection in rejections {
+                eprintln!("machsim-server: {}", rejection.describe());
+            }
+        }
+        Err(machsim_firmware_io::Error::Cancelled) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    }
+    let mut tail = Tail::new(events, program_block(program).len() as u64);
+    let new = tail.poll()?;
+    let mut log = lock(log);
+    log.events.extend(new);
+    log.ended = true;
+    Ok(())
 }
 
 /// LinuxCNC reads the program from the file itself; the event file is followed while it runs, then closed.

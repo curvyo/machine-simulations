@@ -159,3 +159,53 @@ fn p08pf_c14_an_unknown_controller_exits_non_zero_listing_the_three() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("grblhal, linuxcnc, fluidnc"));
 }
+
+#[test]
+fn avqf_c16_a_real_time_speed_is_refused_for_g2core_and_zero_is_not() {
+    let run = |speed: &str| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_machsim-server"))
+            .args([
+                "--live",
+                "--controller",
+                "g2core",
+                "--gcode",
+                "x.nc",
+                "--firmware",
+                "/nonexistent/program",
+                "--speed",
+                speed,
+            ])
+            .output()
+            .unwrap()
+    };
+    let refused = run("1");
+    assert!(!refused.status.success());
+    let message = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(message.contains("no real-time pacing"), "{message}");
+    let accepted = run("0");
+    assert!(!String::from_utf8_lossy(&accepted.stderr).contains("no real-time pacing"));
+}
+
+#[test]
+fn avqf_c17_an_unknown_controller_lists_the_four() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_machsim-server"))
+        .args(["--live", "--controller", "foo", "--gcode", "x.nc"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("grblhal, linuxcnc, fluidnc, g2core"));
+}
+
+#[test]
+fn avqf_c16_a_missing_g2core_build_is_one_line_naming_the_script() {
+    let dir = scratch("avqf-c16-missing");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_machsim-server"))
+        .args(["--live", "--controller", "g2core", "--gcode"])
+        .arg(crate::support::fixture("fluidnc-3axis.nc"))
+        .args(["--firmware", "/nonexistent/program", "--socket"])
+        .arg(dir.join("s.sock"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("scripts/build_g2core.sh"));
+}

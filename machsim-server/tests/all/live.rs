@@ -265,3 +265,75 @@ fn p08pf_c14_fluidnc_runs_the_program_and_the_view_ends_where_it_ends() {
         .collect();
     assert_eq!(tools, [1, 2]);
 }
+
+fn g2core_stand_in() -> std::path::PathBuf {
+    crate::support::root().join("tests/stand-in/g2core_stand_in.py")
+}
+
+#[test]
+fn avqf_c17_a_live_run_with_the_g2core_stand_in_ends_where_the_program_ends() {
+    let dir = scratch("avqf-c17");
+    let gcode = crate::support::fixture("fluidnc-3axis.nc");
+    let mut server = Server::start(
+        &dir,
+        &[
+            "--live",
+            "--controller",
+            "g2core",
+            "--gcode",
+            gcode.to_str().unwrap(),
+            "--firmware",
+            g2core_stand_in().to_str().unwrap(),
+        ],
+    );
+    let mut client = server.connect();
+    hello_is_live(&mut client);
+    let out = client.until_ended();
+    // The stand-in draws no arc: the program ends at X0 Y0 Z5, with the tool changes 1 and 2 and the stock cut.
+    check_run(&out);
+    assert!(
+        out.iter()
+            .any(|m| matches!(m, ServerMessage::StockDelta { .. })),
+        "no stock cut in the live stream"
+    );
+}
+
+#[test]
+#[ignore = "avqf criterion 17: needs g2core from scripts/build_g2core.sh"]
+fn avqf_c17_g2core_runs_the_program_and_the_view_ends_within_one_step_of_where_it_ends() {
+    let dir = scratch("avqf-c17-real");
+    let gcode = crate::support::fixture("fluidnc-3axis.nc");
+    let mut server = Server::start(
+        &dir,
+        &[
+            "--live",
+            "--controller",
+            "g2core",
+            "--gcode",
+            gcode.to_str().unwrap(),
+        ],
+    );
+    let mut client = server.connect();
+    hello_is_live(&mut client);
+    let out = client.until_ended();
+    let shown = positions(&out);
+    let (_, last) = shown.last().unwrap();
+    // g2core ends one step (0.004 mm) over on every axis, see tests/fixtures/README.md.
+    for (axis, expected) in last.iter().zip([0.0, 0.0, 5.0]) {
+        assert!((axis - expected).abs() <= 0.0041, "{last:?}");
+    }
+    let tools: Vec<u32> = out
+        .iter()
+        .filter_map(|m| match m {
+            ServerMessage::Tool { tool, .. } => Some(tool.0),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tools, [1, 2]);
+    assert!(
+        out.iter()
+            .any(|m| matches!(m, ServerMessage::StockDelta { .. })),
+        "no stock cut in the live stream"
+    );
+    assert!(matches!(out.last(), Some(ServerMessage::Ended { .. })));
+}

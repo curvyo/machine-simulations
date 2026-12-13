@@ -100,7 +100,7 @@ fn run(name: &str, program: &str) -> (String, Vec<machsim_firmware_io::Rejection
 fn c04_the_recorded_run_converts_to_the_recorded_events_byte_for_byte() {
     let converted = recorded();
     assert_eq!(converted.events, gunzip("g2core-3axis.events.txt.gz"));
-    assert!(converted.rejections.is_empty());
+    assert_eq!(converted.rejections, Vec::new());
 }
 
 #[test]
