@@ -307,7 +307,7 @@ fn c28_the_plate_snaps_to_the_edges_the_corners_and_the_centre_lines_of_the_stoc
     // Its left edge (centre 80 - 15 = 65 now) 2.5 mm from the block's left edge X 50 -> flush: centre X 65.
     let (moved, guides) = drag_pad(&plate, (-13.0, 0.0), Some(&stock), &limits(true));
     assert_eq!(moved.centre.0, 65.0);
-    assert_eq!(guides[0].on_x, true);
+    assert!(guides[0].on_x);
     assert_eq!(guides[0].at, 50.0);
     // The centre line X 130 (the block's middle): centre 80 + 48 = 128 is within 4.7 mm of it.
     let (moved, guides) = drag_pad(&plate, (48.0, 0.0), Some(&stock), &limits(true));
@@ -604,10 +604,10 @@ fn anchors_found(sim: &Sim) -> Vec<Anchor> {
                 Pos2::new(6.0 + 10.0 * column as f32, 6.0 + 10.0 * row as f32),
             );
             for intent in panel.asked.drain(..) {
-                if let JobIntent::Anchor(anchor) = intent {
-                    if !found.contains(&anchor) {
-                        found.push(anchor);
-                    }
+                if let JobIntent::Anchor(anchor) = intent
+                    && !found.contains(&anchor)
+                {
+                    found.push(anchor);
                 }
             }
         }

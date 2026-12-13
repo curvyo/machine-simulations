@@ -75,6 +75,7 @@ impl Playback {
     }
 
     /// A live run starts over, or its job changed in Setup: `Reset` at 0 and the whole uncut grid (spec hzak, part B).
+    #[must_use]
     pub fn setup_messages(&self) -> Vec<ServerMessage> {
         let mut out = vec![ServerMessage::Reset { at_ns: Ns(0) }];
         out.extend(self.full_grid(Ns(0)));

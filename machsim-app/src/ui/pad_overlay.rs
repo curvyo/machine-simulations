@@ -107,7 +107,7 @@ fn work_zero_marker(painter: &egui::Painter, view: &View, sim: &Sim) {
             painter.line_segment(
                 [point(start), point(end)],
                 egui::Stroke::new(
-                    2.0,
+                    3.0,
                     egui::Color32::from_rgba_unmultiplied(r, g, b, MARKER_ALPHA),
                 ),
             );

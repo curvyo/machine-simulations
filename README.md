@@ -57,8 +57,10 @@ target/release/machsim-server --live --gcode my-job.nc --config config \
 target/release/machsim-app
 ```
 
-`--speed 1` runs in real time, `--speed 0` (default) as fast as the firmware can. A live run cannot be
-paused or seeked; record it first if you want that (see 5).
+The run waits in Setup: move the block, the touch plate and the tool setter, pick the work zero, then press
+`Start` (`Space`) in the app. `Stop` ends the run (the cut stays); change the job and `Start` again, no restart of
+the server needed. `--speed 1` runs in real time, `--speed 0` (default) as fast as the firmware can. A live run
+cannot be paused or seeked; record it first if you want that (see 5).
 
 ### 4. Use it like a real machine (G-code senders)
 

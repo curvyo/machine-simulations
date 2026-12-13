@@ -4,15 +4,15 @@
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender};
 
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use machsim_core::stream::ClientMessage;
 
 use machsim_core::stock::CellRect;
 
 use crate::camera::View;
-use crate::camera::{Drag, DragState, OrbitCamera};
-use crate::controls::{Intent, Intents, PanelShown, SetupShown, key_intent, messages};
+use crate::camera::{DragState, OrbitCamera};
+use crate::controls::{Intent, Intents, PanelShown, SetupShown, messages};
 use crate::cutter::{Holder, spin_rate};
 use crate::framing::{Framing, with_cutter, work_box};
 use crate::gcode_panel::{GcodePanel, follow_gcode};
@@ -23,6 +23,7 @@ use crate::net::NetEvent;
 use crate::pad_edit::{PadEdit, pad_pointer};
 use crate::pads::sync_probes;
 use crate::rack::{highlight_rack, sync_rack};
+use crate::scene_input::{camera_input, keys_to_intents};
 use crate::stock::StockView;
 use crate::stock_edit::{
     JobIntents, Pointer, StockEdit, apply_job_intents, job_keys, read_pointer, stock_pointer,
@@ -32,7 +33,7 @@ use crate::tool_shape::SHANK;
 use crate::tool_shape::{ShownTool, current_detail, current_tool};
 
 /// Pixels of a smooth-scroll wheel that count as one line.
-const PIXELS_PER_LINE: f32 = 40.0;
+pub(crate) const PIXELS_PER_LINE: f32 = 40.0;
 
 /// The base and table; never moves.
 #[derive(Component)]
@@ -393,74 +394,6 @@ fn follow_work(
     framed.frame(min, max, aspect.0);
     if framed != *camera {
         *camera = framed;
-    }
-}
-
-fn keys_to_intents(
-    keys: Res<ButtonInput<KeyCode>>,
-    hover: Res<UiHover>,
-    edit: Res<StockEdit>,
-    mut intents: ResMut<Intents>,
-) {
-    // Ctrl keys belong to the Job panel (undo, save); the arrows nudge the selected stock instead of seeking.
-    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
-    if hover.keyboard || ctrl {
-        return;
-    }
-    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
-    intents.0.extend(
-        keys.get_just_pressed()
-            .filter(|key| {
-                !(edit.selected
-                    && matches!(
-                        key,
-                        KeyCode::ArrowLeft
-                            | KeyCode::ArrowRight
-                            | KeyCode::ArrowUp
-                            | KeyCode::ArrowDown
-                    ))
-            })
-            .filter_map(|key| key_intent(*key, shift)),
-    );
-}
-
-fn camera_input(
-    buttons: Res<ButtonInput<MouseButton>>,
-    motion: Res<AccumulatedMouseMotion>,
-    scroll: Res<AccumulatedMouseScroll>,
-    hover: Res<UiHover>,
-    (edit, pads): (Res<StockEdit>, Res<PadEdit>),
-    mut drag: ResMut<DragState>,
-    mut camera: ResMut<OrbitCamera>,
-    mut framing: ResMut<Framing>,
-) {
-    let before = *camera;
-    for (button, kind) in [
-        (MouseButton::Left, Drag::Orbit),
-        (MouseButton::Right, Drag::Pan),
-        (MouseButton::Middle, Drag::Pan),
-    ] {
-        // A press that grabbed the selected stock moves the stock, not the camera.
-        if buttons.just_pressed(button)
-            && !(button == MouseButton::Left && (edit.drag.is_some() || pads.drag.is_some()))
-        {
-            drag.press(kind, hover.pointer);
-        }
-        if buttons.just_released(button) {
-            drag.release(kind);
-        }
-    }
-    drag.motion(&mut camera, motion.delta.x, motion.delta.y);
-    if scroll.delta.y != 0.0 && !hover.pointer {
-        let lines = match scroll.unit {
-            MouseScrollUnit::Line => scroll.delta.y,
-            MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_LINE,
-        };
-        camera.zoom(lines);
-    }
-    // Moving the camera by hand ends following the work.
-    if *camera != before && *framing != Framing::Free {
-        *framing = Framing::Free;
     }
 }
 

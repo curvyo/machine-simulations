@@ -13,7 +13,9 @@ pub(super) fn show(ctx: &egui::Context, sim: &Sim, left_width: f32) {
         .fixed_pos(egui::pos2(chip_x, 10.0))
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.label(readout::status(sim));
+                ui.add(
+                    egui::Label::new(readout::status(sim)).wrap_mode(egui::TextWrapMode::Extend),
+                );
                 if let Some(error) = &sim.error {
                     ui.colored_label(egui::Color32::LIGHT_RED, error);
                 }
