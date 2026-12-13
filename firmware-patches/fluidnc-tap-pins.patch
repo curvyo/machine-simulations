@@ -1,0 +1,74 @@
+From: machine-simulations
+Subject: [PATCH] capture: tap lines for GPIO writes, PWM duty, dwells and tool changes
+
+Hooks that call tap_log() of fluidnc-tap-engine.patch (apply that one first): gpio_write writes "G <pin> <level>",
+PwmPin::setDuty "P <pin> <duty>" (spindle enable, spindle PWM and coolant are pins of the machine config), dwell_ms
+"D <ms>" (FluidNC's tap clock stands still in a dwell, so the length goes into the file) and M6 "T <tool>".
+A build that does not link tap_engine.cpp does not link with these hooks. GPL-3.0-or-later like FluidNC.
+
+diff --git a/FluidNC/capture/PwmPin.cpp b/FluidNC/capture/PwmPin.cpp
+index f5bf04b..b95d3e4 100644
+--- a/FluidNC/capture/PwmPin.cpp
++++ b/FluidNC/capture/PwmPin.cpp
+@@ -13,6 +13,9 @@ PwmPin::PwmPin(pinnum_t gpio, bool invert, uint32_t frequency) : _gpio(gpio), _f
+ }
+ 
+ // cppcheck-suppress unusedFunction
+-void PwmPin::setDuty(uint32_t duty) {}
++extern "C" void tap_log(char kind, int a, int b);
++void PwmPin::setDuty(uint32_t duty) {
++    tap_log('P', _gpio, duty);
++}
+ 
+ PwmPin::~PwmPin() {}
+diff --git a/FluidNC/capture/gpio.cpp b/FluidNC/capture/gpio.cpp
+index e2ffba5..3e08634 100644
+--- a/FluidNC/capture/gpio.cpp
++++ b/FluidNC/capture/gpio.cpp
+@@ -7,7 +7,10 @@
+ #include "Protocol.h"
+ #include "Driver/fluidnc_gpio.h"
+ 
+-void gpio_write(pinnum_t pin, bool value) {}
++extern "C" void tap_log(char kind, int a, int b);
++void gpio_write(pinnum_t pin, bool value) {
++    tap_log('G', pin, value);
++}
+ bool gpio_read(pinnum_t pin) {
+     return 0;
+ }
+diff --git a/FluidNC/src/GCode.cpp b/FluidNC/src/GCode.cpp
+index 30208ab..99253ab 100644
+--- a/FluidNC/src/GCode.cpp
++++ b/FluidNC/src/GCode.cpp
+@@ -26,6 +26,8 @@
+ #include <math.h>    // sqrt etc.
+ #include <vector>
+ 
++extern "C" void tap_log(char kind, int a, int b);
++
+ // Allow iteration over CoordIndex values
+ CoordIndex& operator++(CoordIndex& i) {
+     i = static_cast<CoordIndex>(static_cast<size_t>(i) + 1);
+@@ -1895,6 +1897,7 @@ Error gc_execute_line(const char* input_line, Channel& channel) {
+                 gc_state.spindle_speed = 0.0;
+             }
+             log_info("Current T:" << gc_state.current_tool << " Selected T:" << gc_state.selected_tool);
++            tap_log('T', gc_state.selected_tool, 0);
+             if (spindle->tool_change(gc_state.selected_tool, false, false, &channel)) {
+                 deferred_ack = true;
+             }
+diff --git a/FluidNC/src/NutsBolts.cpp b/FluidNC/src/NutsBolts.cpp
+index 2666282..457518c 100644
+--- a/FluidNC/src/NutsBolts.cpp
++++ b/FluidNC/src/NutsBolts.cpp
+@@ -22,7 +22,9 @@ void delay_ms(uint32_t ms) {
+ }
+ 
+ // Non-blocking delay function used for general operation and suspend features.
++extern "C" void tap_log(char kind, int a, int b);
+ bool dwell_ms(uint32_t milliseconds, DwellMode mode) {
++    tap_log('D', milliseconds, 0);
+     while (milliseconds--) {
+         if (mode == DwellMode::Dwell) {
+             protocol_execute_realtime();
