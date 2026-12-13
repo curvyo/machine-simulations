@@ -2,8 +2,9 @@
 # Fetches g2core at a pinned commit into the gitignored firmware/g2core/ and builds its upstream host simulator
 # firmware/g2core/sim/build/g2core-sim (`make -C sim`, no patch). Needs git, python3, make and a C++ toolchain (g++).
 # The simulator is a 32-bit program (-m32). With the system's 32-bit libraries (Ubuntu: g++-multilib) it is built as is;
-# otherwise (Arch) the 32-bit C library and libgcc are unpacked in user space from two pinned, sha256-checked packages
-# into firmware/lib32-root/ and the program is linked statically. No root. Safe to run twice: the second run changes
+# otherwise (Arch) the 32-bit C library is unpacked in user space from one pinned, sha256-checked package (lib32-glibc)
+# into firmware/lib32-root/ and the program is linked statically; its libstdc++.a and libgcc.a come from the host
+# gcc's own 32-bit directory and are not pinned. No root. Safe to run twice: the second run changes
 # nothing. The firmware is a separate GPL program that we only run, never link or vendor (ADR ad4v).
 set -euo pipefail
 
@@ -18,10 +19,9 @@ PROGRAM=$SRC/sim/build/g2core-sim
 LIB32=$FW/lib32-root
 PKGDIR=$FW/lib32-pkgs
 ARCHIVE=https://archive.archlinux.org/packages/l
-# Package file name and sha256 of the two Arch packages the spike built with (the archive keeps old packages).
+# Package file name and sha256 of the Arch package the spike built with (the archive keeps old packages).
 PKGS=(
     "lib32-glibc 2.44+r95+ga19add984c22-1 ab5dd83028d075aa3ea0a03eab1f01121aaf77d1f7e4b606d7cc6c9dab5aa963"
-    "lib32-gcc-libs 16.2.1+r23+gd564253eb6c8-1 21fde8d5c5fda174b0277515fb6e49a450763a9c8a05f1956f719779e459465a"
 )
 
 for tool in git python3 make g++; do
@@ -50,11 +50,13 @@ unpack_lib32() {
         if [ ! -f "$file" ]; then
             command -v curl > /dev/null || { echo "error: curl is not installed (needed to fetch $name)" >&2; exit 1; }
             mkdir -p "$PKGDIR"
-            curl -sSfL -o "$file" "$ARCHIVE/$name/$name-$version-x86_64.pkg.tar.zst" \
-                || { rm -f "$file"; echo "error: cannot download $name-$version from the Arch archive" >&2; exit 1; }
+            # A temporary name: a download that is killed half way must not look like the package.
+            curl -sSfL -o "$file.part" "$ARCHIVE/$name/$name-$version-x86_64.pkg.tar.zst" \
+                || { rm -f "$file.part"; echo "error: cannot download $name-$version from the Arch archive" >&2; exit 1; }
+            mv "$file.part" "$file"
         fi
         [ "$(sha256sum "$file" | cut -d' ' -f1)" = "$sha" ] \
-            || { echo "error: $name-$version does not match its pinned sha256" >&2; exit 1; }
+            || { echo "error: $file does not match its pinned sha256 (delete it to fetch it again)" >&2; exit 1; }
     done
     if [ "$(cat "$LIB32/.sha256" 2> /dev/null || true)" != "$(printf '%s\n' "${PKGS[@]}" | sha256sum | cut -c1-16)" ]; then
         command -v zstd > /dev/null || { echo "error: zstd is not installed (needed to unpack the 32-bit libraries)" >&2; exit 1; }
@@ -95,6 +97,8 @@ fi
 
 STAMP=$FW/g2core.build-stamp
 if [ ! -f "$STAMP" ] || [ "$(cat "$STAMP")" != "$WANT" ] || [ ! -x "$PROGRAM" ]; then
+    # make only looks at sources and the compiler command, not at the libraries: a changed pin needs a clean build.
+    rm -rf "$SRC/sim/build"
     if [ "$MODE" = system ]; then
         make -C "$SRC/sim" -j"$(nproc)" > "$FW/g2core-build.log" 2>&1 \
             || { echo "error: the g2core build failed, see $FW/g2core-build.log" >&2; exit 1; }
