@@ -59,3 +59,43 @@ block). Rebased (gap 1 s). Replaced by hand with this README updated, never by a
 |---|---|---|
 | `3axis-lines.events.txt.gz` | `grblhal-3axis.nc` | 37 `0 G <i> <text>` lines equal to the file, then the tap's `0 I 1`; 20 `L` lines `7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 24, 27, 28, 29, 30, 35`, each on the tick of the `S` line after it; 71 983 steps as `3axis-fast-a` (X 33 000, Y 20 498, Z 19 250), final `MPos:0.000,0.000,5.000` |
 | `3axis-lines.transcript.txt` | the same program, sent by a script that numbers like the sender | the numbered lines and replies, the `~` after each `M6`, the final status `<Idle|MPos:0.000,0.000,5.000|...|Ln:37|...>` (the firmware's `Ln:` is the physical line, not the program's own `N` word) |
+
+## FluidNC (spec 08pf), recorded 2026-12-13
+
+FluidNC `166deb8` (`166deb85f01554be0a7fe7994489117870aaa2e3`) with the five patches `firmware-patches/fluidnc-*.patch`
+(`scripts/build_fluidnc.sh`), config `firmware-configs/fluidnc/machsim-3axis/config.yaml` revision 1, program
+`fluidnc-3axis.nc`, run with `machsim-ctl run --controller fluidnc --gcode tests/fixtures/fluidnc-3axis.nc --events <file>
+--tap <file>` (the sender numbers every line `N<physical line>`, `ok` handshake, no tool hold). The tap file is on FluidNC's
+1 MHz simulated clock (`<tick> S <step_bits> <dir_bits>`, `I 0|1` timer markers, `G <pin> <level>`, `P <pin> <duty>`, `D <ms>`,
+`T <tool>`); the event file is on the 16 MHz clock of every other fixture (ticks x 16), starts with the program block and the
+tap's `0 I 1`, and is not rebased (FluidNC's clock holds no host time). Replaced by hand with this README updated, never by a
+test.
+
+`fluidnc-3axis.nc` is `grblhal-3axis.nc` without the drill cycle (the comment line, `G98 G81 X5 Y20 Z-3 R2 F200`, `X10`, `X15`,
+`G80`: FluidNC answers `error:20`) and with a new first comment line; nothing else changed.
+
+| Fixture | Input | Expected |
+|---|---|---|
+| `fluidnc-3axis.tap.txt.gz` | `fluidnc-3axis.nc` | 55 732 lines: 55 422 step groups, 284 `I` lines (142 drained buffers), the pin writes and `T` lines; the converter turns it into the events file below byte for byte (gate test) |
+| `fluidnc-3axis.events.txt.gz` | the same run | 32 `0 G` lines, then 55 431 events; steps X 33 000, Y 20 500, Z 7 250; final 0, 0, 1 250 (5.000 mm); `M 1 0 11880` for S12000 and `M 1 0 7920` for S8000 (PWM duty 99 and 66 of 200: one duty step under the program's value), flood on and off, tools T1 and T2; two runs byte-identical |
+| `fluidnc-3axis.transcript.txt` | the same program over telnet, by a script that numbers like the sender | `$I`, `?`, 32 numbered lines each answered `ok` (`[MSG:INFO: Current T:-1 Selected T:1]` before the first `ok` of `T1 M6`), final `<Idle\|MPos:0.000,0.000,5.000\|...>`, then `G81` answered `[MSG:ERR: Bad GCode: ...]` and `error:20` |
+| `grblhal-3axis-nog81.events.txt.gz` | `fluidnc-3axis.nc` on grblHAL (`--speed 0 --setup '$341=0' --rebased`, gap 1 s) | steps X 33 000, Y 20 498, Z 7 250; final 0, 0, 1 250 |
+
+Comparison with grblHAL on the same file (steps, extremes in steps from the start; 250 steps/mm):
+
+| | X | Y | Z | final |
+|---|---|---|---|---|
+| FluidNC steps | 33 000 | 20 500 | 7 250 | 0, 0, 1 250 |
+| grblHAL steps | 33 000 | 20 498 | 7 250 | 0, 0, 1 250 |
+| FluidNC min..max | 0..7 500 | 0..6 250 | -250..1 250 | |
+| grblHAL min..max | 0..7 500 | 0..6 249 | -250..1 250 | |
+
+Dialect differences (line, grblHAL meaning, FluidNC meaning):
+
+| Line | grblHAL | FluidNC |
+|---|---|---|
+| `G98 G81 X5 Y20 Z-3 R2 F200`, `X10`, `X15`, `G80` | three drill holes, retract to R | `error:20` (unsupported G-code); removed from the file |
+| `T1 M6` | `<Tool|...>` hold until the sender sends `~` | `ok` at once, no changer configured, logs `[MSG:INFO: Current T:-1 Selected T:1]` |
+| `M3 S12000` | the spindle runs at 12 000 | PWM duty 99 of 200: 11 880 rpm in the stream |
+| `M30` | program end | program end, `[MSG:INFO: Program End]` before `ok` |
+| `?` | `<Idle\|MPos:...\|Bf:...\|FS:...>` | `<Idle\|MPos:...\|FS:...\|WCO:...\|Ov:...>` |
