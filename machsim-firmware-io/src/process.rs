@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::Error;
 use crate::broker::Broker;
+use crate::fluidnc::Pump;
 use crate::sender::program_block;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
@@ -80,12 +81,14 @@ pub enum StopOutcome {
 pub struct Simulator {
     process: Process,
     broker: Broker,
+    /// The converter of the tap file when the firmware is FluidNC: it writes the event file, not the firmware.
+    pump: Option<Pump>,
 }
 
 /// The child process and its directory; whatever happens, neither outlives it.
-struct Process {
-    child: Child,
-    workdir: PathBuf,
+pub(crate) struct Process {
+    pub(crate) child: Child,
+    pub(crate) workdir: PathBuf,
 }
 
 impl Simulator {
@@ -148,9 +151,19 @@ impl Simulator {
             return Err(Error::StaleFirmware(config.executable.clone()));
         }
         send_setup(&mut upstream, &config.setup)?;
+        Simulator::new(process, upstream, None)
+    }
+
+    /// A simulator that is running: the process, its connection and, for FluidNC, the tap converter.
+    pub(crate) fn new(
+        process: Process,
+        upstream: TcpStream,
+        pump: Option<Pump>,
+    ) -> Result<Simulator, Error> {
         Ok(Simulator {
             process,
             broker: Broker::start(upstream)?,
+            pump,
         })
     }
 
@@ -217,6 +230,13 @@ impl Simulator {
     /// # Errors
     /// The system cannot wait for the process.
     pub fn stop(&mut self, timeout: Duration) -> Result<StopOutcome, Error> {
+        if let Some(pump) = self.pump.take() {
+            // FluidNC writes its tap file per line, so killing it loses nothing: the converter reads the file to its end.
+            self.broker.mark_shutdown();
+            self.process.kill();
+            pump.finish()?;
+            return Ok(StopOutcome::Clean);
+        }
         if self.process.exited()?.is_none() {
             self.broker.mark_shutdown();
             self.broker.send(&[SHUTDOWN]);
@@ -234,18 +254,18 @@ impl Simulator {
 }
 
 impl Process {
-    fn exited(&mut self) -> Result<Option<ExitStatus>, Error> {
+    pub(crate) fn exited(&mut self) -> Result<Option<ExitStatus>, Error> {
         self.child
             .try_wait()
             .map_err(Error::io("wait for firmware"))
     }
 
-    fn kill(&mut self) {
+    pub(crate) fn kill(&mut self) {
         drop(self.child.kill());
         drop(self.child.wait());
     }
 
-    fn connect(&mut self, port: u16) -> Result<TcpStream, Error> {
+    pub(crate) fn connect(&mut self, port: u16) -> Result<TcpStream, Error> {
         let end = Instant::now() + READY_TIMEOUT;
         while Instant::now() < end {
             if let Some(status) = self.exited()? {
@@ -267,7 +287,7 @@ impl Drop for Process {
     }
 }
 
-fn free_port() -> Result<u16, Error> {
+pub(crate) fn free_port() -> Result<u16, Error> {
     let listener =
         TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(Error::io("find a free port"))?;
     Ok(listener
@@ -276,7 +296,7 @@ fn free_port() -> Result<u16, Error> {
         .port())
 }
 
-fn fresh_dir() -> Result<PathBuf, Error> {
+pub(crate) fn fresh_dir() -> Result<PathBuf, Error> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
@@ -289,7 +309,7 @@ fn fresh_dir() -> Result<PathBuf, Error> {
 ///
 /// A freshly started simulator may print a stray `error:7` (no settings stored yet) before it has seen any input; an
 /// empty line, which the firmware answers with `ok`, separates that from the replies that matter.
-fn send_setup(stream: &mut TcpStream, lines: &[String]) -> Result<(), Error> {
+pub(crate) fn send_setup(stream: &mut TcpStream, lines: &[String]) -> Result<(), Error> {
     stream
         .set_read_timeout(Some(SETUP_TIMEOUT))
         .map_err(Error::io("set read timeout"))?;

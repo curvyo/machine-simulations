@@ -4,6 +4,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod fluidnc;
+mod fluidnc_live;
 mod linuxcnc;
 mod live;
 mod pty;

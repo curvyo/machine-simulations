@@ -1,6 +1,6 @@
 # FluidNC as a controller
 
-Status: Ready
+Status: In progress
 Priority: Should
 Origin: Customer (epic mw9q, slice 8: more controllers)
 

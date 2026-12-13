@@ -12,8 +12,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use machsim_core::{ClockRate, FirmwareEvent, Program, parse_events};
 use machsim_firmware_io::{
-    Config, LinuxCnc, LinuxCncConfig, Simulator, locate, locate_linuxcnc, number_lines,
-    program_block, send_program,
+    Config, FluidNcConfig, LinuxCnc, LinuxCncConfig, Simulator, locate, locate_fluidnc,
+    locate_linuxcnc, number_lines, program_block, send_program, send_program_without_hold,
 };
 
 use crate::args::Controller;
@@ -56,12 +56,12 @@ impl Live {
         probe_rules: Option<String>,
         stop: Arc<AtomicBool>,
     ) -> Result<Live> {
-        if controller == Controller::Linuxcnc && probe_rules.is_some() {
+        if controller != Controller::Grblhal && probe_rules.is_some() {
             bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
         }
         let program = std::fs::read_to_string(gcode)
             .with_context(|| format!("cannot read the G-code file {}", gcode.display()))?;
-        if controller == Controller::Grblhal {
+        if controller != Controller::Linuxcnc {
             // A line the firmware cannot take is refused before anything starts, naming the line.
             number_lines(&program)?;
         }
@@ -78,8 +78,8 @@ impl Live {
             let (log, stop) = (Arc::clone(&log), Arc::clone(&stop));
             thread::spawn(move || {
                 let outcome = match controller {
-                    Controller::Grblhal => start_and_work(
-                        firmware.as_deref(),
+                    Controller::Grblhal | Controller::Fluidnc => start_and_work(
+                        (controller, firmware.as_deref()),
                         speed,
                         probe_rules,
                         &program,
@@ -138,7 +138,7 @@ fn lock(log: &Mutex<Log>) -> MutexGuard<'_, Log> {
 }
 
 fn start_and_work(
-    firmware: Option<&Path>,
+    (controller, firmware): (Controller, Option<&Path>),
     speed: f64,
     probe_rules: Option<String>,
     program: &str,
@@ -146,16 +146,26 @@ fn start_and_work(
     log: &Arc<Mutex<Log>>,
     stop: &AtomicBool,
 ) -> Result<()> {
-    let simulator = Simulator::start(&Config {
-        executable: locate(firmware)?,
-        events: events.to_path_buf(),
-        speed,
-        setup: vec!["$341=0".to_owned()],
-        probe_rules,
-        program: Some(program.to_owned()),
-    })?;
+    let simulator = if controller == Controller::Fluidnc {
+        Simulator::start_fluidnc(&FluidNcConfig {
+            executable: locate_fluidnc(firmware)?,
+            events: events.to_path_buf(),
+            program: Some(program.to_owned()),
+            setup: Vec::new(),
+            tap: None,
+        })?
+    } else {
+        Simulator::start(&Config {
+            executable: locate(firmware)?,
+            events: events.to_path_buf(),
+            speed,
+            setup: vec!["$341=0".to_owned()],
+            probe_rules,
+            program: Some(program.to_owned()),
+        })?
+    };
     let address = simulator.listen_tcp(0)?;
-    work(simulator, address, program, events, log, stop)
+    work(simulator, address, (program, controller), events, log, stop)
 }
 
 /// LinuxCNC reads the program from the file itself; the event file is followed while it runs, then closed.
@@ -199,7 +209,7 @@ fn start_and_work_linuxcnc(
 fn work(
     mut simulator: Simulator,
     address: SocketAddr,
-    program: &str,
+    (program, controller): (&str, Controller),
     events: &Path,
     log: &Arc<Mutex<Log>>,
     stop: &AtomicBool,
@@ -209,7 +219,12 @@ fn work(
     let sender = {
         let (program, sent, cancel) = (program.to_owned(), Arc::clone(&sent), Arc::clone(&cancel));
         thread::spawn(move || {
-            let result = send_program(address, &program, &cancel).map_err(anyhow::Error::from);
+            let result = if controller == Controller::Fluidnc {
+                send_program_without_hold(address, &program, &cancel)
+            } else {
+                send_program(address, &program, &cancel)
+            }
+            .map_err(anyhow::Error::from);
             sent.store(true, Ordering::Relaxed);
             result
         })

@@ -39,6 +39,12 @@ pub enum Error {
         /// The firmware's answer.
         reply: String,
     },
+    /// FluidNC is not built; the message names the script that builds it.
+    #[error("FluidNC not found at {}; build it with scripts/build_fluidnc.sh or pass --firmware <path>", .0.display())]
+    FluidNcMissing(PathBuf),
+    /// The tap file of FluidNC has a line the converter cannot read.
+    #[error(transparent)]
+    Tap(#[from] crate::TapError),
     /// LinuxCNC is not built; the message names the script that builds it.
     #[error("LinuxCNC not found at {}; build it with scripts/build_linuxcnc.sh or pass --firmware <path>", .0.display())]
     LinuxCncMissing(PathBuf),

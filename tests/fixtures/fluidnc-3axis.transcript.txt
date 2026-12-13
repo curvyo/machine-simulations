@@ -1,0 +1,80 @@
+>> $I
+<< [VER:4.x FluidNC v4.x.x (HEAD-166deb8-dirty) (linux-capture) :]
+<< [OPT:MPHS]
+<< [CLUSTER:16]
+<< [MSG:Machine: machsim 3-axis tap]
+<< ok
+>> ?
+<< <Idle|MPos:0.000,0.000,0.000|FS:0,0|WCO:0.000,0.000,0.000|Ov:100,100,100>
+>> N1 (FluidNC 3-axis program: tool change, spindle, coolant, pocket, arc; grblhal-3axis.nc without the three G81 holes)
+<< ok
+>> N2 G21 G90 G17 G94
+<< ok
+>> N3 G54
+<< ok
+>> N4 T1 M6
+<< [MSG:INFO: Current T:-1 Selected T:1]
+<< ok
+>> N5 M3 S12000
+<< ok
+>> N6 M8
+<< ok
+>> N7 G0 Z5
+<< ok
+>> N8 G0 X0 Y0
+<< ok
+>> N9 (pocket 20 x 10 mm, two passes, 2 mm stepover)
+<< ok
+>> N10 G1 Z-1 F300
+<< ok
+>> N11 G1 X20 F800
+<< ok
+>> N12 G1 Y10
+<< ok
+>> N13 G1 X0
+<< ok
+>> N14 G1 Y0
+<< ok
+>> N15 G1 X2 Y2
+<< ok
+>> N16 G1 X18
+<< ok
+>> N17 G1 Y8
+<< ok
+>> N18 G1 X2
+<< ok
+>> N19 G1 Y2
+<< ok
+>> N20 G0 Z5
+<< ok
+>> N21 (arc: half circle around 25,20)
+<< ok
+>> N22 G0 X20 Y20
+<< ok
+>> N23 G1 Z-1 F300
+<< ok
+>> N24 G2 X30 Y20 I5 J0 F600
+<< ok
+>> N25 G0 Z5
+<< ok
+>> N26 M9
+<< ok
+>> N27 M5
+<< ok
+>> N28 T2 M6
+<< [MSG:INFO: Current T:1 Selected T:2]
+<< ok
+>> N29 M3 S8000
+<< ok
+>> N30 G1 X0 Y0 F1000
+<< ok
+>> N31 M5
+<< ok
+>> N32 M30
+<< [MSG:INFO: Program End]
+<< ok
+>> ?
+<< <Idle|MPos:0.000,0.000,5.000|FS:0,0|WCO:0.000,0.000,0.000|Ov:100,100,100>
+>> G81 X1 Z-1 R1
+<< [MSG:ERR: Bad GCode: G81 X1 Z-1 R1]
+<< error:20

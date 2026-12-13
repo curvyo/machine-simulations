@@ -16,6 +16,10 @@ pub fn stand_in() -> PathBuf {
     root().join("tests/stand-in/grblhal_stand_in.py")
 }
 
+pub fn fluidnc_stand_in() -> PathBuf {
+    root().join("tests/stand-in/fluidnc_stand_in.py")
+}
+
 /// An empty directory below the target directory, named for the test.
 pub fn scratch(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fio-{name}"));
