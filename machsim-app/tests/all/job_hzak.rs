@@ -977,3 +977,38 @@ fn the_dimension_label_names_the_value_being_changed() {
         "L 200  W 90"
     );
 }
+
+// ---- the screenshot steps ---------------------------------------------------------------------------------------
+
+#[test]
+fn the_screenshot_job_steps_are_named_on_the_command_line() {
+    use machsim_app::screenshot::{JobStep, job_step_named};
+    assert_eq!(job_step_named("select"), Some(JobStep::Select));
+    assert_eq!(
+        job_step_named("move:100,50"),
+        Some(JobStep::Move(100.0, 50.0))
+    );
+    assert_eq!(
+        job_step_named("resize:200,100"),
+        Some(JobStep::Resize(200.0, 100.0))
+    );
+    assert_eq!(
+        job_step_named("ghost:3,60"),
+        Some(JobStep::Ghost(3.0, 60.0))
+    );
+    assert_eq!(
+        job_step_named("type:length=0"),
+        Some(JobStep::Type(StockField::Length, "0".to_owned()))
+    );
+    for wrong in [
+        "",
+        "move",
+        "move:1",
+        "move:a,b",
+        "type:depth=3",
+        "type:length",
+        "spin:1,2",
+    ] {
+        assert_eq!(job_step_named(wrong), None, "{wrong}");
+    }
+}

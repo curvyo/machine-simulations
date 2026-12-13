@@ -20,7 +20,7 @@ pub(super) fn show(
     job::show(ui, sim, job, ask_job);
     ui.separator();
     let enabled = sim.configurable();
-    egui::CollapsingHeader::new(setup_panel::heading(sim))
+    egui::CollapsingHeader::new("Files")
         .id_salt("files")
         .default_open(sim.job.name.is_none())
         .show(ui, |ui| {
