@@ -72,7 +72,7 @@ fn c1_pine_sign_loads_with_the_values_of_the_spec() {
         (Mm(50.0), Mm(210.0), Mm(40.0), Mm(130.0))
     );
     assert_eq!((bounds.top_z, bounds.bottom_z), (Mm(-2.0), Mm(-20.0)));
-    assert_eq!(effective_cell(&bounds, Mm(0.15)), Ok(Mm(0.15)));
+    assert_eq!(effective_cell(&bounds, Mm(0.15)), Mm(0.15));
     assert_eq!(values.anchor, Anchor::FrontLeft);
     let zero = origin_point(values.anchor, &bounds).unwrap();
     assert_eq!((zero.x, zero.y, zero.z), (Mm(50.0), Mm(40.0), Mm(-2.0)));
@@ -199,7 +199,7 @@ fn c3_the_cell_grows_to_the_next_multiple_of_005_that_fits_4_million_cells() {
         bottom_z: Mm(-10.0),
     };
     // 0.15 mm gives 4000 x 2667 cells, 0.20 gives 3000 x 2000 (6 000 000), 0.25 gives 2400 x 1600 (3 840 000).
-    let cell = effective_cell(&big, Mm(0.15)).unwrap();
+    let cell = effective_cell(&big, Mm(0.15));
     assert_eq!(cell, Mm(0.25));
     let stock = Stock::new(big, cell).unwrap();
     assert_eq!((stock.nx(), stock.ny()), (2400, 1600));
@@ -208,17 +208,18 @@ fn c3_the_cell_grows_to_the_next_multiple_of_005_that_fits_4_million_cells() {
         y1: Mm(60.0),
         ..big
     };
-    assert_eq!(effective_cell(&small, Mm(0.15)), Ok(Mm(0.15)));
+    assert_eq!(effective_cell(&small, Mm(0.15)), Mm(0.15));
     let huge = StockBox {
         x1: Mm(100_000.0),
         y1: Mm(100_000.0),
         ..big
     };
-    assert!(
-        effective_cell(&huge, Mm(0.15))
-            .unwrap_err()
-            .contains("4000000")
-    );
+    // Corrected 2026-12-13: the first version expected an error here, but the spec says a large block never fails,
+    // it gets coarser: 100 000 x 100 000 mm fits 4 000 000 cells at 50 mm (2000 x 2000).
+    let cell = effective_cell(&huge, Mm(0.15));
+    assert_eq!(cell, Mm(50.0));
+    let stock = Stock::new_coarse(huge, cell).unwrap();
+    assert_eq!((stock.nx(), stock.ny()), (2000, 2000));
 }
 
 #[test]

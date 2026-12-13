@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Mm;
-use crate::stock::{MAX_CELLS, StockBox, cell_counts};
+use crate::stock::{JOB_CELL_MAX, MAX_CELLS, StockBox, cell_counts};
 
 /// The range of a coordinate in a job, as in every configuration file (mm).
 pub const COORDINATE: (f64, f64) = (-100_000.0, 100_000.0);
@@ -17,7 +17,6 @@ pub const THICKNESS_MAX: f64 = 1_000.0;
 pub const TOOL: (u32, u32) = (1, 99);
 /// The cell sizes a job's stock grows through, in steps of 1/20 mm.
 const CELL_STEPS_PER_MM: f64 = 20.0;
-const CELL_MAX_MM: f64 = 5.0;
 /// Slack (mm) of the comparison of a cell size with a multiple of 0.05 mm and of a stock edge with the travel.
 const SLACK: f64 = 1e-9;
 
@@ -386,30 +385,26 @@ impl JobValues {
 /// The cell size of a stock: `cell`, or the next multiple of 0.05 mm that keeps the grid at 4 000 000 cells or fewer
 /// (Proposal, spec hzak: a large block never fails, it gets coarser).
 ///
-/// # Errors
-/// A text when even 5 mm cells give more than 4 000 000.
-pub fn effective_cell(bounds: &StockBox, cell: Mm) -> Result<Mm, String> {
+/// A block inside the validated ranges (at most 100 000 x 100 000 mm) fits at 50 mm; the search stops at
+/// [`JOB_CELL_MAX`].
+#[must_use]
+pub fn effective_cell(bounds: &StockBox, cell: Mm) -> Mm {
     let fits = |cell: Mm| {
         let (nx, ny) = cell_counts(bounds, cell);
         nx.saturating_mul(ny) <= MAX_CELLS
     };
     if fits(cell) {
-        return Ok(cell);
+        return cell;
     }
     // invariant: `cell` is a finite size in 0.05 to 5 mm (the material's), so the step count is small and positive.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let first = (cell.0 * CELL_STEPS_PER_MM - SLACK).ceil().max(1.0) as u32;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let last = (CELL_MAX_MM * CELL_STEPS_PER_MM).round() as u32;
+    let last = (JOB_CELL_MAX * CELL_STEPS_PER_MM).round() as u32;
     (first..=last)
         .map(|step| Mm(f64::from(step) / CELL_STEPS_PER_MM))
         .find(|cell| fits(*cell))
-        .ok_or_else(|| {
-            let (nx, ny) = cell_counts(bounds, Mm(CELL_MAX_MM));
-            format!(
-                "the stock gives {nx} x {ny} cells even at {CELL_MAX_MM} mm; allowed: at most {MAX_CELLS}"
-            )
-        })
+        .unwrap_or(Mm(JOB_CELL_MAX))
 }
 
 /// The work zero for `anchor` on a stock box (`None` for the machine origin).
