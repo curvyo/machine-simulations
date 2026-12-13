@@ -1,0 +1,92 @@
+//! The texts of the Job panel (job choice, stock fields, read-only lines) as plain functions of the folded state
+//! (spec hzak, part A).
+
+use machsim_core::job::StockField;
+
+use crate::job_edit::{FIELDS, format_mm};
+use crate::model::{Connection, Sim};
+
+/// The tooltip of the stock fields while a run is on its way (the live case is [`crate::model::LIVE_JOB_FIXED`]).
+pub const NO_STOCK: &str = "no stock";
+
+/// The heading of the Job section, marked while the server is away.
+#[must_use]
+pub fn heading(sim: &Sim) -> String {
+    if sim.connection == Connection::Disconnected {
+        "Job (Disconnected)".to_owned()
+    } else {
+        "Job".to_owned()
+    }
+}
+
+/// The job's name with a dot while it has unsaved changes; `untitled` for a job without a file.
+#[must_use]
+pub fn title(sim: &Sim) -> String {
+    let name = sim.job.name.as_deref().unwrap_or("untitled");
+    if sim.job.dirty {
+        format!("{name} \u{2022}")
+    } else {
+        name.to_owned()
+    }
+}
+
+/// The entries of the job choice: the names in `jobs/` and whether each is the one in use.
+#[must_use]
+pub fn entries(sim: &Sim) -> Vec<(String, bool)> {
+    sim.jobs
+        .iter()
+        .map(|name| (name.clone(), sim.job.name.as_deref() == Some(name.as_str())))
+        .collect()
+}
+
+/// The label of a stock field.
+#[must_use]
+pub fn label(field: StockField) -> &'static str {
+    match field {
+        StockField::X => "X",
+        StockField::Y => "Y",
+        StockField::Length => "Length",
+        StockField::Width => "Width",
+        StockField::Thickness => "Thickness",
+    }
+}
+
+/// The five fields with their values in the shortest form up to three decimals; `None` without a stock.
+#[must_use]
+pub fn stock_fields(sim: &Sim) -> Option<[(StockField, &'static str, String); 5]> {
+    let stock = sim.job.values.stock.as_ref()?;
+    Some(FIELDS.map(|field| (field, label(field), format_mm(field.get(stock).0))))
+}
+
+/// `Top Z -2`.
+#[must_use]
+pub fn top_line(sim: &Sim) -> Option<String> {
+    let stock = sim.job.values.stock.as_ref()?;
+    Some(format!("Top Z {}", format_mm(stock.top_z.0)))
+}
+
+/// `Cell 0.15 mm`.
+#[must_use]
+pub fn cell_line(sim: &Sim) -> Option<String> {
+    sim.job
+        .cell
+        .map(|cell| format!("Cell {} mm", format_mm(cell.0)))
+}
+
+/// The label of the dimension chip drawn beside a block that is being dragged: `X 73  Y 40` for a move, `L 200` for an
+/// edge, `L 200  W 90` for a corner.
+#[must_use]
+pub fn dimension_label(
+    kind: crate::stock_pick::DragKind,
+    stock: &machsim_core::job::StockValues,
+) -> String {
+    use crate::stock_pick::{DragKind, Handle};
+    let length = format!("L {}", format_mm(stock.length.0));
+    let width = format!("W {}", format_mm(stock.width.0));
+    match kind {
+        DragKind::Move => format!("X {}  Y {}", format_mm(stock.x.0), format_mm(stock.y.0)),
+        DragKind::Resize(Handle::East | Handle::West) => length,
+        DragKind::Resize(Handle::North | Handle::South) => width,
+        DragKind::Resize(_) => format!("{length}  {width}"),
+    }
+}

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use bevy::math::Vec3;
 use bevy::prelude::Resource;
+use machsim_core::job::JobInfo;
 use machsim_core::probe::Probes;
 use machsim_core::stream::{
     Available, ChangerInfo, ConfigNames, Control, ErrorCode, MaterialInfo, ServerMessage, Source,
@@ -13,6 +14,11 @@ use machsim_core::stream::{
 use machsim_core::{Ns, Rpm, ToolNumber};
 
 use crate::net::NetEvent;
+
+/// Why the job's fields are disabled in a live run (spec hzak criterion 21).
+pub const LIVE_JOB_FIXED: &str = "live run: the job is fixed while it runs";
+/// Why the job's fields are disabled without a server.
+pub const JOB_DISCONNECTED: &str = "Disconnected";
 
 /// The trail keeps at most this many points; the oldest are dropped.
 pub const TRAIL_CAP: usize = 100_000;
@@ -207,6 +213,18 @@ pub struct Sim {
     pub line_seen: bool,
     /// Counts the `Error no_motion` answers, so that the G-code panel notices a new one.
     pub no_motion: u32,
+    /// The job of the run (spec hzak): name, unsaved, values with the defaults filled in.
+    pub job: JobInfo,
+    /// The names in `jobs/`, sorted.
+    pub jobs: Vec<String>,
+    /// Counts the `Hello` and `Job` messages, so that the Job panel notices new values.
+    pub job_serial: u32,
+    /// Counts the `Error job` answers, so that the Job panel takes its edit back.
+    pub job_errors: u32,
+    /// The latest `Error job` text, until the next `Hello`, `Job` or valid edit.
+    pub job_error: Option<String>,
+    /// The latest `Error save` text, until the next `Hello` or `Job`.
+    pub save_error: Option<String>,
 }
 
 impl Sim {
@@ -236,6 +254,24 @@ impl Sim {
             line: 0,
             line_seen: false,
             no_motion: 0,
+            job: JobInfo::default(),
+            jobs: Vec::new(),
+            job_serial: 0,
+            job_errors: 0,
+            job_error: None,
+            save_error: None,
+        }
+    }
+
+    /// Whether the job can be changed now; else why not (the tooltip of the disabled controls).
+    ///
+    /// # Errors
+    /// The reason: a live run keeps its job, and without a server nothing can be sent.
+    pub fn job_editable(&self) -> Result<(), &'static str> {
+        match (&self.connection, &self.info) {
+            (Connection::Connected, Some(info)) if info.source == Source::Recorded => Ok(()),
+            (Connection::Connected, Some(_)) => Err(LIVE_JOB_FIXED),
+            _ => Err(JOB_DISCONNECTED),
         }
     }
 
@@ -331,6 +367,7 @@ impl Sim {
             warnings,
             probes,
             program,
+            job,
             ..
         } = message
         else {
@@ -348,6 +385,11 @@ impl Sim {
         self.probe = false;
         self.tool = None;
         self.warnings.clear();
+        self.job = job;
+        self.jobs.clone_from(&available.jobs);
+        self.job_serial += 1;
+        self.job_error = None;
+        self.save_error = None;
         self.program.clear();
         self.line = 0;
         self.line_seen = false;
@@ -427,6 +469,7 @@ impl Sim {
                 to,
                 slot,
                 duration_ns,
+                ..
             } => {
                 self.change = Some(ChangeShown {
                     from,
@@ -455,6 +498,24 @@ impl Sim {
                 code: ErrorCode::Config,
                 text,
             } => self.config_error = Some(text),
+            ServerMessage::Job { job, jobs } => {
+                self.job = job;
+                self.jobs = jobs;
+                self.job_serial += 1;
+                self.job_error = None;
+                self.save_error = None;
+            }
+            ServerMessage::Error {
+                code: ErrorCode::Job,
+                text,
+            } => {
+                self.job_error = Some(text);
+                self.job_errors += 1;
+            }
+            ServerMessage::Error {
+                code: ErrorCode::Save,
+                text,
+            } => self.save_error = Some(text),
             ServerMessage::Error { text, .. } => self.error = Some(text),
             // `message` passes only the messages above.
             _ => {}

@@ -25,6 +25,7 @@ fn c23_the_readout_shows_axes_spindle_coolant_tool_and_time() {
         mist: true,
     });
     h.feed(ServerMessage::Tool {
+        programmed: None,
         at_ns: Ns(1),
         tool: ToolNumber(2),
     });

@@ -65,6 +65,8 @@ fn probe_hello(with_pads: bool) -> ServerMessage {
         Probes::default()
     };
     ServerMessage::Hello {
+        job: Default::default(),
+        live: None,
         format_version,
         source,
         machine,
@@ -131,6 +133,7 @@ fn c21_the_tool_hangs_its_gauge_length_below_the_head() {
     let mut h = Harness::new();
     h.feed(probe_hello(true));
     h.feed(ServerMessage::Tool {
+        programmed: None,
         at_ns: Ns(0),
         tool: ToolNumber(1),
     });
@@ -139,6 +142,7 @@ fn c21_the_tool_hangs_its_gauge_length_below_the_head() {
     near(h.translation::<Head>(), Vec3::new(10.0, 20.0, -5.0));
     // T2 hangs 32.5 mm below the head, and the trail follows the tip.
     h.feed(ServerMessage::Tool {
+        programmed: None,
         at_ns: Ns(2),
         tool: ToolNumber(2),
     });
@@ -160,6 +164,7 @@ fn c21_a_reset_and_a_new_hello_forget_the_tool_and_its_gauge_length() {
     let mut h = Harness::new();
     h.feed(probe_hello(true));
     h.feed(ServerMessage::Tool {
+        programmed: None,
         at_ns: Ns(0),
         tool: ToolNumber(1),
     });
@@ -172,6 +177,7 @@ fn c21_a_reset_and_a_new_hello_forget_the_tool_and_its_gauge_length() {
     near(h.translation::<Head>(), Vec3::new(10.0, 20.0, -5.0));
     // The same for a new Hello.
     h.feed(ServerMessage::Tool {
+        programmed: None,
         at_ns: Ns(2),
         tool: ToolNumber(1),
     });

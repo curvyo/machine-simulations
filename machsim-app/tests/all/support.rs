@@ -76,7 +76,9 @@ impl Harness {
 
 pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> ServerMessage {
     ServerMessage::Hello {
-        format_version: 5,
+        job: Default::default(),
+        live: None,
+        format_version: 6,
         source,
         machine: MachineInfo {
             name: "generic-3axis".to_owned(),
@@ -156,6 +158,8 @@ pub fn stock_hello(
         unreachable!()
     };
     ServerMessage::Hello {
+        job: Default::default(),
+        live: None,
         format_version,
         source,
         machine,

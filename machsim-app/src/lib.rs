@@ -1,7 +1,7 @@
 //! The 3D view of the machine state stream: a Bevy scene with egui controls, a client of `machsim-server`.
 //!
 //! The scene logic (`scene`, `model`, `camera`, `controls`, `cutter`, `framing`, `gcode_panel`, `machine_shape`, `pads`, `rack`, `readout`,
-//! `setup_panel`, `stock`, `stock_mesh`, `tool_shape`) runs without a window;
+//! `setup_panel`, `stock`, `stock_mesh`, `tool_shape`, and the job editing of spec hzak: `job_edit`, `stock_pick`, `stock_edit`) runs without a window;
 //! `visuals`, `stock_draw` and `ui` add what needs one.
 
 // Bevy systems take their parameters (`Res`, `Query`, `Commands`) by value, and some need many of them.
@@ -16,6 +16,8 @@ pub mod controls;
 pub mod cutter;
 pub mod framing;
 pub mod gcode_panel;
+pub mod job_edit;
+pub mod job_panel;
 pub mod machine_shape;
 pub mod model;
 pub mod net;
@@ -27,7 +29,9 @@ pub mod screenshot;
 pub mod setup_panel;
 pub mod stock;
 pub mod stock_draw;
+pub mod stock_edit;
 pub mod stock_mesh;
+pub mod stock_pick;
 pub mod tool_shape;
 pub mod ui;
 pub mod visuals;
@@ -59,6 +63,8 @@ pub struct AppConfig {
     pub screenshot_at: Option<machsim_core::Ns>,
     /// Keys pressed just before the picture.
     pub screenshot_keys: Vec<controls::Intent>,
+    /// Job edits made just before the picture (spec hzak).
+    pub screenshot_steps: Vec<screenshot::JobStep>,
     /// Play the run to its end, then seek to the start of this program line and take the picture there.
     pub screenshot_line: Option<u32>,
 }
@@ -106,6 +112,7 @@ pub fn run(config: AppConfig) -> AppExit {
     if let Some(path) = config.screenshot {
         let mut job = screenshot::ScreenshotJob::new(path, config.screenshot_at);
         job.keys = config.screenshot_keys;
+        job.steps = config.screenshot_steps;
         job.line = config.screenshot_line;
         app.insert_resource(job)
             .add_systems(Update, screenshot::drive);

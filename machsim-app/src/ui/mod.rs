@@ -3,17 +3,22 @@
 mod bar;
 mod chip;
 pub mod gcode;
+mod job;
 mod readout_panel;
 mod setup;
+mod stock_overlay;
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
+use crate::camera::OrbitCamera;
 use crate::controls::{Intent, Intents, PanelShown, SetupShown};
 use crate::gcode_panel::{self, GcodePanel};
+use crate::job_edit::{JobIntent, JobUi};
 use crate::model::{Sim, Trail};
 use crate::scene::{UiHover, ViewRect};
 use crate::stock::StockView;
+use crate::stock_edit::{JobIntents, StockEdit};
 
 /// Width of the Setup panel in points.
 const SETUP_WIDTH: f32 = 300.0;
@@ -23,6 +28,8 @@ const ERROR: egui::Color32 = egui::Color32::LIGHT_RED;
 const WARNING: egui::Color32 = egui::Color32::YELLOW;
 const LOADED: egui::Color32 = egui::Color32::LIGHT_GREEN;
 const ACTIVE: egui::Color32 = egui::Color32::from_rgb(255, 140, 0);
+/// Selection outline, handles, ghost and snap guides.
+const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x4C, 0x8D, 0xFF);
 
 /// Draws all panels and collects what the user asked for.
 ///
@@ -37,6 +44,8 @@ pub fn draw(
     time: Res<Time>,
     mut gcode_panel: ResMut<GcodePanel>,
     mut left_width: Local<f32>,
+    mut job: (ResMut<JobUi>, ResMut<JobIntents>),
+    (edit, camera): (Res<StockEdit>, Res<OrbitCamera>),
     mut intents: ResMut<Intents>,
     mut hover: ResMut<UiHover>,
     mut view: ResMut<ViewRect>,
@@ -44,6 +53,8 @@ pub fn draw(
     let ctx = &contexts.ctx_mut()?.clone();
     let mut viewport = background_ui(ctx);
     let mut ask = |intent: Intent| intents.0.push(intent);
+    let (job_ui, job_intents) = (&mut *job.0, &mut *job.1);
+    let mut ask_job = |intent: JobIntent| job_intents.0.push(intent);
 
     chip::show(ctx, &sim, *left_width);
 
@@ -59,7 +70,9 @@ pub fn draw(
         panels.1.0,
         &mut gcode_panel,
         time.elapsed_secs_f64(),
+        job_ui,
         &mut ask,
+        &mut ask_job,
     );
     free.min.x += width;
     *left_width = width;
@@ -71,6 +84,7 @@ pub fn draw(
         free.max.x -= READOUT_WIDTH;
     }
 
+    stock_overlay::paint(ctx, &sim, &edit, &camera, free);
     let rect = view_rect(ctx, free);
     if view.0 != rect {
         view.0 = rect;
@@ -103,7 +117,9 @@ fn left_panel(
     setup_shown: bool,
     gcode_panel: &mut GcodePanel,
     now: f64,
+    job: &mut JobUi,
     ask: &mut impl FnMut(Intent),
+    ask_job: &mut impl FnMut(JobIntent),
 ) -> f32 {
     if gcode_panel.visible(sim) {
         let (low, high) = gcode_panel::WIDTH_RANGE;
@@ -112,7 +128,7 @@ fn left_panel(
             .default_size(gcode_panel.width)
             .size_range(low..=high)
             .show(viewport, |ui| {
-                left_column(ui, sim, setup_shown, gcode_panel, now, ask);
+                left_column(ui, sim, setup_shown, gcode_panel, now, job, ask, ask_job);
             });
         let width = column.response.rect.width();
         gcode_panel.width = width;
@@ -120,7 +136,7 @@ fn left_panel(
     } else if setup_shown {
         egui::Panel::left("setup")
             .exact_size(SETUP_WIDTH)
-            .show(viewport, |ui| setup::show(ui, sim, ask));
+            .show(viewport, |ui| setup::show(ui, sim, job, ask, ask_job));
         SETUP_WIDTH
     } else {
         0.0
@@ -135,14 +151,16 @@ fn left_column(
     setup_shown: bool,
     panel: &mut GcodePanel,
     now: f64,
+    job: &mut JobUi,
     ask: &mut impl FnMut(Intent),
+    ask_job: &mut impl FnMut(JobIntent),
 ) {
     if setup_shown {
         let height = ui.available_height() * 0.45;
         egui::ScrollArea::vertical()
             .id_salt("left-setup")
             .max_height(height)
-            .show(ui, |ui| setup::show(ui, sim, ask));
+            .show(ui, |ui| setup::show(ui, sim, job, ask, ask_job));
         ui.separator();
     }
     gcode::show(ui, sim, panel, now, ask);

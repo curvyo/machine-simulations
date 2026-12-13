@@ -89,8 +89,10 @@ identical jobs. Ctrl-C stops it. Open the result later with `machsim-server --ev
 | `M` | machine frame (gantry, carriage, spindle body) on or off; off by default, the view shows the cutter |
 | `T` / `S` | trail / stock on or off |
 | `Tab` | readout panel (position, speed, tool, spindle) |
-| `P` | Setup panel: pick machine, tools, material |
+| `P` | Job panel: the job, its stock, machine, tools, material |
 | `R` | reload the configuration files |
+| `Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+S` | undo, redo, save the job |
+| `Esc` | clear the stock selection; cancel a drag |
 
 `machsim-app --screenshot out.png [--screenshot-at <seconds>] [--screenshot-key f]` plays the run and saves a
 picture instead of opening a window; `--screenshot-key` presses a view key (`f`, `m`, `0`, `1`, `3`, `7`) first.
@@ -103,6 +105,10 @@ pick it with `--machine`, `--tools`, `--material` or in the Setup panel and pres
 documented in [`docs/config-formats.md`](docs/config-formats.md). An error names the file, line and
 column. For a quick test without files: `--stock x0,y0,x1,y1,thickness`, `--cell <mm>`,
 `--tool 1=flat:6` (also `ball:<d>`, `v:<d>:<angle>`).
+
+A job (`jobs/<name>.toml`, `--job <name>`) keeps one setup: the three files, the block of material on the table (its
+position and size, typed in the Job panel or dragged and resized in the view), the work zero and the positions of the
+touch plate and the tool setter; see [`docs/config-formats.md`](docs/config-formats.md).
 
 A tool change (`M6 T2`) in the program swaps the tool after the machine's change time; on an ATC
 machine the view shows the rack and the slot in use.

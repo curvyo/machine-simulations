@@ -16,12 +16,16 @@ use crate::controls::{Intent, Intents, PanelShown, SetupShown, key_intent, messa
 use crate::cutter::{Holder, spin_rate};
 use crate::framing::{Framing, with_cutter, work_box};
 use crate::gcode_panel::{GcodePanel, follow_gcode};
+use crate::job_edit::{JobIntent, JobUi};
 use crate::machine_shape::{MachineShape, ShapeInput};
 use crate::model::{Connection, Sim, Trail};
 use crate::net::NetEvent;
 use crate::pads::sync_probes;
 use crate::rack::{highlight_rack, sync_rack};
 use crate::stock::StockView;
+use crate::stock_edit::{
+    JobIntents, Pointer, StockEdit, apply_job_intents, job_keys, read_pointer, stock_pointer,
+};
 use crate::stock_mesh::{SideMesh, TopMesh, touches_border};
 use crate::tool_shape::SHANK;
 use crate::tool_shape::{ShownTool, current_detail, current_tool};
@@ -153,6 +157,10 @@ impl Plugin for ScenePlugin {
             .init_resource::<AccumulatedMouseMotion>()
             .init_resource::<AccumulatedMouseScroll>()
             .init_resource::<GcodePanel>()
+            .init_resource::<Pointer>()
+            .init_resource::<StockEdit>()
+            .init_resource::<JobIntents>()
+            .init_resource::<JobUi>()
             .insert_resource(PanelShown(true))
             .insert_resource(SetupShown(true))
             .insert_resource(ViewAspect(16.0 / 10.0))
@@ -160,23 +168,33 @@ impl Plugin for ScenePlugin {
             .add_systems(
                 Update,
                 (
-                    drain_inbox,
-                    follow_gcode,
-                    sync_rack,
-                    highlight_rack,
-                    follow_stock,
-                    follow_tool,
-                    sync_probes,
-                    place_parts,
-                    hang_tool,
-                    spin_tool,
-                    shape_on_hello,
-                    keys_to_intents,
-                    camera_input,
-                    apply_intents,
-                    follow_work,
-                    show_stock,
-                    apply_camera,
+                    (
+                        drain_inbox,
+                        follow_gcode,
+                        sync_rack,
+                        highlight_rack,
+                        follow_stock,
+                        follow_tool,
+                        sync_probes,
+                        place_parts,
+                        hang_tool,
+                        spin_tool,
+                        shape_on_hello,
+                    )
+                        .chain(),
+                    (
+                        read_pointer,
+                        job_keys,
+                        stock_pointer,
+                        keys_to_intents,
+                        camera_input,
+                        apply_intents,
+                        apply_job_intents,
+                        follow_work,
+                        show_stock,
+                        apply_camera,
+                    )
+                        .chain(),
                 )
                     .chain(),
             );
@@ -378,14 +396,27 @@ fn follow_work(
 fn keys_to_intents(
     keys: Res<ButtonInput<KeyCode>>,
     hover: Res<UiHover>,
+    edit: Res<StockEdit>,
     mut intents: ResMut<Intents>,
 ) {
-    if hover.keyboard {
+    // Ctrl keys belong to the Job panel (undo, save); the arrows nudge the selected stock instead of seeking.
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    if hover.keyboard || ctrl {
         return;
     }
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     intents.0.extend(
         keys.get_just_pressed()
+            .filter(|key| {
+                !(edit.selected
+                    && matches!(
+                        key,
+                        KeyCode::ArrowLeft
+                            | KeyCode::ArrowRight
+                            | KeyCode::ArrowUp
+                            | KeyCode::ArrowDown
+                    ))
+            })
             .filter_map(|key| key_intent(*key, shift)),
     );
 }
@@ -395,6 +426,7 @@ fn camera_input(
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     hover: Res<UiHover>,
+    edit: Res<StockEdit>,
     mut drag: ResMut<DragState>,
     mut camera: ResMut<OrbitCamera>,
     mut framing: ResMut<Framing>,
@@ -405,7 +437,8 @@ fn camera_input(
         (MouseButton::Right, Drag::Pan),
         (MouseButton::Middle, Drag::Pan),
     ] {
-        if buttons.just_pressed(button) {
+        // A press that grabbed the selected stock moves the stock, not the camera.
+        if buttons.just_pressed(button) && !(button == MouseButton::Left && edit.drag.is_some()) {
             drag.press(kind, hover.pointer);
         }
         if buttons.just_released(button) {
@@ -437,6 +470,7 @@ fn apply_intents(
     mut camera: (ResMut<OrbitCamera>, ResMut<Framing>),
     mut stock: ResMut<StockView>,
     mut frame: ResMut<FrameShown>,
+    mut job_intents: ResMut<JobIntents>,
 ) {
     for intent in intents.0.drain(..) {
         match intent {
@@ -467,6 +501,12 @@ fn apply_intents(
                 // `0` is the default camera: isometric, following the work.
                 if view == View::Isometric {
                     *camera.1 = Framing::Work;
+                }
+            }
+            // Reading the files again drops unsaved job changes: the Job panel asks first.
+            Intent::Reload => {
+                if sim.configurable() {
+                    job_intents.0.push(JobIntent::Reload);
                 }
             }
             other => {

@@ -46,6 +46,8 @@ fn hello_with(source: Source, controls: &[Control], program: Option<u32>) -> Ser
         unreachable!()
     };
     ServerMessage::Hello {
+        job: Default::default(),
+        live: None,
         format_version,
         source,
         machine,
