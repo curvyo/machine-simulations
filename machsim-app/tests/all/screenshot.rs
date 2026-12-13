@@ -192,6 +192,36 @@ fn ed3f_c29_the_atc_example_during_a_tool_change_shows_the_rack_and_the_highligh
 
 #[test]
 #[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn avqf_c17_a_recorded_g2core_run_draws_the_trail_and_the_cut_stock() {
+    // The recorded events of the g2core run of tests/fixtures/fluidnc-3axis.nc: the same machine, trail and stock as for
+    // the other controllers (the live run is the same stream, `machsim-server --live --controller g2core`).
+    let (pixels, channels, picture) = shoot(
+        "app-shot-g2core",
+        &["--events", "tests/fixtures/g2core-3axis.events.txt.gz"],
+        &[],
+    );
+    let first = &pixels[..channels];
+    assert!(
+        pixels.chunks(channels).any(|pixel| pixel != first),
+        "a single colour"
+    );
+    let trail = pixels
+        .chunks(channels)
+        .filter(|p| p[0] > 200 && (100..190).contains(&p[1]) && p[2] < 90)
+        .count();
+    assert!(trail >= 500, "{trail} trail-coloured pixels");
+    let wood = pixels
+        .chunks(channels)
+        .filter(|p| {
+            p[0] > p[1] && p[1] > p[2] && i32::from(p[0]) - i32::from(p[2]) >= 40 && p[0] >= 80
+        })
+        .count();
+    assert!(wood >= 1_000, "{wood} stock-coloured pixels");
+    println!("picture: {}", picture.display());
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
 fn n030_c23_the_probe_router_run_shows_the_setter_the_plate_and_the_green_pads_at_the_contacts() {
     // The `P 1` lines of tests/fixtures/tool-length.events.txt.gz are at 8.367 s (T1 on the plate), 55.263 s (T1 on the
     // setter) and 148.018 s (T2 on the setter); each contact lasts at least 1.6 s. Pictures half a second after them.
