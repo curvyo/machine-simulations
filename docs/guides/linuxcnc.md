@@ -41,5 +41,7 @@ the idle gaps are replaced by a fixed gap in `--rebased` (spec td2h criterion 15
 - `--speed` other than 1: LinuxCNC runs in real time only (refused).
 - `--pty`: LinuxCNC has no serial protocol (`linuxcncrsh` is TCP); a GRBL sender does not connect to it.
 - Probing, limits, feed hold, jog, homing; only the 3-axis `trivkins` config `firmware-configs/linuxcnc/machsim-3axis/`.
+- Timing is exact in sample units, not in wall time: the config has one 25 us thread for everything (no base thread), so a
+  loaded host slows the run down but does not change the steps (issue #45). It needs about one core for LinuxCNC.
 - Two LinuxCNC runs at once (fixed lock file and shared-memory keys). A killed run leaves a shared-memory segment;
   `ipcrm -M 0x48534130` removes it, and every start does that.

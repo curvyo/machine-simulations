@@ -1,4 +1,4 @@
-# Step generators in the base thread, the HAL sampler as the tap (nothing is patched in LinuxCNC).
+# Step generators in the (only) 25 us servo thread, the HAL sampler as the tap (nothing is patched in LinuxCNC).
 # No step, dir or pin is inverted: the converter reads the levels as they are.
 loadrt [KINS]KINEMATICS
 loadrt [EMCMOT]EMCMOT base_period_nsec=[EMCMOT]BASE_PERIOD servo_period_nsec=[EMCMOT]SERVO_PERIOD num_joints=[KINS]JOINTS
@@ -7,10 +7,10 @@ loadrt stepgen step_type=0,0,0
 # (bits), spindle speed (float), tool number (s32), motion.in-position (bit).
 loadrt sampler depth=65536 cfg=bbbbbbbbbbfsb
 
-addf stepgen.make-pulses base-thread
+addf stepgen.make-pulses servo-thread
 # sampling starts when the launcher has attached halsampler and sets the enable pin
 setp sampler.0.enable 0
-addf sampler.0 base-thread
+addf sampler.0 servo-thread
 addf stepgen.capture-position servo-thread
 addf motion-command-handler servo-thread
 addf motion-controller servo-thread

@@ -25,7 +25,7 @@ use crate::Error;
 const BUILT: &str = "firmware/linuxcnc-env.sh";
 /// The config of the 3-axis machine, relative to the repository root.
 const CONFIG: &str = "firmware-configs/linuxcnc/machsim-3axis";
-/// The base period written into that config (`BASE_PERIOD`), in ns.
+/// The period of the one thread of that config (`SERVO_PERIOD`; the ini's `BASE_PERIOD` is 0), in ns: one sampler row.
 pub const BASE_PERIOD_NS: u64 = 25_000;
 /// The port the ini file names; replaced by the one the run uses.
 const INI_PORT: &str = "-p 5007";
