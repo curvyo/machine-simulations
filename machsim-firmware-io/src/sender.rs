@@ -15,6 +15,9 @@ pub const MAX_LINE_BYTES: usize = 240;
 pub const MAX_LINES: usize = 100_000;
 
 const TOOL_WAIT: Duration = Duration::from_secs(60);
+/// A firmware that has been idle this long after an `M6` line holds no tool change for it: grblHAL does not hold for
+/// `T1 M6` while T1 is the tool it already has (seen 2026-12-14 with `M61 Q1` before the program, spec hzak).
+const NO_HOLD: Duration = Duration::from_secs(1);
 const REPLY_WAIT: Duration = Duration::from_secs(300);
 /// How often a wait for the firmware looks at the cancel flag.
 const CANCEL_POLL: Duration = Duration::from_millis(100);
@@ -136,12 +139,21 @@ fn wait_for_tool_change(
     cancel: &AtomicBool,
 ) -> Result<(), Error> {
     let end = Instant::now() + TOOL_WAIT;
+    let mut idle_since: Option<Instant> = None;
     loop {
         writer
             .write_all(b"?")
             .map_err(Error::io("ask for the status"))?;
-        if read_status(reader, cancel)?.starts_with("<Tool") {
+        let status = read_status(reader, cancel)?;
+        if status.starts_with("<Tool") {
             break;
+        }
+        if status.starts_with("<Idle") {
+            if idle_since.get_or_insert_with(Instant::now).elapsed() >= NO_HOLD {
+                return Ok(());
+            }
+        } else {
+            idle_since = None;
         }
         if Instant::now() >= end {
             return Err(Error::ToolChangeNotWaiting);
@@ -334,5 +346,24 @@ mod tests {
             program_block("G90\n\nG1 X1  \n"),
             "0 G 1 G90\n0 G 2 \n0 G 3 G1 X1  \n"
         );
+    }
+
+    #[test]
+    fn an_m6_the_firmware_does_not_hold_for_is_let_through_without_a_tilde() {
+        // grblHAL does not hold for `T1 M6` while T1 is the tool it has: the status stays Idle.
+        let mut reader = io::Cursor::new("<Idle|MPos:0.000,0.000,0.000>\r\n".repeat(200));
+        let mut written = Vec::new();
+        let cancel = AtomicBool::new(false);
+        wait_for_tool_change(&mut reader, &mut written, &cancel).unwrap();
+        assert!(!written.contains(&b'~'));
+        assert!(written.starts_with(b"?"));
+    }
+
+    #[test]
+    fn a_firmware_that_holds_gets_its_tilde() {
+        let mut reader = io::Cursor::new("<Run|MPos:0,0,0>\r\n<Tool|MPos:0,0,0>\r\n");
+        let mut written = Vec::new();
+        wait_for_tool_change(&mut reader, &mut written, &AtomicBool::new(false)).unwrap();
+        assert!(written.ends_with(b"~"));
     }
 }

@@ -89,3 +89,26 @@ Dated notes (2026-12-13, ux-engineer and product owner, Proposal; each reversibl
 - **Cell of a job's block** reaches 100 mm (`Stock::new_coarse`), so that "a large block never fails" holds for the
   whole range of validated sizes.
 
+
+## Verified against real grblHAL, 2026-12-14 (part B, implementer; Proposal)
+
+Pinned simulator `firmware/grblhal-sim/build/grblHAL_sim` (nightly tests `machsim-firmware-io/tests/all/hzak_live.rs`,
+`machsim-server/tests/all/live_hzak.rs`, criterion 27):
+
+- **`G10 L2 P1 X Y Z` holds.** Sent as a setup line after `$341=0`, the firmware answers `ok`, G54 is at the machine point given and
+  `G0 X0 Y0` of the program moves the machine to (50, 40) (`MPos:50.000,40.000`). Work zero as a setup line stays as decided.
+- **`M61 Q<n>` holds.** The firmware answers `ok` and writes one `T <n>` event, so the live stream carries `Tool` for the start tool at
+  once; the fallback of the start-tool note (rule file's tool-0 lines) is not needed.
+- **New finding: `T1 M6` does not hold while T1 is the current tool.** With `M61 Q1` before it the firmware never reports `<Tool`; the
+  sender waited 60 s and failed ("the firmware did not wait for `~`"). The sender now lets an `M6` go when the firmware has been idle
+  for 1 s (`NO_HOLD`), so a job whose start tool is the program's first tool runs. Part C's hold logic must treat the same case: no
+  hold, no `Hold` message, when the programmed tool equals the one in the spindle.
+- **The rule file is not re-read at cycle start (does not hold).** The tap patch calls `probe_load` once, from the `-P` argument at
+  start; nothing in it listens to `on_state_change`. The fallback of the "Rule file re-read at cycle start" note therefore applies from
+  now on: on a machine with probes a live hold offers only the programmed tool, and the picker's disabled tooltip says so. Writing the
+  re-read hook into `firmware-patches/grblhal-sim-event-tap.patch` is part C's decision (one patch file, ADR aafb); part B writes the
+  rule file once, at `Start`, from the job as it is then, which is all that part needs.
+- **Plate probe in the nightly test** (criterion 27): the program probes the plate at X 80 Y 40 and stops at contact (a `Probe`
+  message and the position within 0.6 mm of the contact point, the stop distance of 150 steps measured in n030); with the plate moved to
+  (20, 20) by `SetJob` before `Start` the tool runs the whole 60 mm without a contact. The test sees the firmware's `ALARM:5` as that
+  missing contact, since the stream carries no alarm text.
