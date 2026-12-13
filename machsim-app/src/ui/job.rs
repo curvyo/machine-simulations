@@ -9,14 +9,14 @@ use crate::job_panel;
 use crate::model::Sim;
 
 /// Width of a number field.
-const FIELD_WIDTH: f32 = 68.0;
+pub(super) const FIELD_WIDTH: f32 = 68.0;
 /// Height of a number field and of its label.
-const FIELD_HEIGHT: f32 = 22.0;
+pub(super) const FIELD_HEIGHT: f32 = 22.0;
 /// Width of the label left of a field, and of the one right of the first field of a row.
-const LABEL_WIDTH: f32 = 58.0;
-const LABEL_WIDTH_RIGHT: f32 = 40.0;
+pub(super) const LABEL_WIDTH: f32 = 58.0;
+pub(super) const LABEL_WIDTH_RIGHT: f32 = 40.0;
 /// Room at the right of a field for its unit.
-const UNIT_ROOM: i8 = 26;
+pub(super) const UNIT_ROOM: i8 = 26;
 
 /// Draws the Job section; every request becomes an intent through `ask`.
 pub fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(JobIntent)) {
@@ -29,6 +29,8 @@ pub fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(
         ui.colored_label(ERROR, error);
     }
     stock_section(ui, sim, job, editable, ask);
+    super::probes::work_zero(ui, sim, editable, ask);
+    super::probes::probes(ui, sim, job, editable, ask);
 }
 
 /// The job choice with its New button.

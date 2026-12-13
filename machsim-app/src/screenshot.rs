@@ -7,11 +7,13 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use machsim_core::Ns;
 use machsim_core::job::StockField;
-use machsim_core::stream::{ClientMessage, Control, SpeedFactor};
+use machsim_core::stream::{ClientMessage, Control, LiveState, SpeedFactor};
 
 use crate::controls::{Intent, Intents, key_intent};
 use crate::job_edit::{JobIntent, JobUi};
 use crate::model::{Connection, Sim};
+use crate::pad_edit::PadEdit;
+use crate::pad_pick::{PadKind, drag_pad, pad_of, pads_of, with_pad};
 use crate::scene::Outbox;
 use crate::stock_edit::{JobIntents, StockEdit};
 use crate::stock_pick::{DragKind, Limits, drag};
@@ -39,6 +41,20 @@ pub enum JobStep {
     Ghost(f64, f64),
     /// Type this text into a field and leave it.
     Type(StockField, String),
+    /// Select the touch plate or the tool setter (spec hzak, part B).
+    SelectPad(PadKind),
+    /// Move the pad's centre to X, Y (mm), as a drag would.
+    MovePad(PadKind, f64, f64),
+    /// Show the ghost of a drag that has moved the pad's centre to X, Y (mm), with its snapping and guides.
+    GhostPad(PadKind, f64, f64),
+    /// Press Start of a live run and wait until it runs.
+    Start,
+    /// Press Stop of a live run and wait until it has ended.
+    Stop,
+    /// Wait this many seconds.
+    Wait(f64),
+    /// Choose the work-zero anchor.
+    Anchor(machsim_core::job::Anchor),
 }
 
 /// The step a `--screenshot-job` value names: `select`, `move:<x>,<y>`, `resize:<length>,<width>` or
@@ -54,6 +70,22 @@ pub fn job_step_named(text: &str) -> Option<JobStep> {
         Some(("move", value)) => pair(value).map(|(x, y)| JobStep::Move(x, y)),
         Some(("resize", value)) => pair(value).map(|(l, w)| JobStep::Resize(l, w)),
         Some(("ghost", value)) => pair(value).map(|(x, y)| JobStep::Ghost(x, y)),
+        Some(("plate", value)) => pair(value).map(|(x, y)| JobStep::MovePad(PadKind::Plate, x, y)),
+        Some(("setter", value)) => {
+            pair(value).map(|(x, y)| JobStep::MovePad(PadKind::Setter, x, y))
+        }
+        Some(("ghost-plate", value)) => {
+            pair(value).map(|(x, y)| JobStep::GhostPad(PadKind::Plate, x, y))
+        }
+        Some(("ghost-setter", value)) => {
+            pair(value).map(|(x, y)| JobStep::GhostPad(PadKind::Setter, x, y))
+        }
+        Some(("wait", value)) => value.trim().parse::<f64>().ok().map(JobStep::Wait),
+        Some(("anchor", value)) => machsim_core::job::Anchor::from_name(value).map(JobStep::Anchor),
+        None if text == "select-plate" => Some(JobStep::SelectPad(PadKind::Plate)),
+        None if text == "select-setter" => Some(JobStep::SelectPad(PadKind::Setter)),
+        None if text == "start" => Some(JobStep::Start),
+        None if text == "stop" => Some(JobStep::Stop),
         Some(("type", value)) => {
             let (key, typed) = value.split_once('=')?;
             let field = crate::job_edit::FIELDS
@@ -83,6 +115,10 @@ pub struct ScreenshotJob {
     /// Job edits made at the same moment, in order.
     pub steps: Vec<JobStep>,
     started: bool,
+    /// The steps of a live run are made one after the other; this one is next.
+    script: usize,
+    /// A step waits until this time or this state.
+    waiting: Option<(std::time::Instant, Option<machsim_core::stream::LiveState>)>,
     settled: u32,
     ready_since: Option<std::time::Instant>,
     requested: Option<u32>,
@@ -103,6 +139,8 @@ impl ScreenshotJob {
             line_sent: false,
             waiting_since: None,
             started: false,
+            script: 0,
+            waiting: None,
             settled: 0,
             ready_since: None,
             requested: None,
@@ -119,6 +157,7 @@ pub fn drive(
     mut exit: MessageWriter<AppExit>,
     mut intents: ResMut<Intents>,
     mut selection: (ResMut<StockEdit>, ResMut<JobIntents>, Res<JobUi>),
+    mut pads: ResMut<PadEdit>,
 ) {
     if server_gone(&mut job, &sim, &mut exit) {
         return;
@@ -142,6 +181,13 @@ pub fn drive(
             return;
         }
     }
+    // A live run waits in Setup: the steps are the person's actions, one after the other, and the picture follows them.
+    if sim.live.is_some() {
+        if !script(&mut job, &sim, &outbox, &mut selection, &mut pads) {
+            return;
+        }
+        return live_picture(&mut job, &mut commands, &mut exit);
+    }
     let ready = match (job.line, job.at) {
         (Some(line), _) => sim.line >= line && !sim.ended,
         (None, Some(at)) => sim.at >= at,
@@ -160,6 +206,92 @@ pub fn drive(
         return;
     }
     picture(&mut job, &mut commands, &mut exit);
+}
+
+/// Makes the next step of a live run's script; true when all are made and the run is where the picture is taken.
+fn script(
+    job: &mut ScreenshotJob,
+    sim: &Sim,
+    outbox: &Outbox,
+    selection: &mut (ResMut<StockEdit>, ResMut<JobIntents>, Res<JobUi>),
+    pads: &mut PadEdit,
+) -> bool {
+    if let Some((until, state)) = job.waiting {
+        let over = std::time::Instant::now() >= until;
+        let arrived = state.is_some_and(|state| sim.live == Some(state));
+        if !(over || arrived) {
+            return false;
+        }
+        job.waiting = None;
+    }
+    let Some(step) = job.steps.get(job.script).cloned() else {
+        return true;
+    };
+    job.script += 1;
+    let in_ten_seconds = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    match step {
+        JobStep::Start => {
+            drop(outbox.0.send(ClientMessage::Start));
+            job.waiting = Some((in_ten_seconds, Some(LiveState::Running)));
+        }
+        JobStep::Stop => {
+            drop(outbox.0.send(ClientMessage::Stop));
+            job.waiting = Some((in_ten_seconds, Some(LiveState::Ended)));
+        }
+        JobStep::Wait(seconds) => {
+            let wait = std::time::Duration::from_secs_f64(seconds.max(0.0));
+            job.waiting = Some((std::time::Instant::now() + wait, None));
+        }
+        JobStep::SelectPad(kind) => pads.selected = Some(kind),
+        JobStep::GhostPad(kind, x, y) => ghost_pad(sim, pads, kind, (x, y)),
+        JobStep::MovePad(kind, x, y) => {
+            let values = with_pad(&selection.2.current(sim), kind, (x, y));
+            selection.1.0.push(JobIntent::Commit(values));
+            // The server answers with a new `Hello`; give it a moment before the next step.
+            job.waiting = Some((
+                std::time::Instant::now() + std::time::Duration::from_millis(500),
+                None,
+            ));
+        }
+        other => run_steps(&[other], sim, selection),
+    }
+    false
+}
+
+/// The ghost a drag of the pad to `(x, y)` would show, as the pointer would make it.
+fn ghost_pad(sim: &Sim, pads: &mut PadEdit, kind: PadKind, (x, y): (f64, f64)) {
+    let Some(info) = &sim.info else { return };
+    let (Some(travel_x), Some(travel_y)) = (info.travel.first(), info.travel.get(1)) else {
+        return;
+    };
+    let Some(pad) = pad_of(&pads_of(&info.probes), kind) else {
+        return;
+    };
+    let limits = Limits {
+        x: *travel_x,
+        y: *travel_y,
+        threshold: 4.7,
+        snap: true,
+    };
+    let delta = (x - pad.centre.0, y - pad.centre.1);
+    let (ghost, guides) = drag_pad(&pad, delta, sim.job.values.stock.as_ref(), &limits);
+    pads.selected = Some(kind);
+    pads.ghost = Some(ghost);
+    pads.guides = guides;
+}
+
+/// Settles and takes the picture of a live run once its script is done.
+fn live_picture(
+    job: &mut ScreenshotJob,
+    commands: &mut Commands,
+    exit: &mut MessageWriter<AppExit>,
+) {
+    job.settled += 1;
+    let since = *job.ready_since.get_or_insert_with(std::time::Instant::now);
+    if job.settled < SETTLE_FRAMES || since.elapsed() < SETTLE_WALL {
+        return;
+    }
+    picture(job, commands, exit);
 }
 
 /// Makes the job edits of the run: selecting selects, the others become one edit of the values as they are now.
@@ -190,6 +322,14 @@ fn run_steps(
             JobStep::Type(field, text) => {
                 intents.0.push(JobIntent::Typed(*field, text.clone()));
             }
+            JobStep::Anchor(anchor) => intents.0.push(JobIntent::Anchor(*anchor)),
+            // The steps of a live run are made by `script`.
+            JobStep::SelectPad(_)
+            | JobStep::MovePad(..)
+            | JobStep::GhostPad(..)
+            | JobStep::Start
+            | JobStep::Stop
+            | JobStep::Wait(_) => {}
         }
     }
     if changed {

@@ -4,10 +4,11 @@
 
 use bevy::prelude::Resource;
 use machsim_core::Mm;
-use machsim_core::job::{JobValues, StockField, valid_name};
+use machsim_core::job::{Anchor, COORDINATE, JobValues, StockField, valid_name};
 use machsim_core::stream::ClientMessage;
 
 use crate::model::Sim;
+use crate::pad_pick::follow_stock;
 
 /// The undo history keeps at most this many steps.
 pub const HISTORY_MAX: usize = 50;
@@ -19,6 +20,103 @@ pub const FIELDS: [StockField; 5] = [
     StockField::Width,
     StockField::Thickness,
 ];
+
+/// The fields of the Probes section: the centres of the touch plate and the tool setter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadField {
+    /// The plate's X.
+    PlateX,
+    /// The plate's Y.
+    PlateY,
+    /// The setter's X.
+    SetterX,
+    /// The setter's Y.
+    SetterY,
+}
+
+/// The pad fields in the order they are shown.
+pub const PAD_FIELDS: [PadField; 4] = [
+    PadField::PlateX,
+    PadField::PlateY,
+    PadField::SetterX,
+    PadField::SetterY,
+];
+
+impl PadField {
+    /// The name the job file and the server's errors use.
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            PadField::PlateX | PadField::PlateY => "touch_plate",
+            PadField::SetterX | PadField::SetterY => "tool_setter",
+        }
+    }
+
+    /// The label of the field.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            PadField::PlateX | PadField::SetterX => "X",
+            PadField::PlateY | PadField::SetterY => "Y",
+        }
+    }
+
+    /// The range the field takes, as a sentence.
+    #[must_use]
+    pub fn range_text(self) -> String {
+        format!(
+            "{} to {} mm",
+            format_mm(COORDINATE.0),
+            format_mm(COORDINATE.1)
+        )
+    }
+
+    /// The value of the field in the job; `None` when the machine has no such pad.
+    #[must_use]
+    pub fn get(self, values: &JobValues) -> Option<f64> {
+        match self {
+            PadField::PlateX => values.plate.map(|p| p.x.0),
+            PadField::PlateY => values.plate.map(|p| p.y.0),
+            PadField::SetterX => values.setter.map(|p| p.x.0),
+            PadField::SetterY => values.setter.map(|p| p.y.0),
+        }
+    }
+}
+
+/// The job with a pad field set; `None` when the machine has no such pad.
+#[must_use]
+pub fn with_pad_field(values: &JobValues, field: PadField, value: f64) -> Option<JobValues> {
+    let mut out = values.clone();
+    let slot = match field {
+        PadField::PlateX | PadField::PlateY => out.plate.as_mut()?,
+        PadField::SetterX | PadField::SetterY => out.setter.as_mut()?,
+    };
+    match field {
+        PadField::PlateX | PadField::SetterX => slot.x = Mm(value),
+        PadField::PlateY | PadField::SetterY => slot.y = Mm(value),
+    }
+    Some(out)
+}
+
+/// What `text` typed into a pad field means for the job `values`.
+#[must_use]
+pub fn commit_pad_text(values: &JobValues, field: PadField, text: &str) -> Typed {
+    let Some(current) = field.get(values) else {
+        return Typed::Unchanged;
+    };
+    let typed = text.trim().trim_end_matches("mm").trim();
+    let Some(value) = typed
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && (COORDINATE.0..=COORDINATE.1).contains(v))
+    else {
+        return Typed::Invalid(field.range_text());
+    };
+    if (current - value).abs() < 1e-9 || typed == format_mm(current) {
+        return Typed::Unchanged;
+    }
+    with_pad_field(values, field, value).map_or(Typed::Unchanged, Typed::Send)
+}
 
 /// A number in its shortest form with at most three decimals (`160`, `0.15`, `-2`).
 #[must_use]
@@ -143,6 +241,12 @@ pub enum JobIntent {
     Typed(StockField, String),
     /// Esc in a field.
     Revert(StockField),
+    /// Text left or confirmed in a pad field.
+    TypedPad(PadField, String),
+    /// Esc in a pad field.
+    RevertPad(PadField),
+    /// A point of the work-zero picker.
+    Anchor(Anchor),
     /// Ctrl+Z.
     Undo,
     /// Ctrl+Shift+Z or Ctrl+Y.
@@ -194,6 +298,8 @@ pub struct FieldState {
 pub struct JobUi {
     /// The five fields of the Stock section.
     pub fields: [FieldState; 5],
+    /// The four fields of the Probes section.
+    pub pad_fields: [FieldState; 4],
     /// Undo and redo.
     pub history: History,
     /// "Discard changes?" waits for this.
@@ -234,7 +340,7 @@ impl JobUi {
             if self.in_flight == 0 {
                 self.optimistic = None;
             }
-            for field in &mut self.fields {
+            for field in self.fields.iter_mut().chain(&mut self.pad_fields) {
                 field.text = None;
                 field.error = None;
             }
@@ -262,6 +368,13 @@ impl JobUi {
         if sim.job_editable().is_err() || values == self.current(sim) {
             return Vec::new();
         }
+        // A plate that lies on the block moves with it, in the same edit.
+        let plate = sim
+            .info
+            .as_ref()
+            .and_then(|info| info.probes.plate)
+            .map(|plate| (plate.width.0, plate.depth.0));
+        let values = follow_stock(&self.current(sim), values, plate);
         self.history.record(self.current(sim));
         self.send(values)
     }
@@ -273,6 +386,16 @@ impl JobUi {
             JobIntent::Typed(field, text) => self.typed(sim, field, &text),
             JobIntent::Revert(field) => {
                 self.fields[index_of(field)] = FieldState::default();
+                Vec::new()
+            }
+            JobIntent::TypedPad(field, text) => self.typed_pad(sim, field, &text),
+            JobIntent::Anchor(anchor) => {
+                let mut values = self.current(sim);
+                values.anchor = anchor;
+                self.commit(sim, values)
+            }
+            JobIntent::RevertPad(field) => {
+                self.pad_fields[pad_index_of(field)] = FieldState::default();
                 Vec::new()
             }
             JobIntent::Undo if sim.job_editable().is_ok() => {
@@ -324,6 +447,28 @@ impl JobUi {
     fn typed(&mut self, sim: &Sim, field: StockField, text: &str) -> Vec<ClientMessage> {
         let outcome = commit_text(&self.current(sim), field, text);
         let state = &mut self.fields[index_of(field)];
+        match outcome {
+            Typed::Unchanged => {
+                *state = FieldState::default();
+                Vec::new()
+            }
+            Typed::Invalid(range) => {
+                *state = FieldState {
+                    text: Some(text.to_owned()),
+                    error: Some(range),
+                };
+                Vec::new()
+            }
+            Typed::Send(values) => {
+                *state = FieldState::default();
+                self.commit(sim, values)
+            }
+        }
+    }
+
+    fn typed_pad(&mut self, sim: &Sim, field: PadField, text: &str) -> Vec<ClientMessage> {
+        let outcome = commit_pad_text(&self.current(sim), field, text);
+        let state = &mut self.pad_fields[pad_index_of(field)];
         match outcome {
             Typed::Unchanged => {
                 *state = FieldState::default();
@@ -401,4 +546,10 @@ impl JobUi {
 #[must_use]
 pub fn index_of(field: StockField) -> usize {
     FIELDS.iter().position(|f| *f == field).unwrap_or(0)
+}
+
+/// The position of `field` in [`PAD_FIELDS`].
+#[must_use]
+pub fn pad_index_of(field: PadField) -> usize {
+    PAD_FIELDS.iter().position(|f| *f == field).unwrap_or(0)
 }

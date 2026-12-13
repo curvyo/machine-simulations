@@ -8,24 +8,21 @@ use bevy::prelude::Resource;
 use machsim_core::job::JobInfo;
 use machsim_core::probe::Probes;
 use machsim_core::stream::{
-    Available, ChangerInfo, ConfigNames, Control, ErrorCode, MaterialInfo, ServerMessage, Source,
-    SpeedFactor, ToolInfo,
+    Available, ChangerInfo, ConfigNames, Control, ErrorCode, LiveState, MaterialInfo,
+    ServerMessage, Source, SpeedFactor, ToolInfo,
 };
 use machsim_core::{Ns, Rpm, ToolNumber};
 
 use crate::net::NetEvent;
+pub use crate::trail::{TRAIL_CAP, Trail};
 
-/// Why the job's fields are disabled in a live run (spec hzak criterion 21).
-pub const LIVE_JOB_FIXED: &str = "live run: the job is fixed while it runs";
+/// Why the job's fields are disabled while a live run runs (spec hzak criterion 29).
+pub const LIVE_JOB_FIXED: &str = "live run running: stop it to change the job";
 /// Why the job's fields are disabled without a server.
 pub const JOB_DISCONNECTED: &str = "Disconnected";
 
-/// The trail keeps at most this many points; the oldest are dropped.
-pub const TRAIL_CAP: usize = 100_000;
 /// The warnings list keeps at most this many lines; the oldest are dropped.
 pub const WARNINGS_CAP: usize = 50;
-/// A `Position` closer than this (mm) to the last trail point did not move the tool.
-const MOVED: f32 = 1e-6;
 
 /// Where the link to the server stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,74 +93,6 @@ pub struct WarningShown {
     pub text: String,
 }
 
-/// The tool path so far.
-#[derive(Resource, Debug)]
-pub struct Trail {
-    points: VecDeque<Vec3>,
-    bounds: Option<(Vec3, Vec3)>,
-    /// Shown or hidden; the points stay either way.
-    pub visible: bool,
-}
-
-impl Default for Trail {
-    fn default() -> Self {
-        Trail {
-            points: VecDeque::new(),
-            bounds: None,
-            visible: true,
-        }
-    }
-}
-
-impl Trail {
-    /// Adds a point if the tool moved since the last one.
-    pub fn push(&mut self, point: Vec3) {
-        if self
-            .points
-            .back()
-            .is_some_and(|last| last.distance(point) <= MOVED)
-        {
-            return;
-        }
-        if self.points.len() == TRAIL_CAP {
-            self.points.pop_front();
-        }
-        self.points.push_back(point);
-        self.bounds = Some(self.bounds.map_or((point, point), |(low, high)| {
-            (low.min(point), high.max(point))
-        }));
-    }
-
-    /// Forgets every point.
-    pub fn clear(&mut self) {
-        self.points.clear();
-        self.bounds = None;
-    }
-
-    /// The box around every point pushed since the last clear (points dropped at the cap stay in it).
-    #[must_use]
-    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
-        self.bounds
-    }
-
-    /// The points, oldest first.
-    pub fn points(&self) -> impl ExactSizeIterator<Item = &Vec3> {
-        self.points.iter()
-    }
-
-    /// How many points there are.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.points.len()
-    }
-
-    /// Whether there are none.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.points.is_empty()
-    }
-}
-
 /// The folded stream: connection, what `Hello` said, and the latest value of everything else.
 // The latest value of each switch the stream reports is a bool of its own; a bit set would hide what they are.
 #[allow(clippy::struct_excessive_bools)]
@@ -225,6 +154,8 @@ pub struct Sim {
     pub job_error: Option<String>,
     /// The latest `Error save` text, until the next `Hello` or `Job`.
     pub save_error: Option<String>,
+    /// Where a live run stands (spec hzak, part B); `None` for a recorded run and before `Hello`.
+    pub live: Option<LiveState>,
 }
 
 impl Sim {
@@ -260,6 +191,7 @@ impl Sim {
             job_errors: 0,
             job_error: None,
             save_error: None,
+            live: None,
         }
     }
 
@@ -270,6 +202,13 @@ impl Sim {
     pub fn job_editable(&self) -> Result<(), &'static str> {
         match (&self.connection, &self.info) {
             (Connection::Connected, Some(info)) if info.source == Source::Recorded => Ok(()),
+            // A live run waits in Setup and, once over, in Ended: the job can change then. A server that does not say
+            // where the run stands is taken to be running.
+            (Connection::Connected, Some(_))
+                if matches!(self.live, Some(LiveState::Setup | LiveState::Ended)) =>
+            {
+                Ok(())
+            }
             (Connection::Connected, Some(_)) => Err(LIVE_JOB_FIXED),
             _ => Err(JOB_DISCONNECTED),
         }
@@ -295,12 +234,24 @@ impl Sim {
         self.position - Vec3::new(0.0, 0.0, self.gauge_length())
     }
 
-    /// Whether the configuration can change (a recorded run; a live run keeps its files).
+    /// Whether the configuration can change (a recorded run, or a live run that is not running).
     #[must_use]
     pub fn configurable(&self) -> bool {
-        self.info
-            .as_ref()
-            .is_some_and(|info| info.source == Source::Recorded)
+        self.job_editable().is_ok()
+    }
+
+    /// A live run in Setup or Ended can be started.
+    #[must_use]
+    pub fn startable(&self) -> bool {
+        self.supports(Control::Start)
+            && matches!(self.live, Some(LiveState::Setup | LiveState::Ended))
+    }
+
+    /// A live run that runs can be stopped.
+    #[must_use]
+    pub fn stoppable(&self) -> bool {
+        self.supports(Control::Stop)
+            && matches!(self.live, Some(LiveState::Running | LiveState::Held))
     }
 
     fn warn(&mut self, at: Ns, text: String) {
@@ -368,6 +319,7 @@ impl Sim {
             probes,
             program,
             job,
+            live,
             ..
         } = message
         else {
@@ -386,6 +338,7 @@ impl Sim {
         self.tool = None;
         self.warnings.clear();
         self.job = job;
+        self.live = live;
         self.jobs.clone_from(&available.jobs);
         self.job_serial += 1;
         self.job_error = None;
@@ -479,6 +432,7 @@ impl Sim {
                 });
             }
             ServerMessage::Probe { triggered, .. } => self.probe = triggered,
+            ServerMessage::LiveState { state, .. } => self.live = Some(state),
             ServerMessage::Program { first, lines } => {
                 // `first` is 1-based; a message that does not continue the program replaces what follows it.
                 let at = usize::try_from(first).map_or(0, |first| first.saturating_sub(1));

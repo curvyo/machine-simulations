@@ -1,6 +1,6 @@
 //! The texts of the readout, status chip and timeline, as plain functions of the folded state.
 
-use machsim_core::stream::{Source, SpeedFactor};
+use machsim_core::stream::{LiveState, Source, SpeedFactor};
 use machsim_core::{Ns, Rpm};
 
 use crate::model::{Connection, Sim};
@@ -95,6 +95,7 @@ pub fn status(sim: &Sim) -> String {
             format!("stream format {found} not supported, this app speaks {supported}")
         }
         Connection::Connected => match &sim.info {
+            Some(info) if info.source == Source::Live && sim.live.is_some() => live_status(sim),
             Some(info) => {
                 let source = match info.source {
                     Source::Recorded => "recorded",
@@ -105,6 +106,38 @@ pub fn status(sim: &Sim) -> String {
             None => "Connected".to_owned(),
         },
     }
+}
+
+/// `Live · Setup`, `Live · Running`, `Live · Held` or `Live · Ended`, and the job's name with its unsaved dot.
+fn live_status(sim: &Sim) -> String {
+    let state = match sim.live {
+        Some(LiveState::Setup) | None => "Setup",
+        Some(LiveState::Running) => "Running",
+        Some(LiveState::Held) => "Held",
+        Some(LiveState::Ended) => "Ended",
+    };
+    match &sim.job.name {
+        Some(_) => format!(
+            "Live \u{b7} {state} \u{b7} {}",
+            crate::job_panel::title(sim)
+        ),
+        None => format!("Live \u{b7} {state}"),
+    }
+}
+
+/// The transport's first button of a live run: its label and whether it can be pressed; `None` for a source without
+/// Start and Stop. Start (Space) in Setup and Ended, Stop (no key) while the run runs or is held.
+#[must_use]
+pub fn start_stop(sim: &Sim) -> Option<(&'static str, bool)> {
+    use machsim_core::stream::Control;
+    if !sim.supports(Control::Start) {
+        return None;
+    }
+    Some(if sim.stoppable() {
+        ("Stop", true)
+    } else {
+        ("Start", sim.startable())
+    })
 }
 
 /// The stock line: the removed volume the client estimates from the received heights, or `no stock`.

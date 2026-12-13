@@ -10,6 +10,7 @@ use machsim_core::job::StockValues;
 use crate::camera::OrbitCamera;
 use crate::job_edit::{JobIntent, JobUi};
 use crate::model::Sim;
+use crate::pad_edit::PadEdit;
 use crate::scene::{Outbox, UiHover, ViewRect};
 use crate::stock_pick::{
     CLICK_PX, DragKind, Guide, Hit, Limits, SNAP_PX, View, drag, hit_test, nudge,
@@ -326,9 +327,14 @@ pub fn stock_pointer(
     hover: Res<UiHover>,
     sim: Res<Sim>,
     ui: Res<JobUi>,
+    pads: Res<PadEdit>,
     mut edit: ResMut<StockEdit>,
     mut intents: ResMut<JobIntents>,
 ) {
+    // A pad has this frame's pointer (the plate lies on the block, so a press on it also hits the block).
+    if pads.claims {
+        return;
+    }
     let (Some(stock), Some(travel), true) = (
         ui.current(&sim).stock,
         travel_of(&sim),
@@ -366,6 +372,7 @@ pub fn job_keys(
     sim: Res<Sim>,
     ui: Res<JobUi>,
     mut edit: ResMut<StockEdit>,
+    mut pads: ResMut<PadEdit>,
     mut intents: ResMut<JobIntents>,
 ) {
     let now = time.elapsed_secs_f64();
@@ -391,7 +398,7 @@ pub fn job_keys(
             }
             (KeyCode::KeyS, true, false) => intents.0.push(JobIntent::Save),
             (KeyCode::KeyS, true, true) => intents.0.push(JobIntent::SaveAs),
-            (KeyCode::Escape, ..) => escape(&ui, &mut edit, &mut intents),
+            (KeyCode::Escape, ..) => escape(&ui, &mut edit, &mut pads, &mut intents),
             (arrow, false, _) if edit.selected && editable => {
                 let step = if shift { 10.0 * NUDGE_MM } else { NUDGE_MM };
                 let (dx, dy) = match arrow {
@@ -411,7 +418,7 @@ pub fn job_keys(
 }
 
 /// Esc answers the question being asked first, then the drag, then the selection.
-fn escape(ui: &JobUi, edit: &mut StockEdit, intents: &mut JobIntents) {
+fn escape(ui: &JobUi, edit: &mut StockEdit, pads: &mut PadEdit, intents: &mut JobIntents) {
     if ui.discard.is_some() {
         intents.0.push(JobIntent::CancelDiscard);
     } else if ui.save_as.is_some() || ui.replace.is_some() {
@@ -419,6 +426,7 @@ fn escape(ui: &JobUi, edit: &mut StockEdit, intents: &mut JobIntents) {
     } else {
         edit.nudger.clear();
         edit.escape();
+        pads.escape();
     }
 }
 

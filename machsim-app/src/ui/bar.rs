@@ -45,6 +45,9 @@ fn button(ui: &mut egui::Ui, sim: &Sim, text: &str, intent: Intent, key: &str) -
 
 /// Play or pause, restart, the timeline slider and the time.
 fn transport(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Intent)) {
+    if sim.supports(Control::Start) {
+        start_stop(ui, sim, ask);
+    }
     let play = if sim.ended {
         "replay"
     } else if sim.playing {
@@ -71,6 +74,26 @@ fn transport(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Intent)) {
         ask(Intent::SeekFraction(fraction));
     }
     ui.monospace(readout::time_line(sim));
+}
+
+/// Start (Space) while a live run waits in Setup or has ended, Stop while it runs (no key).
+fn start_stop(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Intent)) {
+    if sim.stoppable() {
+        if ui.button("Stop").clicked() {
+            ask(Intent::Stop);
+        }
+    } else if readout::start_stop(sim).is_some() {
+        let start = ui
+            .add_enabled(
+                sim.startable(),
+                egui::Button::new(egui::RichText::new("Start").color(egui::Color32::WHITE))
+                    .fill(super::ACCENT_FILL),
+            )
+            .on_hover_text("Space");
+        if start.clicked() {
+            ask(Intent::Start);
+        }
+    }
 }
 
 /// The speed down, the speed drop-down and the speed up.
