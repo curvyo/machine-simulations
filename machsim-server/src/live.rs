@@ -289,6 +289,7 @@ fn work(
             }
             // The program is out; the run is over when the firmware has nothing left to do.
             let _idle = simulator.wait_idle(IDLE_WAIT);
+            simulator.flush_events();
             let new = tail.poll()?;
             let mut log = lock(log);
             log.events.extend(new);
