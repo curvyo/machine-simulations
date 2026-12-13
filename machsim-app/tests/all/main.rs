@@ -32,4 +32,5 @@ mod stock_issue33;
 mod stock_m585;
 mod support;
 mod tester_8s5x;
+mod tester_hzak;
 mod view_issue21;
