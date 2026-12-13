@@ -947,6 +947,7 @@ fn live_criterion_15_stand_in_run_streams_and_ends() {
         hello.contains("\"source\":\"live\""),
         "source live: {hello}"
     );
+    client.send(r#"{"t":"Start"}"#);
     assert!(
         !hello.contains("duration_ns"),
         "no duration_ns for a live run: {hello}"
@@ -986,6 +987,7 @@ fn live_criterion_16_recorded_controls_are_unsupported() {
     );
     let mut client = Client::connect(&socket);
     let _hello = client.next().unwrap();
+    client.send(r#"{"t":"Start"}"#);
     for message in [
         r#"{"t":"Pause"}"#,
         r#"{"t":"Speed","factor":2}"#,
@@ -1045,6 +1047,7 @@ fn live_criterion_17_firmware_exit_is_an_error_and_exit_code() {
         "socket never appeared: the firmware exited before the server served a client"
     );
     let mut client = Client::connect(&socket);
+    client.send(r#"{"t":"Start"}"#);
     let lines = client.until_end();
     let error = lines
         .iter()

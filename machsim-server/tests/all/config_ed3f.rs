@@ -458,7 +458,7 @@ fn c19_reload_reads_a_changed_file_and_an_invalid_one_keeps_the_old_stock() {
 }
 
 #[test]
-fn c20_configure_and_reload_are_unsupported_for_a_live_run() {
+fn c20_configure_and_reload_are_refused_while_a_live_run_runs() {
     let config = config_dir();
     let gcode = fixture("grblhal-3axis.nc");
     let firmware = stand_in();
@@ -483,6 +483,8 @@ fn c20_configure_and_reload_are_unsupported_for_a_live_run() {
         panic!("not a Hello");
     };
     assert_eq!(changer.kind, ChangerKind::Magazine);
+    // A live run waits in Setup until Start (spec hzak, part B); while it runs, its files are fixed.
+    client.send(&ClientMessage::Start);
     for message in [
         ClientMessage::Reload,
         ClientMessage::Configure {
@@ -502,7 +504,7 @@ fn c20_configure_and_reload_are_unsupported_for_a_live_run() {
             matches!(
                 &refusal,
                 ServerMessage::Error {
-                    code: ErrorCode::Unsupported,
+                    code: ErrorCode::Running,
                     ..
                 }
             ),

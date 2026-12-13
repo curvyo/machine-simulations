@@ -25,11 +25,13 @@ fn check_run(out: &[ServerMessage]) {
     assert_eq!(tools, [1, 2]);
 }
 
+/// Reads the `Hello` of a live run, which waits in Setup (spec hzak, Frage pke1), and presses Start.
 fn hello_is_live(client: &mut Client) {
     let ServerMessage::Hello {
         source,
         duration_ns,
         controls,
+        live,
         ..
     } = client.read()
     else {
@@ -37,7 +39,15 @@ fn hello_is_live(client: &mut Client) {
     };
     assert_eq!(source, Source::Live);
     assert_eq!(duration_ns, None);
-    assert!(controls.is_empty());
+    assert_eq!(live, Some(machsim_core::stream::LiveState::Setup));
+    assert_eq!(
+        controls,
+        [
+            machsim_core::stream::Control::Start,
+            machsim_core::stream::Control::Stop
+        ]
+    );
+    client.send(&ClientMessage::Start);
 }
 
 #[test]

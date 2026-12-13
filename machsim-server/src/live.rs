@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use machsim_core::{ClockRate, FirmwareEvent, Program, parse_events};
+use machsim_core::{ClockRate, FirmwareEvent, parse_events};
 use machsim_firmware_io::{
     Config, FluidNcConfig, G2CoreConfig, LinuxCnc, LinuxCncConfig, Simulator, locate,
     locate_fluidnc, locate_g2core, locate_linuxcnc, number_lines, program_block, run_g2core,
@@ -38,41 +38,90 @@ pub struct Update {
     pub failed: Option<String>,
 }
 
-/// A running live source; dropping it stops the firmware.
+/// How the firmware of every run is chosen.
+#[derive(Clone, Debug)]
+pub struct Launch {
+    pub controller: Controller,
+    pub firmware: Option<PathBuf>,
+    pub speed: f64,
+}
+
+/// What one run is started with, made from the job at the moment of `Start`.
+#[derive(Clone, Debug, Default)]
+pub struct Plan {
+    /// Lines sent to the firmware before the program (grblHAL only).
+    pub setup: Vec<String>,
+    /// The probe rule file text.
+    pub probe_rules: Option<String>,
+}
+
+/// Why a controller cannot take the rule file of a machine with a tool setter or a touch plate.
+///
+/// # Errors
+/// The controller is not grblHAL and there are rules.
+pub fn check_rules(controller: Controller, probe_rules: Option<&String>) -> Result<()> {
+    if controller != Controller::Grblhal && probe_rules.is_some() {
+        bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
+    }
+    Ok(())
+}
+
+/// The firmware program of the controller must exist: a missing build is told at the start of the server, not at `Start`.
+///
+/// # Errors
+/// The program or script is missing; the message names the build script.
+pub fn check_firmware(controller: Controller, firmware: Option<&Path>) -> Result<()> {
+    match controller {
+        Controller::Grblhal => locate(firmware).map(drop),
+        Controller::Fluidnc => locate_fluidnc(firmware).map(drop),
+        Controller::G2core => locate_g2core(firmware).map(drop),
+        Controller::Linuxcnc => locate_linuxcnc(firmware).map(drop),
+    }
+    .map_err(anyhow::Error::from)
+}
+
+/// The program text of a G-code file, checked: the firmware must be able to take every line.
+///
+/// # Errors
+/// The file cannot be read, or a line is too long or has a bare carriage return.
+pub fn read_program(controller: Controller, gcode: &Path) -> Result<String> {
+    let program = std::fs::read_to_string(gcode)
+        .with_context(|| format!("cannot read the G-code file {}", gcode.display()))?;
+    if controller != Controller::Linuxcnc {
+        // A line the firmware cannot take is refused before anything starts, naming the line.
+        number_lines(&program)?;
+    }
+    Ok(program)
+}
+
+/// A running live run; dropping it stops the firmware.
 pub struct Live {
     log: Arc<Mutex<Log>>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
     workdir: PathBuf,
-    program: Program,
 }
 
 impl Live {
-    /// Starts the simulator and the thread that sends the program and follows the event file.
+    /// Starts the simulator and the thread that sends the program and follows the event file. `number` makes the run
+    /// directory new: a second run must not inherit the first one's offsets (grblHAL keeps them in its settings file).
     pub fn start(
-        controller: Controller,
+        launch: &Launch,
         gcode: &Path,
-        firmware: Option<&Path>,
-        speed: f64,
-        probe_rules: Option<String>,
-        stop: Arc<AtomicBool>,
+        program: &str,
+        plan: Plan,
+        number: u64,
     ) -> Result<Live> {
-        if controller != Controller::Grblhal && probe_rules.is_some() {
-            bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
-        }
-        let program = std::fs::read_to_string(gcode)
-            .with_context(|| format!("cannot read the G-code file {}", gcode.display()))?;
-        if controller != Controller::Linuxcnc {
-            // A line the firmware cannot take is refused before anything starts, naming the line.
-            number_lines(&program)?;
-        }
-        let shown = Program::from_text(&program);
-        let workdir = std::env::temp_dir().join(format!("machsim-server-{}", std::process::id()));
+        check_rules(launch.controller, plan.probe_rules.as_ref())?;
+        let controller = launch.controller;
+        let workdir =
+            std::env::temp_dir().join(format!("machsim-server-{}-{number}", std::process::id()));
         drop(std::fs::remove_dir_all(&workdir));
         std::fs::create_dir_all(&workdir).context("cannot create a working directory")?;
         let events = workdir.join("events.txt");
-        let firmware = firmware.map(Path::to_path_buf);
-        let gcode = gcode.to_path_buf();
+        let (firmware, speed) = (launch.firmware.clone(), launch.speed);
+        let (gcode, program) = (gcode.to_path_buf(), program.to_owned());
+        let stop = Arc::new(AtomicBool::new(false));
         let log = Arc::new(Mutex::new(Log::default()));
         // The firmware starts on its own thread: a failure to start is an `Error` for the clients, like an early exit.
         let worker = {
@@ -82,7 +131,7 @@ impl Live {
                     Controller::Grblhal | Controller::Fluidnc => start_and_work(
                         (controller, firmware.as_deref()),
                         speed,
-                        probe_rules,
+                        plan,
                         &program,
                         &events,
                         &log,
@@ -105,13 +154,7 @@ impl Live {
             stop,
             worker: Some(worker),
             workdir,
-            program: shown,
         })
-    }
-
-    /// The program the run was started with.
-    pub fn program(&self) -> &Program {
-        &self.program
     }
 
     /// The events from index `from` on, whether the run is over, and why it failed if it did.
@@ -123,14 +166,20 @@ impl Live {
             failed: log.failed.clone(),
         }
     }
+
+    /// Soft-resets and stops the firmware and waits until it is gone; the events so far stay readable.
+    pub fn stop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(worker) = self.worker.take() {
+            drop(worker.join());
+            lock(&self.log).ended = true;
+        }
+    }
 }
 
 impl Drop for Live {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(worker) = self.worker.take() {
-            drop(worker.join());
-        }
+        self.stop();
         drop(std::fs::remove_dir_all(&self.workdir));
     }
 }
@@ -144,7 +193,7 @@ fn lock(log: &Mutex<Log>) -> MutexGuard<'_, Log> {
 fn start_and_work(
     (controller, firmware): (Controller, Option<&Path>),
     speed: f64,
-    probe_rules: Option<String>,
+    plan: Plan,
     program: &str,
     events: &Path,
     log: &Arc<Mutex<Log>>,
@@ -163,8 +212,8 @@ fn start_and_work(
             executable: locate(firmware)?,
             events: events.to_path_buf(),
             speed,
-            setup: vec!["$341=0".to_owned()],
-            probe_rules,
+            setup: plan.setup,
+            probe_rules: plan.probe_rules,
             program: Some(program.to_owned()),
         })?
     };
@@ -270,6 +319,10 @@ fn work(
     let mut tail = Tail::new(events, program_block(program).len() as u64);
     let outcome = loop {
         if stop.load(Ordering::Relaxed) {
+            // Stop: the firmware gets a soft reset first; what it wrote until then stays in the log.
+            simulator.soft_reset();
+            let new = tail.poll()?;
+            lock(log).events.extend(new);
             break Ok(());
         }
         if let Some(status) = simulator.exited()?
@@ -294,6 +347,7 @@ fn work(
             let mut log = lock(log);
             log.events.extend(new);
             log.ended = true;
+            break Ok(());
         }
         thread::sleep(POLL);
     };
@@ -344,16 +398,18 @@ mod tests {
 
     #[test]
     fn linuxcnc_refuses_a_machine_with_probe_rules() {
-        let error = Live::start(
-            Controller::Linuxcnc,
-            Path::new("/nonexistent.nc"),
-            None,
-            1.0,
-            Some("machsim-probe 1\n".to_owned()),
-            Arc::new(AtomicBool::new(false)),
-        )
-        .err()
-        .expect("the combination is refused");
+        let launch = Launch {
+            controller: Controller::Linuxcnc,
+            firmware: None,
+            speed: 1.0,
+        };
+        let plan = Plan {
+            setup: Vec::new(),
+            probe_rules: Some("machsim-probe 1\n".to_owned()),
+        };
+        let error = Live::start(&launch, Path::new("/nonexistent.nc"), "", plan, 0)
+            .err()
+            .expect("the combination is refused");
         assert!(
             error.to_string().contains("needs --controller grblhal"),
             "{error:#}"

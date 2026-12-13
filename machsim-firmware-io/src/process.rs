@@ -15,6 +15,7 @@ use crate::sender::program_block;
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
 const SHUTDOWN: u8 = 0x06;
+const SOFT_RESET: u8 = 0x18;
 
 /// Where the build script puts the simulator, relative to the repository root.
 const BUILT: &str = "firmware/grblhal-sim/build/grblHAL_sim";
@@ -240,6 +241,11 @@ impl Simulator {
                 return false;
             }
         }
+    }
+
+    /// Sends the firmware a soft reset (0x18): it stops what it is doing, as the Stop of a live run asks.
+    pub fn soft_reset(&self) {
+        self.broker.send(&[SOFT_RESET]);
     }
 
     /// Waits until the events the firmware has written so far are in the event file. FluidNC's tap file is converted on

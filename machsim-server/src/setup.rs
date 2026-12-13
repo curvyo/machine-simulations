@@ -56,8 +56,6 @@ pub struct Setup {
     pub values: JobValues,
     /// The job as on disk, when it has a file.
     pub saved: Option<JobValues>,
-    /// The configuration folder, to list and write jobs.
-    pub dir: PathBuf,
 }
 
 /// The job a load starts from: a file just read, edited values, or nothing.
@@ -176,7 +174,6 @@ impl Setup {
             rules,
             values,
             saved,
-            dir: request.dir.clone(),
         })
     }
 

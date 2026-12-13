@@ -11,10 +11,12 @@ ticks between `I 1` and the first step differ from run to run), writes `I 1` whe
 Spec 8s5x: a line that starts with `N<number>` gives its moves that line number; like the tap it writes `L <number>`
 just before the first step of a block whose number differs from the one written last (0 for a line without a number),
 and it opens the event file for appending so that the sender's program block (`0 G <n> <text>`) stays in front. The lines
-it was sent go to `<event file>.received`.
+it was sent go to `<event file>.received`; a soft reset (0x18) is written there as the line `0x18`, and the probe rule file (`-P`) is copied to
+`<event file>.rules`.
 """
 import re
 import select
+import shutil
 import socket
 import sys
 import time
@@ -28,6 +30,8 @@ args = sys.argv[1:]
 port = int(args[args.index("-p") + 1])
 events = open(args[args.index("-E") + 1], "a")  # append: the sender may have written the program block
 received = open(args[args.index("-E") + 1] + ".received", "w")  # every line the sender sent, for the tests
+if "-P" in args:  # the probe rule file (spec n030), kept next to the event file for the tests
+    shutil.copy(args[args.index("-P") + 1], args[args.index("-E") + 1] + ".rules")
 
 tick = HZ  # the simulator waits one simulated second before it reads its input
 pos = [0, 0, 0]
@@ -155,7 +159,11 @@ while True:
         tick += int((time.monotonic() - idle_since) * HZ * RUN_AHEAD)
         idle_since = time.monotonic()
     for byte in data:
-        if byte == 0x06:
+        if byte == 0x18:
+            received.write("0x18\n")
+            received.flush()
+            inbuf = b""
+        elif byte == 0x06:
             events.close()
             sys.exit(0)
         elif byte == ord("?"):

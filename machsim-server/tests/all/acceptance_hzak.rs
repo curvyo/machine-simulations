@@ -681,7 +681,7 @@ fn c10_new_job_is_the_files_job_with_confirm_true_and_no_name() {
 // Criterion 11
 
 #[test]
-fn c11_a_live_run_with_a_job_refuses_set_job_and_still_saves() {
+fn c11_a_live_run_with_a_job_refuses_set_job_while_running_and_still_saves() {
     let (dir, config) = config_copy("hzak-a-c11-live");
     let events_free = stand_in();
     let gcode = fixture("grblhal-3axis.nc");
@@ -706,12 +706,14 @@ fn c11_a_live_run_with_a_job_refuses_set_job_and_still_saves() {
     let hello = expect_hello(&mut client);
     assert_eq!(hello["job"]["name"], json!("pine-sign"));
     assert_eq!(hello["stock"]["x0"], json!(50.0));
+    // Part B (Frage pke1): the run waits in Setup; once started it keeps its job.
+    client.send(&json!({"t": "Start"}));
 
     let mut values = hello["job"]["values"].clone();
     values["stock"]["x"] = json!(73.0);
     client.send(&json!({"t": "SetJob", "job": values}));
     let refusal = client.until(|m| kind(m) == "Error").pop().unwrap();
-    assert_eq!(refusal["code"], json!("unsupported"), "{refusal}");
+    assert_eq!(refusal["code"], json!("running"), "{refusal}");
 
     client.send(&json!({"t": "SaveJob", "name": "live-save"}));
     let reply = client

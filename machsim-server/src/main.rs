@@ -1,10 +1,13 @@
 //! `machsim-server`: serves the machine state stream of a recorded or live run to one client at a time.
 
 mod args;
+mod change;
 mod conn;
 mod files;
 mod jobs;
 mod live;
+mod live_session;
+mod live_source;
 mod session;
 mod setup;
 mod socket;
@@ -13,8 +16,8 @@ use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -24,7 +27,8 @@ use machsim_core::{ClockRate, EventFile, parse_event_file};
 
 use crate::args::{Args, Input};
 use crate::conn::Conn;
-use crate::live::Live;
+use crate::live::Launch;
+use crate::live_source::LiveSource;
 use crate::session::Recorded;
 use crate::setup::Setup;
 
@@ -38,8 +42,8 @@ const SESSION_GRACE: Duration = Duration::from_secs(2);
 enum Source {
     /// The recorded events and the configuration they play with now.
     Recorded(Box<Recorded>),
-    /// The live source and the configuration every client's playback starts with.
-    Live(Live, Box<Mutex<Setup>>),
+    /// The live run: its job, and the run once it is started.
+    Live(Box<LiveSource>),
 }
 
 fn main() -> ExitCode {
@@ -96,15 +100,13 @@ fn execute(args: &Args) -> Result<()> {
             speed,
         } => {
             let bound = socket::bind(&path)?;
-            let live = Live::start(
-                *controller,
-                gcode,
-                firmware.as_deref(),
-                *speed,
-                setup.rules.clone(),
-                Arc::clone(&stop),
-            )?;
-            (bound, Source::Live(live, Box::new(Mutex::new(setup))))
+            let launch = Launch {
+                controller: *controller,
+                firmware: firmware.clone(),
+                speed: *speed,
+            };
+            let live = LiveSource::new(launch, gcode, args.request.clone(), &setup)?;
+            (bound, Source::Live(Box::new(live)))
         }
     };
     let busy = Arc::new(AtomicBool::new(false));
@@ -119,8 +121,8 @@ fn execute(args: &Args) -> Result<()> {
             }
             Err(error) => return Err(error).context("accept a client"),
         }
-        if let Source::Live(live, ..) = &*source
-            && let Some(text) = live.since(usize::MAX).failed
+        if let Source::Live(live) = &*source
+            && let Some(text) = live.failed()
         {
             // A client gets the `Error` first (one that connects within the grace period too), then the server ends.
             let since = *failed_at.get_or_insert_with(Instant::now);
@@ -192,14 +194,7 @@ fn serve(stream: UnixStream, source: &Source, stop: &AtomicBool) -> std::io::Res
     let conn = Conn::new(stream)?;
     match source {
         Source::Recorded(recorded) => session::recorded(conn, recorded, stop),
-        Source::Live(live, setup) => {
-            let playback = setup
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .live()
-                .with_program(Some(live.program().clone()));
-            session::live(conn, playback, live, setup, stop)
-        }
+        Source::Live(live) => live_session::live(conn, live, stop),
     }
 }
 

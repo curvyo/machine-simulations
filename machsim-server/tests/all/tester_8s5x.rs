@@ -388,6 +388,7 @@ fn criterion_13_live_run_streams_line_messages_and_refuses_seek() {
         !hello["controls"].to_string().contains("SeekLine"),
         "{hello}"
     );
+    client.send_raw(r#"{"t":"Start"}"#);
     let all = all_messages_for(&mut client, Duration::from_secs(1));
     let program = all.iter().find(|v| kind(v) == "Program");
     assert!(program.is_some(), "no Program message");
