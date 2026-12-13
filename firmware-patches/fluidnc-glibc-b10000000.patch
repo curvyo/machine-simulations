@@ -1,0 +1,21 @@
+From: machine-simulations
+Subject: [PATCH] posix: undefine B10000000 like the other baud macros
+
+glibc 2.44's <termios.h> defines B10000000, which clashes with Arduino's Binary.h; upstream already undefines the other
+baud macros in the same place. Builds on glibc 2.44, no behaviour change. GPL-3.0-or-later like FluidNC.
+
+diff --git a/FluidNC/posix/Console.cpp b/FluidNC/posix/Console.cpp
+index 48950ab..3fbf599 100644
+--- a/FluidNC/posix/Console.cpp
++++ b/FluidNC/posix/Console.cpp
+@@ -102,6 +102,10 @@
+ #    undef B4000000
+ #endif
+ 
++#ifdef B10000000
++#    undef B10000000
++#endif
++
+ #include "Serial.h"  // allChannels
+ #include "Driver/Console.h"
+ 

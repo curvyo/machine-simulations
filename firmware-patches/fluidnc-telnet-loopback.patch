@@ -1,0 +1,108 @@
+From: machine-simulations
+Subject: [PATCH] WebUI: the hosted telnet server listens on 127.0.0.1 only
+
+Upstream's hosted WiFiServer (Arduino-Emulator) binds INADDR_ANY, with no authentication, and retries a taken port
+forever inside bind(). The hosted build now opens its own listening socket on 127.0.0.1, logs an error for a port it
+cannot bind, and hands each accepted socket to a TelnetClient. Other builds are unchanged. GPL-3.0-or-later like FluidNC.
+
+diff --git a/FluidNC/src/WebUI/TelnetServer.cpp b/FluidNC/src/WebUI/TelnetServer.cpp
+index b994084..85bb400 100644
+--- a/FluidNC/src/WebUI/TelnetServer.cpp
++++ b/FluidNC/src/WebUI/TelnetServer.cpp
+@@ -8,6 +8,14 @@
+ 
+ #include "Report.h"  // report_init_message()
+ 
++#if HOSTED
++#    include <arpa/inet.h>
++#    include <fcntl.h>
++#    include <poll.h>
++#    include <sys/socket.h>
++#    include <unistd.h>
++#endif
++
+ namespace WebUI {
+ 
+     EnumSetting* telnet_enable;
+@@ -15,6 +23,30 @@ namespace WebUI {
+ 
+     uint16_t TelnetServer::_port = 0;
+ 
++#if HOSTED
++    // The hosted build's WiFiServer (Arduino-Emulator) binds every interface, retries a taken port forever and offers
++    // no authentication. The telnet port of this build is for the machine it runs on: listen on 127.0.0.1 only and
++    // report a port that cannot be bound instead of waiting for it.
++    static int hostedListen(uint16_t port) {
++        int fd = ::socket(AF_INET, SOCK_STREAM, 0);
++        if (fd < 0) {
++            return -1;
++        }
++        int on = 1;
++        ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
++        sockaddr_in address {};
++        address.sin_family      = AF_INET;
++        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++        address.sin_port        = htons(port);
++        if (::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) < 0 || ::listen(fd, 4) < 0) {
++            ::close(fd);
++            return -1;
++        }
++        return fd;
++    }
++    static int hostedFd = -1;
++#endif
++
+     void TelnetServer::init() {
+         if (!networkEnabled()) {
+             return;
+@@ -32,6 +64,17 @@ namespace WebUI {
+         }
+         _port = WebUI::telnet_port->get();
+ 
++#if HOSTED
++        hostedFd = hostedListen(_port);
++        if (hostedFd < 0) {
++            log_error("Telnet cannot listen on 127.0.0.1:" << _port);
++            return;
++        }
++        log_info("Telnet started on port " << _port);
++        _setupdone = true;
++        Mdns::add("_telnet", "_tcp", _port);
++        return;
++#endif
+         //create instance
+         // _wifiServer = new WiFiServer(_port, MAX_TLNT_CLIENTS);
+         _wifiServer = new WiFiServer(_port);
+@@ -46,6 +89,12 @@ namespace WebUI {
+ 
+     void TelnetServer::deinit() {
+         _setupdone = false;
++#if HOSTED
++        if (hostedFd >= 0) {
++            ::close(hostedFd);
++            hostedFd = -1;
++        }
++#endif
+         if (_wifiServer) {
+             // delete _wifiServer;
+             _wifiServer = NULL;
+@@ -55,6 +104,19 @@ namespace WebUI {
+     }
+ 
+     void TelnetServer::poll() {
++#if HOSTED
++        if (!_setupdone || hostedFd < 0) {
++            return;
++        }
++        pollfd waiting { hostedFd, POLLIN, 0 };
++        if (::poll(&waiting, 1, 0) > 0 && (waiting.revents & POLLIN)) {
++            int client = ::accept(hostedFd, nullptr, nullptr);
++            if (client >= 0) {
++                allChannels.registration(new TelnetClient(new WiFiClient(client)));
++            }
++        }
++        return;
++#endif
+         if (!_setupdone || _wifiServer == NULL) {
+             return;
+         }

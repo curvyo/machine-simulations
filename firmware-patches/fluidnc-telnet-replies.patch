@@ -1,0 +1,100 @@
+From: machine-simulations
+Subject: [PATCH] WebUI: telnet replies and idle connections work in the hosted build
+
+Cause of the missing replies: Arduino-Emulator's SocketImpl::connected() peeks the socket (MSG_DONTWAIT), takes EAGAIN
+of a quiet connection for a failure and then asks getsockopt(SO_ERROR) with an uninitialised socklen_t, which fails;
+EthernetClient::connected() then retries for 5 s and reports the connection closed, so FluidNC's TelnetClient closed
+every client that was silent for 5 s and dropped its replies. Its read() and available() also block 200 ms each time
+nothing has arrived. The hosted build now peeks, reads and counts bytes on the socket itself and sends non-blocking,
+as the ESP32 branch already does for sending. GPL-3.0-or-later like FluidNC.
+
+diff --git a/FluidNC/src/WebUI/TelnetClient.cpp b/FluidNC/src/WebUI/TelnetClient.cpp
+index 9030372..4f9bc2e 100644
+--- a/FluidNC/src/WebUI/TelnetClient.cpp
++++ b/FluidNC/src/WebUI/TelnetClient.cpp
+@@ -22,6 +22,26 @@
+ #define TELNET_RAW_SOCKET_SEND 1
+ #include <lwip/sockets.h>  // ::send(), MSG_DONTWAIT
+ #include <errno.h>
++#elif HOSTED
++// The hosted build's WiFiClient (Arduino-Emulator) reports an idle connection as closed (its connected() reads an
++// uninitialised socklen_t) and drops it after 5 s, and its read() and available() block for 200 ms each time
++// nothing has arrived. Work on the socket directly, as the ESP32 branch does for sending.
++#define TELNET_RAW_SOCKET_SEND 1
++#define TELNET_HOSTED_SOCKET 1
++#include <sys/socket.h>
++#include <sys/ioctl.h>
++#include <errno.h>
++#endif
++
++#ifdef TELNET_HOSTED_SOCKET
++static bool socketAlive(WiFiClient* client) {
++    char byte;
++    int  got = ::recv(client->fd(), &byte, 1, MSG_PEEK | MSG_DONTWAIT);
++    return got > 0 || (got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK));
++}
++#    define CLIENT_CONNECTED(client) socketAlive(client)
++#else
++#    define CLIENT_CONNECTED(client) ((client)->connected())
+ #endif
+ 
+ namespace WebUI {
+@@ -45,7 +65,7 @@ namespace WebUI {
+     }
+ 
+     void TelnetClient::closeOnDisconnectLocked() {
+-        if (!_wifiClient->connected() && !_disconnected.load()) {
++        if (!CLIENT_CONNECTED(_wifiClient) && !_disconnected.load()) {
+             // Latch _disconnected only once the channel is actually queued for
+             // deletion.  If the kill queue is momentarily full, a later call
+             // (this runs from every read/peek/poll path) will retry.
+@@ -123,10 +143,10 @@ namespace WebUI {
+         size_t canSend = _wifiClient->availableForWrite();
+         size_t toSend  = len < canSend ? len : canSend;
+         if (toSend == 0) {
+-            return _wifiClient->connected() ? 0 : -1;
++            return CLIENT_CONNECTED(_wifiClient) ? 0 : -1;
+         }
+         size_t sent = _wifiClient->write(data, toSend);
+-        if (sent == 0 && !_wifiClient->connected()) {
++        if (sent == 0 && !CLIENT_CONNECTED(_wifiClient)) {
+             return -1;
+         }
+         return (int)sent;
+@@ -201,7 +221,7 @@ namespace WebUI {
+             return length;
+         }
+         xSemaphoreTake(_wifiMutex, portMAX_DELAY);
+-        bool isConnected = _wifiClient->connected();
++        bool isConnected = CLIENT_CONNECTED(_wifiClient);
+         xSemaphoreGive(_wifiMutex);
+         if (!isConnected) {
+             closeOnDisconnect();
+@@ -243,7 +263,14 @@ namespace WebUI {
+             return 0;
+         }
+         xSemaphoreTake(_wifiMutex, portMAX_DELAY);
++#ifdef TELNET_HOSTED_SOCKET
++        int ret = 0;
++        if (_wifiClient->fd() >= 0 && ::ioctl(_wifiClient->fd(), FIONREAD, &ret) < 0) {
++            ret = 0;
++        }
++#else
+         int ret = _wifiClient->available();
++#endif
+         xSemaphoreGive(_wifiMutex);
+         // A byte held by peek() is readable now even if the socket has none.
+         return ret + (_peekPushback >= 0 ? 1 : 0);
+@@ -255,7 +282,12 @@ namespace WebUI {
+ 
+     // Raw socket read plus the disconnect bookkeeping.  Caller holds _wifiMutex.
+     int TelnetClient::rawReadLocked() {
++#ifdef TELNET_HOSTED_SOCKET
++        uint8_t byte;
++        int     ret = ::recv(_wifiClient->fd(), &byte, 1, MSG_DONTWAIT) == 1 ? byte : -1;
++#else
+         int ret = _wifiClient->read();
++#endif
+         if (ret < 0) {
+             // calling _wifiClient->connected() is expensive when the client is
+             // connected because it calls recv() to double check, so we check
