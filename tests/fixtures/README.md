@@ -99,3 +99,78 @@ Dialect differences (line, grblHAL meaning, FluidNC meaning):
 | `M3 S12000` | the spindle runs at 12 000 | PWM duty 99 of 200: 11 880 rpm in the stream |
 | `M30` | program end | program end, `[MSG:INFO: Program End]` before `ok` |
 | `?` | `<Idle\|MPos:...\|Bf:...\|FS:...>` | `<Idle\|MPos:...\|FS:...\|WCO:...\|Ov:...>` |
+
+## g2core (spec avqf), recorded 2026-12-13
+
+g2core `2007f9b` (`2007f9bd9b0d0a2509cceeb148203d284fac6809`), its upstream host simulator `g2core-sim` built by
+`scripts/build_g2core.sh` (no patch), setup `firmware-configs/g2core/setup.gcode` revision 1 (motors 1-3 on X Y Z at 250
+steps/mm; the spindle PWM duty on pin 6 is `S` / 24 000), program `fluidnc-3axis.nc` (g2core takes every line of it, so no
+`g2core-3axis.nc` was derived), run with `machsim-ctl run --controller g2core --gcode tests/fixtures/fluidnc-3axis.nc --events
+<file> --raw <dir>` (the launcher numbers every line `N<physical line>` and runs `g2core-sim program.nc --setup setup.gcode
+--out recording.jsonl --steps steps.txt` in a fresh directory). The clock is g2core's DDA tick, 400 kHz; the event file is on
+the 16 MHz clock of every other fixture (ticks x 40, exact), starts with the program block and `0 I 1`, and is not rebased.
+Replaced by hand with this README updated, never by a test.
+
+| Fixture | Input | Expected |
+|---|---|---|
+| `g2core-3axis.steps.txt.gz` | `fluidnc-3axis.nc` | 60 759 lines `<tick> <motor> <direction>` (direction 1 is negative): motor 0 33 001, motor 1 20 503, motor 2 7 255 pulses; none on motors 3 and 4 |
+| `g2core-3axis.recording.jsonl.gz` | the same run | 18 534 JSON lines: header, 17 526 `seg`, 851 `out` (pins 4, 5, 6 only), 13 `cmd`, `pm`, `en`, `tx` (replies and status reports) and the `end` record with `pos` 1, 1, 1 251 and the per-motor hashes; two runs byte-identical |
+| `g2core-3axis.events.txt.gz` | the same run, `machsim-ctl run --events` | the adapter's output byte for byte (gate test): 32 `0 G` lines, `0 I 1`, 53 433 `S` lines, 4 004 `M` lines, `T 1`, `T 2`, `C 1 0`, `C 0 0`; last step at 21.84 s on the unrebased clock (22.87 s simulated in 0.52 s wall); two runs byte-identical |
+
+Comparison with grblHAL and FluidNC on the same program (steps, extremes in steps from the start; 250 steps/mm):
+
+| | X | Y | Z | final |
+|---|---|---|---|---|
+| g2core steps | 33 001 | 20 503 | 7 255 | 1, 1, 1 251 |
+| grblHAL steps (`grblhal-3axis-nog81.events.txt.gz`) | 33 000 | 20 498 | 7 250 | 0, 0, 1 250 |
+| FluidNC steps (`fluidnc-3axis.events.txt.gz`) | 33 000 | 20 500 | 7 250 | 0, 0, 1 250 |
+| g2core min..max | 0..7 501 | 0..6 251 | -250..1 251 | |
+| grblHAL min..max | 0..7 500 | 0..6 249 | -250..1 250 | |
+| FluidNC min..max | 0..7 500 | 0..6 250 | -250..1 250 | |
+
+The final positions are one step (0.004 mm) apart, the extremes at most two steps (0.008 mm).
+
+Findings (evidence in the ignored tests of `machsim-firmware-io/tests/all/g2core_live.rs`):
+
+- **One step over (criterion 5).** The pulses of every axis end one step over on a positive move and exact on a negative
+  one, and g2core's own last status report says X 0, Y 0, Z 5 mm while its `end.pos` says 1, 1, 1 251: it is g2core's own
+  step generation, not our setup or the adapter. Single moves: `G1 X1` ends at 251 steps, `G1 X-1` at -250, `G1 X2.5` at 626,
+  `G1 X1 Y1` at 250 and 250 (a diagonal is exact), `G1 X1` then `G1 X0` at 0, `G1 X-1` then `G1 X0` at 1. The planner's own sum
+  of the `seg` steps is X 0.001, Y 0.001, Z 1 250.000003: the extra pulse comes from the float remainder (a hair above a whole
+  step) that the DDA turns into a pulse and the following-error correction (`fe`, 0.999 at the end) has no later segment left
+  to take back. The adapter keeps g2core's pulses unchanged; a run ends 0.004 mm over on every axis it moved positively.
+- **Close pulses (criterion 6).** Minimum interval between two steps of one axis: X 62.5 us (25 DDA ticks), Y 2.5 us, Z 2.5 us
+  (one tick). Pulses closer than 40 us (the program's feed limit is 48 us): X 0, Y 2, Z 1, three in all, of 17 526 segments.
+  All three straddle the first tick of a new block (the ignored test c06 compares them with the `--meta` lifecycle records:
+  blocks 6 to 7, 26 to 27 and 1 to 2): g2core's DDA writes an extra correction pulse when it loads a block. g2core's own
+  behaviour; the adapter does not remove them (at most one per block boundary).
+- **Spindle (criteria 8, 9).** Pin 4 is the enable (low while the spindle runs), pin 5 the direction (high is `M3`, low `M4`),
+  pin 6 the PWM duty; with the shipped setup (`p1csl` 0, `p1csh` 24 000, `p1cpl` 0, `p1cph` 1) the duty is `S` / 24 000, so
+  `S12000` is 0.5 and `S8000` 0.333. g2core ramps the duty 5 rpm per millisecond and holds the next block until the speed is
+  reached (2.4 s for S12000, 1.6 s for S8000): the event file keeps the ramp, one `M` line per change (`M 1 0 5`, `M 1 0 10`,
+  ... `M 1 0 12000`), 4 004 lines in this run.
+- **Tool change (criterion 10).** g2core's simulator writes no tool event: `T1 M6` is two `cmd` records and no pin changes.
+  The adapter writes `T <n>` from the program text (the last `T` word before an `M6`) at the tick of the line's first `cmd`
+  record. It is held behind a dwell and behind the spindle ramp before it, because a command is prepared a little before it runs.
+- **Coolant (criterion 8).** The host build has no coolant output (`FLOOD_ENABLE_OUTPUT_NUMBER` and `MIST_ENABLE_OUTPUT_NUMBER`
+  default to 0 at compile time, there is no setting for them), so `M8` and `M9` leave no `out` record: the `C` lines come from
+  the `cmd` records and the program text as for tools. `M2` and `M30` turn the coolant off in g2core (upstream finding 35 of
+  its `sim/docs/simulator.md`) and so in the stream.
+- **Program lines (criterion 11).** The `seg` records carry no program line (`k`, `v0`, `v1`, `st`, `fe`, `dt`); the `cmd`
+  records carry the `N` word but only for synchronous commands, and the status reports (`line`) come every 100 ms. So there
+  are no `L` lines: the G-code panel of 8s5x shows the program and does not follow it.
+- **Idle (criterion 14).** Tick 0 is g2core's tick 0; its start-up (160 000 DDA ticks, 0.4 s) and the spindle ramp before the
+  first move are plain time before the first step, which `--idle-gap` replaces by the gap. A dwell (`G4`) after the first
+  step is plain time, one before it is a busy stretch inside the opening idle group (`I 0`, `I 1`), so it stays in a rebased
+  file with any gap.
+
+Dialect differences (line, grblHAL meaning, g2core meaning):
+
+| Line | grblHAL | g2core |
+|---|---|---|
+| `G98 G81 X5 Y20 Z-3 R2 F200`, `X10`, `X15`, `G80` (`grblhal-3axis.nc`) | three drill holes | `G81` is answered with status 131 (Gcode command unsupported) and nothing is moved for it; `X10`, `X15` and `G80` are accepted and move nothing (the run of `grblhal-3axis.nc` has the same pulses as the run of `fluidnc-3axis.nc`); the stream has no holes |
+| `T1 M6` | `<Tool>` hold until the sender sends `~` | accepted at once, no tool event in the recording: `T <n>` from the program text |
+| `M3 S12000` | spindle at 12 000 at once | PWM ramp 5 rpm per millisecond, the next block waits for it |
+| `M8`, `M9` | flood on and off | accepted, no output pin in the host build: `C` lines from the `cmd` records |
+| `M30` | program end | program end, spindle and coolant off |
+| `N<n>` words | a line number | the line number g2core puts in its `cmd` and status records (the launcher numbers every line) |
