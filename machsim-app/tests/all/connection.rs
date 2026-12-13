@@ -52,6 +52,8 @@ fn send(stream: &mut std::os::unix::net::UnixStream, message: &ServerMessage) {
 
 fn hello(version: u32) -> ServerMessage {
     ServerMessage::Hello {
+        job: Default::default(),
+        live: None,
         format_version: version,
         source: Source::Recorded,
         machine: MachineInfo {
@@ -142,7 +144,7 @@ fn c25_another_format_version_stops_the_link_and_nothing_is_interpreted() {
         next_real(&link),
         NetEvent::Unsupported {
             found: 7,
-            supported: 5
+            supported: 6
         }
     );
     assert!(next(&link, Duration::from_millis(400)).is_none_or(|e| e == NetEvent::Waiting));

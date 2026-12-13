@@ -73,6 +73,8 @@ fn atc_hello(source: Source) -> ServerMessage {
         unreachable!()
     };
     ServerMessage::Hello {
+        job: Default::default(),
+        live: None,
         format_version,
         source,
         machine,
@@ -81,11 +83,13 @@ fn atc_hello(source: Source) -> ServerMessage {
         stock,
         tools: atc_tools(),
         config: ConfigNames {
+            job: None,
             machine: Some("atc-router".to_owned()),
             tools: Some("atc-tools".to_owned()),
             material: None,
         },
         available: Available {
+            jobs: Vec::new(),
             machines: vec!["atc-router".to_owned(), "hobby-router".to_owned()],
             tools: vec!["atc-tools".to_owned(), "hobby-tools".to_owned()],
             materials: vec!["acrylic".to_owned(), "pine".to_owned()],
@@ -125,6 +129,8 @@ fn manual_hello() -> ServerMessage {
         unreachable!()
     };
     ServerMessage::Hello {
+        job: Default::default(),
+        live: None,
         format_version,
         source,
         machine,
@@ -167,6 +173,7 @@ fn slots(h: &mut Harness) -> Vec<(RackSlot, Transform)> {
 
 fn tool_change(at: u64, from: u32, to: u32, slot: Option<u32>, duration: u64) -> ServerMessage {
     ServerMessage::ToolChange {
+        programmed: None,
         at_ns: Ns(at),
         from: Some(ToolNumber(from)),
         to: ToolNumber(to),
@@ -198,6 +205,7 @@ fn c23_the_drop_downs_come_from_available_and_a_choice_sends_one_configure() {
     assert_eq!(
         ask(&mut h, Intent::Choose(ConfigKind::Machine, 1)),
         [ClientMessage::Configure {
+            job: None,
             machine: Some("hobby-router".to_owned()),
             tools: None,
             material: None
@@ -206,6 +214,7 @@ fn c23_the_drop_downs_come_from_available_and_a_choice_sends_one_configure() {
     assert_eq!(
         ask(&mut h, Intent::Choose(ConfigKind::Material, 1)),
         [ClientMessage::Configure {
+            job: None,
             machine: None,
             tools: None,
             material: Some("pine".to_owned())
@@ -303,6 +312,7 @@ fn c26_a_change_highlights_its_slot_counts_down_and_ends_at_the_tool() {
     h.event(NetEvent::Connected);
     h.feed(atc_hello(Source::Recorded));
     h.feed(ServerMessage::Tool {
+        programmed: None,
         at_ns: Ns(S),
         tool: ToolNumber(1),
     });
@@ -334,6 +344,7 @@ fn c26_a_change_highlights_its_slot_counts_down_and_ends_at_the_tool() {
     );
 
     h.feed(ServerMessage::Tool {
+        programmed: None,
         at_ns: Ns(18 * S),
         tool: ToolNumber(3),
     });
@@ -362,6 +373,7 @@ fn c27_the_tool_table_lists_every_tool_by_number_and_warnings_newest_first() {
     h.event(NetEvent::Connected);
     h.feed(atc_hello(Source::Recorded));
     h.feed(ServerMessage::Tool {
+        programmed: None,
         at_ns: Ns(S),
         tool: ToolNumber(5),
     });
@@ -437,7 +449,7 @@ fn c28_the_panels_keep_their_content_when_disconnected_and_the_next_hello_replac
     // Another format: the b9zd message, nothing more interpreted.
     h.event(NetEvent::Unsupported {
         found: 4,
-        supported: 5,
+        supported: 6,
     });
     assert_eq!(
         readout::status(h.sim()),
@@ -470,6 +482,8 @@ fn c15_the_stock_is_drawn_in_the_material_colour_and_the_built_in_stock_in_wood(
             unreachable!()
         };
         ServerMessage::Hello {
+            job: Default::default(),
+            live: None,
             format_version,
             source,
             machine,

@@ -301,6 +301,7 @@ fn c23_the_tool_has_the_diameter_and_tip_of_its_table_entry() {
         (5, ToolKind::Flat, 6.0),
     ] {
         h.feed(ServerMessage::Tool {
+            programmed: None,
             at_ns: Ns(2),
             tool: ToolNumber(number),
         });

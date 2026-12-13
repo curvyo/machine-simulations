@@ -1,4 +1,4 @@
-//! `machsim-app [--socket <path>] [--screenshot <png> [--screenshot-at <seconds>] [--screenshot-key <key>]... [--screenshot-line <n>]]`:
+//! `machsim-app [--socket <path>] [--screenshot <png> [--screenshot-at <seconds>] [--screenshot-key <key>]... [--screenshot-job <step>]... [--screenshot-line <n>]]`:
 //! the 3D view of a running `machsim-server`.
 
 use std::process::ExitCode;
@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use bevy::app::AppExit;
 use machsim_app::{AppConfig, default_socket, run};
 
-const USAGE: &str = "usage: machsim-app [--socket <path>] [--screenshot <png> [--screenshot-at <seconds>] [--screenshot-key <key>]... [--screenshot-line <n>]]";
+const USAGE: &str = "usage: machsim-app [--socket <path>] [--screenshot <png> [--screenshot-at <seconds>] [--screenshot-key <key>]... [--screenshot-job <step>]... [--screenshot-line <n>]]";
 
 fn main() -> ExitCode {
     if std::env::args().skip(1).any(|a| a == "--help" || a == "-h") {
@@ -18,6 +18,7 @@ fn main() -> ExitCode {
         screenshot: None,
         screenshot_at: None,
         screenshot_keys: Vec::new(),
+        screenshot_steps: Vec::new(),
         screenshot_line: None,
     };
     let mut args = std::env::args().skip(1);
@@ -50,6 +51,13 @@ fn main() -> ExitCode {
                     return ExitCode::from(2);
                 };
                 config.screenshot_line = Some(line);
+            }
+            "--screenshot-job" => {
+                let Some(step) = machsim_app::screenshot::job_step_named(&value) else {
+                    eprintln!("machsim-app: --screenshot-job `{value}` is not a job step; {USAGE}");
+                    return ExitCode::from(2);
+                };
+                config.screenshot_steps.push(step);
             }
             "--screenshot-key" => {
                 let Some(intent) = machsim_app::screenshot::key_named(&value) else {

@@ -1,21 +1,23 @@
 # Configuration file formats
 
-The machine, its tools and the material are TOML files (spec
+The machine, its tools, the material and the job are TOML files (spec
 [ed3f](../specs/ed3f-configuration-files-and-tool-changer/specification.md), ADR
-[whf1](adr/whf1-machine-config-and-stock-model.md)). `machsim-server` reads them from a configuration folder
-(`--config <dir>`, default `config/` in the working directory) with three subfolders:
+[whf1](adr/whf1-machine-config-and-stock-model.md), job: spec
+[hzak](../specs/hzak-job-setup-in-the-app/specification.md)). `machsim-server` reads them from a configuration folder
+(`--config <dir>`, default `config/` in the working directory) with four subfolders:
 
 ```text
 config/
   machines/<name>.toml     --machine <name>
   tools/<name>.toml        --tools <name>
   materials/<name>.toml    --material <name>
+  jobs/<name>.toml         --job <name>
 ```
 
 A name is the file stem. Without a flag the built-in value applies: the machine `generic-3axis` (X 0..300, Y 0..200,
 Z -100..0 mm, 250 steps/mm, manual changer without a wait), no tool library (every tool number is a flat 6 mm end
 mill) and the default stock (X 0..100, Y 0..60, 20 mm thick, cells of 0.15 mm, issue 33). The flags `--stock`, `--cell`,
-`--tool` and `--no-stock` still work and win over the files: flags, then files, then built-ins.
+`--tool` and `--no-stock` still work and win over the files: flags, then the job, then the files, then built-ins.
 
 ## Common rules
 
@@ -156,6 +158,64 @@ y1 = 60
 thickness = 20
 cell = 0.15
 ```
+
+## Job (`jobs/<name>.toml`)
+
+A job is one setup: it names the other files and holds what differs from job to job, so the machine, tool and material
+files stay shared. `--job <name>` loads it; the app's Job panel creates, changes and saves jobs (`jobs/<name>.toml`,
+written through a temporary file and a rename; a name is 1 to 64 characters of `a-z`, `0-9`, `-`, `_`, starting with
+a letter or digit). Every key but `format_version` is optional.
+
+| Key | Type | Range | Meaning |
+|---|---|---|---|
+| `format_version` | integer | 1 | File format. |
+| `machine`, `tools`, `material` | string | a name in the folder | The files to use; missing: what the server was started with (flags), else the built-in one. A flag (`--machine ...`) wins over the job. |
+| `stock` | table | optional | The block on the table (`[stock]`); without it the material's blank is the stock. |
+| `x`, `y` | number | -100 000 to 100 000 mm | The corner of the block with the lowest X and Y (machine coordinates). |
+| `length` | number | above 0, at most 100 000 mm | Size along X. |
+| `width` | number | above 0, at most 100 000 mm | Size along Y. |
+| `thickness` | number | above 0, at most 1 000 mm | Size along Z. |
+| `top_z` | number | -100 000 to 100 000 mm, optional | Machine Z of the top. Missing: the bottom stays where the material's blank has it (its `top_z` minus its thickness), so the thickness moves only the top. |
+| `origin` | table | optional | The work zero (`[origin]`). |
+| `anchor` | string | `"machine"` (default), `"front-left"`, `"front-right"`, `"back-left"`, `"back-right"`, `"centre"` | `machine`: the machine origin, nothing is sent. The others: that point of the stock's top (front is the lowest Y, left the lowest X). |
+| `touch_plate`, `tool_setter` | tables | optional | Move the machine file's plate or setter (`x`, `y`: the centre, -100 000 to 100 000 mm); size and heights stay the machine's. A pad the machine lacks is an error. |
+| `tool_change` | table | optional | `start_tool` (1 to 99: the tool in the spindle at time 0), `confirm` (boolean, default `false`: stop at a manual tool change), `[[tool_change.mount]]` with `program` and `tool` (1 to 99; every `program` once). Read, kept and saved; used from the parts of spec hzak that follow. |
+
+The cell size is the material's `cell`, enlarged to the next multiple of 0.05 mm that keeps the grid at 4 000 000
+cells or fewer, so a big block never fails (a 600 x 400 mm block of `acrylic` gets 0.25 mm); `Hello.job.cell` has the
+size in use. A block that leaves the machine's travel is accepted and drawn, with the warning `stock_outside_travel`.
+
+```toml
+format_version = 1
+machine = "hobby-router"
+tools = "hobby-tools"
+material = "pine"
+
+[stock]
+x = 50
+y = 40
+length = 160
+width = 90
+thickness = 18
+
+[origin]
+anchor = "front-left"
+
+[tool_change]
+start_tool = 2
+confirm = true
+```
+
+`config/jobs/pine-sign.toml` is this job (the block spans X 50..210, Y 40..130, Z -20..-2; work zero at X 50 Y 40
+Z -2); `probe-demo.toml` moves the plate of `probe-router` to X 80 Y 40 and its setter to X 250 Y 150.
+
+An error is one line as in the other files: `<file>:<line>:<column>: <what is wrong>`; a name that does not exist or a
+pad the machine lacks is reported at the key of the job file that asks for it. In the app the stock's five numbers are
+fields (Enter or leaving a field sends it, Esc restores it), or the block is clicked, dragged on the table and resized
+by its handles (a millimetre grid; the travel's limits, centre lines and the machine origin attract an edge within
+8 pixels; Alt turns snapping off). Arrow keys nudge a selected block by 1 mm (Shift: 10 mm), Ctrl+Z and Ctrl+Shift+Z
+undo and redo, Ctrl+S saves. A recorded run restarts at 0 after every change: its path never moves, so a moved block
+is cut wherever the recorded path runs. A live run keeps the job it started with.
 
 ## Tool length (spec n030)
 

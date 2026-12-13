@@ -6,11 +6,14 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use machsim_core::Ns;
+use machsim_core::job::StockField;
 use machsim_core::stream::{ClientMessage, Control, SpeedFactor};
 
 use crate::controls::{Intent, Intents, key_intent};
+use crate::job_edit::{JobIntent, JobUi};
 use crate::model::{Connection, Sim};
 use crate::scene::Outbox;
+use crate::stock_edit::{JobIntents, StockEdit};
 
 /// Frames to wait after the end so that the last positions are drawn.
 const SETTLE_FRAMES: u32 = 30;
@@ -21,6 +24,40 @@ const SETTLE_WALL: std::time::Duration = std::time::Duration::from_secs(5);
 pub const NO_SERVER_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 /// Frames to wait for the file after asking for the picture.
 const WRITE_FRAMES: u32 = 600;
+
+/// A change of the job the screenshot run makes before the picture (spec hzak), as a person would with the panel.
+#[derive(Clone, Debug, PartialEq)]
+pub enum JobStep {
+    /// Select the stock block.
+    Select,
+    /// Move the block's corner to X, Y (mm), as a drag would.
+    Move(f64, f64),
+    /// Give the block this length and width (mm), as the handles would.
+    Resize(f64, f64),
+    /// Type this text into a field and leave it.
+    Type(StockField, String),
+}
+
+/// The step a `--screenshot-job` value names: `select`, `move:<x>,<y>`, `resize:<length>,<width>` or
+/// `type:<x|y|length|width|thickness>=<text>`.
+#[must_use]
+pub fn job_step_named(text: &str) -> Option<JobStep> {
+    let pair = |value: &str| {
+        let (a, b) = value.split_once(',')?;
+        Some((a.trim().parse::<f64>().ok()?, b.trim().parse::<f64>().ok()?))
+    };
+    match text.split_once(':') {
+        None if text == "select" => Some(JobStep::Select),
+        Some(("move", value)) => pair(value).map(|(x, y)| JobStep::Move(x, y)),
+        Some(("resize", value)) => pair(value).map(|(l, w)| JobStep::Resize(l, w)),
+        Some(("type", value)) => {
+            let (key, typed) = value.split_once('=')?;
+            let field = crate::job_edit::FIELDS.into_iter().find(|f| f.key() == key)?;
+            Some(JobStep::Type(field, typed.to_owned()))
+        }
+        _ => None,
+    }
+}
 
 /// The state of the screenshot run.
 #[derive(Resource)]
@@ -37,6 +74,8 @@ pub struct ScreenshotJob {
     line_sent: bool,
     /// Requests made once the run is where the picture is taken (keys such as `F`).
     pub keys: Vec<Intent>,
+    /// Job edits made at the same moment, in order.
+    pub steps: Vec<JobStep>,
     started: bool,
     settled: u32,
     ready_since: Option<std::time::Instant>,
@@ -53,6 +92,7 @@ impl ScreenshotJob {
             at,
             no_server_after: NO_SERVER_AFTER,
             keys: Vec::new(),
+            steps: Vec::new(),
             line: None,
             line_sent: false,
             waiting_since: None,
@@ -72,6 +112,7 @@ pub fn drive(
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
     mut intents: ResMut<Intents>,
+    mut edit: (ResMut<StockEdit>, ResMut<JobIntents>, Res<JobUi>),
 ) {
     if server_gone(&mut job, &sim, &mut exit) {
         return;
@@ -106,12 +147,47 @@ pub fn drive(
     job.settled += 1;
     if job.ready_since.is_none() {
         intents.0.extend(job.keys.iter().copied());
+        run_steps(&job.steps, &sim, &mut edit);
     }
     let since = *job.ready_since.get_or_insert_with(std::time::Instant::now);
     if job.settled < SETTLE_FRAMES || since.elapsed() < SETTLE_WALL {
         return;
     }
     picture(&mut job, &mut commands, &mut exit);
+}
+
+/// Makes the job edits of the run: selecting selects, the others become one edit of the values as they are now.
+fn run_steps(
+    steps: &[JobStep],
+    sim: &Sim,
+    (edit, intents, ui): &mut (ResMut<StockEdit>, ResMut<JobIntents>, Res<JobUi>),
+) {
+    let mut values = ui.current(sim);
+    let mut changed = false;
+    for step in steps {
+        match step {
+            JobStep::Select => edit.selected = true,
+            JobStep::Move(x, y) => {
+                if let Some(stock) = &mut values.stock {
+                    (stock.x, stock.y) = (machsim_core::Mm(*x), machsim_core::Mm(*y));
+                    changed = true;
+                }
+            }
+            JobStep::Resize(length, width) => {
+                if let Some(stock) = &mut values.stock {
+                    (stock.length, stock.width) =
+                        (machsim_core::Mm(*length), machsim_core::Mm(*width));
+                    changed = true;
+                }
+            }
+            JobStep::Type(field, text) => {
+                intents.0.push(JobIntent::Typed(*field, text.clone()));
+            }
+        }
+    }
+    if changed {
+        intents.0.push(JobIntent::Commit(values));
+    }
 }
 
 /// Ends the job with an error when the server is gone (for good after the grace time); true when it did.

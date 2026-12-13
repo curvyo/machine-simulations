@@ -2,18 +2,32 @@
 
 use bevy_egui::egui;
 
-use super::{ACTIVE, ERROR, LOADED, WARNING};
+use super::{ACTIVE, ERROR, LOADED, WARNING, job};
 use crate::controls::{ConfigKind, Intent};
+use crate::job_edit::{JobIntent, JobUi};
 use crate::model::Sim;
 use crate::setup_panel::{self, LIVE_ONLY, Status};
 
-/// Draws the Setup panel; its clicks become intents through `ask`.
-pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Intent)) {
-    ui.heading(setup_panel::heading(sim));
+/// Draws the left panel: the Job section, then the files and what they hold; its clicks become intents through `ask`
+/// and `ask_job`.
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    sim: &Sim,
+    job: &mut JobUi,
+    ask: &mut impl FnMut(Intent),
+    ask_job: &mut impl FnMut(JobIntent),
+) {
+    job::show(ui, sim, job, ask_job);
+    ui.separator();
     let enabled = sim.configurable();
-    choices(ui, sim, enabled, ask);
-    reload(ui, enabled, ask);
-    status_line(ui, sim);
+    egui::CollapsingHeader::new(setup_panel::heading(sim))
+        .id_salt("files")
+        .default_open(sim.job.name.is_none())
+        .show(ui, |ui| {
+            choices(ui, sim, enabled, ask);
+            reload(ui, enabled, ask);
+            status_line(ui, sim);
+        });
     tool_table(ui, sim);
     magazine(ui, sim);
     warnings(ui, sim);

@@ -255,6 +255,7 @@ fn configure(sim: &Sim, kind: ConfigKind, index: usize) -> Vec<ClientMessage> {
         machine,
         tools,
         material,
+        job: None,
     }]
 }
 

@@ -380,6 +380,7 @@ fn issue32_the_shown_tool_carries_the_tables_flutes_and_length() {
         }],
     ));
     h.feed(ServerMessage::Tool {
+        programmed: None,
         at_ns: Ns(1),
         tool: ToolNumber(3),
     });
@@ -387,6 +388,7 @@ fn issue32_the_shown_tool_carries_the_tables_flutes_and_length() {
     assert_eq!(shown.0.kind(), ToolKind::Ball);
     assert_eq!(shown.1, detail(4, 22.0));
     h.feed(ServerMessage::Tool {
+        programmed: None,
         at_ns: Ns(2),
         tool: ToolNumber(9),
     });
