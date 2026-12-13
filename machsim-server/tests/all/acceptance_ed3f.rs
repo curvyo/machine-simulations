@@ -441,7 +441,7 @@ fn c1_every_shipped_file_loads_in_every_combination() {
 fn c1_every_documented_key_occurs_in_a_shipped_file() {
     let doc = std::fs::read_to_string(repo().join("docs/config-formats.md")).unwrap();
     let mut shipped_text = String::new();
-    for sub in ["machines", "tools", "materials"] {
+    for sub in ["machines", "tools", "materials", "jobs"] {
         for entry in std::fs::read_dir(shipped().join(sub)).unwrap() {
             shipped_text += &std::fs::read_to_string(entry.unwrap().path()).unwrap();
         }

@@ -78,7 +78,7 @@ fn c1_every_documented_key_occurs_in_a_shipped_file_or_a_fixture() {
     let keys = documented_keys();
     assert!(keys.len() >= 25, "{keys:?}");
     let mut texts = String::new();
-    for folder in ["machines", "tools", "materials"] {
+    for folder in ["machines", "tools", "materials", "jobs"] {
         for stem in stems(folder) {
             texts.push_str(&shipped(folder, &stem).1);
         }
