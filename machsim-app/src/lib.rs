@@ -21,6 +21,8 @@ pub mod job_panel;
 pub mod machine_shape;
 pub mod model;
 pub mod net;
+pub mod pad_edit;
+pub mod pad_pick;
 pub mod pads;
 pub mod rack;
 pub mod readout;
@@ -33,6 +35,7 @@ pub mod stock_edit;
 pub mod stock_mesh;
 pub mod stock_pick;
 pub mod tool_shape;
+pub mod trail;
 pub mod ui;
 pub mod visuals;
 

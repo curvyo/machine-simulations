@@ -4,6 +4,8 @@ mod bar;
 mod chip;
 pub mod gcode;
 pub mod job;
+mod pad_overlay;
+mod probes;
 mod readout_panel;
 mod setup;
 mod stock_overlay;
@@ -16,6 +18,7 @@ use crate::controls::{Intent, Intents, PanelShown, SetupShown};
 use crate::gcode_panel::{self, GcodePanel};
 use crate::job_edit::{JobIntent, JobUi};
 use crate::model::{Sim, Trail};
+use crate::pad_edit::PadEdit;
 use crate::scene::{UiHover, ViewRect};
 use crate::stock::StockView;
 use crate::stock_edit::{JobIntents, StockEdit};
@@ -30,6 +33,8 @@ const LOADED: egui::Color32 = egui::Color32::LIGHT_GREEN;
 const ACTIVE: egui::Color32 = egui::Color32::from_rgb(255, 140, 0);
 /// Selection outline, handles, ghost and snap guides.
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x4C, 0x8D, 0xFF);
+/// The fill of the primary button (Start).
+const ACCENT_FILL: egui::Color32 = egui::Color32::from_rgb(0x2F, 0x6F, 0xE0);
 
 /// Draws all panels and collects what the user asked for.
 ///
@@ -45,7 +50,7 @@ pub fn draw(
     mut gcode_panel: ResMut<GcodePanel>,
     mut left_width: Local<f32>,
     mut job: (ResMut<JobUi>, ResMut<JobIntents>),
-    (edit, camera): (Res<StockEdit>, Res<OrbitCamera>),
+    (edit, pads, camera): (Res<StockEdit>, Res<PadEdit>, Res<OrbitCamera>),
     mut intents: ResMut<Intents>,
     mut hover: ResMut<UiHover>,
     mut view: ResMut<ViewRect>,
@@ -85,6 +90,7 @@ pub fn draw(
     }
 
     stock_overlay::paint(ctx, &sim, &edit, &camera, free);
+    pad_overlay::paint(ctx, &sim, &pads, &camera, free);
     let rect = view_rect(ctx, free);
     if view.0 != rect {
         view.0 = rect;
@@ -97,6 +103,7 @@ pub fn draw(
     if let Some(stock) = job.0.current(&sim).stock {
         stock_overlay::cursor(ctx, &edit, &stock, &camera, free, hover.pointer);
     }
+    pad_overlay::cursor(ctx, &sim, &pads, &camera, free, hover.pointer);
     hover.keyboard = ctx.egui_wants_keyboard_input();
     Ok(())
 }

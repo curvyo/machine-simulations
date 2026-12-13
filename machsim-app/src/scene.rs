@@ -20,6 +20,7 @@ use crate::job_edit::{JobIntent, JobUi};
 use crate::machine_shape::{MachineShape, ShapeInput};
 use crate::model::{Connection, Sim, Trail};
 use crate::net::NetEvent;
+use crate::pad_edit::{PadEdit, pad_pointer};
 use crate::pads::sync_probes;
 use crate::rack::{highlight_rack, sync_rack};
 use crate::stock::StockView;
@@ -159,6 +160,7 @@ impl Plugin for ScenePlugin {
             .init_resource::<GcodePanel>()
             .init_resource::<Pointer>()
             .init_resource::<StockEdit>()
+            .init_resource::<PadEdit>()
             .init_resource::<JobIntents>()
             .init_resource::<JobUi>()
             .insert_resource(PanelShown(true))
@@ -185,6 +187,7 @@ impl Plugin for ScenePlugin {
                     (
                         read_pointer,
                         job_keys,
+                        pad_pointer,
                         stock_pointer,
                         keys_to_intents,
                         camera_input,
@@ -426,7 +429,7 @@ fn camera_input(
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     hover: Res<UiHover>,
-    edit: Res<StockEdit>,
+    (edit, pads): (Res<StockEdit>, Res<PadEdit>),
     mut drag: ResMut<DragState>,
     mut camera: ResMut<OrbitCamera>,
     mut framing: ResMut<Framing>,
@@ -438,7 +441,9 @@ fn camera_input(
         (MouseButton::Middle, Drag::Pan),
     ] {
         // A press that grabbed the selected stock moves the stock, not the camera.
-        if buttons.just_pressed(button) && !(button == MouseButton::Left && edit.drag.is_some()) {
+        if buttons.just_pressed(button)
+            && !(button == MouseButton::Left && (edit.drag.is_some() || pads.drag.is_some()))
+        {
             drag.press(kind, hover.pointer);
         }
         if buttons.just_released(button) {

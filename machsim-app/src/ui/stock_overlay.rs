@@ -24,7 +24,7 @@ fn corners(stock: &StockValues) -> [(f32, f32); 4] {
     [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 }
 
-fn point(pos: Vec2) -> egui::Pos2 {
+pub(super) fn point(pos: Vec2) -> egui::Pos2 {
     egui::pos2(pos.x, pos.y)
 }
 
@@ -130,7 +130,7 @@ fn guide_line(
 }
 
 /// A small chip with the value being changed, beside `anchor`.
-fn label(painter: &egui::Painter, anchor: egui::Pos2, text: &str) {
+pub(super) fn label(painter: &egui::Painter, anchor: egui::Pos2, text: &str) {
     let galley = painter.layout_no_wrap(
         text.to_owned(),
         egui::FontId::proportional(12.0),

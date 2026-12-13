@@ -94,6 +94,10 @@ pub enum Intent {
     SeekLine(u32),
     /// Show or hide the machine frame (gantry, carriage, Z plate and spindle body).
     ToggleFrame,
+    /// Start the live run that waits in Setup (spec hzak, part B).
+    Start,
+    /// Stop the live run.
+    Stop,
 }
 
 /// The requests of this frame, filled by keys and egui, emptied by the `apply_intents` system.
@@ -172,6 +176,9 @@ fn speed_message(step: usize) -> ClientMessage {
 pub fn messages(sim: &Sim, intent: Intent) -> Vec<ClientMessage> {
     let supports = |control| sim.supports(control);
     match intent {
+        // Space starts a live run in Setup or Ended; a live run has no clock to play or pause.
+        Intent::Start | Intent::PlayPause if sim.startable() => vec![ClientMessage::Start],
+        Intent::Stop if sim.stoppable() => vec![ClientMessage::Stop],
         Intent::PlayPause if supports(Control::Play) && supports(Control::Pause) => {
             if sim.ended {
                 // "replay": back to the start, then play.
@@ -269,6 +276,8 @@ pub fn needs(intent: Intent) -> Option<Control> {
         }
         Intent::SpeedDown | Intent::SpeedUp | Intent::SpeedStep(_) => Some(Control::Speed),
         Intent::SeekLine(_) => Some(Control::SeekLine),
+        Intent::Start => Some(Control::Start),
+        Intent::Stop => Some(Control::Stop),
         _ => None,
     }
 }
