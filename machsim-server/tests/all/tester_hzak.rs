@@ -399,8 +399,10 @@ fn t22_tester_other_controllers_start_in_setup_too() {
 }
 
 #[test]
-fn t23_tester_a_firmware_that_does_not_start_reports_an_error_and_stays_in_setup() {
+fn t23_tester_a_firmware_that_does_not_start_reports_error_failed_and_ends_the_server() {
     // An executable that exits at once: the firmware fails to start on Start (a missing path is refused at launch).
+    // Spec b9zd criterion 17 and the plan of hzak ("a firmware that cannot be started or dies is `Error failed` and ends
+    // the server, as before") decide this; the tester first expected a return to Setup, which no spec says.
     let failing = Path::new("/bin/false");
     let mut server = live_with(
         "tst-b-nofw",
@@ -411,41 +413,118 @@ fn t23_tester_a_firmware_that_does_not_start_reports_an_error_and_stays_in_setup
     let mut client = server.connect();
     hello(&mut client);
     client.send(&ClientMessage::Start);
+    let out = until(&mut client, is_error);
+    assert_eq!(
+        error_code(out.last().unwrap()),
+        Some(ErrorCode::Failed),
+        "{out:?}"
+    );
     let end = Instant::now() + Duration::from_secs(15);
-    let mut out = Vec::new();
-    while Instant::now() < end {
-        match client.read_within(Duration::from_secs(1)) {
-            Some(message) => out.push(message),
-            None => break,
+    let status = loop {
+        if let Some(status) = server.child.try_wait().unwrap() {
+            break status;
         }
+        assert!(Instant::now() < end, "the server did not end");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(!status.success(), "the server ended with success");
+}
+
+#[test]
+fn t24_tester_stop_in_the_tail_of_the_program_reaches_the_firmware_at_once() {
+    // Every line is acknowledged, the firmware still reports `Run` for 30 s: Stop must send 0x18 and not wait for idle.
+    let mut server = live_with(
+        "tst-b-tail",
+        "tail-run.nc",
+        &stand_in(),
+        &["--job", "pine-sign"],
+    );
+    let mut client = server.connect();
+    hello(&mut client);
+    client.send(&ClientMessage::Start);
+    until(&mut client, live_is(LiveState::Running));
+    let file = run_dir(&server, 1).join("events.txt.received");
+    let end = Instant::now() + Duration::from_secs(10);
+    while !std::fs::read_to_string(&file).is_ok_and(|text| text.contains("(run 30)")) {
+        assert!(Instant::now() < end, "the program was not sent");
+        std::thread::sleep(Duration::from_millis(20));
     }
-    let kinds: Vec<&str> = out
+    let stopped = Instant::now();
+    client.send(&ClientMessage::Stop);
+    let out = until(&mut client, |m| matches!(m, ServerMessage::Ended { .. }));
+    assert!(
+        stopped.elapsed() < Duration::from_secs(10),
+        "Stop took {:?}",
+        stopped.elapsed()
+    );
+    assert!(out.iter().any(live_is(LiveState::Ended)), "{out:?}");
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .lines()
+            .any(|l| l == "0x18"),
+        "no soft reset 0x18 reached the firmware"
+    );
+}
+
+#[test]
+fn t24_tester_the_events_before_a_failure_reach_the_client_before_the_error() {
+    let mut server = live_with(
+        "tst-b-late",
+        "dies-late.nc",
+        &stand_in(),
+        &["--job", "pine-sign"],
+    );
+    let mut client = server.connect();
+    hello(&mut client);
+    client.send(&ClientMessage::Start);
+    let out = until(&mut client, is_error);
+    assert_eq!(
+        error_code(out.last().unwrap()),
+        Some(ErrorCode::Failed),
+        "{out:?}"
+    );
+    let moved = out
         .iter()
-        .map(|m| match m {
-            ServerMessage::Error { .. } => "Error",
-            ServerMessage::LiveState { .. } => "LiveState",
-            ServerMessage::Ended { .. } => "Ended",
-            ServerMessage::Reset { .. } => "Reset",
-            ServerMessage::StockDelta { .. } => "StockDelta",
-            ServerMessage::Position { .. } => "Position",
-            _ => "other",
-        })
-        .collect();
+        .filter(|m| matches!(m, ServerMessage::StockDelta { .. }))
+        .count();
     assert!(
-        out.iter().any(is_error),
-        "no Error reached the client after a failed start: {kinds:?}"
+        moved > 0,
+        "the cut before the failure was not sent: {out:?}"
     );
+}
+
+#[test]
+fn t24_tester_stop_on_a_linuxcnc_run_ends_it_and_the_server_stays() {
+    let firmware = root().join("tests/stand-in/linuxcnc/linuxcnc-env.sh");
+    let mut server = live_with(
+        "tst-b-lcnc",
+        "tail-run.nc",
+        &firmware,
+        &["--job", "pine-sign", "--controller", "linuxcnc"],
+    );
+    let mut client = server.connect();
+    let (_, _, job) = hello(&mut client);
+    client.send(&ClientMessage::Start);
+    until(&mut client, live_is(LiveState::Running));
+    std::thread::sleep(Duration::from_millis(1500));
+    client.send(&ClientMessage::Stop);
+    let out = until(&mut client, |m| {
+        matches!(m, ServerMessage::Ended { .. } | ServerMessage::Error { .. })
+    });
     assert!(
-        !out.iter().any(live_is(LiveState::Running)),
-        "Running after a failed start: {kinds:?}"
+        matches!(out.last(), Some(ServerMessage::Ended { .. })),
+        "{out:?}"
     );
+    assert!(out.iter().any(live_is(LiveState::Ended)), "{out:?}");
+    std::thread::sleep(Duration::from_millis(500));
     assert!(
         server.child.try_wait().unwrap().is_none(),
-        "the server exited"
+        "the server exited after Stop"
     );
-    drop(client);
-    std::thread::sleep(Duration::from_millis(300));
-    let mut again = server.connect();
-    let (live_state, ..) = hello(&mut again);
-    assert_eq!(live_state, Some(LiveState::Setup), "{kinds:?}");
+    // The same server takes a SetJob and goes back to Setup.
+    let mut values = job.values;
+    values.stock.as_mut().unwrap().x = machsim_core::Mm(60.0);
+    client.send(&ClientMessage::SetJob { job: values });
+    until(&mut client, live_is(LiveState::Setup));
 }

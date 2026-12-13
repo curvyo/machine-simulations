@@ -13,6 +13,8 @@ just before the first step of a block whose number differs from the one written 
 and it opens the event file for appending so that the sender's program block (`0 G <n> <text>`) stays in front. The lines
 it was sent go to `<event file>.received`; a soft reset (0x18) is written there as the line `0x18`, and the probe rule file (`-P`) is copied to
 `<event file>.rules`.
+A line with the comment `(run <seconds>)` leaves the firmware in `Run` for that many wall seconds after its `ok` (a planner
+buffer that is still executing; a soft reset ends it), and one with `(die)` makes it exit with status 1 before it answers.
 """
 import re
 import select
@@ -43,6 +45,7 @@ inbuf = b""
 spindle = (0, 0, 0)
 line_number = 0  # the N word of the line being executed, 0 for none
 line_written = 0  # the number of the last L line
+run_until = 0.0  # `Run` is reported until this monotonic time (`(run <seconds>)`)
 
 
 def emit(text):
@@ -74,9 +77,15 @@ def move(target):
 
 def run_line(line):
     """Executes one G-code line and returns the reply text."""
-    global tick, state, tool_wanted, line_number
+    global tick, state, tool_wanted, line_number, run_until
     received.write(line + "\n")
     received.flush()
+    if "(die)" in line:
+        events.flush()
+        sys.exit(1)
+    running = re.search(r"\(run (\d+)\)", line)
+    if running:
+        run_until = time.monotonic() + int(running.group(1))
     line = re.sub(r"\(.*?\)", "", line).strip()
     numbered = re.match(r"N(\d+)\s*", line.upper())
     line_number = int(numbered.group(1)) if numbered else 0
@@ -116,7 +125,8 @@ def run_line(line):
 
 def status():
     mpos = ",".join(f"{p / PER_MM:.3f}" for p in pos)
-    return f"<{state}|MPos:{mpos}|Bf:100,1023|FS:0,0>\r\n"
+    shown = "Run" if state == "Idle" and time.monotonic() < run_until else state
+    return f"<{shown}|MPos:{mpos}|Bf:100,1023|FS:0,0>\r\n"
 
 
 def go_idle():
@@ -162,6 +172,7 @@ while True:
         if byte == 0x18:
             received.write("0x18\n")
             received.flush()
+            run_until = 0.0
             inbuf = b""
         elif byte == 0x06:
             events.close()

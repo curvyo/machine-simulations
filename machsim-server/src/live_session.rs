@@ -47,23 +47,21 @@ impl Follow {
         out
     }
 
-    /// New events of the run, its end, and its failure (`Err` with the text).
-    fn feed(&mut self, source: &LiveSource) -> Result<Vec<ServerMessage>, String> {
-        let Some(mut update) = source.since(self.taken) else {
-            return Ok(Vec::new());
+    /// New events of the run and its end, and the failure text when the run failed: the messages come first, as they
+    /// were produced before the failure, and the `Error` follows them.
+    fn feed(&mut self, source: &LiveSource) -> (Vec<ServerMessage>, Option<String>) {
+        let Some(update) = source.since(self.taken) else {
+            return (Vec::new(), None);
         };
-        let mut out = self
-            .playback
-            .push(&update.events)
-            .map_err(|error| error.to_string())?;
+        let mut out = match self.playback.push(&update.events) {
+            Ok(out) => out,
+            Err(error) => return (Vec::new(), Some(error.to_string())),
+        };
         self.taken += update.events.len();
         if update.ended {
             out.extend(self.end());
         }
-        match update.failed.take() {
-            Some(text) => Err(text),
-            None => Ok(out),
-        }
+        (out, update.failed)
     }
 
     /// `Start`: a fresh run for this client.
@@ -86,7 +84,7 @@ impl Follow {
         if !source.stop() {
             return error(ErrorCode::Unsupported, "no run is running");
         }
-        let mut out = self.feed(source).unwrap_or_default();
+        let (mut out, _failure) = self.feed(source);
         out.extend(self.end());
         out
     }
@@ -122,15 +120,14 @@ pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::
     }
     conn.send(&follow.playback.begin())?;
     while !stop.load(Ordering::Relaxed) {
-        match follow.feed(source) {
-            Ok(out) => conn.send(&out)?,
-            Err(text) => {
-                conn.send(&[ServerMessage::Error {
-                    code: ErrorCode::Failed,
-                    text,
-                }])?;
-                return Ok(());
-            }
+        let (out, failure) = follow.feed(source);
+        conn.send(&out)?;
+        if let Some(text) = failure {
+            conn.send(&[ServerMessage::Error {
+                code: ErrorCode::Failed,
+                text,
+            }])?;
+            return Ok(());
         }
         match conn.inbox.recv_timeout(LIVE_POLL) {
             Ok(Inbound::Message(ClientMessage::Start)) => conn.send(&follow.start(source))?,

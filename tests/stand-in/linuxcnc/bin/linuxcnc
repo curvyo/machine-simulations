@@ -2,7 +2,7 @@
 """Stand-in for `linuxcnc <ini>` with `linuxcncrsh` as display (spec td2h): serves the replies of linuxcncrsh that the
 launcher uses, on 127.0.0.1 and the port of the ini's `DISPLAY = linuxcncrsh -p <port>`. MACHSIM_STAND_IN=exit-early
 makes it exit with status 255 at once. A program is "running" for three `get program_status` answers, then idle; the
-position stays 0 0 0. Ends on SIGTERM."""
+position stays 0 0 0. A program file with a `(run` comment stays "running" until the stand-in ends. Ends on SIGTERM."""
 import os
 import re
 import socket
@@ -17,6 +17,7 @@ server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 server.bind(("127.0.0.1", port))
 server.listen(5)
 running = 0
+long_run = False
 while True:
     conn, _ = server.accept()
     reader = conn.makefile("rb")
@@ -24,8 +25,11 @@ while True:
         cmd = raw.decode().strip()
         if cmd.startswith("hello"):
             reply = "HELLO ACK EMCNETSVR 1.1"
+        elif cmd.startswith("set open "):
+            long_run = "(run" in open(cmd[len("set open "):]).read()
+            reply = cmd
         elif cmd == "set run":
-            running = 3
+            running = 10**9 if long_run else 3
             reply = cmd
         elif cmd == "get program_status":
             reply = cmd + "\r\nPROGRAM_STATUS " + ("RUNNING" if running else "IDLE")
