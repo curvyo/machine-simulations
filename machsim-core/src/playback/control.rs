@@ -59,6 +59,9 @@ impl Playback {
                 ClientMessage::Configure { .. } | ClientMessage::Reload => {
                     "a live run keeps the configuration it started with"
                 }
+                ClientMessage::SetJob { .. } | ClientMessage::NewJob => {
+                    "a live run keeps the job it started with"
+                }
                 _ => "a live run cannot be played, paused, sped up or searched",
             };
             return Playback::error(ErrorCode::Unsupported, text);
@@ -89,10 +92,20 @@ impl Playback {
                 Err(_) => Playback::error(ErrorCode::BadMessage, "seek time must not be negative"),
             },
             ClientMessage::SeekLine { line } => self.seek_line(*line),
-            ClientMessage::Configure { .. } | ClientMessage::Reload => Playback::error(
+            ClientMessage::Configure { .. }
+            | ClientMessage::Reload
+            | ClientMessage::SetJob { .. }
+            | ClientMessage::SaveJob { .. }
+            | ClientMessage::NewJob => Playback::error(
                 ErrorCode::Unsupported,
-                "the configuration is changed by the server, not by the playback",
+                "the configuration and the job are changed by the server, not by the playback",
             ),
+            ClientMessage::Start | ClientMessage::Stop | ClientMessage::Continue { .. } => {
+                Playback::error(
+                    ErrorCode::Unsupported,
+                    "this run cannot be started, stopped or continued",
+                )
+            }
         }
     }
 

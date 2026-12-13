@@ -1,0 +1,23 @@
+format_version = 1
+
+# A 160 x 90 x 18 mm block of pine for a sign, clamped at X 50 Y 40 of the hobby router.
+machine = "hobby-router"
+tools = "hobby-tools"
+material = "pine"
+
+# The block: its front left corner, length along X, width along Y. The pine blank is 20 mm thick with its top at
+# Z 0, so 18 mm moves only the top: the block spans Z -20 to -2.
+[stock]
+x = 50
+y = 40
+length = 160
+width = 90
+thickness = 18
+
+# Work zero at the block's front left corner, on its top.
+[origin]
+anchor = "front-left"
+
+[tool_change]
+start_tool = 2
+confirm = true

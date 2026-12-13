@@ -4,10 +4,12 @@
 //! column of the offending key: `<file>:<line>:<column>: <message>`. Nothing here reads a file; callers pass the text
 //! and the name to report.
 
+mod job;
 mod machine;
 mod material;
 mod tools;
 
+pub use job::{JobFile, JobKeys, job_toml, parse_job};
 pub use machine::{MachineConfig, parse_machine};
 pub use material::{Material, parse_material};
 pub use tools::{ToolLibrary, parse_tools};

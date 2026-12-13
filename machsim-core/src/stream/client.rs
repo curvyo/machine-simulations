@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::SpeedFactor;
+use crate::job::JobValues;
 
 /// A message from the client to the server.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -39,7 +40,32 @@ pub enum ClientMessage {
         /// The material.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         material: Option<String>,
+        /// The job file to load (spec hzak); its machine, tools and material are used.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job: Option<String>,
     },
     /// Read the current configuration files again.
     Reload,
+    /// Use these job values (spec hzak); the server answers with the effect: a restart or a `Job`.
+    SetJob {
+        /// The whole job; its name and whether it is unsaved are the server's.
+        job: JobValues,
+    },
+    /// Write the job as `jobs/<name>.toml` and make that its name.
+    SaveJob {
+        /// `a-z`, `0-9`, `-`, `_`, 1 to 64 characters, starting with a letter or digit.
+        name: String,
+    },
+    /// Start a new, unsaved job from the current files.
+    NewJob,
+    /// Start a live run that waits in Setup (spec hzak, part B).
+    Start,
+    /// Stop a live run (spec hzak, part B).
+    Stop,
+    /// Go on after a hold, optionally mounting another tool (spec hzak, part C).
+    Continue {
+        /// The tool to mount instead of the programmed one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<u32>,
+    },
 }

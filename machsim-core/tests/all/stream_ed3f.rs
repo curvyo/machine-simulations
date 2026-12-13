@@ -11,6 +11,8 @@ use machsim_core::{Mm, Ns, ToolNumber};
 
 fn full_hello(format_version: u32) -> ServerMessage {
     ServerMessage::Hello {
+        job: Default::default(),
+        live: None,
         format_version,
         source: Source::Recorded,
         machine: MachineInfo {
@@ -34,11 +36,13 @@ fn full_hello(format_version: u32) -> ServerMessage {
             gauge_length: Mm(0.0),
         }],
         config: ConfigNames {
+            job: None,
             machine: Some("atc-router".to_owned()),
             tools: Some("atc-tools".to_owned()),
             material: None,
         },
         available: Available {
+            jobs: Vec::new(),
             machines: vec!["atc-router".to_owned(), "hobby-router".to_owned()],
             tools: vec!["atc-tools".to_owned()],
             materials: Vec::new(),
@@ -74,8 +78,9 @@ fn full_hello(format_version: u32) -> ServerMessage {
 #[test]
 fn c14_every_new_server_message_round_trips_as_one_line() {
     let messages = vec![
-        full_hello(5),
+        full_hello(6),
         ServerMessage::ToolChange {
+            programmed: None,
             at_ns: Ns(10),
             from: Some(ToolNumber(1)),
             to: ToolNumber(3),
@@ -83,6 +88,7 @@ fn c14_every_new_server_message_round_trips_as_one_line() {
             duration_ns: Ns(8_000_000_000),
         },
         ServerMessage::ToolChange {
+            programmed: None,
             at_ns: Ns(0),
             from: None,
             to: ToolNumber(7),
@@ -110,7 +116,7 @@ fn c14_every_new_server_message_round_trips_as_one_line() {
         assert!(!line.contains('\n'), "{line}");
         assert_eq!(decode_server(1, &line).unwrap(), Some(message), "{line}");
     }
-    let hello = encode_server(&full_hello(5));
+    let hello = encode_server(&full_hello(6));
     for field in [
         r#""config":"#,
         r#""available":"#,
@@ -133,11 +139,13 @@ fn c14_every_new_server_message_round_trips_as_one_line() {
 fn c14_configure_and_reload_round_trip_as_one_line() {
     let messages = vec![
         ClientMessage::Configure {
+            job: None,
             machine: Some("atc-router".to_owned()),
             tools: Some("atc-tools".to_owned()),
             material: Some("acrylic".to_owned()),
         },
         ClientMessage::Configure {
+            job: None,
             machine: Some("hobby-router".to_owned()),
             tools: None,
             material: None,
@@ -152,6 +160,7 @@ fn c14_configure_and_reload_round_trip_as_one_line() {
     assert_eq!(
         decode_client(1, r#"{"t":"Configure","machine":"atc-router"}"#).unwrap(),
         Some(ClientMessage::Configure {
+            job: None,
             machine: Some("atc-router".to_owned()),
             tools: None,
             material: None
@@ -170,7 +179,7 @@ fn c14_a_hello_of_format_1_or_2_fails_naming_both_versions() {
             StreamError::Version {
                 line: 3,
                 found,
-                supported: 5
+                supported: 6
             }
         );
         // A format-2 server's Hello lacks the new fields; the version is still the message.
@@ -179,7 +188,7 @@ fn c14_a_hello_of_format_1_or_2_fails_naming_both_versions() {
         );
         let text = decode_server(1, &old).unwrap_err().to_string();
         assert!(
-            text.contains(&format!("format {found}")) && text.contains("speaks 5"),
+            text.contains(&format!("format {found}")) && text.contains("speaks 6"),
             "{text}"
         );
     }

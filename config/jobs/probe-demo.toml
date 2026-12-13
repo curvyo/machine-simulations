@@ -1,0 +1,21 @@
+format_version = 1
+
+# The probe router with its touch plate moved to X 80 Y 40 and its tool setter to X 250 Y 150.
+machine = "probe-router"
+tools = "probe-tools"
+material = "pine-probe"
+
+[touch_plate]
+x = 80
+y = 40
+
+[tool_setter]
+x = 250
+y = 150
+
+# Work zero stays at the machine origin.
+[origin]
+anchor = "machine"
+
+[tool_change]
+start_tool = 1

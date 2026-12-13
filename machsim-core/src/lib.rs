@@ -8,6 +8,7 @@ pub mod changer;
 pub mod config;
 pub mod cut;
 mod event;
+pub mod job;
 mod lines;
 mod machine;
 mod parse;

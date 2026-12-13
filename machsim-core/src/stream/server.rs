@@ -6,6 +6,8 @@ use super::{
     Available, ChangerInfo, ConfigNames, Control, ErrorCode, MachineInfo, MaterialInfo,
     ProgramInfo, Source, SpeedFactor, StockInfo, ToolInfo, WarningCode, WarningLine,
 };
+use super::{HoldReason, LiveState};
+use crate::job::JobInfo;
 use crate::probe::Probes;
 use crate::{Axis, Mm, Ns, Rpm, ToolNumber, Um};
 
@@ -49,6 +51,12 @@ pub enum ServerMessage {
         /// The program of the run; `null` when the run has none (spec 8s5x).
         #[serde(default)]
         program: Option<ProgramInfo>,
+        /// The job: its name, whether it is unsaved, and its values (spec hzak).
+        #[serde(default)]
+        job: JobInfo,
+        /// Where a live run stands; absent for a recorded run (spec hzak).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        live: Option<LiveState>,
     },
     /// Lines of the program, at most [`PROGRAM_CHUNK`](super::PROGRAM_CHUNK) per message; all of them follow
     /// `Hello` before `State`.
@@ -122,6 +130,9 @@ pub enum ServerMessage {
         at_ns: Ns,
         /// The tool.
         tool: ToolNumber,
+        /// The tool the program asked for, set only when another one is mounted (spec hzak, part C).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        programmed: Option<ToolNumber>,
     },
     /// The probe input changed (spec n030).
     Probe {
@@ -142,6 +153,9 @@ pub enum ServerMessage {
         slot: Option<u32>,
         /// How long the wait lasts from `at_ns`.
         duration_ns: Ns,
+        /// The tool the program asked for, set only when another one is mounted (spec hzak, part C).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        programmed: Option<ToolNumber>,
     },
     /// Something worth telling; the run goes on.
     Warning {
@@ -174,6 +188,36 @@ pub enum ServerMessage {
     Ended {
         /// Simulated time of the end.
         at_ns: Ns,
+    },
+    /// The job changed without a restart: it was saved or renamed, or only `confirm` changed (spec hzak).
+    Job {
+        /// The job now.
+        job: JobInfo,
+        /// The names in `jobs/`, sorted.
+        #[serde(default)]
+        jobs: Vec<String>,
+    },
+    /// The state of a live run changed (spec hzak, part B).
+    LiveState {
+        /// When.
+        at_ns: Ns,
+        /// The new state.
+        state: LiveState,
+    },
+    /// The run waits for `Continue` (spec hzak, part C).
+    Hold {
+        /// When.
+        at_ns: Ns,
+        /// Why.
+        reason: HoldReason,
+        /// The tool in the spindle.
+        from: Option<ToolNumber>,
+        /// The tool the program asked for; `null` for a program pause.
+        to: Option<ToolNumber>,
+        /// The tool the mount table puts in; `null` for a program pause.
+        suggested: Option<ToolNumber>,
+        /// The program line of the `M6` or `M0`, if the server sent it.
+        line: Option<u32>,
     },
     /// Something was refused or failed.
     Error {

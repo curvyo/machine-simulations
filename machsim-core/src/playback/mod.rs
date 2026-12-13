@@ -9,13 +9,14 @@ mod run;
 
 use crate::changer::{Change, Changer, Timeline};
 use crate::cut::{StockRun, ToolTable};
+use crate::job::JobInfo;
 use crate::lines;
 use crate::probe::Probes;
 use crate::stock::Stock;
 use crate::stream::{
-    Available, ChangerInfo, ConfigNames, Control, FORMAT_VERSION, MachineInfo, MaterialInfo,
-    PROGRAM_CHUNK, ProgramInfo, ServerMessage, Source, SpeedFactor, StockInfo, ToolInfo,
-    WarningLine,
+    Available, ChangerInfo, ConfigNames, Control, FORMAT_VERSION, LiveState, MachineInfo,
+    MaterialInfo, PROGRAM_CHUNK, ProgramInfo, ServerMessage, Source, SpeedFactor, StockInfo,
+    ToolInfo, WarningLine,
 };
 use crate::{ApplyError, FirmwareEvent, Machine, MachineState, Ns, Program, Run, Steps};
 
@@ -59,6 +60,8 @@ pub struct HelloConfig {
     pub warnings: Vec<WarningLine>,
     /// The tool setter and the touch plate.
     pub probes: Probes,
+    /// The job (spec hzak).
+    pub job: JobInfo,
 }
 
 /// A run being played to one client, or a live run being followed.
@@ -287,7 +290,22 @@ impl Playback {
                 // A program has at most 100 000 lines.
                 lines: u32::try_from(program.len()).unwrap_or(u32::MAX),
             }),
+            job: self.config.job.clone(),
+            live: self.live.then_some(LiveState::Running),
         }
+    }
+
+    /// The job as `Hello` and `Job` tell it.
+    #[must_use]
+    pub fn job(&self) -> &JobInfo {
+        &self.config.job
+    }
+
+    /// Replaces the job `Hello` tells (a save, a rename, a change of `confirm`).
+    pub fn set_job(&mut self, job: JobInfo, jobs: Vec<String>) {
+        self.config.config.job.clone_from(&job.name);
+        self.config.job = job;
+        self.config.available.jobs = jobs;
     }
 
     /// The time of the last event of a recorded run; 0 for a live run and an empty one.

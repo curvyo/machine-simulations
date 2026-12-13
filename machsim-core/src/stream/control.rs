@@ -15,4 +15,10 @@ pub enum Control {
     Seek,
     /// Jump to the start of a program line (spec 8s5x).
     SeekLine,
+    /// Start a live run that waits in Setup (spec hzak, part B).
+    Start,
+    /// Stop a live run (spec hzak, part B).
+    Stop,
+    /// Go on after a hold (spec hzak, part C).
+    Continue,
 }

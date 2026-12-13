@@ -120,6 +120,7 @@ fn tool_changes(messages: &[ServerMessage]) -> Vec<ChangeRow> {
                 to,
                 slot,
                 duration_ns,
+                ..
             } => Some((at_ns.0, from.map(|t| t.0), to.0, *slot, duration_ns.0)),
             _ => None,
         })
@@ -130,7 +131,7 @@ fn tools_sent(messages: &[ServerMessage]) -> Vec<(u64, u32)> {
     messages
         .iter()
         .filter_map(|m| match m {
-            ServerMessage::Tool { at_ns, tool } => Some((at_ns.0, tool.0)),
+            ServerMessage::Tool { at_ns, tool, .. } => Some((at_ns.0, tool.0)),
             _ => None,
         })
         .collect()
@@ -420,6 +421,7 @@ fn c20_configure_and_reload_are_refused_by_a_live_playback() {
     for message in [
         ClientMessage::Reload,
         ClientMessage::Configure {
+            job: None,
             machine: Some("atc-router".to_owned()),
             tools: None,
             material: None,

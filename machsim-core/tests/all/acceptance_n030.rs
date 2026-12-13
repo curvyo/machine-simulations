@@ -474,6 +474,8 @@ fn hello(format_version: u32) -> machsim_core::stream::ServerMessage {
         Source, ToolInfo, ToolShape,
     };
     ServerMessage::Hello {
+        job: Default::default(),
+        live: None,
         format_version,
         source: Source::Live,
         machine: MachineInfo {
@@ -519,11 +521,13 @@ fn hello(format_version: u32) -> machsim_core::stream::ServerMessage {
             },
         ],
         config: ConfigNames {
+            job: None,
             machine: Some("probe-router".to_owned()),
             tools: Some("probe-tools".to_owned()),
             material: Some("pine-probe".to_owned()),
         },
         available: Available {
+            jobs: Vec::new(),
             machines: vec!["probe-router".to_owned()],
             tools: vec!["probe-tools".to_owned()],
             materials: vec!["pine-probe".to_owned()],
@@ -548,7 +552,7 @@ fn hello(format_version: u32) -> machsim_core::stream::ServerMessage {
 fn c16_every_format_4_message_round_trips_as_one_line() {
     use machsim_core::stream::ServerMessage;
     let messages = [
-        hello(5),
+        hello(6),
         ServerMessage::Probe {
             at_ns: Ns(468_750_000),
             triggered: true,
@@ -573,7 +577,7 @@ fn c16_a_hello_of_format_1_to_4_fails_naming_the_found_and_the_supported_version
         let line = encode_server(&hello(found));
         let error = decode_server(1, &line).unwrap_err().to_string();
         assert!(error.contains(&format!("format {found}")), "{error}");
-        assert!(error.contains("this build speaks 5"), "{error}");
+        assert!(error.contains("this build speaks 6"), "{error}");
     }
 }
 
