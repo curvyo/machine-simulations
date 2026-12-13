@@ -19,6 +19,8 @@ pub enum Inbound {
     Message(ClientMessage),
     /// A line that could not be read; the text says why.
     Bad(String),
+    /// A `SetJob` whose values could not be read (an unknown `anchor`, a wrong type): an invalid job (`Error job`).
+    BadJob(String),
 }
 
 /// The two halves of a client connection.
@@ -71,6 +73,7 @@ fn read_lines(mut reader: BufReader<UnixStream>, sender: &mpsc::Sender<Inbound>)
             Ok(_) => match decode_client(number, &line) {
                 Ok(Some(message)) => Inbound::Message(message),
                 Ok(None) => continue,
+                Err(error) if is_set_job(&line) => Inbound::BadJob(error.to_string()),
                 Err(error) => Inbound::Bad(error.to_string()),
             },
         };
@@ -78,4 +81,10 @@ fn read_lines(mut reader: BufReader<UnixStream>, sender: &mpsc::Sender<Inbound>)
             return;
         }
     }
+}
+
+/// Whether the line is a `SetJob` message (whatever is wrong with its values).
+fn is_set_job(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line)
+        .is_ok_and(|value| value.get("t").and_then(serde_json::Value::as_str) == Some("SetJob"))
 }
