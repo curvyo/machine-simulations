@@ -174,3 +174,11 @@ Dialect differences (line, grblHAL meaning, g2core meaning):
 | `M8`, `M9` | flood on and off | accepted, no output pin in the host build: `C` lines from the `cmd` records |
 | `M30` | program end | program end, spindle and coolant off |
 | `N<n>` words | a line number | the line number g2core puts in its `cmd` and status records (the launcher numbers every line) |
+
+## Stream format 5 goldens (spec hzak criterion 5), written 2026-12-13
+
+`stream5-<name>.txt.gz` hold every `Position`, `StockDelta`, `Tool` and `ToolChange` line (one per line) that a run played
+at max speed produced with the code of commit e5168b6, the last one before stream format 6. `fast-a` and `lines` are the
+recorded runs of the same names without stock, `fast-a-cut` is `fast-a` with the default stock (cell 0.5 mm, so
+`StockDelta`), `changer` is two tool changes of 5 s on a manual changer. Scenarios: `format_5_scenarios` in
+`machsim-core/tests/all/stream_hzak.rs`; the test compares byte for byte.

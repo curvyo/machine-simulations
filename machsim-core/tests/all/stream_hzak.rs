@@ -7,9 +7,9 @@ use machsim_core::stream::{
     ClientMessage, ErrorCode, HoldReason, LiveState, ServerMessage, SpeedFactor, decode_client,
     decode_server, encode_client, encode_server,
 };
-use machsim_core::{ClockRate, Machine, Mm, Ns, Run, ToolNumber, parse_events};
+use machsim_core::{ClockRate, FirmwareEvent, Machine, Mm, Ns, Run, ToolNumber, parse_events};
 
-use crate::support::fixture;
+use crate::support::{fixture, step};
 
 fn job() -> JobInfo {
     JobInfo {
@@ -227,5 +227,109 @@ fn c5_a_run_without_a_job_says_nothing_new_in_its_messages() {
             }
         }
         assert!(seen.contains("Position"), "{name}: {seen:?}");
+    }
+}
+
+const S: u64 = 1_000_000_000;
+
+const FORMAT_5_TYPES: [&str; 4] = ["Position", "StockDelta", "Tool", "ToolChange"];
+
+/// Every `Position`, `StockDelta`, `Tool` and `ToolChange` line of a run played at max speed, one per line.
+fn four_types(mut playback: Playback) -> String {
+    playback.handle(&ClientMessage::Speed {
+        factor: SpeedFactor::Max,
+    });
+    playback.handle(&ClientMessage::Play);
+    let mut out = String::new();
+    for _ in 0..400 {
+        for message in playback.advance(Ns(1_000_000_000)) {
+            let line = encode_server(&message);
+            if FORMAT_5_TYPES
+                .iter()
+                .any(|t| line.starts_with(&format!(r#"{{"t":"{t}""#)))
+            {
+                out.push_str(&line);
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
+fn cutting_stock() -> machsim_core::stock::Stock {
+    machsim_core::stock::Stock::new(machsim_core::stock::StockBox::default_box(), Mm(0.5)).unwrap()
+}
+
+fn tool_library() -> machsim_core::cut::ToolTable {
+    let mut tools = machsim_core::cut::ToolTable::new();
+    for number in [1, 2] {
+        tools.insert(
+            ToolNumber(number),
+            machsim_core::stock::Tool::flat(Mm(6.0)).unwrap(),
+        );
+    }
+    tools
+}
+
+/// The scenarios the format 5 goldens were recorded from: name of the golden, and the playback.
+fn format_5_scenarios() -> Vec<(&'static str, Playback)> {
+    let recorded_with = |name: &str| {
+        let events = parse_events(&fixture(name), ClockRate::GRBLHAL_SIM).unwrap();
+        Playback::recorded(&Run::new(Machine::generic_3axis(), events).unwrap()).unwrap()
+    };
+    let tool_changed = |at: u64, tool: u32| FirmwareEvent::ToolChanged {
+        at: Ns(at),
+        tool: ToolNumber(tool),
+    };
+    let changes = vec![
+        tool_changed(0, 1),
+        FirmwareEvent::Spindle {
+            at: Ns(0),
+            on: true,
+            ccw: false,
+            rpm: machsim_core::Rpm(12_000),
+        },
+        step(S, 0b001, 0),
+        tool_changed(5 * S, 2),
+        step(7 * S, 0b001, 0),
+        step(8 * S, 0b001, 0),
+    ];
+    vec![
+        ("fast-a", recorded_with("3axis-fast-a.events.txt.gz")),
+        ("lines", recorded_with("3axis-lines.events.txt.gz")),
+        (
+            "fast-a-cut",
+            recorded_with("3axis-fast-a.events.txt.gz")
+                .with_cutting(Some(cutting_stock()), machsim_core::cut::ToolTable::new()),
+        ),
+        (
+            "changer",
+            Playback::recorded(&Run::new(Machine::generic_3axis(), changes).unwrap())
+                .unwrap()
+                .with_cutting(Some(cutting_stock()), tool_library())
+                .with_changer(machsim_core::changer::Changer::Manual {
+                    change_time: Ns(5 * S),
+                }),
+        ),
+    ]
+}
+
+/// Criterion 5 byte for byte: the four message types a run without a job already had are the very lines format 5 sent.
+/// The `stream5-*.txt.gz` goldens were written by the code of the commit before stream format 6 (e5168b6), from the
+/// scenarios below, with `four_types`.
+#[test]
+fn c5_position_stock_delta_tool_and_tool_change_lines_equal_format_5_output() {
+    for (name, playback) in format_5_scenarios() {
+        let golden = fixture(&format!("stream5-{name}.txt.gz"));
+        let now = four_types(playback);
+        assert!(
+            now == golden,
+            "{name}: the lines differ from format 5 (first difference at byte {})",
+            now.bytes()
+                .zip(golden.bytes())
+                .position(|(a, b)| a != b)
+                .unwrap_or(now.len().min(golden.len()))
+        );
+        assert!(!golden.is_empty(), "{name}: empty golden");
     }
 }

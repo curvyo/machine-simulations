@@ -963,18 +963,21 @@ fn edge_invalid_set_job_values_are_refused_and_the_run_goes_on() {
         }),
     ];
     let mut failures = Vec::new();
+    // The first burst after `Hello` (with the `Position` at 0) arrives while the loop waits for the first error; it is
+    // kept so that the whole stream is compared to the reference at the end.
+    let mut seen = Vec::new();
     for (label, values) in cases {
         client.send(&json!({"t": "SetJob", "job": values}));
-        let reply = client
-            .until(|m| kind(m) == "Error" || kind(m) == "Hello")
-            .pop()
-            .unwrap();
+        let mut burst = client.until(|m| kind(m) == "Error" || kind(m) == "Hello");
+        let reply = burst.pop().unwrap();
+        seen.extend(burst);
         if kind(&reply) != "Error" || reply["code"] != json!("job") {
             failures.push(format!("{label}: expected Error job, got {reply}"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    let after = play_out(&mut client);
+    seen.extend(play_out(&mut client));
+    let after = seen;
     assert!(
         after
             .iter()
@@ -984,15 +987,7 @@ fn edge_invalid_set_job_values_are_refused_and_the_run_goes_on() {
     let reference_dir = scratch("hzak-a-edge-setjob-reference");
     let (_reference, mut reference, _hello) =
         connected(&reference_dir, &config, &["--job", "pine-sign"]);
-    // Corrected 2026-12-13: the `Position` at 0 arrives with the first burst, which the loop above has read while it
-    // waited for the errors; only the later ones are compared.
-    let later = |messages: &[Value]| -> Vec<Value> {
-        positions(messages)
-            .into_iter()
-            .filter(|m| m["at_ns"] != json!(0))
-            .collect()
-    };
-    assert_eq!(later(&after), later(&play_out(&mut reference)));
+    assert_eq!(positions(&after), positions(&play_out(&mut reference)));
 }
 
 #[test]
