@@ -507,6 +507,50 @@ fn c19_a_wheel_turn_in_the_drawn_area_stops_following_and_the_panel_stays() {
     );
 }
 
+/// Criterion 19, the wheel branch of `ui/gcode.rs`: the panel follows the last line, which sits at the end of the
+/// list, so a wheel turn down moves nothing and `area_showed` sees no change. Only the explicit wheel check stops
+/// following here (the test fails without it).
+#[test]
+fn c19_a_wheel_turn_at_the_end_of_the_list_stops_following() {
+    let mut h = recorded(400);
+    h.feed(line(1, 400));
+    let ctx = egui::Context::default();
+    let mut panel = GcodePanel::default();
+    let frame = |panel: &mut GcodePanel, events: Vec<egui::Event>, time: f64| {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(320.0, 600.0),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(raw, |ui| {
+            gcode::show(ui, h.sim(), panel, time, &mut |_| {});
+        });
+        output.textures_delta.clear();
+        panel.follow_line(h.sim());
+    };
+    for i in 0..6 {
+        frame(&mut panel, Vec::new(), f64::from(i));
+    }
+    assert!(panel.follow);
+    let at_end = panel.first_row;
+    let wheel = vec![
+        egui::Event::PointerMoved(egui::pos2(100.0, 200.0)),
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -900.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ];
+    frame(&mut panel, wheel, 6.0);
+    assert!(!panel.follow, "a wheel turn at the end stops following");
+    assert_eq!(panel.first_row, at_end, "nothing moved");
+}
+
 /// Criterion 19, the scroll bar: dragging its handle moves the area without a wheel event, which only the comparison of
 /// the shown first row with the expected one can see. The handle sits at the right edge of the area; a press on it
 /// and a move down must stop following and leave the panel where the drag put it.
