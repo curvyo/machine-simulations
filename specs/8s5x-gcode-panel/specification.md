@@ -109,7 +109,7 @@ Part A (tests use the stand-in, a socket client and a fake clock as in b9zd; fix
    line (the first over the limit) or the line count.
 4. Given the recorded fixture `3axis-lines` (`grblhal-3axis.nc` run on the patched simulator, re-recorded
    as the fixtures README describes, with its transcript), then its first 37 lines are the
-   `0 G <i> <text>` lines equal to the file, followed by the tap's `0 I 1`, and the `L` lines are, in time order, exactly
+   `0 G <i> <text>` lines equal to the file, followed by the firmware's start-up lines (lead correction 2026-12-13: the fixture is the rebased stream, and rebasing drops the tap's `0 I 1`, as in every fixture; an unrebased live file still has `0 I 1` right after the G lines), and the `L` lines are, in time order, exactly
    `7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 24, 27, 28, 29, 30, 35` (20 lines; derived by hand
    from the program: line 8 `G0 X0 Y0` is already there and makes no step, 1-6, 9, 21, 25, 26, 31-34, 36, 37 make no step;
    if the recording differs the lead corrects this list and says why in a dated note).
