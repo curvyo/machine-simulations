@@ -25,3 +25,12 @@ test-group = "firmware-live"
 [[profile.nightly.overrides]]
 filter = "package(machsim-ctl) | package(machsim-server) | package(machsim-firmware-io) | package(machsim-app) | test(live) | test(linuxcnc) | test(c14_core_builds)"
 test-group = "firmware-live"
+
+# The screenshot job (`.github/workflows/screenshots.yml`): `--profile screenshots --run-ignored only`; software
+# rendering on a shared runner is slow (about 20 s per picture locally), so a longer stop than the default.
+[profile.screenshots]
+slow-timeout = { period = "120s", terminate-after = 3 }
+
+[[profile.screenshots.overrides]]
+filter = "package(machsim-app)"
+test-group = "firmware-live"
