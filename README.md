@@ -5,11 +5,11 @@ machine, tools and cut material in 3D. Rust. A sibling of [Curvyo](https://githu
 
 **Status:** GRBL family (grblHAL) works end to end: run a G-code job on the real firmware, watch the
 machine cut the stock in 3D, configure machines, tools, materials and a tool changer. grblHAL,
-LinuxCNC and FluidNC run today; more controllers are next ([issues](https://github.com/curvyo/machine-simulations/issues)).
+LinuxCNC, FluidNC and g2core run today; more controllers are next ([issues](https://github.com/curvyo/machine-simulations/issues)).
 
 ## Idea
 
-- Reuse the real firmware: GRBL, grblHAL, LinuxCNC and FluidNC already build and run on a PC. We run them
+- Reuse the real firmware: GRBL, grblHAL, LinuxCNC, FluidNC and g2core already build and run on a PC. We run them
   as separate processes and read their step pulses (ADR [aafb](docs/adr/aafb-reuse-real-firmware-tap-at-the-step-layer.md)).
 - Everything after the step pulses is ours and the same for every controller: machine model,
   tools and tool changer, material removal, a 3D view.
@@ -109,7 +109,7 @@ machine the view shows the rack and the slot in use.
 
 ### Limits today
 
-Three controllers (`--controller grblhal|linuxcnc|fluidnc`; guides: [LinuxCNC](docs/guides/linuxcnc.md), [FluidNC](docs/guides/fluidnc.md); FluidNC has no `G81` drill cycle), 3 axes, heightmap stock (no undercuts), no probing with timed
+Four controllers (`--controller grblhal|linuxcnc|fluidnc|g2core`; guides: [LinuxCNC](docs/guides/linuxcnc.md), [FluidNC](docs/guides/fluidnc.md), [g2core](docs/guides/g2core.md); FluidNC and g2core have no `G81` drill cycle, g2core runs a file to its end and has no interactive front end), 3 axes, heightmap stock (no undercuts), no probing with timed
 inputs, spindle speed is not taken from the firmware. See the open
 [issues](https://github.com/curvyo/machine-simulations/issues).
 
