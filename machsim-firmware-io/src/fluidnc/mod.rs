@@ -106,6 +106,7 @@ fn start_in(config: &FluidNcConfig, workdir: &Path) -> Result<Simulator, Error> 
     let mut process = Process {
         child,
         workdir: workdir.to_path_buf(),
+        own_group: true,
     };
     let mut upstream = process.connect(port)?;
     send_setup(&mut upstream, &config.setup)?;

@@ -235,10 +235,12 @@ fn c05_the_recorded_run_adds_up_to_the_final_position_with_spindle_coolant_and_t
     assert_eq!(sum, [0, 0, 1_250], "final MPos 0.000,0.000,5.000");
     // S12000 comes out of the PWM duty (99 of 200) as 11 880 rpm: 1 % under, recorded in the fixtures README.
     assert!(text.contains(" M 1 0 11880\n") && text.contains(" M 1 0 7920\n"));
+    // The tick of the M7/M8 changes is a property of the recording (it moved from 209569536 when the tap engine stopped
+    // adding a period at every drained buffer, 2026-12-13); the order and the lines are the criterion.
     let flood: Vec<&str> = text.lines().filter(|l| l.contains(" C ")).collect();
-    assert_eq!(flood, ["0 C 1 0", "209569536 C 0 0"]);
+    assert_eq!(flood, ["0 C 1 0", "209398928 C 0 0"]);
     let tools: Vec<&str> = text.lines().filter(|l| l.contains(" T ")).collect();
-    assert_eq!(tools, ["0 T 1", "209569536 T 2"]);
+    assert_eq!(tools, ["0 T 1", "209398928 T 2"]);
 }
 
 #[test]
