@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::{Axis, FirmwareEvent, Machine, MachineState, Mm};
+use crate::{Axis, FirmwareEvent, Machine, MachineState, Mm, Ns};
 
 /// The format name and version of the dump; removing a key or changing its meaning bumps the version.
 pub const FORMAT: &str = "machsim-dump";
@@ -51,7 +51,7 @@ pub struct Reads {
     /// The `$G` reply line.
     pub parser: Option<String>,
     /// The run time of the last read of `$$`, `$#`, `$G`.
-    pub read_at_ns: Option<u64>,
+    pub read_at_ns: Option<Ns>,
     /// The reads are older than the state they stand next to.
     pub stale: bool,
 }
@@ -125,7 +125,7 @@ struct WarningOut {
 
 #[derive(Serialize)]
 struct SettingsOut {
-    read_at_ns: Option<u64>,
+    read_at_ns: Option<Ns>,
     stale: bool,
     values: BTreeMap<u32, String>,
 }
@@ -166,7 +166,7 @@ pub struct Dump {
     controller: &'static str,
     scenario: Option<String>,
     job: Option<String>,
-    time_ns: u64,
+    time_ns: Ns,
     steps: Axes<i64>,
     position: Axes<f64>,
     tool: Option<u32>,
@@ -241,13 +241,13 @@ fn collapse_arrays(pretty: &str) -> String {
 /// raises them, which differs from run to run by some microseconds (Proposal; the spec says "the last event", which
 /// would make two runs of the same job write different dumps).
 #[must_use]
-pub fn run_time(events: &[FirmwareEvent]) -> u64 {
+pub fn run_time(events: &[FirmwareEvent]) -> Ns {
     events
         .iter()
         .rev()
         .find(|event| matches!(event, FirmwareEvent::Step { .. }))
         .or(events.last())
-        .map_or(0, |event| event.at().0)
+        .map_or(Ns(0), FirmwareEvent::at)
 }
 
 /// A length in mm as the dump holds it: rounded to 0.001, never a negative zero.

@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use serde::{Serialize, Serializer};
 
+use crate::Mm;
+
 /// A reply value rounded to the 0.001 mm the dump promises; never a negative zero.
 fn round3(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0 + 0.0
@@ -15,6 +17,11 @@ fn numbers(text: &str) -> Option<Vec<f64>> {
         .collect()
 }
 
+/// Lengths as the firmware printed them: mm, or inches when it was set to report them (`$13=1`).
+fn lengths(text: &str) -> Option<Vec<Mm>> {
+    numbers(text).map(|values| values.into_iter().map(Mm).collect())
+}
+
 /// The last `?` reply: raw, and the parts the dump shows.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Status {
@@ -22,12 +29,12 @@ pub struct Status {
     pub raw: String,
     /// The state word, e.g. `Idle`, `Alarm`, `Door:1`.
     pub state: String,
-    /// `MPos:`, if the report has it.
-    pub mpos: Option<Vec<f64>>,
+    /// `MPos:`, if the report has it (in the unit the firmware reports in).
+    pub mpos: Option<Vec<Mm>>,
     /// `WPos:`, if the report has it.
-    pub wpos: Option<Vec<f64>>,
+    pub wpos: Option<Vec<Mm>>,
     /// `WCO:`, if the report has it.
-    pub wco: Option<Vec<f64>>,
+    pub wco: Option<Vec<Mm>>,
     /// The input pins that are active (`Pn:`), empty when none.
     pub pins: String,
     /// The programmed feed rate of `FS:` or `F:`.
@@ -57,9 +64,9 @@ pub fn parse_status(line: &str) -> Option<Status> {
             continue;
         };
         match key {
-            "MPos" => status.mpos = numbers(value),
-            "WPos" => status.wpos = numbers(value),
-            "WCO" => status.wco = numbers(value),
+            "MPos" => status.mpos = lengths(value),
+            "WPos" => status.wpos = lengths(value),
+            "WCO" => status.wco = lengths(value),
             "Pn" => value.clone_into(&mut status.pins),
             "FS" => {
                 let parts = numbers(value).unwrap_or_default();
@@ -89,7 +96,7 @@ pub fn parse_settings(lines: &[String]) -> BTreeMap<u32, String> {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Probe {
     /// Where the probe stopped.
-    pub position: Vec<f64>,
+    pub position: Vec<Mm>,
     /// The last probe cycle found contact.
     pub ok: bool,
 }
@@ -98,7 +105,7 @@ pub struct Probe {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Offset {
     /// Coordinates (`G54`, `G28`, `TLO`, ...).
-    Coordinates(Vec<f64>),
+    Coordinates(Vec<Mm>),
     /// `PRB`.
     Probe(Probe),
 }
@@ -136,12 +143,12 @@ pub fn parse_offsets(lines: &[String]) -> Offsets {
         if name == "PRB" {
             let (position, flag) = value.rsplit_once(':')?;
             let probe = Probe {
-                position: numbers(position)?,
+                position: lengths(position)?,
                 ok: flag == "1",
             };
             return Some((name.to_owned(), Offset::Probe(probe)));
         }
-        Some((name.to_owned(), Offset::Coordinates(numbers(value)?)))
+        Some((name.to_owned(), Offset::Coordinates(lengths(value)?)))
     });
     Offsets(entries.collect())
 }

@@ -100,3 +100,50 @@ fn c02_a_number_above_65535_and_a_value_with_a_line_break_are_errors() {
     let empty = parse_scenario("s.toml", "format_version = 1\nsettings = [\"$110=\"]\n");
     assert!(empty.unwrap_err().to_string().contains("non-empty"));
 }
+
+/// The error of a scenario text as the one line the command prints.
+fn error_in(text: &str) -> String {
+    parse_scenario("s.toml", text).unwrap_err().to_string()
+}
+
+#[test]
+fn c02_an_element_of_another_type_is_named_at_its_own_first_character() {
+    assert_eq!(
+        error_in("format_version = 1\nsettings = [\"$110=5000\",\n  5,\n  \"$110=4000\"]\n"),
+        "s.toml:3:3: `settings[1]` must be a string like \"$110=5000\""
+    );
+    assert_eq!(
+        error_in("format_version = 1\nsettings = [\"$110=5000\", 5]\n"),
+        "s.toml:2:26: `settings[1]` must be a string like \"$110=5000\""
+    );
+    assert_eq!(
+        error_in("format_version = 1\nsettings = [5]\n"),
+        "s.toml:2:13: `settings[0]` must be a string like \"$110=5000\""
+    );
+}
+
+#[test]
+fn c02_commas_in_strings_comments_and_nested_arrays_separate_nothing() {
+    let text = "format_version = 1\nsettings = [ # one, two\n  \"\"\"$110=5,\n\"\"\", [1, 2], \"$5=1,\", \"x\"]\n";
+    assert_eq!(
+        error_in(text),
+        "s.toml:3:3: `settings[0]` \"$110=5,\\n\" the value must be non-empty, printable, on one line"
+            .replace("\"$110=5,\\n\" the", "\"$110=5,\\n\": the")
+    );
+    let text = "format_version = 1\nsettings = [\"$1=1\", [1, 2], \"$5=1,\", \"x\"]\n";
+    assert_eq!(
+        error_in(text),
+        "s.toml:2:21: `settings[1]` must be a string like \"$110=5000\""
+    );
+    let text = "format_version = 1\nsettings = [\"$1=1\", \"$2=2,\", \"\"\"a\nb\"\"\", \"x\"]\n";
+    assert_eq!(
+        error_in(text),
+        "s.toml:2:30: `settings[2]` \"a\\nb\" is not of the form $<n>=<value>"
+    );
+}
+
+#[test]
+fn c02_a_message_with_a_line_break_in_the_setting_stays_on_one_line() {
+    let message = error_in("format_version = 1\nsettings = [\"$110=5\\n\"]\n");
+    assert!(!message.contains('\n'), "{message:?}");
+}

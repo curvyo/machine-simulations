@@ -62,7 +62,8 @@ fn job_of(source: &Source<'_>, value: &Spanned<Value>) -> Result<(String, At), C
         return Err(source.error(
             &value.span(),
             format!(
-                "`job` \"{name}\" is not a job name: {}",
+                "`job` \"{}\" is not a job name: {}",
+                name.escape_debug(),
                 crate::job::NAME_RULE
             ),
         ));
@@ -112,8 +113,10 @@ fn setting_of(
     let Some(text) = element.as_str() else {
         return Err(fail("must be a string like \"$110=5000\"".to_owned()));
     };
+    // A line break in the text must not break the one-line message.
+    let shown = text.escape_debug();
     let Some((number, value)) = text.strip_prefix('$').and_then(|r| r.split_once('=')) else {
-        return Err(fail(format!("\"{text}\" is not of the form $<n>=<value>")));
+        return Err(fail(format!("\"{shown}\" is not of the form $<n>=<value>")));
     };
     let number: u32 = number
         .parse()
@@ -121,45 +124,75 @@ fn setting_of(
         .filter(|n| *n <= SETTING_MAX && !number.starts_with('+'))
         .ok_or_else(|| {
             fail(format!(
-                "\"{text}\": the setting number must be 0 to {SETTING_MAX}"
+                "\"{shown}\": the setting number must be 0 to {SETTING_MAX}"
             ))
         })?;
     if value.is_empty() || value.chars().any(char::is_control) {
         return Err(fail(format!(
-            "\"{text}\": the value must be non-empty, printable, on one line"
+            "\"{shown}\": the value must be non-empty, printable, on one line"
         )));
     }
     Ok((text.to_owned(), number))
 }
 
-/// The span of the `index`th string of the array whose value starts at `array`: found in the text, because the TOML
-/// reader gives one span for the whole array.
+/// The first character of the `index`th element of the array whose value starts at `array`: found in the text, because
+/// the TOML reader gives one span for the whole array. Elements of any type are counted, a comma inside a string, a
+/// nested array or a comment separates nothing.
 fn element_span(source: &Source<'_>, index: usize, array: &Spanned<Value>) -> Range<usize> {
     let span = array.span();
-    let body = source.text.get(span.clone()).unwrap_or("");
-    let mut count = 0;
-    let mut chars = body.char_indices().peekable();
-    // Strings of the array in order: a basic string (`"`) or a literal one (`'`), skipping what is between them.
-    while let Some((offset, c)) = chars.next() {
-        if c == '#' {
-            for (_, next) in chars.by_ref() {
-                if next == '\n' {
-                    break;
+    let body = source.text.get(span.clone()).unwrap_or("").as_bytes();
+    // The array's own `[`.
+    let (mut at, mut depth, mut element, mut fresh) = (1, 0_usize, 0, true);
+    while let Some(&byte) = body.get(at) {
+        match byte {
+            b'#' => {
+                while body.get(at).is_some_and(|next| *next != b'\n') {
+                    at += 1;
                 }
             }
-        } else if c == '"' || c == '\'' {
-            if count == index {
-                return span.start + offset..span.start + offset + 1;
+            b' ' | b'\t' | b'\r' | b'\n' => at += 1,
+            b',' if depth == 0 => {
+                element += 1;
+                fresh = true;
+                at += 1;
             }
-            count += 1;
-            while let Some((_, next)) = chars.next() {
-                if next == '\\' && c == '"' {
-                    chars.next();
-                } else if next == c {
-                    break;
+            b']' if depth == 0 => break,
+            _ => {
+                if fresh && element == index {
+                    return span.start + at..span.start + at + 1;
+                }
+                fresh = false;
+                match byte {
+                    b'"' | b'\'' => at = after_string(body, at),
+                    b'[' | b'{' => {
+                        depth += 1;
+                        at += 1;
+                    }
+                    b']' | b'}' => {
+                        depth = depth.saturating_sub(1);
+                        at += 1;
+                    }
+                    _ => at += 1,
                 }
             }
         }
     }
     span
+}
+
+/// The offset behind the string (basic or literal, one line or `"""`/`'''`) that starts at `at`.
+fn after_string(body: &[u8], at: usize) -> usize {
+    let quote = body[at];
+    let long = body.get(at + 1) == Some(&quote) && body.get(at + 2) == Some(&quote);
+    let mut next = at + if long { 3 } else { 1 };
+    while let Some(&byte) = body.get(next) {
+        if byte == b'\\' && quote == b'"' {
+            next += 2;
+        } else if byte == quote && (!long || body[next..].starts_with(&[quote; 3])) {
+            return next + if long { 3 } else { 1 };
+        } else {
+            next += 1;
+        }
+    }
+    body.len()
 }
