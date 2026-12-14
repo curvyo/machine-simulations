@@ -100,6 +100,20 @@ pub const LABEL_WIDTH_RIGHT: f32 = 40.0;
 pub const AXIS_LABEL: f32 = 16.0;
 /// Room at the right of a field for its unit.
 pub const UNIT_ROOM: i8 = 26;
+/// Height of a text field: a row less its frame.
+pub const FIELD_HEIGHT: f32 = ROW - 4.0;
+/// Vertical margin inside a text field.
+pub const MARGIN_XXS: i8 = 2;
+/// How far the unit of a field sits in from the field's right edge.
+pub const UNIT_INSET: f32 = 5.0;
+/// Where the value chip of a stock handle sits from its anchor (right, up).
+pub const CHIP_OFFSET: egui::Vec2 = egui::vec2(8.0, -26.0);
+/// How far a picker row's silhouette sits in from the row's left edge.
+pub const ROW_ICON_INSET: f32 = 6.0;
+/// Where a picker row's text starts from the row's left edge (after the silhouette).
+pub const ROW_TEXT_INDENT: f32 = 26.0;
+/// How far the picker's chevron sits in from the button's right edge.
+pub const CHEVRON_INSET: f32 = 12.0;
 
 /// The contrast ratio of two colours (WCAG 2.x), 1 to 21.
 #[must_use]

@@ -77,13 +77,13 @@ fn row(
     if let Some(choice) = choice {
         silhouette(
             ui.painter(),
-            rect.left_center() + egui::vec2(6.0, -SILHOUETTE.y / 2.0),
+            rect.left_center() + egui::vec2(theme::ROW_ICON_INSET, -SILHOUETTE.y / 2.0),
             choice.shape,
             colour,
         );
     }
     ui.painter().text(
-        rect.left_center() + egui::vec2(26.0, 0.0),
+        rect.left_center() + egui::vec2(theme::ROW_TEXT_INDENT, 0.0),
         egui::Align2::LEFT_CENTER,
         text,
         theme::font_body(),
@@ -127,7 +127,7 @@ pub(super) fn show(
     let head = row(ui, current, text, (Some(theme::BG_RAISED), colour), sense);
     chevron(
         ui.painter(),
-        head.rect.right_center() - egui::vec2(12.0, 0.0),
+        head.rect.right_center() - egui::vec2(theme::CHEVRON_INSET, 0.0),
         *open,
         colour,
     );

@@ -132,7 +132,7 @@ fn guide_line(
 pub(super) fn label(painter: &egui::Painter, anchor: egui::Pos2, text: &str) {
     let galley = painter.layout_no_wrap(text.to_owned(), theme::font_chip(), theme::TEXT);
     let rect = egui::Rect::from_min_size(
-        anchor + egui::vec2(8.0, -26.0),
+        anchor + theme::CHIP_OFFSET,
         galley.size() + theme::CHIP_PADDING,
     );
     painter.rect_filled(
