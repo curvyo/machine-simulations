@@ -5,10 +5,15 @@ use machsim_core::dump::{
     self, Input, LineCounts, Offset, Reads, Reason, Transport, parse_offsets, parse_settings,
     parse_status, parser_tool,
 };
-use machsim_core::{ClockRate, Machine, parse_events};
+use machsim_core::{ClockRate, Machine, Mm, Ns, parse_events};
 
 fn lines(text: &str) -> Vec<String> {
     text.lines().map(str::to_owned).collect()
+}
+
+/// Lengths as the dump reads them.
+fn mm(values: &[f64]) -> Vec<Mm> {
+    values.iter().copied().map(Mm).collect()
 }
 
 #[test]
@@ -18,7 +23,7 @@ fn an_idle_status_report_is_read_into_its_parts() {
     )
     .unwrap();
     assert_eq!(status.state, "Idle");
-    assert_eq!(status.mpos, Some(vec![0.0, 0.0, 5.0]));
+    assert_eq!(status.mpos, Some(mm(&[0.0, 0.0, 5.0])));
     assert_eq!((status.wpos, status.wco), (None, None));
     assert_eq!(
         (status.pins.as_str(), status.feed, status.speed),
@@ -33,12 +38,12 @@ fn an_alarm_status_report_has_wco_and_a_door_state_keeps_its_substate() {
     )
     .unwrap();
     assert_eq!(alarm.state, "Alarm");
-    assert_eq!(alarm.wco, Some(vec![10.0, 20.0, -2.0]));
+    assert_eq!(alarm.wco, Some(mm(&[10.0, 20.0, -2.0])));
     let door = parse_status("<Door:1|WPos:1.000,2.000,3.000|F:500|Pn:PD>").unwrap();
     assert_eq!(door.state, "Door:1");
     assert_eq!(
         (door.wpos, door.feed, door.speed),
-        (Some(vec![1.0, 2.0, 3.0]), Some(500.0), None)
+        (Some(mm(&[1.0, 2.0, 3.0])), Some(500.0), None)
     );
     assert_eq!(door.pins, "PD");
     assert_eq!(parse_status("ok"), None);
@@ -62,13 +67,13 @@ fn offsets_are_read_by_name_and_the_probe_result_has_its_flag() {
     ));
     let names: Vec<&str> = offsets.0.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, ["G54", "G59.3", "TLO", "PRB"]);
-    assert_eq!(offsets.0[0].1, Offset::Coordinates(vec![10.0, 20.0, -2.0]));
+    assert_eq!(offsets.0[0].1, Offset::Coordinates(mm(&[10.0, 20.0, -2.0])));
     let Offset::Probe(probe) = &offsets.0[3].1 else {
         panic!("PRB is a probe result");
     };
     assert_eq!(
         (probe.position.clone(), probe.ok),
-        (vec![20.0, 0.0, 0.0], true)
+        (mm(&[20.0, 0.0, 0.0]), true)
     );
 }
 
@@ -225,7 +230,7 @@ fn the_reads_become_the_firmware_section() {
         settings: Some(lines("$110=5000.000")),
         offsets: Some(lines("[G54:0.000,0.000,0.000]\n[PRB:0.000,0.000,0.000:0]")),
         parser: Some("[GC:G0 G54 M5 M9 T2 F0 S0.]".to_owned()),
-        read_at_ns: Some(77),
+        read_at_ns: Some(Ns(77)),
         stale: false,
     };
     let text = dump_of("", &reads).to_line();
