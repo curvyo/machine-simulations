@@ -65,7 +65,7 @@ fn line(
     }
     if row.current {
         ui.painter().rect_filled(
-            egui::Rect::from_min_size(rect.min, egui::vec2(2.0, rect.height())),
+            egui::Rect::from_min_size(rect.min, egui::vec2(theme::MARKER_BAR, rect.height())),
             0.0,
             theme::ACTIVE,
         );

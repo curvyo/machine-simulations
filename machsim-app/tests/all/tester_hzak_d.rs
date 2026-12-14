@@ -150,6 +150,42 @@ fn c40_no_panel_outside_the_theme_names_a_colour_or_a_font_size() {
                     number + 1
                 );
             }
+            // Padding and size values come from the theme too: no numeric literal inside a `vec2(..)`, `add_space(..)`
+            // or `shrink(..)` of a panel (icon glyph geometry lives in icons.rs and is exempt).
+            // Named constants are the naming; the tool silhouette's strokes (`* up`) are glyph geometry.
+            let trimmed = line.trim_start();
+            if path.ends_with("icons.rs")
+                || trimmed.starts_with("const ")
+                || trimmed.starts_with("pub(super) const ")
+                || line.contains("* up")
+            {
+                continue;
+            }
+            for call in ["vec2(", "add_space(", "shrink(", "shrink2("] {
+                let mut rest = line;
+                while let Some(at) = rest.find(call) {
+                    rest = &rest[at + call.len()..];
+                    // Halving and doubling (`/ 2.0`, `* 2.0`) is arithmetic on a named size, not a size.
+                    let args = rest
+                        .split(')')
+                        .next()
+                        .unwrap_or("")
+                        .replace("/ 2.0", "")
+                        .replace("* 2.0", "");
+                    let literal = args
+                        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+                        .any(|t| {
+                            t.starts_with(|c: char| c.is_ascii_digit())
+                                && !["0", "0.0", "1", "1.0"].contains(&t)
+                        });
+                    assert!(
+                        !literal,
+                        "{}:{}: a size literal in `{call}` outside the theme: {line}",
+                        path.display(),
+                        number + 1
+                    );
+                }
+            }
         }
     }
     assert!(checked >= 10, "only {checked} files in src/ui");

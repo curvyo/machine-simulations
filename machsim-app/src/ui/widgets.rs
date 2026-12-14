@@ -19,12 +19,12 @@ pub(super) fn tabs(
             let galley = ui
                 .painter()
                 .layout_no_wrap(name.clone(), theme::font_body(), theme::TEXT);
-            let size = egui::vec2(galley.size().x + 2.0 * theme::SPACE_M, theme::TAB_HEIGHT);
+            let size = egui::vec2(galley.size().x + theme::TAB_PADDING_X, theme::TAB_HEIGHT);
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
             let is_current = *tab == current;
             if response.hovered() && !is_current {
                 ui.painter().rect_filled(
-                    rect.shrink2(egui::vec2(0.0, 2.0)),
+                    rect.shrink2(egui::vec2(0.0, theme::TAB_HOVER_INSET)),
                     egui::CornerRadius::same(theme::RADIUS),
                     theme::BG_HOVER,
                 );

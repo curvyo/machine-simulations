@@ -109,7 +109,7 @@ fn card(
             let go = ui.add(
                 egui::Button::new(theme::on_accent("Continue"))
                     .fill(theme::ACCENT_FILL)
-                    .min_size(egui::vec2(96.0, theme::ROW)),
+                    .min_size(egui::vec2(theme::CONTINUE_WIDTH, theme::ROW)),
             );
             ui.label(theme::small("Enter"));
             if go.clicked() {
