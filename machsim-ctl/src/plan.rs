@@ -71,8 +71,7 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         setup,
         settings: scenario
             .as_ref()
-            .map(|scenario| scenario.settings.clone())
-            .unwrap_or_default(),
+            .map_or_else(Vec::new, |scenario| scenario.settings.clone()),
         machine: files
             .config
             .map_or_else(Machine::generic_3axis, |(_, config)| config.machine),
@@ -144,15 +143,13 @@ fn setup_lines(
     values: Option<&JobValues>,
     stock: &StockBox,
 ) -> Vec<String> {
-    let mut setup: Vec<String> = scenario
-        .map(|scenario| {
-            scenario
-                .settings
-                .iter()
-                .map(|(line, _)| line.clone())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut setup: Vec<String> = scenario.map_or_else(Vec::new, |scenario| {
+        scenario
+            .settings
+            .iter()
+            .map(|(line, _)| line.clone())
+            .collect()
+    });
     if let Some(values) = values {
         setup.extend(start_lines(values, origin_point(values.anchor, stock)));
     }
