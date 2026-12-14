@@ -40,3 +40,25 @@ Dated notes (2026-12-13, architect, Proposal; each reversible in one PR):
   only reset that restores exactly the scenario's start (the same reason hzak gives for a fresh directory per Start).
 - **The welcome line after a reset reaches the sender.** That is what a sender sees after a real reset; the broker does not
   hide it, so a connector's reconnect logic is tested as on a machine.
+
+Dated notes (2026-12-14, lead proposal, from the tester and review findings of part A; each reversible in one PR):
+
+- **Criterion 9 and `time_ns`.** The spec says the time of the last event; the build gives the time of the last step (plan.md
+  Deviations). The tap stamps the spindle, coolant and tool events at a program's end with the clock of the thread that
+  raises them, so "the last event" differs by some microseconds between runs and two end dumps would not be byte-identical
+  (criterion 11). Criterion 9 reads: "`steps`, `position` and `time_ns` equal what `machsim-core` computes from the rebased
+  event file: the time of the last step, or of the last event when the machine never stepped". The spec's `time_ns` row and criterion 9
+  carry the same wording now.
+- **Column of an element in a scenario error.** An error naming an array element points at the element's first character
+  (`settings = [5]`: column 13), not at the array's `[`; the line is the element's own line. Every message is one line: a
+  line break in the quoted text is shown as `\n`.
+- **Control socket path.** A path of 108 bytes or more (the size of `sun_path`) is refused at the start, in the same check
+  as an existing path, before any firmware or listener starts.
+- **Dumps one at a time.** Two requests (the control socket and the end dump) are served one after the other; the broker
+  holds one query at a time. A sender's own 0x18 forgets the lines it had outstanding (the firmware drops them unanswered).
+  Lines a sender wrote during a dump's hold reach the firmware when the hold ends, even if the sender left meanwhile.
+- **Units in the core's dump API.** `run_time` returns `Ns`, `Reads.read_at_ns` is `Option<Ns>`, positions of `?` and `$#` are
+  `Mm` (in the unit the firmware reports in: inches with `$13=1`, not converted). Feed and speed stay `f64`: there is no
+  feed-rate newtype, and one would be a new unit type for one reading.
+- **`--exit-when-idle` with an open client** waits until the client has disconnected (yq50 criterion 9 says "after the
+  client finished"); a test closes its client first.

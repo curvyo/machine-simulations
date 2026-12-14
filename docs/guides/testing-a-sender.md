@@ -18,7 +18,9 @@ control /tmp/m.sock
 - `machsim-ctl dump --control /tmp/m.sock` prints the state as one JSON line while the test runs: position, time,
   settings, offsets, tool, alarms, and how many lines the sender has sent. The sender sees nothing of it (its next line waits
   for the answers of the dump's own `?`, `$$`, `$#`, `$G`).
-- `--dump <file>` writes the same at the end of the run; two runs of the same test write the same bytes, also under load.
+- `--dump <file>` writes the same at the end of the run; two runs of the same test write the same bytes, also under load,
+  except `transport`: it names the listening address, so `--tcp 0` (a free port) or `--pty` makes it differ. To compare two
+  dumps byte for byte, pin the port (`--tcp 49713`) or leave `transport` out of the comparison.
 - An alarm is in the dump only when the firmware raised it (`A <code>` in the event file): a probe without contact gives
   `ALARM:5`, a soft reset in motion `ALARM:3`; the next `?` says `Alarm`.
 - The socket is private (mode 0600), `machsim-ctl run` refuses a path that exists and removes it at the end.
