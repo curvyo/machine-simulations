@@ -1,7 +1,9 @@
 //! `machsim-ctl run`: starts the tapped firmware simulator without a UI and writes its event file.
 
 mod args;
-mod rules;
+mod control;
+mod dump;
+mod plan;
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -12,13 +14,17 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use machsim_core::ClockRate;
+use machsim_core::dump::Reason;
 use machsim_firmware_io::{
     Config, FluidNcConfig, G2CoreConfig, LinuxCnc, LinuxCncConfig, Simulator, locate,
     locate_fluidnc, locate_g2core, locate_linuxcnc, number_lines, rebase_idle, run_g2core,
     send_program, send_program_without_hold,
 };
 
-use crate::args::{Controller, Run};
+use crate::args::{Command, Controller, Run};
+use crate::control::Control;
+use crate::dump::Dumper;
+use crate::plan::Plan;
 
 const IDLE_WAIT: Duration = Duration::from_secs(10);
 const STOP_WAIT: Duration = Duration::from_secs(5);
@@ -29,14 +35,18 @@ fn main() -> ExitCode {
         println!("{}", args::USAGE);
         return ExitCode::SUCCESS;
     }
-    let run = match args::parse(std::env::args().skip(1)) {
-        Ok(run) => run,
+    let command = match args::parse(std::env::args().skip(1)) {
+        Ok(command) => command,
         Err(message) => {
             eprintln!("machsim-ctl: {message}");
             return ExitCode::from(2);
         }
     };
-    match execute(&run) {
+    let result = match command {
+        Command::Run(run) => execute(&run),
+        Command::Dump { control } => control::dump_of(&control).map(|line| println!("{line}")),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("machsim-ctl: {error:#}");
@@ -53,38 +63,50 @@ fn execute(run: &Run) -> Result<()> {
     }
     let events = std::path::absolute(&run.events).context("event file path")?;
     // The files are read and checked before any firmware starts.
-    let probe_rules = rules::rules_of(run)?;
+    let plan = plan::plan_of(run)?;
+    if let Some(control) = &run.control {
+        control::check_free(control)?;
+    }
     if run.controller == Controller::Linuxcnc {
-        if probe_rules.is_some() {
+        if plan.rules.is_some() {
             bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
         }
         return execute_linuxcnc(run, &events, &signalled);
     }
     if run.controller == Controller::G2core {
-        if probe_rules.is_some() {
+        if plan.rules.is_some() {
             bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
         }
         return execute_g2core(run, &events, &signalled);
     }
-    if run.controller == Controller::Fluidnc && probe_rules.is_some() {
+    if run.controller == Controller::Fluidnc && plan.rules.is_some() {
         bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
     }
     let program = read_program(run)?;
-    let mut simulator = start_simulator(run, &events, probe_rules, program.clone())?;
-    let mut out = std::io::stdout();
-    let mut address = None;
-    if let Some(port) = run.tcp {
-        let listening = simulator.listen_tcp(port)?;
-        writeln!(out, "tcp {listening}")?;
-        address = Some(listening);
+    let mut simulator = start_simulator(run, &plan, &events, program.clone())
+        .map_err(|error| setup_error(run, &plan, error))?;
+    let dumper = Arc::new(Dumper::new(
+        (
+            plan.machine.clone(),
+            plan.scenario.clone(),
+            plan.job.clone(),
+        ),
+        (&events, idle_gap_ticks(run)),
+        simulator.prober(),
+    ));
+    if run.dump.is_some() || run.control.is_some() {
+        dumper.seed()?;
     }
-    if run.pty {
-        writeln!(out, "pty {}", simulator.listen_pty()?.display())?;
-    }
-    out.flush()?;
+    let (address, _control) = open_front_ends(run, &simulator, &dumper)?;
 
     if let (Some(program), Some(address)) = (&program, address) {
-        return send_and_stop(run, simulator, (address, &events), program, &signalled);
+        return send_and_stop(
+            run,
+            simulator,
+            (address, &events),
+            (program, &dumper),
+            &signalled,
+        );
     }
     loop {
         if let Some(status) = simulator.exited()? {
@@ -96,9 +118,7 @@ fn execute(run: &Run) -> Result<()> {
         let finished =
             run.exit_when_idle && simulator.senders_done() > 0 && !simulator.has_sender();
         if signalled.load(Ordering::Relaxed) || finished {
-            // A job still running is let finish for a while; whatever happens the file ends with a full line.
-            let _idle = simulator.wait_idle(IDLE_WAIT);
-            simulator.stop(STOP_WAIT)?;
+            finish(run, &mut simulator, &dumper)?;
             break;
         }
         thread::sleep(Duration::from_millis(50));
@@ -107,11 +127,94 @@ fn execute(run: &Run) -> Result<()> {
     rebase(run, &events)
 }
 
+/// Lets senders in (TCP, pty) and opens the control socket, printing what was opened; the socket closes with the guard.
+fn open_front_ends(
+    run: &Run,
+    simulator: &Simulator,
+    dumper: &Arc<Dumper>,
+) -> Result<(Option<std::net::SocketAddr>, Option<Control>)> {
+    let mut out = std::io::stdout();
+    let (mut address, mut pty) = (None, None);
+    if let Some(port) = run.tcp {
+        let listening = simulator.listen_tcp(port)?;
+        writeln!(out, "tcp {listening}")?;
+        address = Some(listening);
+    }
+    if run.pty {
+        let path = simulator.listen_pty()?;
+        writeln!(out, "pty {}", path.display())?;
+        pty = Some(path.display().to_string());
+    }
+    dumper.listening(address.map(|a| a.to_string()), pty);
+    let control = match &run.control {
+        Some(path) => {
+            let asked = Arc::clone(dumper);
+            let control = Control::start(path, move |command| answer(&asked, command))?;
+            writeln!(out, "control {}", path.display())?;
+            Some(control)
+        }
+        None => None,
+    };
+    out.flush()?;
+    Ok((address, control))
+}
+
+/// The answer to one command of the control socket: one JSON line.
+fn answer(dumper: &Dumper, command: &str) -> String {
+    let failure = |message: String| serde_json::json!({ "error": message }).to_string();
+    match command {
+        "dump" => match dumper.dump(Reason::Request) {
+            Ok(dump) => dump.to_line(),
+            Err(error) => failure(format!("{error:#}")),
+        },
+        other => failure(format!("unknown command `{other}`; the command is `dump`")),
+    }
+}
+
+/// A job still running is let finish for a while, the end dump is written, and the firmware is shut down; whatever
+/// happens the event file ends with a full line.
+fn finish(run: &Run, simulator: &mut Simulator, dumper: &Dumper) -> Result<()> {
+    let _idle = simulator.wait_idle(IDLE_WAIT);
+    if let Some(path) = &run.dump {
+        let dump = dumper.dump(Reason::End);
+        let text = dump.map(|dump| dump.to_pretty());
+        simulator.stop(STOP_WAIT)?;
+        std::fs::write(path, text?)
+            .with_context(|| format!("cannot write the dump {}", path.display()))?;
+        return Ok(());
+    }
+    simulator.stop(STOP_WAIT)?;
+    Ok(())
+}
+
+/// The idle gap of the run in ticks of the grblHAL clock.
+fn idle_gap_ticks(run: &Run) -> u64 {
+    let gap = (run.idle_gap * f64::from(ClockRate::GRBLHAL_SIM.hz())).round();
+    // invariant: the gap is a non-negative number of seconds checked by the argument parser.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let gap = gap as u64;
+    gap
+}
+
+/// A setting the firmware rejected is named at its place in the scenario; any other error stays as it is.
+fn setup_error(run: &Run, plan: &Plan, error: anyhow::Error) -> anyhow::Error {
+    if let Some(machsim_firmware_io::Error::SetupRejected { line, reply }) = error.downcast_ref()
+        && let Some(scenario) = &run.scenario
+        && let Some((_, (row, column))) = plan.settings.iter().find(|(text, _)| text == line)
+    {
+        return anyhow::anyhow!(
+            "{}:{row}:{column}: the firmware rejected `{line}`: {reply}",
+            scenario.display()
+        );
+    }
+    error
+}
+
 /// Starts the firmware the run names (grblHAL or FluidNC; LinuxCNC has its own launcher).
 fn start_simulator(
     run: &Run,
+    plan: &Plan,
     events: &std::path::Path,
-    probe_rules: Option<String>,
     program: Option<String>,
 ) -> Result<Simulator> {
     if run.controller == Controller::Fluidnc {
@@ -120,7 +223,7 @@ fn start_simulator(
             executable: locate_fluidnc(run.firmware.as_deref())?,
             events: events.to_path_buf(),
             program,
-            setup: run.setup.clone(),
+            setup: plan.setup.clone(),
             tap,
         })?);
     }
@@ -128,8 +231,8 @@ fn start_simulator(
         executable: locate(run.firmware.as_deref())?,
         events: events.to_path_buf(),
         speed: run.speed,
-        setup: run.setup.clone(),
-        probe_rules,
+        setup: plan.setup.clone(),
+        probe_rules: plan.rules.clone(),
         program,
     })?)
 }
@@ -151,7 +254,7 @@ fn send_and_stop(
     run: &Run,
     mut simulator: Simulator,
     (address, events): (std::net::SocketAddr, &std::path::Path),
-    program: &str,
+    (program, dumper): (&str, &Dumper),
     signalled: &AtomicBool,
 ) -> Result<()> {
     let sent = if run.controller == Controller::Fluidnc {
@@ -163,8 +266,7 @@ fn send_and_stop(
         Ok(()) | Err(machsim_firmware_io::Error::Cancelled) => {}
         Err(error) => return Err(error.into()),
     }
-    let _idle = simulator.wait_idle(IDLE_WAIT);
-    simulator.stop(STOP_WAIT)?;
+    finish(run, &mut simulator, dumper)?;
     rebase(run, events)
 }
 
@@ -234,11 +336,7 @@ fn execute_linuxcnc(run: &Run, events: &std::path::Path, signalled: &AtomicBool)
 fn rebase(run: &Run, events: &std::path::Path) -> Result<()> {
     if let Some(rebased) = &run.rebased {
         let text = std::fs::read_to_string(events).context("read the event file")?;
-        let gap = (run.idle_gap * f64::from(ClockRate::GRBLHAL_SIM.hz())).round();
-        // invariant: the gap is a non-negative number of seconds checked by the argument parser.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let gap = gap as u64;
-        std::fs::write(rebased, rebase_idle(&text, gap)?)
+        std::fs::write(rebased, rebase_idle(&text, idle_gap_ticks(run))?)
             .context("write the rebased event file")?;
     }
     Ok(())

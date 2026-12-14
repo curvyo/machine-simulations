@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+machsim-core = { path = "../machsim-core", version = "0.1.0" }
 rustix.workspace = true
 thiserror.workspace = true
 
@@ -15,5 +16,4 @@ thiserror.workspace = true
 workspace = true
 
 [dev-dependencies]
-machsim-core = { path = "../machsim-core", version = "0.1.0" }
 flate2.workspace = true

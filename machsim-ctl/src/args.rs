@@ -1,4 +1,4 @@
-//! The command line of `machsim-ctl run`.
+//! The command line of `machsim-ctl run` and `machsim-ctl dump`.
 
 use std::path::PathBuf;
 
@@ -37,18 +37,58 @@ pub struct Run {
     pub tools: Option<String>,
     /// The material file stem (`--material`).
     pub material: Option<String>,
+    /// The scenario file (`--scenario`, spec kthx).
+    pub scenario: Option<PathBuf>,
+    /// Where the state dump is written at the end of the run (`--dump`).
+    pub dump: Option<PathBuf>,
+    /// The control socket (`--control`).
+    pub control: Option<PathBuf>,
+}
+
+/// What the command line asks for.
+#[derive(Debug)]
+pub enum Command {
+    /// `machsim-ctl run ...`
+    Run(Box<Run>),
+    /// `machsim-ctl dump --control <path>`: print the state dump of a running `machsim-ctl run`.
+    Dump {
+        /// The socket of the run.
+        control: PathBuf,
+    },
 }
 
 pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port>] [--pty] [--controller grblhal|linuxcnc|fluidnc|g2core] [--gcode <file>] [--firmware <path>] [--tap <file>] [--raw <dir>] [--speed <factor>] \
 [--setup <line>]... [--exit-when-idle] [--idle-gap <seconds>] [--rebased <file>] \
-[--config <dir>] [--machine <name>] [--tools <name>] [--material <name>]";
+[--config <dir>] [--machine <name>] [--tools <name>] [--material <name>] [--scenario <file>] [--dump <file>] [--control <path>]
+       machsim-ctl dump --control <path>";
 
 /// Parses the arguments after the program name.
-pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
+pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let mut args = args;
-    if args.next().as_deref() != Some("run") {
-        return Err(USAGE.to_owned());
+    match args.next().as_deref() {
+        Some("run") => parse_run(args).map(|run| Command::Run(Box::new(run))),
+        Some("dump") => parse_dump(args),
+        _ => Err(USAGE.to_owned()),
     }
+}
+
+/// `dump --control <path>`.
+fn parse_dump(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let mut control = None;
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--control" => {
+                control = Some(PathBuf::from(args.next().ok_or("--control needs a value")?));
+            }
+            other => return Err(format!("unknown argument `{other}`; {USAGE}")),
+        }
+    }
+    control
+        .map(|control| Command::Dump { control })
+        .ok_or_else(|| format!("--control is required; {USAGE}"))
+}
+
+fn parse_run(mut args: impl Iterator<Item = String>) -> Result<Run, String> {
     let mut run = Run {
         controller: Controller::Grblhal,
         gcode: None,
@@ -67,6 +107,9 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
         machine: None,
         tools: None,
         material: None,
+        scenario: None,
+        dump: None,
+        control: None,
     };
     let mut have_events = false;
     let mut speed_given = false;
@@ -96,6 +139,9 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Run, String> {
             "--machine" => run.machine = Some(value("--machine")?),
             "--tools" => run.tools = Some(value("--tools")?),
             "--material" => run.material = Some(value("--material")?),
+            "--scenario" => run.scenario = Some(PathBuf::from(value("--scenario")?)),
+            "--dump" => run.dump = Some(PathBuf::from(value("--dump")?)),
+            "--control" => run.control = Some(PathBuf::from(value("--control")?)),
             other => return Err(format!("unknown argument `{other}`; {USAGE}")),
         }
     }
@@ -147,6 +193,7 @@ fn check(run: &Run, have_events: bool, speed_given: bool) -> Result<(), String> 
                 .to_owned(),
         );
     }
+    check_harness(run)?;
     if run.tap.is_some() && run.controller != Controller::Fluidnc {
         return Err("--tap needs --controller fluidnc".to_owned());
     }
@@ -155,6 +202,32 @@ fn check(run: &Run, have_events: bool, speed_given: bool) -> Result<(), String> 
     }
     if run.controller == Controller::G2core {
         check_g2core(run, speed_given)?;
+    }
+    Ok(())
+}
+
+/// The scenario, the dump and the control socket are grblHAL only (spec kthx, ADR kjrm): the other taps have no fault
+/// points and no alarm event.
+fn check_harness(run: &Run) -> Result<(), String> {
+    if run.controller == Controller::Grblhal {
+        return Ok(());
+    }
+    let name = match run.controller {
+        Controller::Linuxcnc => "linuxcnc",
+        Controller::Fluidnc => "fluidnc",
+        Controller::G2core => "g2core",
+        Controller::Grblhal => return Ok(()),
+    };
+    for (flag, given) in [
+        ("--scenario", run.scenario.is_some()),
+        ("--dump", run.dump.is_some()),
+        ("--control", run.control.is_some()),
+    ] {
+        if given {
+            return Err(format!(
+                "{flag} cannot be used with --controller {name}: it is for grblhal only"
+            ));
+        }
     }
     Ok(())
 }

@@ -2708,6 +2708,8 @@ dependencies = [
  "flate2",
  "machsim-core",
  "machsim-firmware-io",
+ "rustix 1.1.6",
+ "serde_json",
  "signal-hook",
 ]
 
