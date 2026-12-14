@@ -74,7 +74,7 @@ Dated notes (2026-12-14, lead proposal, from the tester and review findings of p
   does not. In the compared runs (sender line 34, `<Idle|MPos:30.000,20.000,5.000|Bf:100,1023|FS:0,0|A:|...|T:2>`) the only
   difference was the `|H:0` field, present only in the run without a dump, which is the counter effect described. The
   "up to `|FS:`" wording stays; the reason is the report counter, not a sender query.
-- **Criterion 11 is flaky under load: known debt (2026-12-14, lead proposal).** `c11_two_runs_one_under_seven_busy_loops_...`
+- **Criterion 11 was flaky under load (2026-12-14); fixed in issue 68, see the note after this one.** `c11_two_runs_one_under_seven_busy_loops_...`
   failed in about 1 of 12 runs with the dumps differing only in `time_ns` (steps, state and settings equal): from one step on, the
   later step times are shifted by a constant (456 ticks, 28.5 us in one reproduction). The raw event files show single step
   intervals that differ by a few ticks to a few hundred ticks at a block boundary (first at the step before `L 10`, in a ramp), then the
@@ -85,3 +85,15 @@ Dated notes (2026-12-14, lead proposal, from the tester and review findings of p
   customer's scope decision. The test is correct and stays unchanged; until the lock-step exists a red c11 under load is this debt, not a
   new regression. Reproduction: run the spike dump (`--scenario tests/fixtures/scenarios/settings.toml --gcode
   tests/fixtures/grblhal-3axis.nc --speed 0 --dump ...`) 12 times under 7 busy loops and compare.
+- **Criterion 11, cause and fix (issue 68, 2026-12-16).** Reproduced 4 times in 28 runs of the built-simulator test (the
+  test's own seven busy loops), the dumps differing only in `time_ns` and the times that follow it. The raw event files differed in
+  three step intervals (5, 283 and 168 ticks) at the end of the ramp of the block before `L 10`, nowhere else. That is the
+  planner's recalculation of the block that is executing when the next block is added, and it moves with the step the machine is
+  at when the line reaches the planner. The line reached it at a machine time that depended on the host: after the clock's wait
+  for the sender's next byte (issue 63) the line is delivered one byte per grbl pass, and the stepper was allowed 1 ms of machine
+  time per pass the simulator saw, so the machine ran on while the grbl thread was slow to read, parse and plan the line. The fix is
+  in `mcu.c` and `simulator.c` of the patch: from the moment the connection has bytes of a line until the grbl thread has run
+  twice after its end, the stepper waits (a full planner lets it go, and 200 ms of real time at most); the waiting ticks are
+  left out of the event ticks like the other stepper holds. The wait for the next byte is 300 ms instead of 100. Result: the
+  same test 60 times in a row without a difference (0 of 60, against 4 of 28), and the runs take about twice as long
+  (9 s against 4 s for the two runs of the test).
