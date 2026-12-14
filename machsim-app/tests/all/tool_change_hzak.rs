@@ -397,14 +397,96 @@ fn c39_the_g_key_closes_the_start_tool_list() {
     list_closed_by(|h| tap(h, bevy::input::keyboard::KeyCode::KeyG));
 }
 
+/// A real primary-button click on the G-code tab button, drawn by the panels in a headless egui context.
+fn click_the_gcode_tab(h: &mut Harness) {
+    use bevy_egui::egui::{self, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape};
+    use machsim_app::gcode_panel::GcodePanel;
+    use machsim_app::left_column::{LeftColumn, LeftTab};
+    use machsim_app::model::Trail;
+    use machsim_app::stock::StockView;
+    use machsim_app::ui::{Panels, layout, theme};
+
+    fn find(shape: &Shape, word: &str, found: &mut Option<Pos2>) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|s| find(s, word, found)),
+            Shape::Text(text) if text.galley.text() == word => {
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                // The tab strip is the topmost text of that name.
+                if found.is_none_or(|f| rect.center().y < f.y) {
+                    *found = Some(rect.center());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let ctx = egui::Context::default();
+    theme::apply(&ctx);
+    let mut column = *h.app.world().resource::<LeftColumn>();
+    column.open = true;
+    column.show(LeftTab::Tools);
+    let mut picker = h.app.world().resource::<ToolPicker>().clone();
+    let (mut gcode, mut job) = (GcodePanel::default(), JobUi::default());
+    let (trail, stock) = (Trail::default(), StockView::default());
+    let mut time = 0.0;
+    let mut events = Vec::new();
+    let mut frame = |column: &mut LeftColumn, events: Vec<Event>| {
+        time += 0.1;
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 800.0))),
+            time: Some(time),
+            events,
+            ..RawInput::default()
+        };
+        let output = ctx.run_ui(input, |ui| {
+            layout(
+                ui.ctx(),
+                Panels {
+                    sim: h.sim(),
+                    trail: &trail,
+                    stock: &stock,
+                    column,
+                    gcode: &mut gcode,
+                    now: 0.0,
+                    job: &mut job,
+                    picker: &mut picker,
+                    readout: true,
+                },
+                &mut |_| {},
+                &mut |_| {},
+            );
+        });
+        let mut at = None;
+        output
+            .shapes
+            .iter()
+            .for_each(|s| find(&s.shape, LeftTab::Gcode.name(), &mut at));
+        output.drop_without_applying_deltas();
+        at
+    };
+    frame(&mut column, Vec::new());
+    let at = frame(&mut column, Vec::new()).expect("no G-code tab drawn");
+    assert_eq!(column.current(h.sim()), LeftTab::Tools);
+    frame(&mut column, vec![Event::PointerMoved(at)]);
+    for pressed in [true, false] {
+        events.push(Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        frame(&mut column, std::mem::take(&mut events));
+    }
+    frame(&mut column, Vec::new());
+    assert_eq!(
+        column.current(h.sim()),
+        LeftTab::Gcode,
+        "the click did not switch the tab"
+    );
+    *h.app.world_mut().resource_mut::<LeftColumn>() = column;
+}
+
 #[test]
 fn c39_a_click_on_the_gcode_tab_closes_the_start_tool_list() {
-    use machsim_app::left_column::{LeftColumn, LeftTab};
-    list_closed_by(|h| {
-        // The tab button calls `LeftColumn::show` (ui/mod.rs).
-        h.app
-            .world_mut()
-            .resource_mut::<LeftColumn>()
-            .show(LeftTab::Gcode);
-    });
+    list_closed_by(click_the_gcode_tab);
 }

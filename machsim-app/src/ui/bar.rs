@@ -51,10 +51,8 @@ pub(super) fn show(
 /// A hairline between two groups with the gap of the design system on both sides.
 fn group_gap(ui: &mut egui::Ui) {
     ui.add_space(theme::SPACE_XL - theme::SPACE_S);
-    let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(1.0, theme::ICON_BUTTON - 8.0),
-        egui::Sense::hover(),
-    );
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(1.0, theme::GROUP_HAIRLINE), egui::Sense::hover());
     ui.painter().rect_filled(rect, 0.0, theme::LINE);
     ui.add_space(theme::SPACE_XL - theme::SPACE_S);
 }

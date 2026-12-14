@@ -106,6 +106,16 @@ pub const FIELD_HEIGHT: f32 = ROW - 4.0;
 pub const MARGIN_XXS: i8 = 2;
 /// How far the unit of a field sits in from the field's right edge.
 pub const UNIT_INSET: f32 = 5.0;
+/// Horizontal padding of a tab around its text, both sides together.
+pub const TAB_PADDING_X: f32 = 2.0 * SPACE_M;
+/// Vertical inset of a tab's hover fill.
+pub const TAB_HOVER_INSET: f32 = 2.0;
+/// Height of the hairline between two groups of the top bar.
+pub const GROUP_HAIRLINE: f32 = ICON_BUTTON - 8.0;
+/// Minimum width of the Continue button.
+pub const CONTINUE_WIDTH: f32 = 96.0;
+/// Width of the bar that marks the current row of a list.
+pub const MARKER_BAR: f32 = 2.0;
 /// Where the value chip of a stock handle sits from its anchor (right, up).
 pub const CHIP_OFFSET: egui::Vec2 = egui::vec2(8.0, -26.0);
 /// How far a picker row's silhouette sits in from the row's left edge.
