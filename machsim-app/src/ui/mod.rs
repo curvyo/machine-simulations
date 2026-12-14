@@ -4,6 +4,7 @@ mod bar;
 mod chip;
 pub mod gcode;
 mod hold;
+mod icon_shapes;
 pub mod icons;
 pub mod job;
 mod pad_overlay;
@@ -145,7 +146,10 @@ pub fn layout(
         .frame(
             egui::Frame::NONE
                 .fill(theme::BG_PANEL)
-                .inner_margin(egui::Margin::symmetric(theme::MARGIN_M, 6)),
+                .inner_margin(egui::Margin::symmetric(
+                    theme::MARGIN_M,
+                    theme::BAR_MARGIN_Y,
+                )),
         )
         .show(&mut viewport, |ui| {
             bar::show(ui, sim, trail, stock, readout, ask);
@@ -250,6 +254,10 @@ fn left_panel(
         .show(viewport, |ui| {
             let current = column.current(sim);
             if let Some(tab) = widgets::tabs(ui, &tab_names(sim), current) {
+                // The field being edited is not drawn in this frame and cannot report that it was left.
+                if tab != current {
+                    job.pending().into_iter().for_each(&mut *ask_job);
+                }
                 column.show(tab);
             }
             match column.current(sim) {

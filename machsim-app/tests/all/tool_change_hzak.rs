@@ -346,3 +346,26 @@ fn c38_esc_closes_the_open_mount_list_at_a_hold() {
     tap(&mut h, KeyCode::Escape);
     assert!(!h.app.world().resource::<ToolPicker>().open);
 }
+
+#[test]
+fn c39_another_tab_by_key_closes_the_start_tool_list_and_the_digits_change_the_view_again() {
+    use bevy::input::keyboard::KeyCode;
+    let mut h = Harness::new();
+    h.event(NetEvent::Connected);
+    h.feed(recorded());
+    h.sent();
+    tap(&mut h, KeyCode::KeyC);
+    assert!(h.app.world().resource::<ToolPicker>().open);
+    h.app
+        .world_mut()
+        .resource_mut::<Intents>()
+        .0
+        .push(Intent::ToggleSetup);
+    h.app.update();
+    h.app.update();
+    assert!(!h.app.world().resource::<ToolPicker>().open);
+    tap(&mut h, KeyCode::Digit3);
+    assert_eq!(h.app.world().resource::<ToolPicker>().chosen, None);
+    tap(&mut h, KeyCode::Enter);
+    assert!(h.sent().is_empty(), "an invisible list set a start tool");
+}

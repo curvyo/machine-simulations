@@ -229,6 +229,27 @@ pub struct JobUi {
 }
 
 impl JobUi {
+    /// The intents that commit every text that was typed and not yet sent: what leaving a field does when the field is
+    /// no longer drawn in the frame of the click (another tab, a collapsed section) and cannot report it itself.
+    #[must_use]
+    pub fn pending(&self) -> Vec<JobIntent> {
+        let stock = FIELDS
+            .iter()
+            .zip(&self.fields)
+            .filter_map(|(field, state)| {
+                let text = state.text.clone().filter(|_| state.error.is_none())?;
+                Some(JobIntent::Typed(*field, text))
+            });
+        let pads = PAD_FIELDS
+            .iter()
+            .zip(&self.pad_fields)
+            .filter_map(|(field, state)| {
+                let text = state.text.clone().filter(|_| state.error.is_none())?;
+                Some(JobIntent::TypedPad(*field, text))
+            });
+        stock.chain(pads).collect()
+    }
+
     /// The job values the next edit starts from.
     #[must_use]
     pub fn current(&self, sim: &Sim) -> JobValues {

@@ -33,6 +33,7 @@ mod stock_m585;
 mod support;
 mod tester_8s5x;
 mod tester_hzak;
+mod tester_hzak_d;
 mod tool_change_hzak;
 mod view_issue21;
 mod visual_hzak;
