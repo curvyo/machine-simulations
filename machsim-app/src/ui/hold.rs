@@ -108,3 +108,34 @@ fn card(
         });
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shown(reason: HoldReason, line: Option<u32>) -> HoldShown {
+        HoldShown {
+            reason,
+            from: None,
+            to: None,
+            suggested: None,
+            line,
+        }
+    }
+
+    #[test]
+    fn the_title_names_a_tool_change_or_the_line_of_the_pause() {
+        assert_eq!(
+            title(&shown(HoldReason::ToolChange, Some(3))),
+            "Tool change"
+        );
+        assert_eq!(
+            title(&shown(HoldReason::ProgramPause, Some(9))),
+            "Program paused, line 9"
+        );
+        assert_eq!(
+            title(&shown(HoldReason::ProgramPause, None)),
+            "Program paused"
+        );
+    }
+}
