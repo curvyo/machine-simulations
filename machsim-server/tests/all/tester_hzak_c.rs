@@ -755,7 +755,14 @@ fn edge_live_stop_at_a_hold_ends_the_run_and_a_late_client_is_not_asked_again() 
     let (_, hold) = next_hold(&mut client);
     assert_eq!(hold.line, Some(2));
     client.send(&ClientMessage::Stop);
-    expect_ended(&mut client);
+    let after_stop = expect_ended(&mut client);
+    // What the firmware did behind the hold (the spindle off of the stop) reaches the client before the end.
+    assert!(
+        after_stop
+            .iter()
+            .any(|m| matches!(m, ServerMessage::Spindle { on: false, .. })),
+        "no spindle-off between the Stop and the Ended: {after_stop:?}"
+    );
     drop(client);
     // A client that joins the ended run is told of no hold: it is over.
     let mut late = None;

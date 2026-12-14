@@ -51,6 +51,7 @@ idle = False
 idle_since = 0.0
 inbuf = b""
 spindle = (0, 0, 0)
+spindle_on = False  # M3 until M5 or a soft reset
 line_number = 0  # the N word of the line being executed, 0 for none
 line_written = 0  # the number of the last L line
 run_until = 0.0  # `Run` is reported until this monotonic time (`(run <seconds>)`)
@@ -94,7 +95,7 @@ def move(target):
 
 def run_line(line):
     """Executes one G-code line and returns the reply text."""
-    global tick, state, tool_wanted, line_number, run_until, relative, tool, probe_result
+    global tick, state, tool_wanted, line_number, run_until, relative, tool, probe_result, spindle_on
     received.write(line + "\n")
     received.flush()
     if "(die)" in line:
@@ -153,6 +154,7 @@ def run_line(line):
             state = "Hold:0"
             return ""  # the reply comes with the cycle start
         elif m in (3, 5):
+            spindle_on = m == 3
             emit(f"M {1 if m == 3 else 0} 0 {int(words.get('S', [0])[0]) if m == 3 else 0}")
         elif m in (8, 9):
             emit(f"C {1 if m == 8 else 0} 0")
@@ -241,6 +243,9 @@ while True:
         if byte == 0x18:
             received.write("0x18\n")
             received.flush()
+            if spindle_on:  # like grblHAL: a soft reset switches the spindle off
+                spindle_on = False
+                emit("M 0 0 0")
             run_until = 0.0
             inbuf = b""
         elif byte == 0x06:

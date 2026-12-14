@@ -567,3 +567,25 @@ fn c31_cuts_before_the_first_t_use_the_start_tool() {
     );
     assert_ne!(default, named, "without a start tool the default tool cuts");
 }
+
+#[test]
+fn c34_without_a_library_a_tool_outside_one_to_ninety_nine_says_so() {
+    let run = Run::new(Machine::generic_3axis(), events()).unwrap();
+    let playback = Playback::recorded(&run)
+        .unwrap()
+        .with_cutting(
+            Some(Stock::new(StockBox::default_box(), DEFAULT_CELL).unwrap()),
+            ToolTable::new(),
+        )
+        .with_tool_plan(plan(None, true, &[]))
+        .with_changer(Changer::Manual { change_time: Ns(0) });
+    assert!(playback.check_tool(1).is_ok());
+    assert!(playback.check_tool(99).is_ok());
+    for bad in [0, 100] {
+        let error = playback.check_tool(bad).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!("tool {bad} is not a tool number (1 to 99)")
+        );
+    }
+}
