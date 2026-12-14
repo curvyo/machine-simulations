@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use machsim_core::Ns;
-use machsim_core::job::StockField;
 use machsim_core::stream::{ClientMessage, Control, LiveState, SpeedFactor};
 
 use crate::controls::{Intent, Intents, key_intent};
@@ -15,8 +14,11 @@ use crate::model::{Connection, Sim};
 use crate::pad_edit::PadEdit;
 use crate::pad_pick::{PadKind, drag_pad, pad_of, pads_of, with_pad};
 use crate::scene::Outbox;
+use crate::screenshot_steps::Wait;
+pub use crate::screenshot_steps::{JobStep, job_step_named};
 use crate::stock_edit::{JobIntents, StockEdit};
 use crate::stock_pick::{DragKind, Limits, drag};
+use crate::tool_pick::ToolPicker;
 
 /// Frames to wait after the end so that the last positions are drawn.
 const SETTLE_FRAMES: u32 = 30;
@@ -29,75 +31,6 @@ const KEY_FRAMES: u32 = 20;
 pub const NO_SERVER_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 /// Frames to wait for the file after asking for the picture.
 const WRITE_FRAMES: u32 = 600;
-
-/// A change of the job the screenshot run makes before the picture (spec hzak), as a person would with the panel.
-#[derive(Clone, Debug, PartialEq)]
-pub enum JobStep {
-    /// Select the stock block.
-    Select,
-    /// Move the block's corner to X, Y (mm), as a drag would.
-    Move(f64, f64),
-    /// Give the block this length and width (mm), as the handles would.
-    Resize(f64, f64),
-    /// Show the ghost of a drag that has moved the block's corner to X, Y (mm), with its snapping, guides and label.
-    Ghost(f64, f64),
-    /// Type this text into a field and leave it.
-    Type(StockField, String),
-    /// Select the touch plate or the tool setter (spec hzak, part B).
-    SelectPad(PadKind),
-    /// Move the pad's centre to X, Y (mm), as a drag would.
-    MovePad(PadKind, f64, f64),
-    /// Show the ghost of a drag that has moved the pad's centre to X, Y (mm), with its snapping and guides.
-    GhostPad(PadKind, f64, f64),
-    /// Press Start of a live run and wait until it runs.
-    Start,
-    /// Press Stop of a live run and wait until it has ended.
-    Stop,
-    /// Wait this many seconds.
-    Wait(f64),
-    /// Choose the work-zero anchor.
-    Anchor(machsim_core::job::Anchor),
-}
-
-/// The step a `--screenshot-job` value names: `select`, `move:<x>,<y>`, `resize:<length>,<width>` or
-/// `type:<x|y|length|width|thickness>=<text>`.
-#[must_use]
-pub fn job_step_named(text: &str) -> Option<JobStep> {
-    let pair = |value: &str| {
-        let (a, b) = value.split_once(',')?;
-        Some((a.trim().parse::<f64>().ok()?, b.trim().parse::<f64>().ok()?))
-    };
-    match text.split_once(':') {
-        None if text == "select" => Some(JobStep::Select),
-        Some(("move", value)) => pair(value).map(|(x, y)| JobStep::Move(x, y)),
-        Some(("resize", value)) => pair(value).map(|(l, w)| JobStep::Resize(l, w)),
-        Some(("ghost", value)) => pair(value).map(|(x, y)| JobStep::Ghost(x, y)),
-        Some(("plate", value)) => pair(value).map(|(x, y)| JobStep::MovePad(PadKind::Plate, x, y)),
-        Some(("setter", value)) => {
-            pair(value).map(|(x, y)| JobStep::MovePad(PadKind::Setter, x, y))
-        }
-        Some(("ghost-plate", value)) => {
-            pair(value).map(|(x, y)| JobStep::GhostPad(PadKind::Plate, x, y))
-        }
-        Some(("ghost-setter", value)) => {
-            pair(value).map(|(x, y)| JobStep::GhostPad(PadKind::Setter, x, y))
-        }
-        Some(("wait", value)) => value.trim().parse::<f64>().ok().map(JobStep::Wait),
-        Some(("anchor", value)) => machsim_core::job::Anchor::from_name(value).map(JobStep::Anchor),
-        None if text == "select-plate" => Some(JobStep::SelectPad(PadKind::Plate)),
-        None if text == "select-setter" => Some(JobStep::SelectPad(PadKind::Setter)),
-        None if text == "start" => Some(JobStep::Start),
-        None if text == "stop" => Some(JobStep::Stop),
-        Some(("type", value)) => {
-            let (key, typed) = value.split_once('=')?;
-            let field = crate::job_edit::FIELDS
-                .into_iter()
-                .find(|f| f.key() == key)?;
-            Some(JobStep::Type(field, typed.to_owned()))
-        }
-        _ => None,
-    }
-}
 
 /// The state of the screenshot run.
 #[derive(Resource)]
@@ -124,7 +57,7 @@ pub struct ScreenshotJob {
     /// Frames waited for the keys of a live run.
     waited_frames: u32,
     /// A step waits until this time or this state.
-    waiting: Option<(std::time::Instant, Option<machsim_core::stream::LiveState>)>,
+    waiting: Option<(std::time::Instant, Wait)>,
     settled: u32,
     ready_since: Option<std::time::Instant>,
     requested: Option<u32>,
@@ -132,6 +65,20 @@ pub struct ScreenshotJob {
 }
 
 impl ScreenshotJob {
+    /// The steps wait for the run and are made one after the other (a hold, a mount, a picker), also for a recorded run.
+    fn scripted(&self) -> bool {
+        self.steps.iter().any(|step| {
+            matches!(
+                step,
+                JobStep::WaitHold
+                    | JobStep::WaitMounted
+                    | JobStep::OpenPicker
+                    | JobStep::Pick(_)
+                    | JobStep::Continue(_)
+            )
+        })
+    }
+
     /// A job that writes `path` at the end of the run, or at `at`.
     #[must_use]
     pub fn new(path: PathBuf, at: Option<Ns>) -> Self {
@@ -166,6 +113,7 @@ pub fn drive(
     mut intents: ResMut<Intents>,
     mut selection: (ResMut<StockEdit>, ResMut<JobIntents>, Res<JobUi>),
     mut pads: ResMut<PadEdit>,
+    mut picker: ResMut<ToolPicker>,
 ) {
     if server_gone(&mut job, &sim, &mut exit) {
         return;
@@ -190,12 +138,12 @@ pub fn drive(
         }
     }
     // A live run waits in Setup: the steps are the person's actions, one after the other, and the picture follows them.
-    if sim.live.is_some() {
+    if sim.live.is_some() || job.scripted() {
         if !script(
             &mut job,
             &sim,
             &outbox,
-            (&mut selection, &mut pads, &mut intents),
+            (&mut selection, &mut pads, &mut intents, &mut picker),
         ) {
             return;
         }
@@ -226,10 +174,11 @@ fn script(
     job: &mut ScreenshotJob,
     sim: &Sim,
     outbox: &Outbox,
-    (selection, pads, intents): (
+    (selection, pads, intents, picker): (
         &mut (ResMut<StockEdit>, ResMut<JobIntents>, Res<JobUi>),
         &mut PadEdit,
         &mut Intents,
+        &mut ToolPicker,
     ),
 ) -> bool {
     if !job.keys_pressed {
@@ -241,9 +190,14 @@ fn script(
         job.keys_pressed = true;
         intents.0.extend(job.keys.iter().copied());
     }
-    if let Some((until, state)) = job.waiting {
+    if let Some((until, wait)) = job.waiting {
         let over = std::time::Instant::now() >= until;
-        let arrived = state.is_some_and(|state| sim.live == Some(state));
+        let arrived = match wait {
+            Wait::Time => false,
+            Wait::State(state) => sim.live == Some(state),
+            Wait::Hold => sim.hold.is_some(),
+            Wait::Mounted => sim.programmed.is_some(),
+        };
         if !(over || arrived) {
             return false;
         }
@@ -257,15 +211,15 @@ fn script(
     match step {
         JobStep::Start => {
             drop(outbox.0.send(ClientMessage::Start));
-            job.waiting = Some((in_ten_seconds, Some(LiveState::Running)));
+            job.waiting = Some((in_ten_seconds, Wait::State(LiveState::Running)));
         }
         JobStep::Stop => {
             drop(outbox.0.send(ClientMessage::Stop));
-            job.waiting = Some((in_ten_seconds, Some(LiveState::Ended)));
+            job.waiting = Some((in_ten_seconds, Wait::State(LiveState::Ended)));
         }
         JobStep::Wait(seconds) => {
             let wait = std::time::Duration::from_secs_f64(seconds.max(0.0));
-            job.waiting = Some((std::time::Instant::now() + wait, None));
+            job.waiting = Some((std::time::Instant::now() + wait, Wait::Time));
         }
         JobStep::SelectPad(kind) => pads.selected = Some(kind),
         JobStep::GhostPad(kind, x, y) => ghost_pad(sim, pads, kind, (x, y)),
@@ -275,12 +229,37 @@ fn script(
             // The server answers with a new `Hello`; give it a moment before the next step.
             job.waiting = Some((
                 std::time::Instant::now() + std::time::Duration::from_millis(500),
-                None,
+                Wait::Time,
+            ));
+        }
+        JobStep::WaitHold => job.waiting = Some((in_thirty_seconds(), Wait::Hold)),
+        JobStep::WaitMounted => job.waiting = Some((in_thirty_seconds(), Wait::Mounted)),
+        JobStep::OpenPicker => picker.open = true,
+        JobStep::Pick(tool) => picker.chosen = Some(tool),
+        JobStep::Continue(tool) => {
+            intents
+                .0
+                .push(Intent::Continue(tool.or_else(|| picker.selected(sim))));
+            job.waiting = Some((
+                std::time::Instant::now() + std::time::Duration::from_millis(500),
+                Wait::Time,
+            ));
+        }
+        JobStep::StartTool(tool) => {
+            selection.1.0.push(JobIntent::StartTool(tool));
+            job.waiting = Some((
+                std::time::Instant::now() + std::time::Duration::from_millis(500),
+                Wait::Time,
             ));
         }
         other => run_steps(&[other], sim, selection),
     }
     false
+}
+
+/// The longest a screenshot run waits for a hold or a mount.
+fn in_thirty_seconds() -> std::time::Instant {
+    std::time::Instant::now() + std::time::Duration::from_secs(30)
 }
 
 /// The ghost a drag of the pad to `(x, y)` would show, as the pointer would make it.
@@ -354,7 +333,13 @@ fn run_steps(
             | JobStep::GhostPad(..)
             | JobStep::Start
             | JobStep::Stop
-            | JobStep::Wait(_) => {}
+            | JobStep::Wait(_)
+            | JobStep::WaitHold
+            | JobStep::WaitMounted
+            | JobStep::OpenPicker
+            | JobStep::Pick(_)
+            | JobStep::Continue(_)
+            | JobStep::StartTool(_) => {}
         }
     }
     if changed {
@@ -465,6 +450,7 @@ pub fn key_named(name: &str) -> Option<Intent> {
         "t" => KeyCode::KeyT,
         "s" => KeyCode::KeyS,
         "m" => KeyCode::KeyM,
+        "g" => KeyCode::KeyG,
         "0" => KeyCode::Digit0,
         "1" => KeyCode::Digit1,
         "3" => KeyCode::Digit3,

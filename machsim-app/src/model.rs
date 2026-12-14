@@ -6,13 +6,10 @@ use std::path::PathBuf;
 use bevy::math::Vec3;
 use bevy::prelude::Resource;
 use machsim_core::job::JobInfo;
-use machsim_core::probe::Probes;
-use machsim_core::stream::{
-    Available, ChangerInfo, ConfigNames, Control, ErrorCode, LiveState, MaterialInfo,
-    ServerMessage, Source, SpeedFactor, ToolInfo,
-};
+use machsim_core::stream::{Control, ErrorCode, LiveState, ServerMessage, Source, SpeedFactor};
 use machsim_core::{Ns, Rpm, ToolNumber};
 
+pub use crate::model_types::{ChangeShown, Connection, HoldShown, Info, WarningShown};
 use crate::net::NetEvent;
 pub use crate::trail::{TRAIL_CAP, Trail};
 
@@ -23,75 +20,6 @@ pub const JOB_DISCONNECTED: &str = "Disconnected";
 
 /// The warnings list keeps at most this many lines; the oldest are dropped.
 pub const WARNINGS_CAP: usize = 50;
-
-/// Where the link to the server stands.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Connection {
-    /// No server at the socket yet.
-    Waiting,
-    /// Connected; `Hello` follows or has come.
-    Connected,
-    /// The server went away or closed the stream.
-    Disconnected,
-    /// The server speaks another stream format; nothing more is interpreted.
-    Unsupported {
-        /// The server's `format_version`.
-        found: u32,
-        /// What this app speaks.
-        supported: u32,
-    },
-}
-
-/// What `Hello` told: source, machine and the controls the source accepts.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Info {
-    /// Recorded or live.
-    pub source: Source,
-    /// The machine's name.
-    pub machine: String,
-    /// Travel per axis (min, max) in mm, X first.
-    pub travel: Vec<(f64, f64)>,
-    /// Length of a recorded run.
-    pub duration: Option<Ns>,
-    /// Control messages the source accepts.
-    pub controls: Vec<Control>,
-    /// The server's tool table.
-    pub tools: Vec<ToolInfo>,
-    /// The configuration files in use.
-    pub config: ConfigNames,
-    /// The configuration files there are.
-    pub available: Available,
-    /// The tool changer.
-    pub changer: ChangerInfo,
-    /// The material of the stock.
-    pub material: Option<MaterialInfo>,
-    /// The tool setter and the touch plate.
-    pub probes: Probes,
-    /// How many program lines `Hello` announced; `None` when the run has no program (spec 8s5x).
-    pub program: Option<u32>,
-}
-
-/// A tool change the machine is waiting for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ChangeShown {
-    /// The tool before.
-    pub from: Option<ToolNumber>,
-    /// The new tool.
-    pub to: ToolNumber,
-    /// Its magazine slot.
-    pub slot: Option<u32>,
-    /// When the new tool is in the spindle.
-    pub until: Ns,
-}
-
-/// One line of the warnings list.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WarningShown {
-    /// Simulated time (0 for the configuration's warnings).
-    pub at: Ns,
-    /// The text.
-    pub text: String,
-}
 
 /// The folded stream: connection, what `Hello` said, and the latest value of everything else.
 // The latest value of each switch the stream reports is a bool of its own; a bit set would hide what they are.
@@ -156,6 +84,10 @@ pub struct Sim {
     pub save_error: Option<String>,
     /// Where a live run stands (spec hzak, part B); `None` for a recorded run and before `Hello`.
     pub live: Option<LiveState>,
+    /// The hold the run waits at, if it does (spec hzak, part C).
+    pub hold: Option<HoldShown>,
+    /// The tool the program asked for, while another one is mounted instead.
+    pub programmed: Option<u32>,
 }
 
 impl Sim {
@@ -192,6 +124,16 @@ impl Sim {
             job_error: None,
             save_error: None,
             live: None,
+            hold: None,
+            programmed: None,
+        }
+    }
+
+    /// The tool in the spindle of a live run that waits to start: the job's start tool.
+    fn waiting_tool(&self) -> Option<u32> {
+        match self.live {
+            Some(LiveState::Setup | LiveState::Ended) => self.job.values.start_tool,
+            _ => None,
         }
     }
 
@@ -335,10 +277,13 @@ impl Sim {
         self.config_error = None;
         self.change = None;
         self.probe = false;
-        self.tool = None;
-        self.warnings.clear();
+        // A live run that waits in Setup has the job's start tool in the spindle; a recorded one is told by a `Tool`.
         self.job = job;
         self.live = live;
+        self.tool = self.waiting_tool();
+        self.programmed = None;
+        self.hold = None;
+        self.warnings.clear();
         self.jobs.clone_from(&available.jobs);
         self.job_serial += 1;
         self.job_error = None;
@@ -381,8 +326,11 @@ impl Sim {
                 // A seek into a wait repeats its `ToolChange` right after, and into a contact its `Probe`.
                 self.change = None;
                 self.probe = false;
-                // The replay from 0 announces the tool again; before its first change there is none.
-                self.tool = None;
+                // The replay from 0 announces the tool again; before its first change there is none, but a live run
+                // that is not running has its start tool in the spindle.
+                self.tool = self.waiting_tool();
+                self.programmed = None;
+                self.hold = None;
                 // The `Line` that follows the `Reset` says where the run is.
                 self.line = 0;
             }
@@ -396,11 +344,15 @@ impl Sim {
                 self.speed = speed;
                 self.at = at_ns;
                 self.ended = false;
+                if playing {
+                    self.hold = None;
+                }
             }
             ServerMessage::Ended { at_ns } => {
                 self.at = at_ns;
                 self.playing = false;
                 self.ended = true;
+                self.hold = None;
             }
             // `message` passes only the messages above.
             _ => {}
@@ -412,9 +364,28 @@ impl Sim {
         match message {
             ServerMessage::Spindle { on, ccw, rpm, .. } => self.spindle = (on, ccw, rpm),
             ServerMessage::Coolant { flood, mist, .. } => self.coolant = (flood, mist),
-            ServerMessage::Tool { tool, .. } => {
+            ServerMessage::Tool {
+                tool, programmed, ..
+            } => {
                 self.tool = Some(tool.0);
+                self.programmed = programmed.map(|programmed| programmed.0);
                 self.change = None;
+            }
+            ServerMessage::Hold {
+                reason,
+                from,
+                to,
+                suggested,
+                line,
+                ..
+            } => {
+                self.hold = Some(HoldShown {
+                    reason,
+                    from: from.map(|tool| tool.0),
+                    to: to.map(|tool| tool.0),
+                    suggested: suggested.map(|tool| tool.0),
+                    line,
+                });
             }
             ServerMessage::ToolChange {
                 at_ns,
@@ -432,7 +403,12 @@ impl Sim {
                 });
             }
             ServerMessage::Probe { triggered, .. } => self.probe = triggered,
-            ServerMessage::LiveState { state, .. } => self.live = Some(state),
+            ServerMessage::LiveState { state, .. } => {
+                self.live = Some(state);
+                if state != LiveState::Held {
+                    self.hold = None;
+                }
+            }
             ServerMessage::Program { first, lines } => {
                 // `first` is 1-based; a message that does not continue the program replaces what follows it.
                 let at = usize::try_from(first).map_or(0, |first| first.saturating_sub(1));

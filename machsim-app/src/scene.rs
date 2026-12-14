@@ -164,6 +164,7 @@ impl Plugin for ScenePlugin {
             .init_resource::<PadEdit>()
             .init_resource::<JobIntents>()
             .init_resource::<JobUi>()
+            .init_resource::<crate::tool_pick::ToolPicker>()
             .insert_resource(PanelShown(true))
             .insert_resource(SetupShown(true))
             .insert_resource(ViewAspect(16.0 / 10.0))
@@ -191,6 +192,7 @@ impl Plugin for ScenePlugin {
                         pad_pointer,
                         stock_pointer,
                         keys_to_intents,
+                        crate::tool_pick::hold_keys,
                         camera_input,
                         apply_intents,
                         apply_job_intents,
@@ -409,9 +411,18 @@ fn apply_intents(
     mut stock: ResMut<StockView>,
     mut frame: ResMut<FrameShown>,
     mut job_intents: ResMut<JobIntents>,
+    mut picker: ResMut<crate::tool_pick::ToolPicker>,
 ) {
     for intent in intents.0.drain(..) {
         match intent {
+            Intent::ToggleToolPicker => {
+                if !matches!(
+                    crate::tool_pick::mode(&sim),
+                    crate::tool_pick::Mode::Fixed(_)
+                ) {
+                    picker.open = !picker.open;
+                }
+            }
             Intent::ToggleTrail => trail.visible = !trail.visible,
             Intent::ToggleStock => {
                 if stock.grid.is_some() {

@@ -98,6 +98,10 @@ pub enum Intent {
     Start,
     /// Stop the live run.
     Stop,
+    /// Go on after a hold with this tool (`None`: the one the hold suggests; spec hzak, part C).
+    Continue(Option<u32>),
+    /// Open or close the list of the tool picker (`C`).
+    ToggleToolPicker,
 }
 
 /// The requests of this frame, filled by keys and egui, emptied by the `apply_intents` system.
@@ -131,6 +135,7 @@ pub fn key_intent(key: KeyCode, shift: bool) -> Option<Intent> {
         KeyCode::KeyP => Intent::ToggleSetup,
         KeyCode::KeyM => Intent::ToggleFrame,
         KeyCode::KeyG => Intent::ToggleGcode,
+        KeyCode::KeyC => Intent::ToggleToolPicker,
         KeyCode::Digit1 => Intent::View(View::Front),
         KeyCode::Digit3 => Intent::View(View::Side),
         KeyCode::Digit7 => Intent::View(View::Top),
@@ -178,6 +183,9 @@ pub fn messages(sim: &Sim, intent: Intent) -> Vec<ClientMessage> {
     match intent {
         // Space starts a live run in Setup or Ended; a live run has no clock to play or pause.
         Intent::Start | Intent::PlayPause if sim.startable() => vec![ClientMessage::Start],
+        // At a hold Space goes on with what the hold suggests.
+        Intent::PlayPause if sim.hold.is_some() => vec![ClientMessage::Continue { tool: None }],
+        Intent::Continue(tool) if sim.hold.is_some() => vec![ClientMessage::Continue { tool }],
         Intent::Stop if sim.stoppable() => vec![ClientMessage::Stop],
         Intent::PlayPause if supports(Control::Play) && supports(Control::Pause) => {
             if sim.ended {
