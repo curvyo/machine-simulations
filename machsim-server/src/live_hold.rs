@@ -3,8 +3,9 @@
 use std::sync::Mutex;
 
 use anyhow::Result;
-use machsim_core::FirmwareEvent;
+use machsim_core::changer::Intervention;
 use machsim_core::job::{JobInfo, Mount};
+use machsim_core::{FirmwareEvent, ToolNumber};
 use machsim_firmware_io::{HoldGate, HoldInfo, Simulator};
 
 use crate::live::{Log, lock};
@@ -17,6 +18,8 @@ pub struct Release {
     pub mounts: Vec<Mount>,
     /// The job and the names in `jobs/` when the mounts changed it.
     pub job: Option<(JobInfo, Vec<String>)>,
+    /// The tool the customer put in by hand at an `M0`, when it is not the one in the spindle.
+    pub hand: Option<u32>,
 }
 
 /// One hold: why the sender waits, how many events had come when it began, and how it ended.
@@ -25,6 +28,25 @@ pub struct HoldRecord {
     pub info: HoldInfo,
     pub at_events: usize,
     pub release: Option<Release>,
+}
+
+/// What the customer decided at the holds that are over, with the index of the first event after each: the mount table, then
+/// the tool put in by hand, if any.
+pub fn steps_of(holds: &[HoldRecord]) -> Vec<(usize, Intervention)> {
+    let mut steps = Vec::new();
+    for record in holds {
+        let Some(release) = &record.release else {
+            continue;
+        };
+        steps.push((
+            record.at_events,
+            Intervention::Mounts(release.mounts.clone()),
+        ));
+        if let Some(tool) = release.hand {
+            steps.push((record.at_events, Intervention::ByHand(ToolNumber(tool))));
+        }
+    }
+    steps
 }
 
 /// Adds events the firmware wrote to the log and remembers the tool number it has.
@@ -39,22 +61,25 @@ pub(crate) fn extend(log: &Mutex<Log>, new: Vec<FirmwareEvent>) {
 }
 
 /// When the sender has begun to wait at a hold: the firmware is quiet, so what it wrote is read once more, and the hold is
-/// recorded behind those events. Once per hold.
+/// recorded behind those events. Once per hold: a hold is told from the last recorded one by what the sender waits at, not by
+/// when the poll saw it, so two holds that follow each other within one poll are both recorded.
 pub(crate) fn note_hold(
     gate: &HoldGate,
     log: &Mutex<Log>,
     simulator: &Simulator,
     tail: &mut Tail,
-    announced: &mut bool,
 ) -> Result<()> {
     let Some(info) = gate.pending() else {
-        *announced = false;
         return Ok(());
     };
-    if *announced {
+    let recorded = |log: &Log| {
+        log.holds
+            .last()
+            .is_some_and(|record| record.release.is_none() && record.info == info)
+    };
+    if recorded(&lock(log)) {
         return Ok(());
     }
-    *announced = true;
     simulator.flush_events();
     extend(log, tail.poll()?);
     let mut log = lock(log);

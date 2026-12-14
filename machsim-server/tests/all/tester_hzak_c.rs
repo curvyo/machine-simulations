@@ -72,7 +72,13 @@ enum Gcode {
 }
 
 fn live(name: &str, gcode: Gcode, toml: &str) -> Server {
+    live_with(name, gcode, toml, |_| {})
+}
+
+/// [`live`], after `tweak` has changed the copy of the configuration (given its folder).
+fn live_with(name: &str, gcode: Gcode, toml: &str, tweak: impl FnOnce(&Path)) -> Server {
     let (dir, config) = setup(name, toml);
+    tweak(&config);
     let path = match gcode {
         Gcode::Fixture(name) => fixture(name),
         Gcode::Text(text) => {
@@ -716,6 +722,69 @@ fn edge_live_two_m6_in_a_row_hold_twice() {
 }
 
 #[test]
+fn edge_live_an_m0_followed_at_once_by_another_m0_or_an_m6_holds_each_time() {
+    let mut server = live(
+        "tce-m0-m0",
+        Gcode::Text("T1 M6\nM0\nM0\nT2 M6\nG0 X1\n"),
+        &job("confirm = true"),
+    );
+    let mut client = start_live(&mut server);
+    let mut seen = Vec::new();
+    for (reason, line) in [
+        (HoldReason::ToolChange, 1),
+        (HoldReason::ProgramPause, 2),
+        (HoldReason::ProgramPause, 3),
+        (HoldReason::ToolChange, 4),
+    ] {
+        let (_, hold) = next_hold(&mut client);
+        assert_eq!((hold.reason, hold.line), (reason, Some(line)), "{seen:?}");
+        seen.push(hold);
+        client.send(&ClientMessage::Continue { tool: None });
+    }
+    expect_ended(&mut client);
+}
+
+#[test]
+fn edge_live_stop_at_a_hold_ends_the_run_and_a_late_client_is_not_asked_again() {
+    let mut server = live(
+        "tce-stop-hold",
+        Gcode::Text("M3 S12000\nT2 M6\nG0 X1\n"),
+        &job("confirm = true"),
+    );
+    let mut client = start_live(&mut server);
+    let (_, hold) = next_hold(&mut client);
+    assert_eq!(hold.line, Some(2));
+    client.send(&ClientMessage::Stop);
+    expect_ended(&mut client);
+    drop(client);
+    // A client that joins the ended run is told of no hold: it is over.
+    let mut late = None;
+    for _ in 0..50 {
+        let mut candidate = server.connect();
+        match candidate.read_within(Duration::from_secs(2)) {
+            Some(ServerMessage::Hello { .. }) => {
+                late = Some(candidate);
+                break;
+            }
+            _ => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+    let mut late = late.expect("no second connection");
+    let messages = expect_ended(&mut late);
+    assert!(holds(&messages).is_empty(), "{messages:?}");
+    assert!(
+        !messages.iter().any(|m| matches!(
+            m,
+            ServerMessage::LiveState {
+                state: LiveState::Held,
+                ..
+            }
+        )),
+        "{messages:?}"
+    );
+}
+
+#[test]
 fn edge_live_m6_to_the_mounted_tool_holds_once_only() {
     let mut server = live(
         "tce-mounted",
@@ -835,7 +904,10 @@ fn edge_live_a_client_that_leaves_during_a_hold_finds_the_hold_on_return() {
 
 /// Criterion 36: the M0 of `m0-change.nc` (line 9) holds after the M6 of line 3.
 fn m0_program(continue_with: Option<u32>) -> Server {
-    let mut server = live(
+    // The hobby router's manual changer has `change_time_s = 0`, and a change without a wait sends no `ToolChange` (ed3f
+    // criterion 1 / m585: a machine with a change time of 0 behaves as before). A hand change at an `M0` is a change of
+    // that machine, so this test gives the changer the 2 s a person takes; criterion 36's `ToolChange` is that wait.
+    let mut server = live_with(
         if continue_with.is_some() {
             "tc36-tool"
         } else {
@@ -843,6 +915,16 @@ fn m0_program(continue_with: Option<u32>) -> Server {
         },
         Gcode::Fixture("m0-change.nc"),
         &job("confirm = true"),
+        |config| {
+            let file = config.join("machines").join("hobby-router.toml");
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.contains("change_time_s = 0"));
+            std::fs::write(
+                &file,
+                text.replace("change_time_s = 0", "change_time_s = 2"),
+            )
+            .unwrap();
+        },
     );
     let mut client = server.connect();
     hello(&mut client);

@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 use anyhow::Result;
 use machsim_core::Program;
 use machsim_core::changer::ChangerKind;
-use machsim_core::job::setup_lines;
+use machsim_core::job::{Mount, setup_lines};
 use machsim_core::mount::{suggested, with_mount};
 use machsim_core::playback::Playback;
 use machsim_core::stream::{ClientMessage, ErrorCode, LiveState, ServerMessage};
@@ -30,6 +30,8 @@ pub enum StartError {
 pub struct Attach {
     pub playback: Playback,
     pub history: Option<Update>,
+    /// The mount table the run started with; the holds that are over say how it changed.
+    pub start_mounts: Vec<Mount>,
 }
 
 struct Inner {
@@ -37,6 +39,8 @@ struct Inner {
     run: Option<Live>,
     /// Runs started so far; the run directory's name.
     runs: u64,
+    /// The mount table the current run started with.
+    run_mounts: Vec<Mount>,
 }
 
 /// A live run that is configured, started, stopped and started again without a restart of the server.
@@ -76,6 +80,7 @@ impl LiveSource {
                 current: Current { request, playback },
                 run: None,
                 runs: 0,
+                run_mounts: Vec::new(),
             }),
         })
     }
@@ -99,6 +104,7 @@ impl LiveSource {
         Attach {
             playback: inner.current.playback.clone().with_live_state(state),
             history: inner.run.as_ref().map(|run| run.since(0)),
+            start_mounts: inner.run_mounts.clone(),
         }
     }
 
@@ -140,6 +146,7 @@ impl LiveSource {
         let live = Live::start(&self.launch, &self.gcode, &self.text, plan, number)
             .map_err(|error| StartError::Failed(format!("{error:#}")))?;
         inner.run = Some(live);
+        inner.run_mounts.clone_from(&setup.values.mounts);
         Ok(inner
             .current
             .playback
@@ -180,12 +187,17 @@ impl LiveSource {
                 .current
                 .playback
                 .check_tool(tool)
-                .map_err(|text| (ErrorCode::BadMessage, text))?;
+                .map_err(|error| (ErrorCode::BadMessage, error.to_string()))?;
         }
+        // The tool in the spindle is what the timeline of the run makes of its events, not the number the program asked for.
+        let spindle = inner.run.as_ref().and_then(|run| {
+            let mut base = inner.current.playback.clone();
+            base.set_mounts(inner.run_mounts.clone());
+            run.spindle(&base)
+        });
         let mut request = inner.current.request.clone();
         let values = inner.current.playback.job().values.clone();
-        let mut made_up = None;
-        let mut also = None;
+        let mut hand = None;
         let mut changed_job = false;
         if let Some(tool) = tool {
             match (info.kind, info.tool) {
@@ -195,15 +207,8 @@ impl LiveSource {
                     request.job = Some(with_mount(&values, program, tool));
                     changed_job = true;
                 }
-                (HoldKind::ProgramPause, _) => {
-                    let run = inner.run.as_ref();
-                    let current = run.and_then(Live::last_tool);
-                    if current != Some(tool) {
-                        made_up = Some(tool);
-                        also = run
-                            .and_then(Live::firmware_tool)
-                            .map(|number| (number, tool));
-                    }
+                (HoldKind::ProgramPause, _) if spindle.map(|number| number.0) != Some(tool) => {
+                    hand = Some(tool);
                 }
                 _ => {}
             }
@@ -214,7 +219,34 @@ impl LiveSource {
         let release = Release {
             mounts: setup.values.mounts.clone(),
             job: job.clone(),
+            hand,
         };
+        // The firmware's tool number carries the thresholds of the tool that is in the spindle after this answer, at every
+        // release, not only the one that put it in.
+        let in_spindle = hand.or(spindle.map(|number| number.0));
+        let also = inner
+            .run
+            .as_ref()
+            .and_then(Live::firmware_tool)
+            .zip(in_spindle);
+        let rules = setup
+            .contact
+            .as_ref()
+            .map(|model| rule_text(model, &setup.values.mounts, also));
+        let released = inner
+            .run
+            .as_ref()
+            .map(|run| run.release(release, rules.as_deref()))
+            .transpose()
+            .map_err(|error| {
+                (
+                    ErrorCode::Failed,
+                    format!("cannot write the probe rules for the mounted tool: {error}"),
+                )
+            })?;
+        if released != Some(true) {
+            return Err((ErrorCode::NotHeld, "nothing is held".to_owned()));
+        }
         if let Some((job, jobs)) = job {
             inner.current.playback.set_job(job, jobs);
             inner
@@ -223,16 +255,7 @@ impl LiveSource {
                 .set_mounts(setup.values.mounts.clone());
             inner.current.request = request;
         }
-        let rules = setup
-            .contact
-            .as_ref()
-            .map(|model| rule_text(model, &setup.values.mounts, also));
-        inner
-            .run
-            .as_ref()
-            .is_some_and(|run| run.release(release, rules.as_deref(), made_up))
-            .then_some(())
-            .ok_or_else(|| (ErrorCode::NotHeld, "nothing is held".to_owned()))
+        Ok(())
     }
 
     /// Answers a message that changes the job; `playback` is the client's. A change that restarts the setup also
