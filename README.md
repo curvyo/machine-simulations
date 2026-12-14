@@ -75,6 +75,10 @@ Cycle Start: press it in your sender (or send `~`). Everything the motors would 
 `run.rebased.txt` is the same with the waiting times of the sender removed, so it is identical for
 identical jobs. Ctrl-C stops it. Open the result later with `machsim-server --events run.rebased.txt`.
 
+A test of a sender (a connector) starts the same machine from a scenario file and reads its state as JSON, see
+[Testing a sender](docs/guides/testing-a-sender.md): `machsim-ctl run --scenario s.toml --dump end.json --control m.sock
+--tcp 0`, then `machsim-ctl dump --control m.sock` at any moment.
+
 ### 5. The 3D view
 
 | Input | Does |

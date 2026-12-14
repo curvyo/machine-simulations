@@ -217,6 +217,67 @@ by its handles (a millimetre grid; the travel's limits, centre lines and the mac
 undo and redo, Ctrl+S saves. A recorded run restarts at 0 after every change: its path never moves, so a moved block
 is cut wherever the recorded path runs. A live run keeps the job it started with.
 
+## Scenario (spec kthx)
+
+A scenario starts a simulated grblHAL for a connector test (issue 53): `machsim-ctl run --scenario <file>`. The file can be
+anywhere (`--scenario` takes a path; `--config <dir>` still names the folder with the `jobs/` it refers to) and follows the
+common rules above, `format_version = 1` included. Both keys are optional:
+
+```toml
+format_version = 1
+
+job = "probe-demo"
+settings = ["$110=5000", "$111=4000", "$112=3000"]
+```
+
+- `job`: a job of `<config>/jobs/<name>.toml`. Its machine, tools, material, plate and setter positions, its stock and its
+  work zero are used as for `machsim-server --job`; the flags `--machine`, `--tools` and `--material` win over the job's
+  names. `confirm` and `mount` are ignored (`machsim-ctl` answers every tool change with `~`).
+- `settings`: strings `$<n>=<value>` (`n` from 0 to 65535, the value non-empty and printable, each `n` at most once), sent to
+  the firmware in this order before any sender can connect. A setting the firmware rejects stops the run with
+  `<scenario>:<line>:<column>: the firmware rejected `$9999=1`: error:53` and nothing stays running.
+
+What the firmware is sent before a sender can connect, in this order, each line to be answered `ok`: the scenario's
+settings, the job's start lines (`M61 Q<n>` for `start_tool`, `G10 L2 P1 X Y Z` for a work zero that is not the machine
+origin), the `--setup` lines. `machsim-ctl` prints `tcp ...`, `pty ...` and `control ...` only after that. Scenarios work
+with `--controller grblhal` only; with another controller `--scenario`, `--dump` and `--control` are refused. A `[[fault]]`
+table (spec kthx part B) is an unknown key until that part is built.
+
+## State dump (spec kthx)
+
+`machsim-ctl run --dump <file>` writes the state of the run when it ends (the sender left with `--exit-when-idle`, the
+`--gcode` program is out, SIGINT or SIGTERM); `machsim-ctl run --control <path>` opens a Unix domain socket (mode 0600, the
+path must not exist, removed at the end) and `machsim-ctl dump --control <path>` prints the dump of the running machine as
+one JSON line at any moment. The dump is the JSON object `machsim-dump`, `format_version` 1, with these keys in this order
+and no wall-clock value in it. Lengths are mm rounded to 0.001, times are integer nanoseconds of the run clock (the
+rebased time base of `--rebased`, `--idle-gap` included). New keys keep the version; removing a key or changing its
+meaning bumps it. The keys:
+
+- `format`, `format_version`: `"machsim-dump"`, `1`
+- `reason`: `"end"` (written to `--dump`) or `"request"` (`machsim-ctl dump`); part C adds `"reset"`
+- `controller`: `"grblhal"`
+- `scenario`, `job`: the scenario path as given and the job name, or `null`
+- `time_ns`: run time of the last step (of the last event when the machine never stepped)
+- `steps`: `{ x, y, z }`: net signed steps counted from the tapped step events
+- `position`: `{ x, y, z }`: the machine position computed from those steps by `machsim-core`, not the firmware's `MPos`
+- `tool`: the tool number of the last `T` event, or `null`
+- `spindle`, `coolant`: `{ on, ccw, rpm }`, `{ flood, mist }` after the last events
+- `warnings`: `{ kind: "out_of_travel", axis, time_ns }`, one per excursion out of the travel, in run order
+- `firmware.status`: the full status report (`0x87`) as `raw` and parsed: `state` (`Idle`, `Alarm`, `Door:1`, ...), `mpos`, `wpos`, `wco` (each an array or `null`), `pins` (`Pn:` letters, `""` for none), `feed`, `speed`; `null` when it was not answered
+- `firmware.settings`: `{ read_at_ns, stale, values }`: the last `$$` reply, `values` maps the number to the value as the firmware printed it (`"110": "5000.000"`); `stale` is true when the machine was not idle and the values are from an earlier read (or never read: `read_at_ns` is `null`)
+- `firmware.offsets`: the last `$#` reply by name (`"G54": [x, y, z]`, `"TLO": [...]`, `"PRB": { "position": [...], "ok": true }`) and `raw`, the lines as printed; `null` when never read
+- `firmware.parser`: `{ raw, tool }`: the last `$G` line and its `T` word, or `null`
+- `alarms`: `{ code, time_ns }` per alarm the firmware raised (the tap's `A <code>` event), in order; never an alarm the firmware did not raise
+- `faults`: always `[]` until spec kthx part B
+- `lines`: `{ started, forwarded, answered }`: the sender's lines (blank ones left out) and the `ok` and `error` answers, counted by the broker since the start
+- `transport`: `{ tcp: "127.0.0.1:<port>" or null, pty: "<path>" or null }`
+
+A request asks the firmware for `$$`, `$#` and `$G` only when the sender has no line outstanding (it waits up to 1 s for
+that) and the state is `Idle` or `Alarm`; otherwise only the status is read and `firmware.settings.stale` is true. The
+sender's next line waits meanwhile and none of the replies reaches it. `machsim-ctl run` writes the file form
+(indented, arrays of numbers on one line); `machsim-ctl dump` prints the same object on one line. `tests/fixtures/dump-3axis.json`
+is the end dump of `tests/fixtures/grblhal-3axis.nc` on the built grblHAL with `tests/fixtures/scenarios/settings.toml`.
+
 ## Tool length (spec n030)
 
 The machine position is the spindle's *gauge line*; the tool tip is at machine Z minus the tool's `gauge_length`
