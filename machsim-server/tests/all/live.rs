@@ -40,12 +40,18 @@ fn hello_is_live(client: &mut Client) {
     assert_eq!(source, Source::Live);
     assert_eq!(duration_ns, None);
     assert_eq!(live, Some(machsim_core::stream::LiveState::Setup));
+    // Start and Stop; a grblHAL run also takes `Continue` (spec hzak part C), the other controllers do not.
     assert_eq!(
-        controls,
+        controls[..2],
         [
             machsim_core::stream::Control::Start,
-            machsim_core::stream::Control::Stop
+            machsim_core::stream::Control::Stop,
         ]
+    );
+    assert!(
+        controls[2..]
+            .iter()
+            .all(|control| *control == machsim_core::stream::Control::Continue)
     );
     client.send(&ClientMessage::Start);
 }
