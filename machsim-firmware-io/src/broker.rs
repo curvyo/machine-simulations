@@ -559,8 +559,10 @@ mod tests {
 
     #[test]
     fn a_soft_reset_of_the_sender_forgets_the_lines_the_firmware_drops() {
-        let mut state = State::default();
-        state.owner = Some(1);
+        let mut state = State {
+            owner: Some(1),
+            ..State::default()
+        };
         state.count(b"G4 P5\nG1 X1\nG1 X");
         assert!(!state.is_quiet());
         state.count(&[SOFT_RESET]);
