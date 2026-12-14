@@ -189,5 +189,6 @@ recorded runs of the same names without stock, `fast-a-cut` is `fast-a` with the
 |---|---|
 | `long-wait.nc` | 3 000 comment lines and two moves: keeps the stand-in firmware busy for a few seconds, so that a test can act on a live run that is still running (Stop, `Error running`). |
 | `tail-run.nc` | One move, then a `(run 30)` comment: the stand-in (and the LinuxCNC stand-in) keep reporting a running firmware for 30 s after the last `ok`, like a planner buffer that is still cutting. A Stop in that tail must still reach the firmware (criterion 24). |
+| `fluidnc-dies-late.nc` | A move to X 5, then a long one to Y 100 with `(die)`: the FluidNC stand-in writes the long move to the tap file in one go and exits. The converter is still behind when the server sees the exit; the clients must get every step before `Error failed` (issue #63). |
 | `dies-late.nc` | One move, then `(die)`: the stand-in exits after the move's events are written. The clients must get those events before `Error failed`. |
 | `plate-at-job.nc` | `T1 M6`, then `G53 G0` to machine X 80 Y 40 and a `G91 G38.2 Z-60 F200` probe: finds the plate of `config/jobs/probe-demo.toml` where the job puts it (nightly, criterion 27). |

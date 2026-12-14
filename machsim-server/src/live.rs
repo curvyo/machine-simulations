@@ -320,20 +320,15 @@ fn work(
     let mut sender = Some(sender);
     // The event file starts with the program block; the events follow it.
     let mut tail = Tail::new(events, program_block(program).len() as u64);
-    let mut stopped = false;
     let outcome = loop {
         if stop.load(Ordering::Relaxed) {
             // Stop: the firmware gets a soft reset first; what it wrote until then is read after it is shut down.
             simulator.soft_reset();
-            simulator.flush_events();
-            stopped = true;
             break Ok(());
         }
         if let Some(status) = simulator.exited()?
             && !simulator.shutdown_requested()
         {
-            let new = tail.poll()?;
-            lock(log).events.extend(new);
             break Err(anyhow::anyhow!("firmware exited early ({status})"));
         }
         let new = tail.poll()?;
@@ -361,12 +356,13 @@ fn work(
         }
     };
     cancel.store(true, Ordering::Relaxed);
-    simulator.stop(STOP_WAIT)?;
-    if stopped {
-        // The firmware flushed its files at the shutdown: the last events are in the file now.
-        let new = tail.poll()?;
-        lock(log).events.extend(new);
-    }
+    // Every way out of the loop ends the same: the converter catches up, the firmware is shut down (it flushes its
+    // files), and what it wrote last is read, also when the run failed (issue #63).
+    simulator.flush_events();
+    let stopped = simulator.stop(STOP_WAIT);
+    let new = tail.poll()?;
+    lock(log).events.extend(new);
+    stopped?;
     outcome
 }
 
