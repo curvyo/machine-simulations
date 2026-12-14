@@ -3,6 +3,9 @@
 What exists that we can run, tap or learn from. Facts come from the linked pages; anything marked
 **to verify** is a spike question (specs/mw9q-machine-simulator/specification.md, slice 1).
 
+Which controller families we cover, which wait and which are closed (MASSO, Onefinity Redline, Ruida and others):
+[controller-coverage.md](controller-coverage.md).
+
 ## Controller firmware and software that runs without a machine
 
 | Project | What it gives us | Licence / language | Notes |
