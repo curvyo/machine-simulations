@@ -21,17 +21,32 @@ pub(super) fn show(ui: &mut egui::Ui, sim: &Sim) {
     }
     let shapes = crate::tool_pick::choices(sim);
     ui.spacing_mut().item_spacing.y = 0.0;
+    // The names start in one column, right of the widest size text.
+    let widest = rows
+        .iter()
+        .map(|row| {
+            ui.painter()
+                .layout_no_wrap(row.kind_and_size.clone(), theme::font_body(), theme::TEXT)
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max);
+    let name_at = SIZE_AT + widest + theme::SPACE_M;
     for row in &rows {
         let number = row.number.trim_start_matches('T').parse::<u32>().ok();
         let shape = shapes
             .iter()
             .find(|choice| Some(choice.number) == number)
             .map(|choice| choice.shape);
-        line(ui, row, shape);
+        line(ui, row, (shape, name_at));
     }
 }
 
-fn line(ui: &mut egui::Ui, row: &ToolRow, shape: Option<machsim_core::stream::ToolShape>) {
+fn line(
+    ui: &mut egui::Ui,
+    row: &ToolRow,
+    (shape, name_at): (Option<machsim_core::stream::ToolShape>, f32),
+) {
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), theme::ROW),
         egui::Sense::hover(),
@@ -79,24 +94,19 @@ fn line(ui: &mut egui::Ui, row: &ToolRow, shape: Option<machsim_core::stream::To
         font.clone(),
         colour,
     );
-    let size_width = ui
-        .painter()
-        .layout_no_wrap(row.kind_and_size.clone(), font.clone(), colour)
-        .size()
-        .x;
-    let name_at = SIZE_AT + size_width + theme::SPACE_M;
-    let room = rect.width() - name_at;
-    let name = ui
-        .painter()
-        .layout_no_wrap(row.name.clone(), font.clone(), theme::TEXT_SECONDARY);
-    // The name goes where it fits whole; the hover card has it in any case.
-    if name.size().x <= room {
-        ui.painter().galley(
-            egui::pos2(rect.left() + name_at, rect.center().y - name.size().y / 2.0),
-            name,
-            theme::TEXT_SECONDARY,
-        );
-    }
+    // A name that does not fit is cut with an ellipsis; the hover card has it whole.
+    let mut name = egui::text::LayoutJob::simple_singleline(
+        row.name.clone(),
+        theme::font_body(),
+        theme::TEXT_SECONDARY,
+    );
+    name.wrap = egui::text::TextWrapping::truncate_at_width((rect.width() - name_at).max(0.0));
+    let name = ui.painter().layout_job(name);
+    ui.painter().galley(
+        egui::pos2(rect.left() + name_at, rect.center().y - name.size().y / 2.0),
+        name,
+        theme::TEXT_SECONDARY,
+    );
     response.on_hover_ui(|ui| {
         ui.label(format!("{}  {}", row.number, row.name));
         ui.label(theme::secondary(format!("gauge {}", row.gauge)));

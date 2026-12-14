@@ -10,7 +10,7 @@ use crate::job_edit::{JobIntent, JobUi, PAD_FIELDS, PadField, Typed, commit_pad_
 use crate::model::Sim;
 
 /// Side of the picker's square, and the dot of a point.
-const PICKER: egui::Vec2 = egui::vec2(64.0, 44.0);
+const PICKER: egui::Vec2 = egui::vec2(72.0, 48.0);
 const DOT: f32 = 5.0;
 
 /// The five points of the picker, as fractions of the square (left to right, front at the bottom).
@@ -60,7 +60,7 @@ fn anchor_picker(
         );
         for (anchor, fx, fy) in POINTS {
             let at = square.min + egui::vec2(square.width() * fx, square.height() * fy);
-            let hit = egui::Rect::from_center_size(at, egui::Vec2::splat(DOT * 4.0));
+            let hit = egui::Rect::from_center_size(at, egui::Vec2::splat(theme::ROW));
             let sense = if editable.is_ok() {
                 egui::Sense::click()
             } else {
@@ -84,6 +84,12 @@ fn anchor_picker(
                 if filled { colour } else { theme::BG_PANEL },
                 egui::Stroke::new(1.5, colour),
             );
+            if response.has_focus() {
+                theme::focus_ring(
+                    ui.painter(),
+                    egui::Rect::from_center_size(at, egui::Vec2::splat(DOT * 2.0 + 4.0)),
+                );
+            }
             if editable.is_ok() && response.clicked() {
                 ask(JobIntent::Anchor(anchor));
             }
@@ -91,7 +97,11 @@ fn anchor_picker(
         ui.vertical(|ui| {
             let machine = ui.add_enabled(
                 editable.is_ok(),
-                egui::Button::selectable(current == Anchor::Machine, "machine"),
+                egui::Button::new("machine").fill(if current == Anchor::Machine {
+                    theme::BG_PRESSED
+                } else {
+                    theme::BG_RAISED
+                }),
             );
             if let Err(reason) = editable {
                 machine.clone().on_disabled_hover_text(reason);

@@ -594,10 +594,11 @@ impl Panel {
 /// The anchors a click at each point of a grid over the panel asks for.
 fn anchors_found(sim: &Sim) -> Vec<Anchor> {
     let mut found = Vec::new();
-    let mut panel = Panel::new();
-    panel.frame(sim);
-    panel.frame(sim);
-    for row in 0..70 {
+    for row in 0..40 {
+        // A click on a section header folds it and moves everything below up: every row starts from a fresh panel.
+        let mut panel = Panel::new();
+        panel.frame(sim);
+        panel.frame(sim);
         for column in 0..30 {
             panel.click(
                 sim,

@@ -37,6 +37,8 @@ pub const OK: Colour = Colour::from_rgb(0x4C, 0xC3, 0x8A);
 pub const WARN: Colour = Colour::from_rgb(0xE5, 0xB3, 0x41);
 /// Field errors.
 pub const ERROR: Colour = Colour::from_rgb(0xF2, 0x66, 0x6A);
+/// The fill of a primary button under the pointer or pressed (white on it is above 4.5 : 1).
+pub const ACCENT_FILL_ACTIVE: Colour = Colour::from_rgb(0x2A, 0x5F, 0xC4);
 /// A line number in the G-code panel.
 pub const NUMBER: Colour = TEXT_SECONDARY;
 
@@ -58,6 +60,16 @@ pub const MARGIN_S: i8 = 8;
 pub const MARGIN_M: i8 = 12;
 /// The radius of fields, buttons, the chip and the cards.
 pub const RADIUS: u8 = 4;
+/// The opacity of the travel box in the 3D view (design-system.md, 3D view).
+pub const BOX_ALPHA: f32 = 0.35;
+/// The opacity of a ghost (the block being dragged, a pad being moved), 0 to 255: 40 percent.
+pub const GHOST_ALPHA: u8 = 102;
+/// The opacity of the work-zero tripod and the pad markers, 0 to 255: 60 percent.
+pub const MARKER_ALPHA: u8 = 153;
+/// The bar's padding above and below its buttons.
+pub const BAR_MARGIN_Y: i8 = 6;
+/// The room a chip leaves around its text, and its offset from the point it labels.
+pub const CHIP_PADDING: egui::Vec2 = egui::vec2(10.0, 6.0);
 /// The height of a form row and the smallest clickable size.
 pub const ROW: f32 = 24.0;
 /// A button of the bar with an icon.
@@ -132,7 +144,11 @@ pub const TEXT_PAIRS: [(&str, Colour, &[Colour]); 8] = [
     ("ok", OK, &[BG_PANEL, BG_RAISED]),
     ("warn", WARN, &[BG_PANEL, BG_RAISED, BG_HOVER]),
     ("error", ERROR, &[BG_PANEL, BG_RAISED]),
-    ("on accent", TEXT_ON_ACCENT, &[ACCENT_FILL]),
+    (
+        "on accent",
+        TEXT_ON_ACCENT,
+        &[ACCENT_FILL, ACCENT_FILL_ACTIVE],
+    ),
     ("accent line", ACCENT, &[BG_PANEL]),
 ];
 
@@ -154,7 +170,7 @@ pub fn font_small() -> egui::FontId {
 /// The accent at the opacity of a ghost or a marker (`alpha` 0 to 255).
 #[must_use]
 pub fn accent_alpha(alpha: u8) -> Colour {
-    Colour::from_rgba_unmultiplied(0x4C, 0x8D, 0xFF, alpha)
+    Colour::from_rgba_unmultiplied(ACCENT.r(), ACCENT.g(), ACCENT.b(), alpha)
 }
 
 /// A colour given as red, green, blue at the opacity of a marker.

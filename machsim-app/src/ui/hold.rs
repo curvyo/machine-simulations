@@ -15,7 +15,7 @@ const WIDTH: f32 = 400.0;
 /// Width of the label column of the card.
 const CARD_LABEL: f32 = 110.0;
 /// Room between the card and the bar.
-const GAP: f32 = 16.0;
+const GAP: f32 = theme::SPACE_L;
 
 /// The title of the card.
 fn title(hold: &HoldShown) -> String {
@@ -60,7 +60,8 @@ fn card(
     picker_state: &mut ToolPicker,
     ask: &mut impl FnMut(Intent),
 ) {
-    ui.label(egui::RichText::new(title(&hold)).strong());
+    let top = ui.cursor().top();
+    ui.label(egui::RichText::new(title(&hold)).heading());
     let list = tool_pick::choices(sim);
     if let Some(program) = hold.to {
         ui.horizontal(|ui| {
@@ -71,7 +72,7 @@ fn card(
                 egui::Sense::hover(),
             );
             let shape = list.iter().find(|choice| choice.number == program);
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 16.0), egui::Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(picker::SILHOUETTE, egui::Sense::hover());
             if let Some(choice) = shape {
                 picker::silhouette(ui.painter(), rect.min, choice.shape, theme::TEXT);
             }
@@ -92,7 +93,11 @@ fn card(
                 ui,
                 (&list, selected),
                 Ok(()),
-                (&mut picker_state.open, differs, ListAt::Above),
+                (
+                    &mut picker_state.open,
+                    differs,
+                    ListAt::Above(top - f32::from(theme::MARGIN_M)),
+                ),
             );
             if chosen.is_some() {
                 picker_state.chosen = chosen;
