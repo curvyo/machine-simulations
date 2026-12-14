@@ -417,27 +417,133 @@ index a992e7d..6cc1e59 100644
  		fclose(args.step_out_file);
  	if (args.serial_out_file != stdout && args.serial_out_file != args.block_out_file)
 diff --git a/src/mcu.c b/src/mcu.c
-index f45a809..5796578 100644
+index f45a809..37e115d 100644
 --- a/src/mcu.c
 +++ b/src/mcu.c
-@@ -188,6 +188,7 @@ void mcu_master_clock (void)
+@@ -24,11 +24,13 @@
+ #include <string.h>
+ #include <stdatomic.h>
+ #include <sched.h>
++#include <time.h>
+ 
+ #include "mcu.h"
+ #include "simulator.h"
+ #include "driver.h"
+ #include "grbl/hal.h"
++#include "grbl/planner.h"
+ 
+ static volatile bool irq_enable = false;
+ static volatile bool booted = false;
+@@ -131,6 +133,65 @@ void mcu_enable_interrupts (void)
+ // Only the stepper waits: serial, SysTick and dwell keep their simulated time.
+ #define STEPPER_PACE_TICKS (F_CPU / 1000) // 1 ms of machine time; a segment is ~10 ms and the buffer holds several
+ 
++// Issue 68: a program line on its way holds the stepper. After a reply line the simulated clock waits for the sender's next
++// byte (simulator.c, issue 63), but then the line is delivered one byte per grbl pass, and the stepper may run up to 1 ms of
++// machine time per pass the simulator sees. The planner thus got the line at a machine time that depends on how often the host
++// ran the grbl thread, and recalculated the last segments of the block before it by a few ticks more or less (c11 of spec
++// kthx flaked in about one run of ten under load). So from the moment a line is expected until the grbl thread has run twice
++// after its end (read, parsed, planned), the stepper waits; the held ticks are left out of the event ticks as above. A full
++// planner needs the stepper to make room for the line, and a line that never ends is let go after RX_LINE_NS of real time.
++#define RX_LINE_NS 200000000ull
++
++static volatile bool rx_line_open;
++static volatile bool rx_line_ended;
++static volatile uint32_t rx_line_end_pulse;
++static volatile uint64_t rx_line_opened_ns;
++
++static uint64_t host_ns (void)
++{
++    struct timespec now;
++
++    clock_gettime(CLOCK_MONOTONIC, &now);
++    return (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
++}
++
++bool mcu_rx_realtime (uint8_t c)
++{
++    return c >= 0x80 || c == '?' || c == '~' || c == '!' || c == 0x18 || c == 0x06;
++}
++
++// A line is expected (the connection has bytes for it) or its first byte was delivered.
++void mcu_rx_expect (void)
++{
++    if(!rx_line_open) {
++        rx_line_ended = false;
++        rx_line_opened_ns = host_ns();
++        rx_line_open = true;
++    }
++}
++
++// A byte was delivered to the grbl thread.
++static void rx_delivered (uint8_t c)
++{
++    if(mcu_rx_realtime(c))
++        return;
++    mcu_rx_expect();
++    if(c == '\n' || c == '\r') {
++        rx_line_end_pulse = sim.grbl_pulse;
++        rx_line_ended = true;
++    }
++}
++
++static bool rx_line_holds (void)
++{
++    if(!rx_line_open)
++        return false;
++    if((rx_line_ended && sim.grbl_pulse - rx_line_end_pulse >= 2) || plan_check_full_buffer() ||
++        host_ns() - rx_line_opened_ns > RX_LINE_NS)
++        rx_line_open = false;
++    return rx_line_open;
++}
++
+ static bool stepper_may_fire (void)
+ {
+     static uint32_t pulse_seen = 0;
+@@ -138,6 +199,9 @@ static bool stepper_may_fire (void)
+ 
+     uint32_t pulse = sim.grbl_pulse;
+ 
++    if(rx_line_holds())
++        return false;
++
+     if(pulse != pulse_seen) {
+         pulse_seen = pulse;
+         pulse_clock = sim.masterclock;
+@@ -187,7 +251,13 @@ void mcu_master_clock (void)
+                 else if(--timer[i].value == 0) {
                      if(i == STEPPER_TIMER && timer[i].irq_enable && atomic_load(&irq_on) && !stepper_may_fire()) {
                          timer[i].value = 1;      // still due, fires once grbl has run
-                         sim.stepper_held = true;
+-                        sim.stepper_held = true;
++                        // A line on its way (issue 68) is delivered at the baud rate's pace without ending the frame
++                        // at every tick; the grbl thread gets a moment on a loaded host.
++                        if(rx_line_open)
++                            sim_yield();
++                        else
++                            sim.stepper_held = true;
 +                        sim.held_ticks++; // a tick the step was late because of the host, not the machine (event tap)
                          continue;
                      }
                      if(timer[i].irq_enable && isr_enter()) {
+@@ -367,6 +437,7 @@ void simulate_serial (void)
+             }
+             if(char_in) {
+                 pulse_seen = sim.grbl_pulse;
++                rx_delivered(char_in);
+                 uart.rx_data = char_in;
+                 uart.rx_irq = 1;
+                 isr[UART_IRQ]();
 diff --git a/src/simulator.c b/src/simulator.c
-index 1a2bd3a..8713dc2 100644
+index 1a2bd3a..3c05416 100644
 --- a/src/simulator.c
 +++ b/src/simulator.c
-@@ -60,6 +60,29 @@ void shutdown_simulator (void)
+@@ -60,6 +60,41 @@ void shutdown_simulator (void)
      sim.on_shutdown();
  }
  
 +#ifndef WIN32
 +#include <poll.h>
++#include <sys/socket.h>
 +#include <string.h>
 +#endif
 +
@@ -446,7 +552,7 @@ index 1a2bd3a..8713dc2 100644
 +// the host: the planner then recalculates the executing block (planner_recalculate) at a different step, and the last
 +// steps of a ramp land a few ticks apart in two runs. So the clock waits here (real time, at most SIM_INPUT_WAIT_MS) until
 +// the connection has a byte for the next line; a sender that has nothing more to say costs that wait once.
-+#define SIM_INPUT_WAIT_MS 100
++#define SIM_INPUT_WAIT_MS 300
 +
 +static void sim_wait_for_input (void)
 +{
@@ -454,7 +560,18 @@ index 1a2bd3a..8713dc2 100644
 +    if(sim.socket_fd > 0) {
 +        struct pollfd pfd = { .fd = sim.socket_fd, .events = POLLIN, .revents = 0 };
 +
-+        (void)poll(&pfd, 1, SIM_INPUT_WAIT_MS);
++        if(poll(&pfd, 1, SIM_INPUT_WAIT_MS) > 0 && (pfd.revents & POLLIN)) {
++            uint8_t seen[256];
++            ssize_t count = recv(sim.socket_fd, seen, sizeof seen, MSG_PEEK | MSG_DONTWAIT);
++
++            // Bytes of a line (not only `?` and the like): the stepper waits until it is planned (mcu.c, issue 68).
++            for(ssize_t i = 0; i < count; i++) {
++                if(!mcu_rx_realtime(seen[i])) {
++                    mcu_rx_expect();
++                    break;
++                }
++            }
++        }
 +    }
 +#endif
 +}
@@ -462,7 +579,7 @@ index 1a2bd3a..8713dc2 100644
  void simulate_hardware (bool do_serial)
  {
      //do one tick
-@@ -127,6 +150,11 @@ void sim_loop (void)
+@@ -127,6 +162,11 @@ void sim_loop (void)
  
          while (sim.masterclock < target_ticks) {
  
@@ -474,7 +591,7 @@ index 1a2bd3a..8713dc2 100644
              // Jump over ticks where provably nothing happens: no timer expiry or
              // reload, no pending GPIO interrupt, no serial byte due. ISRs still
              // fire at exactly the tick they would in tick-by-tick simulation.
-@@ -260,6 +288,8 @@ void sim_socket_out (uint8_t data)
+@@ -260,6 +300,8 @@ void sim_socket_out (uint8_t data)
                  exit(-10);
          }
  #endif
@@ -529,3 +646,16 @@ index 57a1c68..b0066f7 100644
  } st_block_t;
  
  typedef struct st_segment {
+diff --git a/src/mcu.h b/src/mcu.h
+index 922ad1e..1b399f6 100644
+--- a/src/mcu.h
++++ b/src/mcu.h
+@@ -125,6 +125,8 @@ void mcu_reset (void);
+ void mcu_enable_interrupts (void);
+ void mcu_disable_interrupts (void);
+ void mcu_master_clock (void);
++void mcu_rx_expect (void);
++bool mcu_rx_realtime (uint8_t c);
+ uint32_t mcu_ticks_to_event (uint32_t max);
+ void mcu_skip_ticks (uint32_t ticks);
+ void mcu_timer_enable (uint_fast8_t timer_id, bool on);
