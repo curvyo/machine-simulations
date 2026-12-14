@@ -248,3 +248,102 @@ fn c38_the_keys_enter_continues_with_the_pickers_tool_and_the_digits_do_not_chan
     assert_eq!(h.sent(), [ClientMessage::Continue { tool: Some(2) }]);
     let _ = Intents::default();
 }
+
+/// A key press and release over two frames.
+fn tap(h: &mut Harness, key: bevy::input::keyboard::KeyCode) {
+    use bevy::prelude::ButtonInput;
+    h.app
+        .world_mut()
+        .resource_mut::<ButtonInput<bevy::input::keyboard::KeyCode>>()
+        .press(key);
+    h.app.update();
+    let mut keys = h
+        .app
+        .world_mut()
+        .resource_mut::<ButtonInput<bevy::input::keyboard::KeyCode>>();
+    keys.release(key);
+    keys.clear();
+    h.app.update();
+}
+
+#[test]
+fn c38_up_and_down_at_a_hold_choose_a_tool_and_do_not_nudge_a_selected_block() {
+    use bevy::input::keyboard::KeyCode;
+    let mut h = Harness::new();
+    h.event(NetEvent::Connected);
+    h.feed(recorded());
+    h.feed(hold(HoldReason::ToolChange, Some(2), Some(2)));
+    h.sent();
+    h.app
+        .world_mut()
+        .resource_mut::<machsim_app::stock_edit::StockEdit>()
+        .selected = true;
+    tap(&mut h, KeyCode::ArrowDown);
+    assert_eq!(h.app.world().resource::<ToolPicker>().chosen, Some(3));
+    assert!(
+        h.app
+            .world()
+            .resource::<machsim_app::stock_edit::StockEdit>()
+            .ghost
+            .is_none(),
+        "the block was nudged"
+    );
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    h.app.update();
+    assert!(h.sent().is_empty(), "a SetJob went out at the hold");
+    tap(&mut h, KeyCode::Enter);
+    assert_eq!(h.sent(), [ClientMessage::Continue { tool: Some(3) }]);
+}
+
+#[test]
+fn c39_c_opens_the_start_tool_list_and_the_keys_choose_set_and_close() {
+    use bevy::input::keyboard::KeyCode;
+    let mut h = Harness::new();
+    h.event(NetEvent::Connected);
+    h.feed(recorded());
+    h.sent();
+    // C shows the Setup panel when it is hidden, and opens the list.
+    h.app
+        .world_mut()
+        .resource_mut::<machsim_app::controls::SetupShown>()
+        .0 = false;
+    tap(&mut h, KeyCode::KeyC);
+    assert!(
+        h.app
+            .world()
+            .resource::<machsim_app::controls::SetupShown>()
+            .0
+    );
+    assert!(h.app.world().resource::<ToolPicker>().open);
+    // Down moves the row, the digit jumps, Esc closes without a change.
+    tap(&mut h, KeyCode::ArrowDown);
+    assert_eq!(h.app.world().resource::<ToolPicker>().chosen, Some(1));
+    tap(&mut h, KeyCode::Digit3);
+    assert_eq!(h.app.world().resource::<ToolPicker>().chosen, Some(3));
+    tap(&mut h, KeyCode::Escape);
+    assert!(!h.app.world().resource::<ToolPicker>().open);
+    assert!(h.sent().is_empty());
+    // Enter sets the start tool: one SetJob.
+    tap(&mut h, KeyCode::KeyC);
+    tap(&mut h, KeyCode::Digit2);
+    tap(&mut h, KeyCode::Enter);
+    let sent = h.sent();
+    match sent.as_slice() {
+        [ClientMessage::SetJob { job }] => assert_eq!(job.start_tool, Some(2)),
+        other => panic!("{other:?}"),
+    }
+    assert!(!h.app.world().resource::<ToolPicker>().open);
+}
+
+#[test]
+fn c38_esc_closes_the_open_mount_list_at_a_hold() {
+    use bevy::input::keyboard::KeyCode;
+    let mut h = Harness::new();
+    h.event(NetEvent::Connected);
+    h.feed(recorded());
+    h.feed(hold(HoldReason::ToolChange, Some(2), Some(2)));
+    tap(&mut h, KeyCode::KeyC);
+    assert!(h.app.world().resource::<ToolPicker>().open);
+    tap(&mut h, KeyCode::Escape);
+    assert!(!h.app.world().resource::<ToolPicker>().open);
+}

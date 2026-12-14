@@ -156,6 +156,8 @@ impl ToolPicker {
     pub fn selected(&self, sim: &Sim) -> Option<u32> {
         match &sim.hold {
             Some(hold) => self.chosen.or_else(|| preset(hold)),
+            // The open start-tool list: the row the keys moved to, else the tool in the spindle.
+            None if self.open => self.chosen.or(sim.tool),
             None => sim.tool,
         }
     }
@@ -186,37 +188,67 @@ impl ToolPicker {
     }
 }
 
-/// Enter continues with the picker's tool, Up and Down and the digits choose one, at a hold (spec hzak criterion 38).
-pub fn hold_keys(
+/// The keys of the picker (spec hzak criteria 38 and 39): at a hold Enter continues with the picker's tool; with the
+/// start-tool list open Enter sets the start tool; Up and Down and the digits choose a tool, Esc closes the list.
+pub fn picker_keys(
     keys: bevy::prelude::Res<bevy::prelude::ButtonInput<bevy::prelude::KeyCode>>,
     hover: bevy::prelude::Res<crate::scene::UiHover>,
     sim: bevy::prelude::Res<Sim>,
     mut picker: bevy::prelude::ResMut<ToolPicker>,
     mut intents: bevy::prelude::ResMut<crate::controls::Intents>,
+    mut job_intents: bevy::prelude::ResMut<crate::stock_edit::JobIntents>,
 ) {
     use bevy::prelude::KeyCode;
     picker.sync(&sim);
-    if sim.hold.is_none() || hover.keyboard {
+    let at_hold = sim.hold.is_some();
+    if !at_hold && !picker.open && picker.chosen.is_some() {
+        picker.chosen = None;
+    }
+    let listing = !at_hold && picker.open && mode(&sim) == Mode::Start;
+    if !(at_hold || listing) {
+        // The list belongs to a state that is over (the run started, a hold went): it is closed with it.
+        if picker.open && !matches!(mode(&sim), Mode::Start) {
+            picker.open = false;
+            picker.chosen = None;
+        }
+        return;
+    }
+    if hover.keyboard {
         return;
     }
     for key in keys.get_just_pressed() {
         match key {
-            KeyCode::Enter | KeyCode::NumpadEnter => {
+            KeyCode::Enter | KeyCode::NumpadEnter if at_hold => {
                 intents
                     .0
                     .push(crate::controls::Intent::Continue(picker.selected(&sim)));
             }
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                if let Some(tool) = picker.selected(&sim) {
+                    job_intents
+                        .0
+                        .push(crate::job_edit::JobIntent::StartTool(tool));
+                }
+                picker.open = false;
+                picker.chosen = None;
+            }
+            KeyCode::Escape => {
+                picker.open = false;
+                if listing {
+                    picker.chosen = None;
+                }
+            }
             KeyCode::ArrowUp => picker.step(&sim, -1),
             KeyCode::ArrowDown => picker.step(&sim, 1),
-            KeyCode::Digit1 => picker.digit(&sim, 1),
-            KeyCode::Digit2 => picker.digit(&sim, 2),
-            KeyCode::Digit3 => picker.digit(&sim, 3),
-            KeyCode::Digit4 => picker.digit(&sim, 4),
-            KeyCode::Digit5 => picker.digit(&sim, 5),
-            KeyCode::Digit6 => picker.digit(&sim, 6),
-            KeyCode::Digit7 => picker.digit(&sim, 7),
-            KeyCode::Digit8 => picker.digit(&sim, 8),
-            KeyCode::Digit9 => picker.digit(&sim, 9),
+            KeyCode::Digit1 | KeyCode::Numpad1 => picker.digit(&sim, 1),
+            KeyCode::Digit2 | KeyCode::Numpad2 => picker.digit(&sim, 2),
+            KeyCode::Digit3 | KeyCode::Numpad3 => picker.digit(&sim, 3),
+            KeyCode::Digit4 | KeyCode::Numpad4 => picker.digit(&sim, 4),
+            KeyCode::Digit5 | KeyCode::Numpad5 => picker.digit(&sim, 5),
+            KeyCode::Digit6 | KeyCode::Numpad6 => picker.digit(&sim, 6),
+            KeyCode::Digit7 | KeyCode::Numpad7 => picker.digit(&sim, 7),
+            KeyCode::Digit8 | KeyCode::Numpad8 => picker.digit(&sim, 8),
+            KeyCode::Digit9 | KeyCode::Numpad9 => picker.digit(&sim, 9),
             _ => {}
         }
     }

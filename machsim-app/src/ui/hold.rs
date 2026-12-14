@@ -88,7 +88,6 @@ fn card(
                 (&list, selected),
                 Ok(()),
                 (&mut picker_state.open, differs, true),
-                false,
             );
             if chosen.is_some() {
                 picker_state.chosen = chosen;
