@@ -60,9 +60,17 @@ pub(crate) fn extend(log: &Mutex<Log>, new: Vec<FirmwareEvent>) {
     log.events.extend(new);
 }
 
+/// Whether the last record is this hold, open or already released. The gate shows the hold until the sender wakes after the
+/// release, so a hold that was just released must not be taken for a new one; a program line asks for a hold only once, so
+/// the line tells holds apart.
+fn is_recorded(log: &Log, info: HoldInfo) -> bool {
+    log.holds.last().is_some_and(|record| record.info == info)
+}
+
 /// When the sender has begun to wait at a hold: the firmware is quiet, so what it wrote is read once more, and the hold is
-/// recorded behind those events. Once per hold: a hold is told from the last recorded one by what the sender waits at, not by
-/// when the poll saw it, so two holds that follow each other within one poll are both recorded.
+/// recorded behind those events. Once per hold: a hold is told from the last recorded one by what the sender waits at (its
+/// program line), not by when the poll saw it, so two holds that follow each other within one poll are both recorded, and a
+/// hold the customer has just released is not recorded again while the gate still shows it.
 pub(crate) fn note_hold(
     gate: &HoldGate,
     log: &Mutex<Log>,
@@ -72,12 +80,7 @@ pub(crate) fn note_hold(
     let Some(info) = gate.pending() else {
         return Ok(());
     };
-    let recorded = |log: &Log| {
-        log.holds
-            .last()
-            .is_some_and(|record| record.release.is_none() && record.info == info)
-    };
-    if recorded(&lock(log)) {
+    if is_recorded(&lock(log), info) {
         return Ok(());
     }
     simulator.flush_events();
@@ -90,4 +93,42 @@ pub(crate) fn note_hold(
         release: None,
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use machsim_firmware_io::HoldKind;
+
+    fn info(line: u32) -> HoldInfo {
+        HoldInfo {
+            kind: HoldKind::ProgramPause,
+            line,
+            tool: None,
+        }
+    }
+
+    fn record(line: u32, released: bool) -> HoldRecord {
+        HoldRecord {
+            info: info(line),
+            at_events: 0,
+            release: released.then(|| Release {
+                mounts: Vec::new(),
+                job: None,
+                hand: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn a_released_hold_that_the_gate_still_shows_is_not_recorded_again() {
+        let mut log = Log::default();
+        log.holds.push(record(2, true));
+        assert!(is_recorded(&log, info(2)), "released hold taken for new");
+        assert!(!is_recorded(&log, info(3)), "the next line is a new hold");
+        let mut open = Log::default();
+        open.holds.push(record(2, false));
+        assert!(is_recorded(&open, info(2)));
+        assert!(!is_recorded(&Log::default(), info(2)));
+    }
 }
