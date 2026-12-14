@@ -1088,7 +1088,7 @@ fn c03_the_built_simulator_rejects_setting_9999() {
     assert!(!status.success());
     assert!(
         stderr.contains(&format!(
-            "{file}:3:26: the firmware rejected `$9999=1`: error:"
+            "{file}:3:26: the firmware rejected `$9999=1`: error:53"
         )),
         "{stderr:?}"
     );
