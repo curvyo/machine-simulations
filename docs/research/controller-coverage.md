@@ -108,7 +108,7 @@ No entry names MASSO, Redline, Ruida or any other closed controller yet; the sch
 
 ## Fragen
 
-**Frage 49sr (REDLINE)**: Which "Redline" was meant?
+**Frage 49sr (REDLINE)** (answered A by the customer, 2026-12-15: the Onefinity Redline controller was meant; closed, so no work follows): Which "Redline" was meant?
 A: the Onefinity Redline controller (RealTime CNC).
 B: Ruida laser controllers.
 C: both matter.
