@@ -379,7 +379,8 @@ fn i63_a_fluidnc_that_dies_late_leaves_every_step_before_the_error() {
     }
     let last = positions(&out).last().copied().expect("positions");
     assert!(
-        (last.1[0] - 5.0).abs() <= 1.0 / 250.0 + 1e-9 && (last.1[1] - 100.0).abs() <= 1.0 / 250.0 + 1e-9,
+        (last.1[0] - 5.0).abs() <= 1.0 / 250.0 + 1e-9
+            && (last.1[1] - 100.0).abs() <= 1.0 / 250.0 + 1e-9,
         "the last position before the error is {last:?}, the machine was at X 5 Y 100"
     );
 }

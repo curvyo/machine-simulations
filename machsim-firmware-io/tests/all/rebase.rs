@@ -119,3 +119,13 @@ fn spec_8s5x_a_line_marker_inside_a_group_moves_with_the_step_after_it() {
         "100 S 1 0\n100 L 9\n"
     );
 }
+
+/// Spec kthx, criterion 14: an alarm and a fault point move like a spindle or coolant event.
+#[test]
+fn kthx_c14_alarm_and_fault_point_events_move_like_spindle_and_coolant_events() {
+    let text = "100 S 1 0\n150 I 1\n160 A 3\n170 F 0\n900 I 0\n950 S 1 0\n";
+    assert_eq!(
+        rebase_idle(text, 1000).unwrap(),
+        "100 S 1 0\n100 A 3\n100 F 0\n1100 S 1 0\n"
+    );
+}

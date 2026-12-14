@@ -1,0 +1,115 @@
+//! The control socket of a run (`--control <path>`, ADR kjrm J) and the client of `machsim-ctl dump`.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use rustix::fs::Mode;
+
+/// A Unix domain socket that answers one line per command line; removed again when dropped.
+pub struct Control {
+    path: PathBuf,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// Refuses a path that is taken, before anything is started.
+pub fn check_free(path: &Path) -> Result<()> {
+    if std::fs::symlink_metadata(path).is_ok() {
+        bail!("--control {}: the path exists already", path.display());
+    }
+    Ok(())
+}
+
+impl Control {
+    /// Listens at `path` (mode 0600, the path must not exist); `answer` makes the reply to a command.
+    pub fn start(path: &Path, answer: impl Fn(&str) -> String + Send + 'static) -> Result<Control> {
+        check_free(path)?;
+        // Nobody but the user may connect, not even in the moment between the socket's creation and a chmod.
+        let before = rustix::process::umask(Mode::from_raw_mode(0o177));
+        let bound = UnixListener::bind(path);
+        rustix::process::umask(before);
+        let listener =
+            bound.with_context(|| format!("--control {}: cannot listen", path.display()))?;
+        listener
+            .set_nonblocking(true)
+            .context("set the control socket's mode")?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread = {
+            let stop = Arc::clone(&stop);
+            thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((stream, _)) => serve(stream, &answer),
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(20));
+                        }
+                        Err(_) => break,
+                    }
+                }
+            })
+        };
+        Ok(Control {
+            path: path.to_path_buf(),
+            stop,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for Control {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            drop(thread.join());
+        }
+        drop(std::fs::remove_file(&self.path));
+    }
+}
+
+/// Reads command lines from one connection and answers each with one line.
+fn serve(stream: UnixStream, answer: &impl Fn(&str) -> String) {
+    drop(stream.set_nonblocking(false));
+    drop(stream.set_read_timeout(Some(Duration::from_secs(10))));
+    let Ok(mut writer) = stream.try_clone() else {
+        return;
+    };
+    for line in BufReader::new(stream).lines() {
+        let Ok(command) = line else {
+            break;
+        };
+        let reply = answer(command.trim());
+        if writer.write_all(format!("{reply}\n").as_bytes()).is_err() {
+            break;
+        }
+    }
+}
+
+/// `machsim-ctl dump`: asks the run at `path` for its state dump and returns the JSON line.
+pub fn dump_of(path: &Path) -> Result<String> {
+    let mut stream = UnixStream::connect(path)
+        .with_context(|| format!("cannot reach the control socket {}", path.display()))?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(60)))
+        .context("set the control socket's timeout")?;
+    stream
+        .write_all(b"dump\n")
+        .with_context(|| format!("cannot write to the control socket {}", path.display()))?;
+    let mut reply = String::new();
+    BufReader::new(stream)
+        .read_line(&mut reply)
+        .with_context(|| format!("no answer from the control socket {}", path.display()))?;
+    let reply = reply.trim_end().to_owned();
+    if reply.is_empty() {
+        bail!("no answer from the control socket {}", path.display());
+    }
+    if reply.starts_with("{\"error\"") {
+        bail!("{path}: {reply}", path = path.display());
+    }
+    Ok(reply)
+}

@@ -13,6 +13,10 @@ just before the first step of a block whose number differs from the one written 
 and it opens the event file for appending so that the sender's program block (`0 G <n> <text>`) stays in front. The lines
 it was sent go to `<event file>.received`; a soft reset (0x18) is written there as the line `0x18`, and the probe rule file (`-P`) is copied to
 `<event file>.rules`.
+Spec kthx: `$n=v` stores a setting (the speeds and accelerations print with three decimals, as grblHAL does; a number the
+table lacks is `error:3`), `$$`, `$#` and `$G` print the settings, the offsets and the parser state; `G10 L2 P1` sets
+the G54 offset, `M61 Q<n>` the tool; G90 and G91 are understood; `G38.2` moves and then raises `ALARM:5` (the event
+`A 5` at the tick of the last step, `Alarm` in the status until the end).
 A line with the comment `(run <seconds>)` leaves the firmware in `Run` for that many wall seconds after its `ok` (a planner
 buffer that is still executing; a soft reset ends it), and one with `(die)` makes it exit with status 1 before it answers.
 """
@@ -46,6 +50,15 @@ spindle = (0, 0, 0)
 line_number = 0  # the N word of the line being executed, 0 for none
 line_written = 0  # the number of the last L line
 run_until = 0.0  # `Run` is reported until this monotonic time (`(run <seconds>)`)
+relative = False  # G91
+tool = 0  # the tool number of the parser state
+g54 = [0.0, 0.0, 0.0]
+probe_result = ([0.0, 0.0, 0.0], 0)
+settings = {
+    0: "5.0", 1: "25", 2: "0", 3: "0", 4: "7", 5: "0", 6: "0", 9: "1", 10: "511", 100: "250.00000", 101: "250.00000",
+    102: "250.00000", 110: "500.000", 111: "500.000", 112: "500.000", 120: "10.000", 121: "10.000", 122: "10.000",
+    130: "200.000", 131: "200.000", 132: "200.000", 341: "0",
+}
 
 
 def emit(text):
@@ -77,7 +90,7 @@ def move(target):
 
 def run_line(line):
     """Executes one G-code line and returns the reply text."""
-    global tick, state, tool_wanted, line_number, run_until
+    global tick, state, tool_wanted, line_number, run_until, relative, tool, probe_result
     received.write(line + "\n")
     received.flush()
     if "(die)" in line:
@@ -92,12 +105,12 @@ def run_line(line):
     if numbered:
         line = line[numbered.end():]
     tick += 1389 * (len(line) + 1)  # the bytes of the line at 115200 baud
+    if line.startswith("$"):
+        return run_system_line(line)
     if "#" in line:
         return "error:20\r\n"  # an unknown word: rejected before anything moves
-    if line.startswith("$"):
-        if line == "$I":
-            return "[VER:1.1f.stand-in:]\r\n[OPT:V,15,128]\r\nok\r\n"
-        return "ok\r\n"
+    if state == "Alarm":
+        return "error:9\r\n"  # G-code is locked out in an alarm
     words = dict()
     for letter, value in re.findall(r"([A-Z])\s*(-?[0-9.]+)", line.upper()):
         words.setdefault(letter, []).append(float(value))
@@ -106,14 +119,29 @@ def run_line(line):
     if 4 in gs:
         busy()
         tick += int(words.get("P", [0])[0] * HZ)
-    if 0 in gs or 1 in gs:
+    if 90 in gs or 91 in gs:
+        relative = 91 in gs
+    if 10 in gs and words.get("L") == [2.0] and words.get("P") == [1.0]:
+        for i, axis in enumerate("XYZ"):
+            if axis in words:
+                g54[i] = words[axis][0]
+    if 0 in gs or 1 in gs or 38 in gs:
         target = [pos[i] / PER_MM for i in range(3)]
         for i, axis in enumerate("XYZ"):
             if axis in words:
-                target[i] = words[axis][0]
+                target[i] = (target[i] if relative else 0.0) + words[axis][0]
         move(target)
+        if 38 in gs:
+            # No contact: the move ends where it ends, the probe fails and the firmware raises ALARM:5.
+            probe_result = ([p / PER_MM for p in pos], 0)
+            state = "Alarm"
+            emit("A 5")
+            x, y, z = probe_result[0]
+            return f"ALARM:5\r\n[PRB:{x:.3f},{y:.3f},{z:.3f}:0]\r\nok\r\n"
     for m in ms:
-        if m == 6:
+        if m == 61:
+            tool = int(words.get("Q", [0])[0])
+        elif m == 6:
             tool_wanted = int(words.get("T", [0])[0])
             state = "Tool"
         elif m in (3, 5):
@@ -123,10 +151,43 @@ def run_line(line):
     return "ok\r\n"
 
 
-def status():
+def run_system_line(line):
+    """`$I`, `$$`, `$#`, `$G` and `$n=v`."""
+    if line == "$I":
+        return "[VER:1.1f.stand-in:]\r\n[OPT:V,15,128]\r\nok\r\n"
+    if line == "$$":
+        return "".join(f"${n}={v}\r\n" for n, v in sorted(settings.items())) + "ok\r\n"
+    if line == "$#":
+        names = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3", "G28", "G30", "G92", "TLO"]
+        out = []
+        for name in names:
+            x, y, z = g54 if name == "G54" else (0.0, 0.0, 0.0)
+            out.append(f"[{name}:{x:.3f},{y:.3f},{z:.3f}]\r\n")
+        x, y, z = probe_result[0]
+        out.append(f"[PRB:{x:.3f},{y:.3f},{z:.3f}:{probe_result[1]}]\r\n")
+        return "".join(out) + "ok\r\n"
+    if line == "$G":
+        return f"[GC:G0 G54 G17 G21 G90 G94 G40 G49 G98 G50 M5 M9 T{tool} F0 S0.]\r\nok\r\n"
+    match = re.fullmatch(r"\$(\d+)=(.+)", line)
+    if match:
+        number, value = int(match.group(1)), match.group(2)
+        if number not in settings:
+            return "error:3\r\n"
+        if number in (110, 111, 112, 120, 121, 122, 130, 131, 132):
+            try:
+                value = f"{float(value):.3f}"
+            except ValueError:
+                return "error:2\r\n"
+        settings[number] = value
+    return "ok\r\n"
+
+
+def status(full=False):
     mpos = ",".join(f"{p / PER_MM:.3f}" for p in pos)
     shown = "Run" if state == "Idle" and time.monotonic() < run_until else state
-    return f"<{shown}|MPos:{mpos}|Bf:100,1023|FS:0,0>\r\n"
+    # The real one adds Ln:, Ov:, WCO: and more now and then, and all of it, ending in the firmware's name, for 0x87.
+    more = "|WCO:0.000,0.000,0.000|WCS:G54|Ov:100,100,100|FW:stand-in" if full else ""
+    return f"<{shown}|MPos:{mpos}|Bf:100,1023|FS:0,0{more}>\r\n"
 
 
 def go_idle():
@@ -164,7 +225,7 @@ while True:
         client = None
         inbuf = b""
         continue
-    if idle and any(b not in b"?~!" for b in data):
+    if idle and any(b not in b"?~!\x87" for b in data):
         # The simulator's clock ran ahead while it waited for this line.
         tick += int((time.monotonic() - idle_since) * HZ * RUN_AHEAD)
         idle_since = time.monotonic()
@@ -177,12 +238,13 @@ while True:
         elif byte == 0x06:
             events.close()
             sys.exit(0)
-        elif byte == ord("?"):
-            client.sendall(status().encode())
+        elif byte in (ord("?"), 0x87):  # 0x87: the status report with every field (grblHAL)
+            client.sendall(status(byte == 0x87).encode())
         elif byte == ord("~"):
             if state == "Tool":
                 tick += 20_000
                 emit(f"T {tool_wanted}")
+                tool = tool_wanted
                 state = "Idle"
         elif byte in (ord("\n"), ord("\r")):
             line, inbuf = inbuf.decode(), b""

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use crate::Error;
 use crate::broker::Broker;
 use crate::fluidnc::Pump;
+use crate::query::Prober;
 use crate::sender::program_block;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
@@ -201,6 +202,12 @@ impl Simulator {
         self.broker.listen_pty()
     }
 
+    /// The handle that asks the firmware questions while the simulator runs (the state dump, spec kthx).
+    #[must_use]
+    pub fn prober(&self) -> Prober {
+        Prober::new(self.broker.shared())
+    }
+
     /// `Some(status)` once the process has ended.
     ///
     /// # Errors
@@ -227,14 +234,19 @@ impl Simulator {
         self.broker.senders_done()
     }
 
-    /// Asks `?` until the firmware reports `Idle` or `timeout` is over; true when it is idle.
+    /// Asks `?` until the firmware reports `Idle` or `Alarm` (it does nothing more of its own then) or `timeout` is
+    /// over; true when it does.
     #[must_use]
     pub fn wait_idle(&self, timeout: Duration) -> bool {
         let end = Instant::now() + timeout;
         loop {
             self.broker.send(b"?");
             thread::sleep(Duration::from_millis(100));
-            if self.broker.machine_state().as_deref() == Some("Idle") {
+            if self
+                .broker
+                .machine_state()
+                .is_some_and(|state| state == "Idle" || state.starts_with("Alarm"))
+            {
                 return true;
             }
             if Instant::now() >= end {

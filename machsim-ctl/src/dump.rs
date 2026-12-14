@@ -1,0 +1,103 @@
+//! The state dump of a run: the firmware's replies and the event file as of now, built by `machsim_core::dump`.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use anyhow::{Context, Result};
+use machsim_core::dump::{self, Dump, Input, Reads, Reason, Transport};
+use machsim_core::{ClockRate, Machine, parse_events};
+use machsim_firmware_io::{Prober, rebase_idle};
+
+/// What a dump needs besides the firmware: the files and names of the run.
+pub struct Dumper {
+    machine: Machine,
+    events: PathBuf,
+    /// The idle gap of the rebased time base, in ticks.
+    gap: u64,
+    scenario: Option<String>,
+    job: Option<String>,
+    prober: Prober,
+    /// Where the front ends listen; set once they do.
+    transport: Mutex<Transport>,
+    /// The last full read of `$$`, `$#` and `$G`: a dump taken while the machine runs shows it as stale.
+    memory: Mutex<Reads>,
+}
+
+impl Dumper {
+    pub fn new(
+        (machine, scenario, job): (Machine, Option<String>, Option<String>),
+        (events, gap): (&Path, u64),
+        prober: Prober,
+    ) -> Dumper {
+        Dumper {
+            machine,
+            events: events.to_path_buf(),
+            gap,
+            scenario,
+            job,
+            prober,
+            transport: Mutex::new(Transport::default()),
+            memory: Mutex::new(Reads::default()),
+        }
+    }
+
+    /// Reads the firmware once before any sender is let in, so that a dump taken while the machine runs has settings (marked
+    /// stale) to show instead of none.
+    pub fn seed(&self) -> Result<()> {
+        self.dump(Reason::Request).map(drop)
+    }
+
+    /// Tells the dump where the front ends listen.
+    pub fn listening(&self, tcp: Option<String>, pty: Option<String>) {
+        *lock(&self.transport) = Transport { tcp, pty };
+    }
+
+    /// The dump of the run as it stands: asks the firmware, then reads the event file.
+    pub fn dump(&self, reason: Reason) -> Result<Dump> {
+        let replies = self.prober.read();
+        let events = self.events_now()?;
+        let time_ns = dump::run_time(&events);
+        let mut memory = lock(&self.memory);
+        if replies.settings.is_some() {
+            *memory = Reads {
+                status: replies.status,
+                settings: replies.settings,
+                offsets: replies.offsets,
+                parser: replies.parser,
+                read_at_ns: Some(time_ns),
+                stale: false,
+            };
+        } else {
+            memory.status = replies.status;
+            memory.stale = true;
+        }
+        let transport = lock(&self.transport).clone();
+        Ok(dump::build(&Input {
+            reason,
+            scenario: self.scenario.as_deref(),
+            job: self.job.as_deref(),
+            machine: &self.machine,
+            events: &events,
+            reads: &memory,
+            lines: self.prober.counts(),
+            transport,
+        }))
+    }
+
+    /// The events of the run so far in the rebased time base; a line the firmware is still writing is left out.
+    fn events_now(&self) -> Result<Vec<machsim_core::FirmwareEvent>> {
+        let text = std::fs::read_to_string(&self.events).context("read the event file")?;
+        let whole = text
+            .get(..text.rfind('\n').map_or(0, |end| end + 1))
+            .unwrap_or_default();
+        let rebased = rebase_idle(whole, self.gap).context("rebase the event file")?;
+        parse_events(&rebased, ClockRate::GRBLHAL_SIM).context("read the event file")
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    // A panicked holder leaves the value as it was; reading on is better than a second panic.
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
