@@ -130,14 +130,24 @@ pub(super) fn section<R>(
     if response.clicked() {
         open = !open;
         ui.data_mut(|data| data.insert_persisted(key, open));
+        ui.data_mut(|data| data.insert_temp(egui::Id::new(COLLAPSED), true));
     }
     open.then(|| body(ui))
 }
 
+const COLLAPSED: &str = "section-toggled";
+
+/// Whether a section header was clicked in this frame (its fields are gone or new, and a typed text cannot report it).
+pub(super) fn section_toggled(ui: &egui::Ui) -> bool {
+    ui.data_mut(|data| data.remove_temp::<bool>(egui::Id::new(COLLAPSED)))
+        .unwrap_or(false)
+}
+
 /// A row of a drop-down list: the text, highlighted when it is the current entry.
 pub(super) fn option(ui: &mut egui::Ui, current: bool, text: &str) -> egui::Response {
+    // The current entry is white on the selection fill: `strong` alone would take the plain text colour.
     let rich = if current {
-        egui::RichText::new(text).strong()
+        theme::coloured(text, theme::TEXT_ON_ACCENT).strong()
     } else {
         egui::RichText::new(text)
     };

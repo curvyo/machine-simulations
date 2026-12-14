@@ -26,8 +26,8 @@ use crate::stock_draw::sync_stock;
 use crate::tool_shape::{ShownTool, ToolDetail};
 
 const TRAIL: Color = Color::srgb(1.0, 0.55, 0.1);
-// The travel box is a guide, not the product: 35 percent (design-system.md, 3D).
-const BOX: Color = Color::srgba(0.75, 0.75, 0.78, 0.35);
+// The travel box is a guide, not the product: 35 percent (design-system.md, "3D view").
+const BOX: Color = Color::srgba(0.75, 0.75, 0.78, crate::ui::theme::BOX_ALPHA);
 const GRID: Color = Color::srgba(0.5, 0.5, 0.55, 0.35);
 const STEEL: Color = Color::srgb(0.62, 0.64, 0.68);
 const PART: Color = Color::srgb(0.36, 0.45, 0.56);
@@ -56,28 +56,32 @@ pub struct VisualsPlugin;
 
 impl Plugin for VisualsPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(ClearColor(Color::srgb(0.09, 0.1, 0.12)))
-            .insert_resource(GlobalAmbientLight {
-                color: Color::WHITE,
-                brightness: 350.0,
-                ..default()
-            })
-            .init_gizmo_group::<TrailGizmos>()
-            .add_systems(Startup, (spawn_camera_and_light, track_aspect, widen_trail))
-            .add_systems(
-                Update,
-                (
-                    sync_machine,
-                    track_aspect,
-                    draw_lines,
-                    sync_stock,
-                    sync_tool,
-                    sync_rack_slots,
-                    dress_probes,
-                    colour_pads,
-                    show_frame,
-                ),
-            );
+        app.insert_resource(ClearColor(Color::srgb_u8(
+            crate::ui::theme::BG_VIEW.r(),
+            crate::ui::theme::BG_VIEW.g(),
+            crate::ui::theme::BG_VIEW.b(),
+        )))
+        .insert_resource(GlobalAmbientLight {
+            color: Color::WHITE,
+            brightness: 350.0,
+            ..default()
+        })
+        .init_gizmo_group::<TrailGizmos>()
+        .add_systems(Startup, (spawn_camera_and_light, track_aspect, widen_trail))
+        .add_systems(
+            Update,
+            (
+                sync_machine,
+                track_aspect,
+                draw_lines,
+                sync_stock,
+                sync_tool,
+                sync_rack_slots,
+                dress_probes,
+                colour_pads,
+                show_frame,
+            ),
+        );
     }
 }
 

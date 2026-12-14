@@ -17,8 +17,6 @@ use crate::pad_pick::{PadShape, outline, pad_of, pads_of};
 use crate::stock_pick::{Guide, View};
 
 /// Opacity of the ghost's fill and of the work-zero marker (60 percent).
-const GHOST_ALPHA: u8 = 102;
-const MARKER_ALPHA: u8 = 153;
 /// Length of the work-zero marker's axis lines (mm).
 pub const MARKER_MM: f32 = 20.0;
 
@@ -65,7 +63,7 @@ pub(super) fn paint(
     if let Some(ghost) = &edit.ghost
         && let Some(points) = outline(&view, ghost)
     {
-        let fill = theme::accent_alpha(GHOST_ALPHA);
+        let fill = theme::accent_alpha(theme::GHOST_ALPHA);
         painter.add(egui::Shape::convex_polygon(
             points.iter().map(|p| point(*p)).collect(),
             fill,
@@ -106,7 +104,7 @@ fn work_zero_marker(painter: &egui::Painter, view: &View, sim: &Sim) {
         if let Some(end) = view.project(at + direction * MARKER_MM) {
             painter.line_segment(
                 [point(start), point(end)],
-                egui::Stroke::new(3.0, theme::rgb_alpha([r, g, b], MARKER_ALPHA)),
+                egui::Stroke::new(3.0, theme::rgb_alpha([r, g, b], theme::MARKER_ALPHA)),
             );
         }
     }

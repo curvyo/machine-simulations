@@ -101,16 +101,22 @@ fn row(
     let text = gcode_panel::row_text(&sim.program[index]);
     let number = gcode_panel::row_number(line, number_width);
     let colour = theme::TEXT;
+    // The number is secondary text on the panel and white on the running row's fill.
+    let number_colour = if running {
+        theme::TEXT_ON_ACCENT
+    } else {
+        NUMBER_COLOUR
+    };
     let number_galley = ui
         .painter()
-        .layout_no_wrap(number, font.clone(), NUMBER_COLOUR);
+        .layout_no_wrap(number, font.clone(), number_colour);
     let text_colour = if running {
         theme::TEXT_ON_ACCENT
     } else {
         colour
     };
     let text_galley = ui.painter().layout_no_wrap(text, font, text_colour);
-    let gap = 8.0;
+    let gap = theme::SPACE_S;
     let wanted = number_galley.size().x + gap + text_galley.size().x;
     let size = egui::vec2(ui.available_width().max(wanted), ROW_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
@@ -124,7 +130,7 @@ fn row(
     ui.painter().galley(
         egui::pos2(rect.left(), y - number_galley.size().y / 2.0),
         number_galley.clone(),
-        NUMBER_COLOUR,
+        number_colour,
     );
     ui.painter().galley(
         egui::pos2(

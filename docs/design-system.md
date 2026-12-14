@@ -23,6 +23,7 @@ panels are calm, dense and quiet; the 3D view is the product and the chrome stay
 | `TEXT_DISABLED` | `#626A76` | disabled controls (exempt from the contrast rule) |
 | `ACCENT` | `#4C8DFF` | selection outline, focus ring, handles, snap guides, the current tab's underline; lines and fills, never text |
 | `ACCENT_FILL` | `#2F6FE0` | primary button (Start, Continue), the G-code row of the running line; text on it is `TEXT_ON_ACCENT` `#FFFFFF` |
+| `ACCENT_FILL_ACTIVE` | `#2A5FC4` | the primary button under the pointer or pressed; text on it is `TEXT_ON_ACCENT` |
 | `ACTIVE` | `#FF8C1A` | the current tool, a running change, a mounted tool that differs from the program |
 | `OK` / `WARN` / `ERROR` | `#4CC38A` / `#E5B341` / `#F2666A` | status lines, probe triggered, field errors |
 
@@ -36,7 +37,7 @@ Contrast (WCAG 2.x relative luminance, computed by `theme::contrast`, checked by
 | `OK` | 7.4 | 6.5 | | |
 | `WARN` | 8.4 | 7.4 | | |
 | `ERROR` | 5.3 | 4.7 | | |
-| `TEXT_ON_ACCENT` on `ACCENT_FILL` | 4.7 | | | |
+| `TEXT_ON_ACCENT` on `ACCENT_FILL` / `ACCENT_FILL_ACTIVE` | 4.7 / 5.9 | | | |
 
 Every text is at least 4.5 : 1 on the background it is drawn on. `TEXT_DISABLED` (3.0 : 1) is exempt, as WCAG allows for
 disabled controls; a disabled control keeps its value visible and explains itself by its tooltip.
@@ -51,7 +52,9 @@ high (`ROW`), G-code rows 18 px, the bar 40 px, the tab strip 32 px. Every click
 ## Type
 
 egui's default fonts. Section header 11 px, upper case, letter-spaced 0.5 px, `TEXT_SECONDARY`; body 13 px; numbers 13 px
-monospace, right-aligned in their column; small (units, captions) 11 px. No bold except the current entry of a list.
+monospace, right-aligned in their column; small (units, captions) 11 px. The chip that rides along a dragged edge is 12 px
+(`font_chip`), the heading of a card (the Hold card's title) 15 px, not bold. No bold except the current entry of a list,
+which is white on `ACCENT_FILL`.
 There is no panel title: the tab is the title.
 
 ## Shape
@@ -79,6 +82,14 @@ One rule for every control, applied by the theme and the icon button:
 | focus (keyboard) | 2 px `ACCENT` ring |
 | disabled | `TEXT_DISABLED`, the value stays visible, the tooltip says why |
 | error | 1.5 px `ERROR` border, the range in `ERROR` below the field |
+
+## 3D view
+
+The view is the product, the chrome stays out of its way. The clear colour is `BG_VIEW` (`visuals.rs` takes it from the theme).
+The travel box is drawn at 35 percent opacity (`theme::BOX_ALPHA`), a guide and not the loudest thing on screen. The selection
+outline, the handles and the snap guides are `ACCENT`; guides are dashed. A ghost (the block or a pad while it is dragged) is
+`ACCENT` at 40 percent (`theme::GHOST_ALPHA`); the work-zero tripod and the pad markers are drawn at 60 percent
+(`theme::MARKER_ALPHA`). A pad that was touched is `OK`. Text on the view, like the chip of a dragged value, sits on `BG_RAISED`.
 
 ## Layout
 

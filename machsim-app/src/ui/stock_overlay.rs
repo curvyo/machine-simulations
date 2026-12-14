@@ -16,7 +16,6 @@ use crate::stock_pick::{HANDLE_PX, HANDLES, Handle, Hit, View, handle_point, hit
 use machsim_core::job::StockValues;
 
 /// Opacity of the ghost's fill.
-const GHOST_ALPHA: u8 = 102;
 /// Corners of the block's top in drawing order.
 fn corners(stock: &StockValues) -> [(f32, f32); 4] {
     let (x0, y0) = (stock.x.0 as f32, stock.y.0 as f32);
@@ -66,7 +65,7 @@ pub(super) fn paint(
     if let Some(ghost) = &edit.ghost
         && let Some(points) = outline(ghost)
     {
-        let fill = theme::accent_alpha(GHOST_ALPHA);
+        let fill = theme::accent_alpha(theme::GHOST_ALPHA);
         painter.add(egui::Shape::convex_polygon(
             points.clone(),
             fill,
@@ -134,10 +133,14 @@ pub(super) fn label(painter: &egui::Painter, anchor: egui::Pos2, text: &str) {
     let galley = painter.layout_no_wrap(text.to_owned(), theme::font_chip(), theme::TEXT);
     let rect = egui::Rect::from_min_size(
         anchor + egui::vec2(8.0, -26.0),
-        galley.size() + egui::vec2(10.0, 6.0),
+        galley.size() + theme::CHIP_PADDING,
     );
-    painter.rect_filled(rect, 4.0, theme::BG_RAISED);
-    painter.galley(rect.min + egui::vec2(5.0, 3.0), galley, theme::TEXT);
+    painter.rect_filled(
+        rect,
+        egui::CornerRadius::same(theme::RADIUS),
+        theme::BG_RAISED,
+    );
+    painter.galley(rect.min + theme::CHIP_PADDING / 2.0, galley, theme::TEXT);
 }
 
 /// The mouse cursor over the 3D view: grabbing while a drag goes on, resize arrows over a handle of the selected block,

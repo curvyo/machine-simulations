@@ -144,3 +144,17 @@ Pinned simulator `firmware/grblhal-sim/build/grblHAL_sim` (nightly tests `machsi
   mounts, which are all applied to the original rules. Known limit: with `confirm = false` the program can change to a number whose lines
   were replaced at an earlier `M0` without a hold to rewrite the file; that needs a hand change followed by an unconfirmed `M6` to the same
   number.
+
+## Part D, 2026-12-14 (lead-proposal notes after the tester's and the review's findings; Proposal)
+
+- **"Sends nothing" of criterion 13 means nothing goes to the server.** The panel hands every typed text to the job state as a
+  `JobIntent::Typed`, and the state marks an invalid field and answers with no message (`JobUi::handle`). The tester's test counted the
+  intents, not the messages; it now feeds the intents to the state and asserts that no `ClientMessage` comes out and the field is marked.
+  The spec text is right as it is.
+- **Leaving a field by a click on a tab or a section header commits it.** The click frame no longer draws the field, so the field cannot
+  report that it lost the focus; the tab switch and the section toggle send the pending valid texts (`JobUi::pending`). The "Save as"
+  name field commits only with Enter, as before, so it is not affected.
+- **A hover or pressed primary button has its own fill.** `ACCENT` is never behind text, so the design system gets `ACCENT_FILL_ACTIVE`
+  `#2A5FC4` (white on it 5.9 : 1) next to `ACCENT_FILL`; both are in the contrast test. The design system also gets the "3D view" section
+  that ux-notes promised (35, 40 and 60 percent, `BG_VIEW` as the clear colour) and the 12 px chip and 15 px card heading in the Type
+  section.

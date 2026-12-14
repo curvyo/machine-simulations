@@ -7,12 +7,10 @@ use machsim_core::stream::ToolShape;
 use super::theme::{self, ACCENT, ACTIVE, Colour};
 use crate::tool_pick::Choice;
 
-/// Height of a row of the picker and of its list.
-const ROW: f32 = 24.0;
 /// Rows of the list that show at once; a longer list scrolls inside this height.
 const LIST_ROWS: f32 = 8.0;
 /// The silhouette's size in points.
-const SILHOUETTE: egui::Vec2 = egui::vec2(12.0, 16.0);
+pub(super) const SILHOUETTE: egui::Vec2 = egui::vec2(12.0, 16.0);
 
 /// Paints the tool's silhouette (flat, ball or V) into a 12 x 16 pt box at `at`.
 pub(super) fn silhouette(
@@ -70,9 +68,11 @@ fn row(
     (fill, colour): (Option<Colour>, Colour),
     sense: egui::Sense,
 ) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), sense);
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), theme::ROW), sense);
     if let Some(fill) = fill {
-        ui.painter().rect_filled(rect, 4.0, fill);
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(theme::RADIUS), fill);
     }
     if let Some(choice) = choice {
         silhouette(
@@ -93,14 +93,15 @@ fn row(
 }
 
 /// Where the picker's list opens.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum ListAt {
     /// Not at all: the list belongs to another picker.
     Nowhere,
     /// Under the button, in the flow of the panel (it scrolls with the panel and inside its own height).
     Below,
-    /// Above the button, over what is there: the card at the bottom of the view has no room below it.
-    Above,
+    /// Above `top` (the top of the card the button is in), so that the card stays readable: the card at the bottom of
+    /// the view has no room below it.
+    Above(f32),
 }
 
 /// The picker: the chosen tool as a button (orange when `differs`), and while `open` its list where `at` says. Returns the tool
@@ -138,10 +139,13 @@ pub(super) fn show(
     };
     ui.painter().rect_stroke(
         head.rect,
-        4.0,
+        egui::CornerRadius::same(theme::RADIUS),
         egui::Stroke::new(width, edge),
         egui::StrokeKind::Inside,
     );
+    if head.has_focus() {
+        theme::focus_ring(ui.painter(), head.rect);
+    }
     match enabled {
         Err(reason) => {
             head.on_hover_text(reason);
@@ -158,17 +162,17 @@ pub(super) fn show(
     let scroll = |ui: &mut egui::Ui| {
         egui::ScrollArea::vertical()
             .id_salt(head.id.with("list"))
-            .max_height(ROW * LIST_ROWS)
+            .max_height(theme::ROW * LIST_ROWS)
             .auto_shrink([false, true])
             .show(ui, |ui| list_rows(ui, list, selected, seen))
     };
-    let (chosen, list_rect) = if at == ListAt::Above {
+    let (chosen, list_rect) = if let ListAt::Above(top) = at {
         // The height is known from the rows, so the list needs no measuring pass to sit above the button.
         #[allow(clippy::cast_precision_loss)]
-        let height = ROW * (list.len() as f32).min(LIST_ROWS) + 2.0 * theme::SPACE_XS + 2.0;
+        let height = theme::ROW * (list.len() as f32).min(LIST_ROWS) + 2.0 * theme::SPACE_XS + 2.0;
         let area = egui::Area::new(head.id.with("floating"))
             .order(egui::Order::Foreground)
-            .fixed_pos(head.rect.left_top() - egui::vec2(0.0, height + theme::SPACE_XS))
+            .fixed_pos(egui::pos2(head.rect.left(), top - height - theme::SPACE_XS))
             .show(ui.ctx(), |ui| {
                 theme::card_frame()
                     .inner_margin(egui::Margin::same(theme::MARGIN_XS))
@@ -225,10 +229,13 @@ fn list_rows(
         if line.hovered() {
             ui.painter().rect_stroke(
                 line.rect,
-                4.0,
+                egui::CornerRadius::same(theme::RADIUS),
                 egui::Stroke::new(1.0, ACCENT),
                 egui::StrokeKind::Inside,
             );
+        }
+        if line.has_focus() {
+            theme::focus_ring(ui.painter(), line.rect);
         }
         if line.clicked() {
             chosen = Some(choice.number);
