@@ -121,6 +121,9 @@ B: no; spike the real GRBL 1.1h `.hex` on an AVR emulator (simavr, GPL-3.0, run 
 firmware; about 2 days, not measured) after the grblHAL and LinuxCNC priority.
 C: A now, B when the priority work is done.
 Recommendation C. Default A.
+(2026-12-14, architect: with A the app's wording is the one of specs 95sn and s9ke, "grblHAL (for GRBL)" in the
+controller row and "GRBL machine, simulated with grblHAL (GRBL-family stand-in)" in the details; the wording in option A above
+is the idea, not the label.)
 
 **Frage hgr9 (VENDOR)**: Closed controllers (MASSO, Redline/RealTime CNC, Ruida): ask the vendors?
 A: no; they stay "not possible", and Curvyo only writes their G-code or job files.

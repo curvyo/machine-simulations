@@ -7,7 +7,7 @@
   plus `machsim-ctl`), a replaceable UI and Bevy out of the server all hold as before. No ADR change, no new crate.
   Proposed.
 - [whf1](../../docs/adr/whf1-machine-config-and-stock-model.md): machine files stay as they are; a catalog machine becomes
-  a machine through the catalog's own function (issue #70); `programs/` is a further folder of the config folder.
+  a machine through the catalog's own function (95sn's mapping; named `db:<id>` as every machine name is a string); `programs/` is a further folder of the config folder.
   Proposed.
 - [aafb](../../docs/adr/aafb-reuse-real-firmware-tap-at-the-step-layer.md) and
   [ad4v](../../docs/adr/ad4v-licence-and-firmware-boundary.md): the firmware stays a separate process started by the
@@ -17,7 +17,9 @@
   [ed3f](../ed3f-configuration-files-and-tool-changer/specification.md) ("config in the stream, not in the app"),
   [hzak](../hzak-job-setup-in-the-app/specification.md) (live Setup state, stream format 6, part D tokens).
 
-No new ADR file: no new crate, platform, licence or simulation model. The stream change is a `format_version` bump (7).
+No new ADR file: no new crate, platform, licence or simulation model. The stream change is a `format_version` bump (8, after 95sn's 7;
+taken at merge). Cross-spec note (2026-12-14) shared with 95sn and qrdr:
+[95sn's adrs.md](../95sn-machine-catalog-from-the-open-database/adrs.md) ("Cross-spec note").
 
 Dated notes (2026-12-14, ux-engineer and product owner, Proposal; each reversible in one PR):
 
@@ -56,6 +58,7 @@ Dated notes (2026-12-14, ux-engineer and product owner, Proposal; each reversibl
   restrict this to names.
 - **Recent setups are the app's file**, `$XDG_STATE_HOME/machsim/recent.toml`, not the server's: they are a convenience
   of this UI, not configuration, and a web client would keep its own. Unreadable means empty, never an error.
-- **Stream format 7.** `Hello.source` `none`, `Hello.run`, `Hello.controllers`, `Hello.programs`, `Catalog`, `Open` and
+- **Stream format 8** (2026-12-14: was 7; `Catalog` is 95sn's format 7 message). `Hello.source` `none`, `Hello.run`,
+  `Hello.controllers`, `Hello.programs`, `Open` and
   `Error open` are fields and messages a format 6 client would misread, so the version is bumped as every earlier
   change did. The catalog is its own message after `Hello` so that `Hello` stays small when the catalog grows.

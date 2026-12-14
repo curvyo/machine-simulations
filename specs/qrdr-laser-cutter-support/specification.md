@@ -14,7 +14,12 @@ Depends on: [ed3f](../ed3f-configuration-files-and-tool-changer/specification.md
 [m585](../m585-stock-removal-3axis/specification.md) (vertex thinning, stream stock messages). Criterion 17 needs spec
 [95sn](../95sn-machine-catalog-from-the-open-database/specification.md) (issue #70, the machine database); everything else
 does not. Spec [s9ke](../s9ke-one-start-and-machine-picker/specification.md) (issue #69) enables laser rows in its picker once
-part B is merged.
+part B is merged: its picker reads the `Catalog` entry's `runnable`, which part B sets, so s9ke needs no change then.
+Cross-spec note (architect, 2026-12-14): the shared build order, stream numbers, key owners, catalog API and the laser flow are
+in [95sn's adrs.md](../95sn-machine-catalog-from-the-open-database/adrs.md) ("Cross-spec note"). Changed here: stream format 9
+(after 95sn's 7 and s9ke's 8, taken at merge); catalog `kind = "cnc"` is the machine kind `mill`; the laser rows also go into
+`Catalog` `facts`; `Hello` names each machine file's `kind` for s9ke's Kind filter; the setup lines go to grblHAL only; the
+Laser section's tag is `assumed`.
 
 ## Goal
 
@@ -63,10 +68,13 @@ In:
   - A laser may omit `[axis.z]` (no Z: Z steps are not drawn and give one `z_without_axis` warning per run) or have it (a
     focus axis: the head moves, the dose does not depend on Z). A laser with `[changer]`, `[tool_setter]`, `[touch_plate]`
     or `[laser]` on a mill is an error naming the key.
-- **Setup lines** for a laser: `$32=1`, `$30=<s_max>`, `$31=0`, after the catalog's lines of spec 95sn (if any) and
+- **Setup lines** for a laser on grblHAL (2026-12-14: other controllers get no `$` lines, as in 95sn and s9ke Frage z7h6):
+  `$32=1`, `$30=<s_max>`, `$31=0`, after the catalog's lines of spec 95sn (if any) and
   before the scenario's settings, the job's lines and `--setup`, so those can override them. On `machsim-ctl run` and on
   every live Start of `machsim-server`.
-- **Catalog mapping** (spec 95sn builds the catalog and its mapping table; this spec adds the laser rows, Proposal):
+- **Catalog mapping** (spec 95sn builds the catalog and its mapping table; this spec adds the laser rows, Proposal; the
+  catalog's `kind = "cnc"` is the machine kind `mill`, `laser` is `laser`; the rows appear in `Hello.machine_facts` and in the
+  entry's `Catalog` `facts`, 2026-12-14):
   `optical_power_w` to `power_w`, `s_max`, `air_assist` from the entry (`vendor`); otherwise the assumed constants
   `LASER_POWER_W` 10, `LASER_S_MAX` 1000, `LASER_AIR_ASSIST` false, marked `assumed` as every assumed value of 95sn. Travel,
   the Z of 95sn's `LASER_Z_TRAVEL` (a focus axis) and steps per mm stay as 95sn maps them. With part B a laser entry is
@@ -102,7 +110,10 @@ In:
   `time_ns`, `energy_j`), `travel` (the box `{ x0, y0, x1, y1 }` of all positions reached with the beam off, or null),
   `marked` (the box of cells at or above `mark`, or null), `cut_area_mm2` (cut-through cells x cell area, 0.001). The
   dump's `spindle.rpm` is the S in effect (0.001).
-- **Stream** (the next free `format_version`): the machine's `kind` and `[laser]` and the material's `[laser]` in `Hello`, the
+- **Stream** (`format_version` 9 as planned, after 95sn's 7 and s9ke's 8; the next free number at merge,
+  [specs/README.md](../README.md); part A takes it, since the `Spindle` value becomes thousandths): the machine's `kind` and
+  `[laser]` and the material's `[laser]` in `Hello`, each machine file's `kind` in `Hello.available` (so s9ke's Kind filter
+  sorts files; until then a file counts as CNC), the
   `Power` message (time, S, watts) at every power change, a dose delta message (a cell rectangle and its values) like
   `StockDelta`, the new warning kinds. No heightmap is sent for a laser run.
 - **Warnings** (part D; in the stream, the app's warning list and the dump's `warnings`, each with `time_ns` of the last step
@@ -252,7 +263,8 @@ Part D: framing and safety hints
   through (the bed's honeycomb grey shows), the outline of cut edges in the `cut` token colour.
 - Readout: the spindle line becomes the laser line of criterion 15; "Air assist on" below it.
 - Job tab for a laser: Files, Sheet (the Stock section renamed, same fields), Work zero, Laser (power table, the Frame
-  toggle, the machine's `power_w`, `s_max` and curve, defaults marked "default"); no Tool or Probes sections.
+  toggle, the machine's `power_w`, `s_max` and curve; 2026-12-14: a value the machine file or the catalog entry does not
+  state is tagged `assumed`, the word of 95sn and s9ke, not "default"); no Tool or Probes sections.
 - Warnings: the existing warning list; `beam_on_still` reads "Beam on while not moving at X.. Y..: burns a spot. In laser
   mode set the power on the G1 line."
 

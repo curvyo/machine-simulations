@@ -12,6 +12,8 @@
   whf1 is not triggered: a laser is the same Cartesian gantry with another head. Proposed.
 - [9vs7](../../docs/adr/9vs7-machine-catalog-from-the-open-machine-database.md): laser entries get three more mapping rows
   (power, `s_max`, air assist) with assumed constants and become runnable; nothing else of the catalog changes. Proposed.
+  Cross-spec note (2026-12-14) shared with 95sn and s9ke, with the laser entry's path from the catalog through the picker to
+  this model: [95sn's adrs.md](../95sn-machine-catalog-from-the-open-database/adrs.md) ("Cross-spec note").
 - [kjrm](../../docs/adr/kjrm-test-harness-scenario-dump-faults.md): the dump gains the key `laser` (new keys keep
   `format_version` 1); the setup order gains the machine's lines in front of the scenario's settings. Proposed.
 - [0nvx](../../docs/adr/0nvx-crate-layout-core-io-app.md): pure in `machsim-core`: `Q` and decimal S parsing, the power

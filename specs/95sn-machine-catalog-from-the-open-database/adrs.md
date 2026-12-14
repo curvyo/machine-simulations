@@ -44,3 +44,45 @@ Dated notes (2026-12-14, architect and product owner, Proposal; each reversible 
   would be resent each time. The snapshot cannot change while the server runs, so once is enough.
 - **Lasers refused, not half-run.** A laser run as a mill would cut a height map with an end mill; issue #71 brings the laser model
   and then lifts the refusal and maps `s_max` to `$30` and `$32=1`.
+
+## Cross-spec note (2026-12-14)
+
+Architect, after reading 95sn (#70), [s9ke](../s9ke-one-start-and-machine-picker/specification.md) (#69),
+[qrdr](../qrdr-laser-cutter-support/specification.md) (#71) and [controller coverage](../../docs/research/controller-coverage.md)
+against ed3f, hzak and kthx. Proposal; each point reversible in one PR. The other two specs link here.
+
+- **Build order.** (1) 95sn part A (core; no stream change). (2) 95sn part B (`db:` names, setup lines, stream 7: `Catalog`,
+  `Hello.machine_facts`); needs 1. (3) s9ke part A (one command, `--exit-on-stdin-eof`; no stream change); needs nothing new and
+  may move earlier. (4) s9ke part B (idle server, `Open`, stream 8, the start screen, which is also 95sn part C); needs 2 and hzak
+  part D. (5) s9ke part C (switching, the Files button); needs 4. (6) qrdr part A (the `Q` event, decimal S; stream 9, the
+  `Spindle` value changes). (7) qrdr part B (laser machine, catalog laser rows, `runnable` true); needs 2, and 4 for the picker
+  rows. (8) qrdr parts C and D. qrdr part A needs none of the others and may move, then the numbers move with it (next point).
+- **Stream `format_version`: next free at merge.** A spec's number is not fixed when it is written: the first part of a spec that
+  changes the stream sets `FORMAT_VERSION` to the number on `main` plus one when it merges; later parts of the same spec add to
+  that number as long as no other spec's bump merged in between, else they bump again. With the order above: 95sn 7, s9ke 8,
+  qrdr 9. Criteria that name a version ("a format 6 `Hello` fails") mean "the previous number". Rule also in
+  [specs/README.md](../README.md).
+- **Machine names: one string.** A machine is named by a string everywhere: a machine file's stem or `db:<id>`. This holds for
+  `--machine`, `Configure.machine`, the job file's `machine` key, s9ke's `Open.machine` (no `{ file }` / `{ catalog }` objects),
+  `Hello.config.machine` and s9ke's `recent.toml`. A name starting with `db:` is never looked up in `machines/`.
+- **Who owns which key.** Machine file (`machines/<name>.toml`, `format_version` 1): ed3f and n030 own the existing keys; qrdr
+  adds `kind` (`"mill"` default, `"laser"`) and `[laser]`; nobody adds `controller`, `vendor` or sources (the controller is
+  chosen per run: `--controller`, s9ke `Open`). Material file: qrdr adds `[laser]`. Job file: hzak; 95sn widens `machine` to
+  `db:<id>`. The database entry is never written back (Frage xfdn). Catalog `kind = "cnc"` maps to machine kind `mill`.
+- **Catalog API (what the picker uses).** Only the stream: `Catalog { snapshot { commit, date }, entries }` once per connection
+  after the first `Hello` and its `Program` lines, also on an idle server; each entry `id` (`db:<id>`), `name`, `vendor`,
+  `kind`, `controller`, `stand_in`, `work_area`, `sources`, `runnable`, `why_not`, `facts`. Origins `vendor`, `own`, `assumed`,
+  `unstated`; the app's tags are s9ke's (source id, `assumed`, "-", `file` for a machine file). The snapshot is compiled in, so
+  there is no "catalog missing" state and no `Catalog.error`. `Hello.machine_facts` stays for the opened machine (clients other
+  than the app). The app never reads the snapshot itself.
+- **A laser entry, end to end.** Snapshot entry with `kind = "laser"` → 95sn mapping (travel, `LASER_Z_TRAVEL` focus axis,
+  steps, speeds) plus qrdr's rows (`optical_power_w` → `power_w`, `s_max`, `air_assist`, or `LASER_POWER_W`, `LASER_S_MAX`,
+  `LASER_AIR_ASSIST` as `assumed`) → `MachineConfig` with kind `laser` and `[laser]` → `Catalog` entry `runnable` false and
+  `why_not` 95sn's laser text until qrdr part B, then true and null → s9ke's picker enables the row from `runnable` alone (no app
+  change at qrdr) → `Open`/`Configure`/`--machine` with `db:<id>` → setup lines → qrdr's laser model, dose map and power meter.
+- **Setup line order (grblHAL).** 95sn's twelve derived lines with the entry's `[settings]` in their place, then qrdr's `$32=1`,
+  `$30=<s_max>`, `$31=0` for a laser, then today's lines in today's order (kthx: scenario settings, the job's start lines;
+  hzak: `$341=0`, `M61`, `G10 L2`), then `--setup`. Later lines win. Other controllers get none of the `$` lines.
+- **Fragen.** No duplicates; three pairs touch: s9ke z7h6 (other controllers for a machine) decides 95sn's controller refusal;
+  research dhmw (real GRBL 1.1 on an AVR emulator) only replaces the stand-in that 95sn and s9ke label "grblHAL (for GRBL)";
+  95sn ge7s (schema 2) and research hgr9 (asking closed-controller vendors) are independent.

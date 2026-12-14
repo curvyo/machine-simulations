@@ -1,6 +1,6 @@
 # One start and the machine picker: the app starts its own server, the setup is chosen in the app
 
-Status: Ready (2026-12-14); Fragen 0ewc, z7h6 and 8v8j open with defaults; part B needs hzak part D (theme tokens) and, for catalog machines, issue #70
+Status: Ready (2026-12-14); Fragen 0ewc, z7h6 and 8v8j open with defaults; part B needs hzak part D (theme tokens) and, for catalog machines, spec 95sn parts A and B (issue #70)
 Priority: Must
 Origin: Customer (issue #69, 2026-12-15). Proposals: the idle server and the `Open` message, the private socket, the stdin
 lifeline, the log files, the `programs/` folder, the recent setups file, the provenance tags, the layout of the start screen
@@ -13,6 +13,12 @@ Depends on (open): hzak part D (theme tokens, tabs; parts B and C of this spec u
 (catalog entries in the picker; without it the picker lists the local machine files only); issue #71 (laser machines; until
 then laser entries are listed but cannot be chosen).
 UX: [ux-notes.md](ux-notes.md). Decisions: [adrs.md](adrs.md).
+Cross-spec note (architect, 2026-12-14): issue #70 is spec [95sn](../95sn-machine-catalog-from-the-open-database/specification.md),
+#71 is [qrdr](../qrdr-laser-cutter-support/specification.md); the shared rules are in
+[95sn's adrs.md](../95sn-machine-catalog-from-the-open-database/adrs.md) ("Cross-spec note"). Changed here: stream format 8
+(95sn takes 7); a machine is one string (file stem or `db:<id>`), also in `Open`; `Catalog` is 95sn's message (with `facts`,
+`runnable`, `why_not`; no `error`, the snapshot is compiled in); the tag "default" is `assumed`; this spec's start screen is
+also 95sn's part C picker; the test catalog uses real snapshot entries.
 
 ## Goal
 
@@ -48,8 +54,8 @@ the app without touching a terminal.
   server is shown and can be started again. Demo: `machsim-app --serve -- --live --gcode tests/fixtures/grblhal-3axis.nc
   --job pine-sign`, Start, `L` shows the log, the window closed, no server or firmware process left; then the same with
   the server killed by hand, the card, Restart.
-- **Part B: the start screen.** The idle server (no run until told), stream format 7 (`Open`, `Hello.run`,
-  `Hello.controllers`, `Hello.programs`, `Catalog`), the "No server" card with Start server, the start screen with recent
+- **Part B: the start screen.** The idle server (no run until told), stream format 8 (`Open`, `Hello.run`,
+  `Hello.controllers`, `Hello.programs`; `Catalog` is 95sn's format 7), the "No server" card with Start server, the start screen with recent
   setups, the machine list with search and filters, the details with sourced and default values, the controller, the
   program or recording, Open. Demo: `machsim-app` with nothing running, Start server, type "longmill 30", pick grblHAL and
   `plate-at-job.nc`, Open, Start; close the app, start it again, open the same setup from the recent list with one key.
@@ -80,7 +86,7 @@ In:
   `Hello` has `source` `none`, `run` null, `controls` empty, and the configuration of its flags as today. A server started
   idle never exits because a run failed: it sends the `Error`, drops the run and sends a `Hello` with `source` `none`. A
   server started with `--live` keeps today's exit on failure.
-- **Stream format 7** (the next free number; whichever spec is built second renumbers):
+- **Stream format 8** (planned after 95sn part B's 7; taken at merge, [specs/README.md](../README.md)):
   - `Hello.source` gains `none`. `Hello.run`: null, or `{ source, controller, program, recording, pace }` (controller
     `grblhal`, `linuxcnc`, `fluidnc`, `g2core` or null for a recording; program and recording as given in `Open` or on the
     command line; pace `real_time` or `fast`).
@@ -90,15 +96,16 @@ In:
     work zero, setter and plate work; true for grblhal only).
   - `Hello.programs`: `{ gcode, recordings }`, the file names in `<config>/programs/` (not in subfolders), sorted: G-code
     `*.nc`, `*.ngc`, `*.gcode`, `*.tap`; recordings `*.events.txt`, `*.events.txt.gz`.
-  - `Catalog { entries, error }`, sent once per connection right after `Hello` and its `Program` lines: the machine
-    catalog's entries as issue #70 defines them (at least id, name, vendor, kind, controller, work area, Z travel for a
-    mill, `supported` with a reason, and for each value whether it comes from a vendor source, with the source's title, its
-    place `at` and URL, or is a default the simulator fills in); `error` is the reason when the catalog cannot be read.
-  - Client `Open { machine, controller, program, recording, pace, job }`: `machine` is `{ file: <name> }` (a name of
-    `available.machines`) or `{ catalog: <id> }`; exactly one of `program` (live; needs `controller`) and `recording`; a
+  - `Catalog` as spec 95sn defines it (format 7, sent once per connection right after `Hello` and its `Program` lines):
+    `snapshot` and `entries`, each with `id` (`db:<id>`), name, vendor, kind, controller, `stand_in`, work area, `sources`,
+    `runnable`, `why_not` and `facts` (every value with its origin `vendor`, `own`, `assumed` or `unstated`, the source's
+    title, `at` and URL). The idle server sends it too. (2026-12-14: replaces `supported` and `error`; the snapshot is
+    compiled in, so it is never missing.)
+  - Client `Open { machine, controller, program, recording, pace, job }`: `machine` is a string as everywhere (2026-12-14):
+    a name of `available.machines` or `db:<id>`; exactly one of `program` (live; needs `controller`) and `recording`; a
     file is a name in `programs/` or an absolute path; `pace` optional (default `real_time`, ignored where the controller
     fixes it); `job` optional (missing: the current job values are kept and applied to the new setup, as `Configure` does).
-    `Configure.machine` accepts `{ catalog: <id> }` as well.
+    `Configure.machine` takes `db:<id>` (95sn).
   - Error code `open`; `Open` during a live run that is running or held answers `running` (hzak).
 - **Open** on any server (idle or started with flags): the server checks everything first (files, catalog id,
   controller available, the controller's constraints of `args.rs` and `live.rs`, such as a machine with a setter or plate
@@ -171,10 +178,11 @@ Part B: the start screen
     `source` `none`, `run` null, `controls` `[]`, `available` as today, `controllers`, `programs` and then `Catalog`;
     `Play`, `Seek`, `Start` answer `Error unsupported`; `Configure`, `SetJob` and `SaveJob` work as for a recorded run
     without the restart of the run.
-14. Given every format 7 message (`Hello` with `source` `none`, `run`, `controllers`, `programs`; `Catalog`; `Open` with
-    each machine form; `Configure` with `{ catalog }`; `Error open`), when encoded and decoded, then the result equals the
-    original, one line each; a format 6 `Hello` fails naming 7 and 6; the `Position`, `StockDelta`, `Tool` and `ToolChange`
-    messages of `3axis-fast-a` and `3axis-lines` are byte-identical to format 6.
+14. Given every format 8 message (`Hello` with `source` `none`, `run`, `controllers`, `programs`; `Open` with a file name
+    and with `db:<id>`; `Error open`), when encoded and decoded, then the result equals the original, one line each; a
+    format 7 `Hello` fails naming 8 and 7; the `Position`, `StockDelta`, `Tool` and `ToolChange` messages of
+    `3axis-fast-a` and `3axis-lines` are byte-identical to format 7 (numbers as planned; the previous one if the order
+    changes).
 15. Given a firmware lookup that finds only the grblHAL simulator (a test folder as the working directory and no
     build in the checkout's fallback path, or the lookup's test seam), then `Hello.controllers` lists grblhal available,
     and linuxcnc, fluidnc and g2core not available, each with a `reason` naming the path searched and
@@ -183,14 +191,15 @@ Part B: the start screen
 16. Given the shipped `config/programs/`, then `Hello.programs.gcode` is `grblhal-3axis.nc`, `m0-change.nc`,
     `plate-at-job.nc` and `recordings` is `3axis-fast-a.events.txt.gz`, `3axis-lines.events.txt.gz`; a file in a subfolder
     and a `notes.txt` are not listed; without the folder both lists are empty and nothing fails.
-17. Given an idle server and `Open { machine: { file: "atc-router" }, recording: "3axis-lines.events.txt.gz" }`, then it
+17. Given an idle server and `Open { machine: "atc-router", recording: "3axis-lines.events.txt.gz" }`, then it
     sends `Hello` (source `recorded`, `run.recording` as given, `config.machine` `atc-router`), `Reset`, the whole grid and
     `State` paused at 0, and `Play` at `Speed max` gives the same messages as a server started with `--config config
     --machine atc-router --events config/programs/3axis-lines.events.txt.gz`.
-18. Given an idle server and `Open { machine: { file: "probe-router" }, controller: "grblhal", program: "plate-at-job.nc",
+18. Given an idle server and `Open { machine: "probe-router", controller: "grblhal", program: "plate-at-job.nc",
     job: "probe-demo" }` (stand-in), then `Hello` has source `live`, `run.controller` `grblhal`, `run.pace` `real_time`,
     `LiveState setup` follows, no firmware process exists until `Start`, and `Start` behaves as hzak criterion 23.
-19. Given each of: an unknown machine name, an unknown catalog id, a missing program, both `program` and `recording`,
+19. Given each of: an unknown machine name, an unknown `db:` id (95sn's text), a laser entry before qrdr part B (95sn's
+    laser text), a missing program, both `program` and `recording`,
     neither, `program` without `controller`, `controller` with `recording`, a controller that is not available,
     `fluidnc` with `probe-router` (a setter needs grblHAL), a relative path that is not a name in `programs/`, then the
     answer is one `Error open` naming the field and the reason, and the run before is unchanged (the next `Play` or `Start`
@@ -204,9 +213,9 @@ Part B: the start screen
 22. Given `Open` without `job` after `SetJob` made the job dirty, then the new `Hello` carries the edited job values
     (dirty) applied to the new machine as hzak's lead proposal for `Configure` says; given `Open` with `job`, then that job
     is loaded.
-23. Given a catalog (issue #70) and `Open { machine: { catalog: "<id>" } ... }`, then `Hello.config.machine` is the id and
-    `Hello.machine` is what the catalog makes for that entry; given no catalog, then `Catalog.entries` is empty, `error`
-    names the reason, and an `Open` with a catalog id answers `Error open`.
+23. Given the catalog (95sn) and `Open { machine: "db:sienci-longmill-mk2-30x30" ... }`, then `Hello.config.machine` is
+    `db:sienci-longmill-mk2-30x30` and `Hello.machine` is 95sn's mapping of that entry (its criterion 4). (2026-12-14: the
+    "no catalog" case is gone, the snapshot is compiled in.)
 24. Given the app connected to a server whose `Hello.run` is null, then the start screen is shown over the dimmed view;
     given a run, it is not shown until Ctrl+O; the view keys of b9zd do nothing while it is shown.
 25. Given `machsim-app` without flags and no server at the default socket, then the chip shows "No server at <path>" and
@@ -214,23 +223,25 @@ Part B: the start screen
     screen follows; while the card is shown the app keeps trying the default socket every second and connects to a server
     that appears there (Frage 0ewc, default A). `machsim-app --serve` without passed flags opens the start screen directly;
     `machsim-app --socket <path>` shows the card without Start server.
-26. Given a test catalog of three entries (a grbl CNC "LongMill MK2 30x30" by Sienci Labs, 792 x 845 mm; a grblhal CNC
-    "AltMill 4x8" by Sienci Labs, 1265 x 2460 mm; a grbl laser "Falcon2 22W" by Creality, 400 x 415 mm) and the three
-    shipped machine files, then the machine list has six rows: the files first (A to Z), then the catalog by vendor and
+26. Given a test `Catalog` of three snapshot entries (2026-12-14: real values; a grbl CNC "Sienci LongMill MK2 30x30
+    (LongBoard)" by Sienci Labs, 810 x 855 mm; a grblhal CNC "Sienci AltMill 4x8" by Sienci Labs, 1265 x 2460 mm; a grbl
+    laser "Creality Falcon2 22W" by Creality, 400 x 415 mm, `runnable` false) and the three shipped machine files, then the machine list has six rows: the files first (A to Z), then the catalog by vendor and
     name; the header says "6 machines".
 27. Given the list of criterion 26, when "sienci 30" is typed, then only "LongMill MK2 30x30" remains (every word must
     match the name, the vendor or the id, case ignored); when the search is emptied, all six return; Esc in a non-empty
     search empties it, Esc in an empty one closes the screen when a run exists.
 28. Given Kind Laser, then one row; Kind CNC and Vendor "Sienci Labs", then two; Controller grblHAL, then the AltMill and
-    the three files (a file has no controller and matches any); work area at least X 1000, then the AltMill only; the
+    the three files (a file has no controller and matches any; it counts as CNC until qrdr puts each file's `kind` in
+    `Hello`); work area at least X 1000, then the AltMill only; the
     header says "1 of 6 machines"; with no match the list shows "No machine matches" and Clear filters, which resets
     search and filters.
-29. Given a laser entry while issue #71 is open, then its row is drawn disabled with the tooltip "laser machines are not
-    supported yet" and cannot be chosen; Kind Laser still lists it.
+29. Given an entry with `runnable` false (a laser until qrdr part B), then its row is drawn disabled with its `why_not` as
+    the tooltip and cannot be chosen; Kind Laser still lists it; with `runnable` true the row is enabled, with no app change.
 30. Given the LongMill selected, then the details show name, vendor, kind, controller, work area, Z travel and every other
     value the catalog gives, each with its provenance: a vendor value with a tag naming its source id (hover: the
-    source's title, `at` and URL), a value the simulator fills in with the tag "default" in the secondary colour; a machine
-    file's values carry the tag "file".
+    source's title, `at` and URL; the same for `own`), a value the simulator fills in (origin `assumed`) with the tag
+    "assumed" in the secondary colour, an `unstated` one as "-"; a machine file's values carry the tag "file". The rows are
+    the entry's `Catalog` `facts`.
 31. Given the LongMill (controller `grbl`) selected, then the Controller section preselects grblHAL with the label
     "grblHAL (for GRBL)" and the state "machine's"; LinuxCNC, FluidNC and g2core follow, unavailable ones disabled with the
     state "not built" and their `reason` as tooltip; Recording is the last row; Pace (Real time, Fast) is shown for grblHAL
@@ -241,8 +252,8 @@ Part B: the start screen
 33. When Open (or Enter) is pressed, then exactly one `Open` with the chosen values is sent, the button shows "Opening"
     and is disabled until the answer; at the next `Hello` with a run the screen closes and the view frames the machine; at
     `Error open` the server's text is shown above the Open button in the error colour and the field it names is marked.
-34. Given a successful Open, then `recent.toml` under `$XDG_STATE_HOME/machsim/` lists that setup first (machine, catalog
-    or file, controller or recording, file, job, pace), at most 8 entries, an equal setup moved to the top; the Recent
+34. Given a successful Open, then `recent.toml` under `$XDG_STATE_HOME/machsim/` lists that setup first (machine
+    as `Open` names it, controller or recording, file, job, pace), at most 8 entries, an equal setup moved to the top; the Recent
     column shows them, newest first; Enter on one sends its `Open` at once; a recent setup whose machine or file is not in
     the server's lists is drawn disabled with the tooltip naming what is missing; an unreadable `recent.toml` gives an
     empty list and is replaced at the next successful Open.
@@ -260,13 +271,13 @@ Part C: switching later
     ("Recorded · atc-router · 3axis-lines.events.txt.gz"); clicking it or Ctrl+O opens the start screen with the current
     machine, controller, file and pace chosen and the search focused; Esc closes it and sends nothing.
 38. Given the start screen opened from a run and only the machine changed, when Open is pressed, then one `Configure {
-    machine }` is sent (a file name or `{ catalog }`), not `Open`; a recorded run restarts at 0 (ed3f criterion 18), a live
+    machine }` is sent (a file name or `db:<id>`), not `Open`; a recorded run restarts at 0 (ed3f criterion 18), a live
     run in `setup` or `ended` gets the new machine, and the job's values are kept (dirty when they changed).
 39. Given the controller, the pace or the file changed, then one `Open` is sent without `job` (the job is kept as criterion
     22); given a dirty job and a recent setup with another job, then the inline row "Discard changes?" of hzak criterion 20
     appears first.
 40. Given the Job tab's Files section, then the machine choice is a button with the machine's name and its tag (`file` or
-    the vendor); it opens the start screen with the machine list focused; the Tools and Material drop-downs stay.
+    `catalog`, as the ux-notes); it opens the start screen with the machine list focused; the Tools and Material drop-downs stay.
 41. Given a live run that is running or held, then the chip, Ctrl+O and the machine button do not open the start screen
     and show the tooltip "stop the run to change the setup".
 42. Given a switch from grblHAL to LinuxCNC on a live run of `hobby-router` in `setup` (nightly, LinuxCNC built), then the chip shows
@@ -289,7 +300,8 @@ today. Default: A. Changing it is one branch in the app's start.
 LinuxCNC)? A: yes: every built controller can be chosen, the machine's own one is preselected and marked "machine's"
 (recommended: comparing controllers on one machine is what the simulator is for, and the machine data is the mechanics).
 B: only the machine's own family (GRBL and grblHAL entries on the grblHAL simulator); local machine files keep every
-controller. Default: A.
+controller. Default: A. (2026-12-14: 95sn refuses another controller for a `db:` machine until this part B; A lifts that
+refusal here and sends the entry's `$` lines to grblHAL only, B keeps it.)
 
 **Frage 8v8j (FILES)**: How is the program or recording chosen? A: a list of `config/programs/` plus a path field for any
 other file (recommended: works by keyboard, no new dependency, the same later for a web client). B: the system's file
@@ -299,7 +311,7 @@ Default: A.
 Decided as **(Proposal)**, vetoable at the demo: `--serve` with the server's flags after `--`, `--server-bin`, the private
 socket folder, the stdin lifeline and `--exit-on-stdin-eof`, 5 s before the child is killed, the log folder and 20 files,
 500 lines in the drawer, `L` for the log, the idle server and `Open` instead of restarting the server, an idle server not
-exiting on a failed run, stream format 7, `programs/` in the config folder, the recent setups in the app's own file (8),
+exiting on a failed run, stream format 8, `programs/` in the config folder, the recent setups in the app's own file (8),
 laser entries listed but disabled until #71, "grblHAL (for GRBL)" as the stand-in label, tools and material not on the
 start screen, `Configure` for a machine-only switch, the layout and keys of [ux-notes.md](ux-notes.md).
 

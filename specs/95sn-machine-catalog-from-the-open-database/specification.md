@@ -1,12 +1,17 @@
 # Machine catalog from the open machine database
 
-Status: Ready; Fragen xfdn and ge7s open with defaults (A, A)
+Status: Ready; Fragen xfdn and ge7s open with defaults (A, A); Part C is built inside s9ke (cross-spec note 2026-12-14)
 Priority: Should
 Origin: Customer (issue #70, 2026-12-15); the `db:` names, the assumed values, the stream messages, `machsim-ctl machines` and
 the picker layout are Proposals
 
 Issue: https://github.com/curvyo/machine-simulations/issues/70. Laser entries run only with issue #71 (laser support).
 Decisions: [adrs.md](adrs.md), ADR [9vs7](../../docs/adr/9vs7-machine-catalog-from-the-open-machine-database.md).
+Cross-spec note (architect, 2026-12-14): build order, stream numbers, machine names, key owners, the catalog API and the laser
+flow shared with [s9ke](../s9ke-one-start-and-machine-picker/specification.md) (#69) and
+[qrdr](../qrdr-laser-cutter-support/specification.md) (#71) are in [adrs.md](adrs.md) ("Cross-spec note"). Changed here:
+`Catalog` entries carry `facts`; `Catalog` follows `Hello` and its `Program` lines; the picker of Part C is s9ke's start screen;
+the controller refusal holds until s9ke part B (Frage z7h6).
 Depends on (all Done or built far enough): [ed3f](../ed3f-configuration-files-and-tool-changer/specification.md) (machine file,
 `Configure`, Setup panel), [hzak](../hzak-job-setup-in-the-app/specification.md) parts A and B (job file, stream format 6, live
 `setup` state and Start), [kthx](../kthx-test-harness-scenario-dump-faults/specification.md) part A (settings sent before a sender
@@ -44,7 +49,8 @@ most of them, and "a value the vendor does not state is left out, never guessed"
   `Configure` and job files with `db:<id>`, the grblHAL setup lines from the entry, stream format 7 (`Catalog`,
   `Hello.machine_facts`). Demo: `machsim-ctl run --machine db:sienci-altmill-4x8 --gcode tests/fixtures/grblhal-3axis.nc --dump
   out.json` and the dump's `firmware.settings` shows `$110=25000.000`.
-- **Part C: app.** The machine picker with the database, the facts panel with vendor/assumed marks and the stand-in line. Demo: in
+- **Part C: app** (2026-12-14: built as part of s9ke parts B and C, whose start screen is the one machine picker; criteria 21
+  to 24 map to s9ke criteria there, see the note above them). The machine picker with the database, the facts panel with vendor/assumed marks and the stand-in line. Demo: in
   the app pick "Sienci AltMill 4x8", the table becomes 1265 x 2460 mm, the facts panel says which values are the vendor's.
 
 ## Scope
@@ -105,14 +111,19 @@ In:
   `Configure { machine }`, the job file's `machine` key and the scenario's job. A name starting with `db:` is never looked up in
   `machines/`. Unknown id: `db:<id> is not in the machine database snapshot (<commit 7>, <date>); machsim-ctl machines lists the
   <n> machines`. A laser: `db:<id> is a laser; laser machines run once laser support is built (issue #71)`. With `--live` and a
-  `--controller` other than `grblhal`: `db:<id> runs on grblhal (controller <grbl|grblhal>), not <name>`.
+  `--controller` other than `grblhal`: `db:<id> runs on grblhal (controller <grbl|grblhal>), not <name>`. (2026-12-14: this refusal holds until s9ke part B; with s9ke Frage z7h6 answered A it goes there, the twelve
+  lines are then sent to grblHAL only and another controller runs the entry as it runs a machine file (ed3f known limit);
+  answered B it stays for every controller outside the GRBL family.)
 - **`machsim-ctl machines`**: one line per entry, sorted by id: `db:<id>`, kind, controller and stand-in, work area, and
   `needs issue #71` for a laser; a last line with the snapshot's commit (7 characters), date and the counts.
-- **Stream format 7** (the next free number; whichever spec is built second renumbers):
-  - Server message `Catalog`, sent once per connection right after the first `Hello`: `snapshot` (`commit`, `date`) and
+- **Stream format 7** (planned: 95sn part B is the first of 95sn, s9ke and qrdr to change the stream; the number is taken at
+  merge, [specs/README.md](../README.md)):
+  - Server message `Catalog`, sent once per connection right after the first `Hello` and its `Program` lines: `snapshot`
+    (`commit`, `date`) and
     `entries`, one per entry sorted by id: `id` (`db:<id>`), `name`, `vendor`, `kind`, `controller`, `stand_in`
     (`grblhal`), `work_area` (`[x, y]` mm), `sources` (`id`, `title`, `url` or null), `runnable` (false for a laser) and `why_not`
-    (the laser text, or null).
+    (the laser text, or null), `facts` (the rows `Hello.machine_facts` would carry for that entry, same shape; 2026-12-14, so
+    s9ke's start screen shows every value with its origin before anything is opened).
   - `Hello.machine_facts`: null for a machine file or the built-in machine; for `db:<id>` the id, the stand-in line and `facts`,
     one row per value of the mapping table in its order: `key`, `value` (text with unit), `origin` (`vendor`, `own`, `assumed`,
     `unstated`), and for `vendor`/`own` the source `title`, `url` and `at`, for `assumed` the constant's name.
@@ -186,7 +197,7 @@ Part B: server and command line (`machsim-server`, `machsim-ctl`, `machsim-core:
 12. Given `machsim-server --events tests/fixtures/3axis-lines.events.txt.gz --machine db:sienci-altmill-4x8`, then `Hello` has the
     travel of criterion 3, `config.machine` `db:sienci-altmill-4x8`, `machine_facts` with the rows of criterion 3 in the table's
     order, and the run plays to `Ended`; `Catalog` follows the first `Hello` once, with 23 entries and the snapshot of criterion 1,
-    and is not sent again after a `Configure`.
+    and is not sent again after a `Configure`; the AltMill entry's `facts` equal those `machine_facts` rows.
 13. Given `Configure { machine: "db:sainsmart-genmitsu-3018-prover-v2" }` on a recorded run, then the server restarts the run as
     ed3f criterion 18 does with that machine; `Configure { machine: "db:nothing-here" }` gives `Error config` with the unknown-id
     text and the old machine keeps working; `Configure { machine: "db:xtool-d1-pro" }` gives `Error config` with the laser text.
@@ -211,6 +222,13 @@ Part B: server and command line (`machsim-server`, `machsim-ctl`, `machsim-core:
 
 Part C: app (`machsim-app`; Bevy `MinimalPlugins`, no window, no GPU)
 
+Note (architect, 2026-12-14): built and tested in s9ke, not as a separate drop-down. Criterion 21 is s9ke 26 and 29 (rows from
+`Catalog`, a row with `runnable` false disabled, its `why_not` as tooltip; from a run, choosing sends one `Configure { machine:
+"db:<id>" }`, s9ke 38); 22 is s9ke 27 and 28 (search by words over name, vendor and id; kind by the Kind filter); 23 is s9ke 30
+and 31 (the details show the entry's `facts` with s9ke's tags: the source id for `vendor` and `own`, `assumed`, "-" for
+`unstated`; the stand-in label "grblHAL (for GRBL)"); 24 holds for the start screen (the last `Catalog` kept, marked
+"Disconnected") and its screenshot is s9ke 36. The texts below stay as the intent.
+
 21. Given `Catalog` with 23 entries, then the Machine drop-down lists the local machine files first, then a group "Machine database"
     with 23 rows, each the entry's name with kind, work area and controller; the 9 lasers are disabled with the tooltip "needs laser
     support (issue #71)"; choosing an enabled row sends exactly one `Configure { machine: "db:<id>" }`.
@@ -224,6 +242,9 @@ Part C: app (`machsim-app`; Bevy `MinimalPlugins`, no window, no GPU)
     (`#[ignore]`, nightly) with the facts panel open is viewed by the tester.
 
 ## UX notes (Proposal; a UX engineer may refine before Part C)
+
+Superseded on 2026-12-14 by [s9ke's ux-notes](../s9ke-one-start-and-machine-picker/ux-notes.md) (the start screen, its details
+and tags); kept for the intent.
 
 - The Machine drop-down in Setup → Files gets a filter field at its top (focus on open, Esc clears) and the database group below the
   files, headed "Machine database · 23 · 2026-12-14" (snapshot date, so a stale copy shows). Rows: name in normal weight, a muted

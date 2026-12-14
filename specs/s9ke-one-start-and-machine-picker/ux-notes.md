@@ -1,6 +1,9 @@
 # UX notes: One start and the machine picker
 
-Spec: [specification.md](specification.md). Author: ux-engineer, 2026-12-14. Everything here is a **(Proposal)**, vetoable at
+Spec: [specification.md](specification.md). Author: ux-engineer, 2026-12-14. Cross-spec note (architect, 2026-12-14): these notes
+are also the picker of spec [95sn](../95sn-machine-catalog-from-the-open-database/specification.md) part C (its own UX notes are
+superseded); the tag "default" is `assumed` (95sn's origin word); a disabled row's tooltip is the entry's `why_not`; there is
+no "catalog not loaded" state (the snapshot is compiled in); the sketch's LongMill values are the snapshot's. Everything here is a **(Proposal)**, vetoable at
 the demo. Tokens, type, spacing and the tab layout are those of hzak part D ([hzak ux-notes](../hzak-job-setup-in-the-app/ux-notes.md),
 "Visual design direction"); nothing new is added to the token table.
 Reference points: LightBurn's device wizard (find a device by vendor and model, the work area shown before it is
@@ -47,15 +50,15 @@ It is not a window: the chip stays visible above it. Three columns: Recent 240, 
 |-----------------------------------------------------------------------------------------------------------------|
 | RECENT                 | MACHINE                                 6 machines | SIENCI LABS · CNC · catalog       |
 |                        | [/ Search                                        ] | LongMill MK2 30x30                |
-| > LongMill MK2 30x30   | [All 6] [CNC 5] [Laser 1]   Vendor [Any     v]     | Work area  792 x 845 mm    specs  |
-|   grblHAL · plate-at-  | Controller [Any v]   Area >= X [    ] Y [    ]     | Z travel   114 mm          specs  |
-|   job.nc · 12-14 16:02 | -------------------------------------------------- | Max speed  4000 mm/min     manual |
-|                        | NAME              VENDOR       KIND  CTRL    AREA  | Homing     no              manual |
-|   atc-router           |   atc-router      Local file   CNC   -       600x  | Steps/mm   250            default |
-|   Recording · 3axis-   |   hobby-router    Local file   CNC   -       300x  | Changer    manual         default |
+| > LongMill MK2 30x30   | [All 6] [CNC 5] [Laser 1]   Vendor [Any     v]     | Work area  810 x 855 mm   eeprom  |
+|   grblHAL · plate-at-  | Controller [Any v]   Area >= X [    ] Y [    ]     | Z travel   120 mm         eeprom  |
+|   job.nc · 12-14 16:02 | -------------------------------------------------- | Max X/Y    4000 mm/min    eeprom  |
+|                        | NAME              VENDOR       KIND  CTRL    AREA  | Homing     no             eeprom  |
+|   atc-router           |   atc-router      Local file   CNC   -       600x  | Steps/mm   250            assumed |
+|   Recording · 3axis-   |   hobby-router    Local file   CNC   -       300x  | Changer    manual         assumed |
 |   lines.events.txt.gz  |   probe-router    Local file   CNC   -       300x  | --------------------------------- |
 |   12-13 09:40          |   Falcon2 22W     Creality     Laser grbl    400x  | CONTROLLER                        |
-|                        | > LongMill MK2 3  Sienci Labs  CNC   grbl    792x  | (o) grblHAL (for GRBL)  machine's |
+|                        | > LongMill MK2 3  Sienci Labs  CNC   grbl    810x  | (o) grblHAL (for GRBL)  machine's |
 |                        |   AltMill 4x8     Sienci Labs  CNC   grblHAL 1265  | ( ) LinuxCNC                      |
 |                        |                                                    | ( ) FluidNC             not built |
 |                        |                                                    | ( ) g2core              not built |
@@ -73,7 +76,7 @@ It is not a window: the chip stays visible above it. Three columns: Recent 240, 
 +-----------------------------------------------------------------------------------------------------------------+
 ```
 
-(The sketch shortens columns; the real list has the full area "792 x 845 x 114".)
+(The sketch shortens columns; the real list has the full area "810 x 855 x 120".)
 
 - **Header**: "OPEN A SETUP" as a section header (11 px, upper case, `text.secondary`) and an Esc button (icon x with
   "Esc" in its tooltip) only when a run exists to go back to.
@@ -91,8 +94,8 @@ It is not a window: the chip stays visible above it. Three columns: Recent 240, 
   - Area at least: two numeric fields X and Y in mm (scrub fields of hzak), empty means no limit.
   - The list: rows of 24 px, columns Name (bold for the current machine when opened from a run), Vendor, Kind, Controller
     ("-" for a file), Area "X x Y x Z" mm (right-aligned, monospace). The selected row has the `accent` 2 px bar at the left
-    and `bg.hover`. A laser row before issue #71: every cell in `text.disabled`, not selectable by keys or mouse, tooltip
-    "laser machines are not supported yet". No match: "No machine matches" centred in `text.secondary` and a Clear filters
+    and `bg.hover`. A row whose entry has `runnable` false (a laser before qrdr part B): every cell in `text.disabled`, not
+    selectable by keys or mouse, tooltip: the entry's `why_not`. No match: "No machine matches" centred in `text.secondary` and a Clear filters
     button under it.
   - Order: local files A to Z, then the catalog by vendor, then by name. No sorting by column header (one order, stable;
     the filters do the narrowing).
@@ -119,8 +122,8 @@ The customer must see which numbers come from the vendor and which ones the simu
 
 | Where the value comes from | Value | Tag (right, 11 px) | Hover on the tag |
 |---|---|---|---|
-| A vendor source of the catalog entry | `text`, monospace | the source's id (`manual`, `specs`, `support`, `own`) in `text.secondary` | the source's title, `at` and URL (URL as selectable text) |
-| Filled in by the simulator (issue #70's defaults: steps/mm, changer, Z travel of a laser, ...) | `text.secondary`, italic | `default` in `warn` | "not in the vendor's documents; the simulator's default" |
+| A vendor source of the catalog entry (origin `vendor` or `own`) | `text`, monospace | the source's id (`manual`, `specs`, `support`, `own`) in `text.secondary` | the source's title, `at` and URL (URL as selectable text) |
+| Filled in by the simulator (95sn's origin `assumed`: steps/mm, changer, Z travel of a laser, ...) | `text.secondary`, italic | `assumed` in `warn` | "not in the vendor's documents; the simulator's default" |
 | A local machine file | `text`, monospace | `file` in `text.secondary` | the file's path in the config folder |
 | Not given and not needed | "-" in `text.disabled` | none | none |
 
@@ -201,8 +204,6 @@ is extended to "and no sheet or card is shown"). A key test lists the whole map 
 
 ## Empty and error states
 
-- The catalog is missing or cannot be read: the list has the local files only, and the count line reads "3 machines ·
-  catalog not loaded" with the `Catalog.error` text as its tooltip, in `warn`.
 - No files in `programs/`: the Program section shows only the Path field.
 - Every controller unavailable: all four rows disabled with "not built"; Recording stays.
 - `Error open`: the footer's error line shows the server's text; the field it names gets the error border (the machine
@@ -217,4 +218,4 @@ is extended to "and no sheet or card is shown"). A key test lists the whole map 
 The start screen is fully usable without a mouse in the Tab order above; focus ring `accent` 2 px; every row and button at
 least 24 px high; the disabled laser rows and controllers have tooltips; no text explains how to operate the screen (the
 tags, states and button labels name things only); nothing clipped at 1280 x 800 with the longest catalog name (shortened
-with an ellipsis in the list, full in the details); contrast per hzak criterion 41, `default` in `warn` on `bg.panel` 8.4:1.
+with an ellipsis in the list, full in the details); contrast per hzak criterion 41, `assumed` in `warn` on `bg.panel` 8.4:1.

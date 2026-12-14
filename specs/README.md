@@ -18,6 +18,14 @@ recorded; there is no feature list. The first words are one of:
 
 `scripts/check_docs.py` checks the first words, unique ids, the ADR index and relative links.
 
+## Stream `format_version` (2026-12-14)
+
+A spec that changes the stream between server and clients does not own a number when it is written: its first part that
+changes the stream sets `FORMAT_VERSION` in `machsim-core/src/stream/mod.rs` to the number on `main` plus one when it merges
+("next free at merge"). Later parts of the same spec add to that number while no other spec's bump has merged in between,
+otherwise they bump again. A spec names its planned number and the order it assumes; criteria like "a format 6 `Hello`
+fails" mean the previous number.
+
 ## Specification template
 
 ```text
