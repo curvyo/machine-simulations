@@ -18,8 +18,20 @@ pub struct Control {
     thread: Option<JoinHandle<()>>,
 }
 
+/// The size of `sun_path` on Linux, with its closing zero byte.
+const SUN_PATH_MAX: usize = 108;
+
 /// Refuses a path that is taken, before anything is started.
 pub fn check_free(path: &Path) -> Result<()> {
+    // A socket address holds 107 bytes of path; a longer one is found at the start, not when the socket is opened.
+    if path.as_os_str().len() >= SUN_PATH_MAX {
+        bail!(
+            "--control {}: the path is {} bytes; a socket path is at most {} bytes",
+            path.display(),
+            path.as_os_str().len(),
+            SUN_PATH_MAX - 1
+        );
+    }
     if std::fs::symlink_metadata(path).is_ok() {
         bail!("--control {}: the path exists already", path.display());
     }

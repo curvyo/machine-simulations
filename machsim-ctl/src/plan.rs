@@ -44,41 +44,13 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         Some((file, (name, at))) => Some(read_job(&run.config, file, name, *at)?),
         None => None,
     };
-    let job_values = job.as_ref().map(|(_, job)| &job.values);
-    let pick = |flag: &Option<String>, of_job: fn(&JobValues) -> &Option<String>| {
-        flag.clone()
-            .or_else(|| job_values.and_then(|values| of_job(values).clone()))
-    };
-    let (machine_name, tools_name, material_name) = (
-        pick(&run.machine, |v| &v.machine),
-        pick(&run.tools, |v| &v.tools),
-        pick(&run.material, |v| &v.material),
-    );
-    let mut config = match &machine_name {
-        Some(name) => {
-            let (file, text) = read(&run.config, "machines", "machine", name)?;
-            Some((file.clone(), parse_machine(&file, &text)?))
-        }
-        None => None,
-    };
-    let tools = match &tools_name {
-        Some(name) => {
-            let (file, text) = read(&run.config, "tools", "tool library", name)?;
-            parse_tools(&file, &text)?.tools
-        }
-        None => ToolTable::new(),
-    };
-    let blank = match &material_name {
-        Some(name) => {
-            let (file, text) = read(&run.config, "materials", "material", name)?;
-            parse_material(&file, &text)?.bounds
-        }
-        None => StockBox::default_box(),
-    };
-    let values = job.as_ref().map(|(_, job)| job.clone().fill(&blank));
+    let (machine_name, tools_name, material_name) =
+        pick_names(run, job.as_ref().map(|(_, job)| &job.values));
+    let mut files = read_files(run, (&machine_name, &tools_name, &material_name))?;
+    let values = job.as_ref().map(|(_, job)| job.clone().fill(&files.blank));
     if let Some((job_file, job)) = &job {
         place_pads(
-            config.as_mut().map(|(_, c)| c),
+            files.config.as_mut().map(|(_, c)| c),
             values.as_ref(),
             job_file,
             job,
@@ -87,29 +59,105 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
     let stock = values
         .as_ref()
         .and_then(|values| values.stock)
-        .map_or(blank, |stock| stock.to_box());
-    let rules = config.as_ref().and_then(|(file, config)| {
+        .map_or(files.blank, |stock| stock.to_box());
+    let scenario = scenario.map(|(_, scenario)| scenario);
+    let setup = setup_lines(run, scenario.as_ref(), values.as_ref(), &stock);
+    let rules = files.config.as_ref().and_then(|(file, config)| {
         let (probes, _warnings) = probes_of(file, config, Some(stock.top_z));
-        ContactModel::new(&config.machine, probes, &tools).map(|model| model.rules().text())
+        ContactModel::new(&config.machine, probes, &files.tools).map(|model| model.rules().text())
     });
-    let mut setup: Vec<String> = Vec::new();
-    let mut settings = Vec::new();
-    if let Some((_, scenario)) = &scenario {
-        setup.extend(scenario.settings.iter().map(|(line, _)| line.clone()));
-        settings.clone_from(&scenario.settings);
-    }
-    if let Some(values) = &values {
-        setup.extend(start_lines(values, origin_point(values.anchor, &stock)));
-    }
-    setup.extend(run.setup.iter().cloned());
     Ok(Plan {
         rules,
         setup,
-        settings,
-        machine: config.map_or_else(Machine::generic_3axis, |(_, config)| config.machine),
+        settings: scenario
+            .as_ref()
+            .map(|scenario| scenario.settings.clone())
+            .unwrap_or_default(),
+        machine: files
+            .config
+            .map_or_else(Machine::generic_3axis, |(_, config)| config.machine),
         scenario: run.scenario.as_ref().map(|path| path.display().to_string()),
-        job: scenario.and_then(|(_, scenario)| scenario.job.map(|(name, _)| name)),
+        job: scenario.and_then(|scenario| scenario.job.map(|(name, _)| name)),
     })
+}
+
+/// The machine, tool library and material names: the flag, else the job's, else none (then the built-ins apply).
+fn pick_names(
+    run: &Run,
+    job_values: Option<&JobValues>,
+) -> (Option<String>, Option<String>, Option<String>) {
+    let pick = |flag: &Option<String>, of_job: fn(&JobValues) -> &Option<String>| {
+        flag.clone()
+            .or_else(|| job_values.and_then(|values| of_job(values).clone()))
+    };
+    (
+        pick(&run.machine, |v| &v.machine),
+        pick(&run.tools, |v| &v.tools),
+        pick(&run.material, |v| &v.material),
+    )
+}
+
+/// The config files the names point to, or the built-ins.
+struct Files {
+    /// The machine with the name errors carry for its file.
+    config: Option<(String, MachineConfig)>,
+    tools: ToolTable,
+    blank: StockBox,
+}
+
+fn read_files(
+    run: &Run,
+    (machine, tools, material): (&Option<String>, &Option<String>, &Option<String>),
+) -> Result<Files> {
+    let config = match machine {
+        Some(name) => {
+            let (file, text) = read(&run.config, "machines", "machine", name)?;
+            Some((file.clone(), parse_machine(&file, &text)?))
+        }
+        None => None,
+    };
+    let tools = match tools {
+        Some(name) => {
+            let (file, text) = read(&run.config, "tools", "tool library", name)?;
+            parse_tools(&file, &text)?.tools
+        }
+        None => ToolTable::new(),
+    };
+    let blank = match material {
+        Some(name) => {
+            let (file, text) = read(&run.config, "materials", "material", name)?;
+            parse_material(&file, &text)?.bounds
+        }
+        None => StockBox::default_box(),
+    };
+    Ok(Files {
+        config,
+        tools,
+        blank,
+    })
+}
+
+/// The lines the firmware gets first: the scenario's settings, the job's start lines, then `--setup`.
+fn setup_lines(
+    run: &Run,
+    scenario: Option<&Scenario>,
+    values: Option<&JobValues>,
+    stock: &StockBox,
+) -> Vec<String> {
+    let mut setup: Vec<String> = scenario
+        .map(|scenario| {
+            scenario
+                .settings
+                .iter()
+                .map(|(line, _)| line.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(values) = values {
+        setup.extend(start_lines(values, origin_point(values.anchor, stock)));
+    }
+    setup.extend(run.setup.iter().cloned());
+    setup
 }
 
 /// The scenario file `path` as the name errors carry it, and its values.
