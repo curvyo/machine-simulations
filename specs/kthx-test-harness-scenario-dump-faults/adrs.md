@@ -58,14 +58,19 @@ Dated notes (2026-12-14, lead proposal, from the tester and review findings of p
   holds one query at a time. A sender's own 0x18 forgets the lines it had outstanding (the firmware drops them unanswered).
   Lines a sender wrote during a dump's hold reach the firmware when the hold ends, even if the sender left meanwhile.
 - **Units in the core's dump API.** `run_time` returns `Ns`, `Reads.read_at_ns` is `Option<Ns>`, positions of `?` and `$#` are
-  `Mm` (in the unit the firmware reports in: inches with `$13=1`, not converted). Feed and speed stay `f64`: there is no
-  feed-rate newtype, and one would be a new unit type for one reading.
+  `Mm` (in the unit the firmware reports in: inches with `$13=1`, not converted). Feed and speed are `FeedRate` and
+  `SpindleSpeed` newtypes (2026-12-14, replaces "stay `f64`": CLAUDE.md section 5 has no exception for them); the dump's
+  JSON is unchanged (a newtype serialises as its number).
 - **`--exit-when-idle` with an open client** waits until the client has disconnected (yq50 criterion 9 says "after the
   client finished"); a test closes its client first.
-- **Criterion 10 and optional status fields.** The bytes the sender gets are the same except that a status line it asked for
-  itself after a dump may carry other optional fields (`H:`, `WCO:`, `Ov:`, `A:`): grblHAL sends them every few reports and
+- **Criterion 10 and optional status fields.** The bytes the sender gets are the same except that a status line the firmware
+  reports on its own (the spike sends no `?`) may carry other optional fields (`H:`, `WCO:`, `Ov:`, `A:`): grblHAL sends them every few reports and
   the dump's own `0x87` is a report in that count. This cannot be hidden without changing the firmware; the criterion reads
   "the same bytes, status lines compared up to `|FS:`". The harness has no way to avoid it short of a tap patch that
   restores the counter, which is not worth a patch.
 - **Criterion 3's reply.** The built grblHAL answers `$9999=1` with `error:53`, not `error:3`; criterion 3 says so now. The
   `error:3` in the Part B and C criteria is the fault script's own `code`, not a reply of the firmware.
+- **Criterion 10, correction (2026-12-14, lead proposal).** The note above said the sender asked for the status itself; it
+  does not. In the compared runs (sender line 34, `<Idle|MPos:30.000,20.000,5.000|Bf:100,1023|FS:0,0|A:|...|T:2>`) the only
+  difference was the `|H:0` field, present only in the run without a dump, which is the counter effect described. The
+  "up to `|FS:`" wording stays; the reason is the report counter, not a sender query.
