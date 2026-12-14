@@ -1,8 +1,8 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..a9e62df 100644
+index 246471e..d9c74da 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,211 @@
+@@ -32,6 +32,237 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -211,10 +211,36 @@ index 246471e..a9e62df 100644
 +    if(on_tool_changed)
 +        on_tool_changed(tool);
 +}
++
++// Spec kthx: an alarm the firmware raised is written as "A <code>" when grbl.report.alarm_message is called (once per alarm
++// that reaches the sender). The core thread raises it and reads the clock whenever it gets to it, which depends on the
++// host; the machine does not move without a tap event, so the line takes the tick of the event before it.
++static alarm_message_ptr alarm_message;
++static on_report_handlers_init_ptr on_report_handlers_init;
++
++static alarm_code_t onAlarmMessage (alarm_code_t code)
++{
++    if(args.event_out_file) {
++        pthread_mutex_lock(&event_lock);
++        fprintf(args.event_out_file, "%" PRIu64 " A %u\n", event_last_tick, (unsigned)code);
++        fflush(args.event_out_file);
++        pthread_mutex_unlock(&event_lock);
++    }
++    return alarm_message(code);
++}
++
++// grbl.report is reset (and this called) every time the core is initialised again; the first time is before driver_init.
++static void onReportHandlersInit (void)
++{
++    alarm_message = grbl.report.alarm_message;
++    grbl.report.alarm_message = onAlarmMessage;
++    if(on_report_handlers_init)
++        on_report_handlers_init();
++}
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -159,6 +364,18 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +390,18 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
@@ -233,7 +259,7 @@ index 246471e..a9e62df 100644
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -267,6 +484,8 @@ probe_state_t probeGetState (void)
+@@ -267,6 +510,8 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -242,7 +268,7 @@ index 246471e..a9e62df 100644
  
      state.triggered ^= probe_invert;
  
-@@ -276,6 +495,7 @@ probe_state_t probeGetState (void)
+@@ -276,6 +521,7 @@ probe_state_t probeGetState (void)
  // Start or stop spindle
  static void spindleSetState (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
@@ -250,7 +276,7 @@ index 246471e..a9e62df 100644
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
  
-@@ -294,6 +514,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
+@@ -294,6 +540,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
  // Start or stop spindle
  static void spindleSetStateVariable (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
@@ -258,7 +284,7 @@ index 246471e..a9e62df 100644
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
  
-@@ -323,6 +544,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -323,6 +570,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
  
  static void coolantSetState (coolant_state_t mode)
  {
@@ -266,7 +292,7 @@ index 246471e..a9e62df 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -444,6 +666,15 @@ __attribute__((weak)) void board_init (void)
+@@ -444,6 +692,15 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
@@ -282,7 +308,7 @@ index 246471e..a9e62df 100644
      mcu_reset();
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
-@@ -460,6 +691,12 @@ bool driver_init ()
+@@ -460,6 +717,17 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -292,10 +318,15 @@ index 246471e..a9e62df 100644
 +    on_probe_start = grbl.on_probe_start;
 +    grbl.on_probe_start = onProbeStart;
 +
++    on_report_handlers_init = grbl.on_report_handlers_init;
++    grbl.on_report_handlers_init = onReportHandlersInit;
++    alarm_message = grbl.report.alarm_message;
++    grbl.report.alarm_message = onAlarmMessage;
++
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -561,6 +798,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +829,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
