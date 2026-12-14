@@ -94,7 +94,8 @@ In:
   The machine's name is the entry's `name` (the database's names already carry the brand: "Sienci AltMill 4x8").
 - **Stand-in controller**: `grblhal` runs on the grblHAL simulator; `grbl` runs on the grblHAL simulator as the GRBL-family
   stand-in (GRBL 1.1 line protocol and the `$` numbers the database stores are the same), and the app and `machsim-ctl machines`
-  say so. No other controller of ours runs a database machine.
+  say so (Frage dhmw of [controller coverage](../../docs/research/controller-coverage.md), default A; its option B, the real GRBL
+  1.1 on an AVR emulator, would replace only the stand-in). No other controller of ours runs a database machine.
 - **grblHAL setup lines** from the mapping (live runs only; a recorded run uses the travel only): `$100`, `$101`, `$102`, `$110`,
   `$111`, `$112`, `$120`, `$121`, `$122`, `$130`, `$131`, `$132` with three decimals (`$110=25000.000`), in this order, then the
   entry's own `[settings]` in key order, each replacing a derived line of the same number. They are sent before every other setup
