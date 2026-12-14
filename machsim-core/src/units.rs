@@ -33,6 +33,18 @@ pub struct Steps(pub i64);
 )]
 pub struct Mm(pub f64);
 
+/// A feed rate as the firmware reports it (millimetres per minute, inches per minute with `$13=1`; not converted).
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
+pub struct FeedRate(pub f64);
+
+/// A spindle speed as the firmware reports it in a status line (revolutions per minute, fractions kept).
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
+pub struct SpindleSpeed(pub f64);
+
 /// A volume in cubic millimetres.
 #[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
 pub struct Mm3(pub f64);
