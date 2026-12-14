@@ -74,3 +74,14 @@ Dated notes (2026-12-14, lead proposal, from the tester and review findings of p
   does not. In the compared runs (sender line 34, `<Idle|MPos:30.000,20.000,5.000|Bf:100,1023|FS:0,0|A:|...|T:2>`) the only
   difference was the `|H:0` field, present only in the run without a dump, which is the counter effect described. The
   "up to `|FS:`" wording stays; the reason is the report counter, not a sender query.
+- **Criterion 11 is flaky under load: known debt (2026-12-14, lead proposal).** `c11_two_runs_one_under_seven_busy_loops_...`
+  failed in about 1 of 12 runs with the dumps differing only in `time_ns` (steps, state and settings equal): from one step on, the
+  later step times are shifted by a constant (456 ticks, 28.5 us in one reproduction). The raw event files show single step
+  intervals that differ by a few ticks to a few hundred ticks at a block boundary (first at the step before `L 10`, in a ramp), then the
+  rebased time base carries the shift on. Likely cause (not proven): the segment buffer and the planner's look-ahead depend on when the
+  grbl thread runs relative to the simulator thread (`st_prep_buffer`, the next block arriving in the planner), which the stepper hold in
+  `mcu.c` (`stepper_may_fire`) only bounds for "a segment exists", not for "the planner holds the same blocks". A root-cause fix is a
+  lock-step between the simulator and the grbl thread in `firmware/grblhal-sim`, which is a larger change than this story and needs the
+  customer's scope decision. The test is correct and stays unchanged; until the lock-step exists a red c11 under load is this debt, not a
+  new regression. Reproduction: run the spike dump (`--scenario tests/fixtures/scenarios/settings.toml --gcode
+  tests/fixtures/grblhal-3axis.nc --speed 0 --dump ...`) 12 times under 7 busy loops and compare.
