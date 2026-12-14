@@ -14,3 +14,4 @@ Format: `docs/guides/adr-format.md`. New ids: `python3 scripts/new_id.py`.
 | [f8dh](f8dh-switches-and-control-inputs-from-the-model.md) | Limit switches and control inputs driven from the machine model | Proposed |
 | [vy7t](vy7t-mcu-emulation-for-firmware-without-a-pc-build.md) | MCU emulation for firmware without a PC build (Renode for Smoothieware and RRF) | Accepted (Frage 2zx1 B) |
 | [9vs7](9vs7-machine-catalog-from-the-open-machine-database.md) | Machine catalog from the open machine database | Proposed |
+| [dnm7](dnm7-laser-model-and-power-from-the-firmware.md) | Laser model and power from the firmware | Proposed (needs-customer: material model, Frage zne9 default A) |

@@ -168,6 +168,8 @@ status report (that report is the cross-check of epic criterion 1). Wire form an
    precomputed contact rules evaluated in the tap, not a timed pin from our side.)*
 3. The spindle rpm reaching the driver stayed 1000 after `$30=24000`; the tap may need
    `grbl.on_spindle_programmed` instead.
+   *(2026-12-14: cause found and fix decided in [ADR dnm7](dnm7-laser-model-and-power-from-the-firmware.md): the driver's
+   `spindle_update_caps` call is commented out, so the active spindle keeps its boot range; the tap gains the `Q` event.)*
 4. QEMU is unverified on this host and needs packages the customer installs. LinuxCNC works (table above).
 
 ## Spike 2: more controllers (2026-12-12, issue #9)
