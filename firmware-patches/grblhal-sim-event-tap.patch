@@ -367,19 +367,75 @@ index f45a809..5796578 100644
                          continue;
                      }
                      if(timer[i].irq_enable && isr_enter()) {
+diff --git a/src/simulator.c b/src/simulator.c
+index 1a2bd3a..8713dc2 100644
+--- a/src/simulator.c
++++ b/src/simulator.c
+@@ -60,6 +60,29 @@ void shutdown_simulator (void)
+     sim.on_shutdown();
+ }
+ 
++#ifndef WIN32
++#include <poll.h>
++#include <string.h>
++#endif
++
++// Issue 63: with -t 0 the simulated clock runs far faster than the host that feeds it. After a reply line (`ok`, `error`)
++// the sender needs some host time to send its next line, and the clock would run on meanwhile by an amount that depends on
++// the host: the planner then recalculates the executing block (planner_recalculate) at a different step, and the last
++// steps of a ramp land a few ticks apart in two runs. So the clock waits here (real time, at most SIM_INPUT_WAIT_MS) until
++// the connection has a byte for the next line; a sender that has nothing more to say costs that wait once.
++#define SIM_INPUT_WAIT_MS 100
++
++static void sim_wait_for_input (void)
++{
++#ifndef WIN32
++    if(sim.socket_fd > 0) {
++        struct pollfd pfd = { .fd = sim.socket_fd, .events = POLLIN, .revents = 0 };
++
++        (void)poll(&pfd, 1, SIM_INPUT_WAIT_MS);
++    }
++#endif
++}
++
+ void simulate_hardware (bool do_serial)
+ {
+     //do one tick
+@@ -127,6 +150,11 @@ void sim_loop (void)
+ 
+         while (sim.masterclock < target_ticks) {
+ 
++            if (sim.await_input) {
++                sim.await_input = false;
++                sim_wait_for_input();
++            }
++
+             // Jump over ticks where provably nothing happens: no timer expiry or
+             // reload, no pending GPIO interrupt, no serial byte due. ISRs still
+             // fire at exactly the tick they would in tick-by-tick simulation.
+@@ -260,6 +288,8 @@ void sim_socket_out (uint8_t data)
+                 exit(-10);
+         }
+ #endif
++        if(args.speedup == 0.0 && (strncmp((char *)buf, "ok", 2) == 0 || strncmp((char *)buf, "error", 5) == 0))
++            sim.await_input = true; // see sim_wait_for_input
+         // don't print comment on next line if we are just printing to avoid buffer overflow
+         continuation = (len >= 128); 
+         len = 0;
 diff --git a/src/simulator.h b/src/simulator.h
-index 6f9f3e6..ed63c98 100644
+index 6f9f3e6..fd4dede 100644
 --- a/src/simulator.h
 +++ b/src/simulator.h
-@@ -38,6 +38,7 @@ typedef struct sim_vars {
+@@ -38,6 +38,8 @@ typedef struct sim_vars {
      // longer stored/updated per tick. See print_steps() in grbl_interface.c.
      uint8_t started;  // don't start timers until first char recieved.
  	volatile uint8_t stepper_held; // the stepper waited for the grbl thread this tick, so the frame ends here
++    volatile uint8_t await_input; // a reply line just went out: the simulated clock waits for the sender's next byte (-t 0, issue 63)
 +    volatile uint64_t held_ticks; // ticks a due stepper interrupt waited for the grbl thread; the event tap leaves them out of its ticks
      volatile uint32_t grbl_pulse; // grbl thread main-loop heartbeat; 0 until the boot sequence (which flushes the input stream) is done
      enum {exit_NO, exit_REQ, exit_OK} exit;
      float speedup; // current factor how much faster/slower sim time is compared to real time
-@@ -62,6 +63,8 @@ typedef struct arg_vars {
+@@ -62,6 +64,8 @@ typedef struct arg_vars {
      FILE *block_out_file;
      FILE *step_out_file;
      FILE *serial_out_file;
