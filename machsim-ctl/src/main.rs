@@ -264,6 +264,13 @@ fn send_and_stop(
     };
     match sent {
         Ok(()) | Err(machsim_firmware_io::Error::Cancelled) => {}
+        Err(error @ machsim_firmware_io::Error::LineRejected { .. }) if run.dump.is_some() => {
+            // A line the firmware refuses (`error:9` after an alarm): the run is over, and its end dump is still wanted.
+            if let Err(second) = finish(run, &mut simulator, dumper) {
+                eprintln!("machsim-ctl: {second:#}");
+            }
+            return Err(error.into());
+        }
         Err(error) => return Err(error.into()),
     }
     finish(run, &mut simulator, dumper)?;

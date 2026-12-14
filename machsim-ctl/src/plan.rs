@@ -248,3 +248,88 @@ fn read(dir: &Path, folder: &str, what: &str, name: &str) -> Result<(String, Str
         Err(error) => bail!("{file}: cannot read: {error}"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::args::{Command, parse};
+
+    fn root() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+    }
+
+    fn plan(extra: &[&str]) -> Result<Plan> {
+        let config = root().join("config");
+        let mut args = vec![
+            "run".to_owned(),
+            "--events".to_owned(),
+            "unused.txt".to_owned(),
+            "--config".to_owned(),
+            config.display().to_string(),
+        ];
+        args.extend(extra.iter().map(|arg| (*arg).to_owned()));
+        let Ok(Command::Run(run)) = parse(args.into_iter()) else {
+            panic!("arguments of the test do not parse");
+        };
+        plan_of(&run)
+    }
+
+    fn scenario(name: &str) -> String {
+        root()
+            .join("tests/fixtures/scenarios")
+            .join(name)
+            .display()
+            .to_string()
+    }
+
+    /// A scenario file of the test, written under the target folder.
+    fn written(name: &str, text: &str) -> String {
+        let dir = root().join("target/tmp/plan-tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        path.display().to_string()
+    }
+
+    #[test]
+    fn criterion_5_the_rules_of_a_scenario_job_are_those_of_the_job() {
+        // The two lines hzak criterion 26 gives for `probe-demo` (plate at X 80 Y 40, setter at X 250 Y 150).
+        let plan = plan(&["--scenario", &scenario("settings.toml")]).unwrap();
+        let rules = plan.rules.expect("probe-demo has pads");
+        let lines: Vec<&str> = rules.lines().collect();
+        assert_eq!(lines[0], "machsim-probe 1");
+        assert!(
+            lines.contains(&"box 1 16250 6250 23750 13750 -2500"),
+            "{rules}"
+        );
+        assert!(
+            lines.contains(&"disc 1 62500 37500 1250 1250 -7500"),
+            "{rules}"
+        );
+        assert_eq!(plan.job.as_deref(), Some("probe-demo"));
+    }
+
+    #[test]
+    fn criterion_4_the_machine_flag_wins_over_the_machine_of_the_scenarios_job() {
+        let sign = written("sign.toml", "format_version = 1\njob = \"pine-sign\"\n");
+        let own = plan(&["--scenario", &sign]).unwrap();
+        assert_eq!(own.rules, None, "the hobby router has no pads");
+        let flagged = plan(&["--scenario", &sign, "--machine", "probe-router"]).unwrap();
+        let rules = flagged.rules.expect("the probe router has pads");
+        assert!(rules.starts_with("machsim-probe 1\n"), "{rules}");
+    }
+
+    #[test]
+    fn criterion_4_setup_lines_follow_scenario_job_then_flag() {
+        let plan = plan(&[
+            "--scenario",
+            &scenario("settings.toml"),
+            "--setup",
+            "$110=4000",
+        ])
+        .unwrap();
+        let first: Vec<&str> = plan.setup.iter().map(String::as_str).take(3).collect();
+        assert_eq!(first, ["$110=5000", "$111=4000", "$112=3000"]);
+        assert_eq!(plan.setup.last().map(String::as_str), Some("$110=4000"));
+    }
+}

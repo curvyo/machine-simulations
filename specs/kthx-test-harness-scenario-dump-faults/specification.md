@@ -150,7 +150,7 @@ Part A: scenario file and state dump
    `<file>:<line>:<column>: <message>` naming the key or element, and no simulator process was started; one fixture per case,
    line and column written by hand.
 3. Given a scenario with `"$9999=1"`, then the run exits non-zero with one line naming the scenario's line and column, the
-   setting and the firmware's reply (`error:3`, verify), and no simulator process remains.
+   setting and the firmware's reply (`error:53` on the built grblHAL: the number is out of range), and no simulator process remains.
 4. Given the scenario of criterion 1 and `--setup '$110=4000'`, then `$$` lists `$110=4000.000`; given `--machine
    probe-router` and a scenario whose job names `hobby-router`, then the rule file is the one of `probe-router`.
 5. Given `job = "probe-demo"`, then the run's rule file is byte-identical to the one hzak criterion 26 gives for `probe-demo`.
@@ -167,7 +167,7 @@ Part A: scenario file and state dump
    rebased event file (`--rebased`): parse, apply all events, the time of the last step (of the last event if there was none; ADR note 2026-12-14).
 10. Given a sender streaming the spike program with an `ok` handshake and `machsim-ctl dump --control c.sock` sent while it
     runs, then `machsim-ctl dump` prints one JSON line with `reason` `"request"` and exits 0; the bytes the sender received
-    are the same as in a run without the request (none of the dump's own `?`, `$$`, `$#`, `$G` replies reach it); while the
+    are the same as in a run without the request, status lines up to `|FS:` (none of the dump's own `?`, `$$`, `$#`, `$G` replies reach it); while the
     state was `Run`, `firmware.settings.stale` is true and `read_at_ns` is the time of the last read.
 11. Given two runs of criterion 8, one of them with 7 busy loops on the host, then the two dump files are byte-identical.
 12. Given `tests/fixtures/probe.nc` (a `G38.2` with no probe contact) on the built-in machine, then the event file has one

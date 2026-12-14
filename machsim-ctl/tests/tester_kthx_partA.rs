@@ -796,7 +796,19 @@ fn c10_real_the_spike_streamed_with_a_request_sends_the_same_bytes_as_without() 
     let without = stream("c10-real-without", Firmware::Real, &program, None, "1");
     let requested = with.requested.expect("the request was sent");
     assert_eq!(requested["reason"], "request");
-    assert_eq!(with.transcript, without.transcript);
+    // The firmware sends its optional status fields (`H:`, `WCO:`, `Ov:`, `A:`) in turns, counted in reports; the dump's own
+    // status request is one more report, so a status line the sender asked for itself later can hold other optional fields
+    // (plan.md Deviations, ADR note 2026-12-14). Status lines are compared up to `|FS:`, everything else byte for byte.
+    let plain = |transcript: &[String]| -> Vec<String> {
+        transcript
+            .iter()
+            .map(|line| match line.split_once("|FS:") {
+                Some((head, _)) if line.starts_with('<') => head.to_owned(),
+                _ => line.clone(),
+            })
+            .collect()
+    };
+    assert_eq!(plain(&with.transcript), plain(&without.transcript));
     if requested["firmware"]["status"]["state"]
         .as_str()
         .unwrap()

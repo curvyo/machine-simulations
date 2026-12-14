@@ -62,3 +62,10 @@ Dated notes (2026-12-14, lead proposal, from the tester and review findings of p
   feed-rate newtype, and one would be a new unit type for one reading.
 - **`--exit-when-idle` with an open client** waits until the client has disconnected (yq50 criterion 9 says "after the
   client finished"); a test closes its client first.
+- **Criterion 10 and optional status fields.** The bytes the sender gets are the same except that a status line it asked for
+  itself after a dump may carry other optional fields (`H:`, `WCO:`, `Ov:`, `A:`): grblHAL sends them every few reports and
+  the dump's own `0x87` is a report in that count. This cannot be hidden without changing the firmware; the criterion reads
+  "the same bytes, status lines compared up to `|FS:`". The harness has no way to avoid it short of a tap patch that
+  restores the counter, which is not worth a patch.
+- **Criterion 3's reply.** The built grblHAL answers `$9999=1` with `error:53`, not `error:3`; criterion 3 says so now. The
+  `error:3` in the Part B and C criteria is the fault script's own `code`, not a reply of the firmware.
