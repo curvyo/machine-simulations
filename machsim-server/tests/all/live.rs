@@ -347,3 +347,39 @@ fn avqf_c17_g2core_runs_the_program_and_the_view_ends_within_one_step_of_where_i
     );
     assert!(matches!(out.last(), Some(ServerMessage::Ended { .. })));
 }
+
+/// Issue #63: a firmware that dies right after its last steps is seen by the server while FluidNC's converter may still be
+/// behind; the failure path must flush it, so that the view ends where the machine was.
+#[test]
+fn i63_a_fluidnc_that_dies_late_leaves_every_step_before_the_error() {
+    let dir = scratch("i63-fluidnc-dies");
+    let gcode = crate::support::fixture("fluidnc-dies-late.nc");
+    let mut server = Server::start(
+        &dir,
+        &[
+            "--live",
+            "--controller",
+            "fluidnc",
+            "--gcode",
+            gcode.to_str().unwrap(),
+            "--firmware",
+            fluidnc_stand_in().to_str().unwrap(),
+        ],
+    );
+    let mut client = server.connect();
+    hello_is_live(&mut client);
+    let mut out = Vec::new();
+    loop {
+        let message = client.read();
+        let failed = matches!(message, ServerMessage::Error { .. });
+        out.push(message);
+        if failed {
+            break;
+        }
+    }
+    let last = positions(&out).last().copied().expect("positions");
+    assert!(
+        (last.1[0] - 5.0).abs() <= 1.0 / 250.0 + 1e-9 && (last.1[1] - 100.0).abs() <= 1.0 / 250.0 + 1e-9,
+        "the last position before the error is {last:?}, the machine was at X 5 Y 100"
+    );
+}

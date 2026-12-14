@@ -8,7 +8,8 @@ other), absolute coordinates only. Words understood: G0/G1 X Y Z, G4 P<s>, T<n> 
 M3 S<rpm>/M5 (PWM duty and enable pin, duty period 200 and 24000 rpm at 100 %), M8/M9, G81 (error:20), `$I`, `?`.
 Like FluidNC it writes `I 0`, the steps and `I 1` around every line that moves, `D <ms>` and the pin lines at the tick
 they happen, and it takes the wall time a dwell says (the tests give it short ones). SIGTERM or SIGKILL end it; the tap
-file is flushed per line.
+file is flushed per line. A line with the comment `(die)` is executed and then the process exits with status 1 before it
+answers: a firmware that dies right after its last steps (issue #63).
 """
 import os
 import re
@@ -34,9 +35,13 @@ spindle = (0, 0)  # speed, enabled
 speed_rpm = 0
 
 
+burst = False  # the line being run ends the process: its tap lines are flushed together, at the end
+
+
 def emit(text):
     tap.write(f"{tick} {text}\n")
-    tap.flush()
+    if not burst:
+        tap.flush()
 
 
 def move(target):
@@ -129,6 +134,11 @@ while True:
             client.sendall(status().encode())
         elif byte in (ord("\n"), ord("\r")):
             line, inbuf = inbuf.decode(), b""
-            client.sendall(run_line(line).encode())
+            burst = "(die)" in line
+            reply = run_line(line)
+            if burst:
+                tap.flush()
+                sys.exit(1)
+            client.sendall(reply.encode())
         else:
             inbuf += bytes([byte])
