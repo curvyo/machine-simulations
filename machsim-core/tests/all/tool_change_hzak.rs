@@ -12,7 +12,7 @@ use machsim_core::stock::{DEFAULT_CELL, Stock, StockBox, Tool};
 use machsim_core::stream::{ClientMessage, ErrorCode, HoldReason, ServerMessage, SpeedFactor};
 use machsim_core::{FirmwareEvent, Machine, Mm, Ns, Rpm, Run, ToolNumber};
 
-use crate::support::step;
+use crate::support::{polyline_events, step};
 
 const S: u64 = 1_000_000_000;
 const TICK: Ns = Ns(16_666_667);
@@ -394,4 +394,176 @@ fn c37_the_rules_of_a_mounted_tool_go_to_the_firmwares_tool_number() {
     assert_eq!(rules.with_tool_as(1, 1), rules);
     assert_eq!(z_of(&rules.with_tool_as(1, 9), 1), z_of(&rules, 0));
     assert_eq!(rules.with_tool_as(0, 1), rules);
+}
+
+#[test]
+fn c32_confirm_switched_on_mid_run_does_not_hold_at_changes_the_clock_has_passed() {
+    let mut playback = recorded(plan(None, false, &[]));
+    playback.begin();
+    playback.handle(&ClientMessage::Play);
+    for _ in 0..100_000 {
+        playback.advance(TICK);
+        if playback.now() > Ns(5 * S + S / 2) {
+            break;
+        }
+    }
+    assert!(playback.now() > Ns(5 * S), "the clock is past both changes");
+    playback.handle(&ClientMessage::Pause);
+    let mut job = machsim_core::job::JobInfo::default();
+    job.values.confirm = true;
+    playback.set_job(job, Vec::new());
+    let out = play(&mut playback);
+    assert!(
+        out.iter().all(|m| !matches!(m, ServerMessage::Hold { .. })),
+        "{out:?}"
+    );
+    assert!(out.iter().any(|m| matches!(m, ServerMessage::Ended { .. })));
+}
+
+/// The rules of `tool`, as text without the tool number.
+fn rule_lines(rules: &machsim_core::probe::Rules, tool: u32) -> Vec<String> {
+    rules
+        .text()
+        .lines()
+        .filter(|line| !line.starts_with("machsim"))
+        .filter(|line| line.split_whitespace().nth(1) == Some(&tool.to_string()))
+        .map(|line| {
+            line.split_whitespace()
+                .skip(2)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+#[test]
+fn c37_mounts_that_name_each_others_numbers_all_read_the_original_rules() {
+    let read = |path: &str| {
+        std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join(path),
+        )
+        .unwrap()
+    };
+    let machine =
+        parse_machine("probe-router", &read("config/machines/probe-router.toml")).unwrap();
+    let tools = parse_tools("probe-tools", &read("config/tools/probe-tools.toml"))
+        .unwrap()
+        .tools;
+    let (probes, _) = probes_of("probe-router", &machine, Some(Mm(-60.0)));
+    let rules = ContactModel::new(&machine.machine, probes, &tools)
+        .unwrap()
+        .rules();
+    assert_ne!(rule_lines(&rules, 1), rule_lines(&rules, 2));
+    // The two tools swapped.
+    let swapped = rules.with_tools_as(&[(1, 2), (2, 1)]);
+    assert_eq!(rule_lines(&swapped, 1), rule_lines(&rules, 2));
+    assert_eq!(rule_lines(&swapped, 2), rule_lines(&rules, 1));
+    // A chain in the job's order: 1 -> 2, then 3 -> 1: number 3 gets the lines tool 1 had, not those of number 1 now.
+    let chain = rules.with_tools_as(&[(1, 2), (3, 1)]);
+    assert_eq!(rule_lines(&chain, 1), rule_lines(&rules, 2));
+    assert_eq!(rule_lines(&chain, 3), rule_lines(&rules, 1));
+    // A single pair is `with_tool_as`.
+    assert_eq!(rules.with_tools_as(&[(2, 1)]), rules.with_tool_as(2, 1));
+    assert_eq!(rules.with_tools_as(&[]), rules);
+}
+
+#[test]
+fn c36_a_tool_put_in_by_hand_is_a_change_that_no_mount_touches() {
+    use machsim_core::changer::Intervention;
+    // The program asks for T1, which is mounted as T3; at the hold the customer puts T1 itself in.
+    let mut playback = Playback::live(Machine::generic_3axis())
+        .with_cutting(
+            Some(Stock::new(StockBox::default_box(), DEFAULT_CELL).unwrap()),
+            library(),
+        )
+        .with_tool_plan(plan(None, false, &[(1, 3)]))
+        .with_changer(Changer::Manual {
+            change_time: Ns(2 * S),
+        });
+    playback.begin();
+    playback.push(&[tool_changed(S, 1)]).unwrap();
+    assert_eq!(playback.tool(), Some(ToolNumber(3)));
+    let out = playback.intervene(&Intervention::ByHand(ToolNumber(1)));
+    assert_eq!(playback.tool(), Some(ToolNumber(1)));
+    // T1 at 1 s took 2 s; the change by hand starts at 3 s and takes 2 s.
+    assert_eq!(tools(&out), [(5 * S, 1, None)]);
+    assert!(
+        out.iter().any(|m| matches!(
+            m,
+            ServerMessage::ToolChange {
+                from: Some(ToolNumber(3)),
+                to: ToolNumber(1),
+                programmed: None,
+                ..
+            }
+        )),
+        "{out:?}"
+    );
+    // The same tool again is no change.
+    assert!(
+        playback
+            .intervene(&Intervention::ByHand(ToolNumber(1)))
+            .is_empty()
+    );
+}
+
+#[test]
+fn c33_a_late_client_sees_the_tool_that_was_mounted_at_each_change() {
+    use machsim_core::changer::Intervention;
+    // T1 at 1 s and T2 at 5 s; the mount 2 -> 3 was made after the first change.
+    let history = events();
+    let steps = [(
+        3,
+        Intervention::Mounts(vec![Mount {
+            program: 2,
+            tool: 3,
+        }]),
+    )];
+    let early = recorded(plan(None, false, &[]));
+    assert_eq!(early.tool_after(&history[..3], &steps), Some(ToolNumber(1)));
+    assert_eq!(early.tool_after(&history, &steps), Some(ToolNumber(3)));
+    // Without the step the mount table of the client would decide: it has the mount from the start.
+    let mounted = recorded(plan(None, false, &[(1, 3), (2, 3)]));
+    assert_eq!(mounted.tool_after(&history, &[]), Some(ToolNumber(3)));
+    assert_eq!(
+        mounted.tool_after(&history[..3], &[(0, Intervention::Mounts(Vec::new()))]),
+        Some(ToolNumber(1))
+    );
+}
+
+#[test]
+fn c31_cuts_before_the_first_t_use_the_start_tool() {
+    let path = [[20.0, 20.0, 0.0], [20.0, 20.0, -2.0], [60.0, 30.0, -2.0]];
+    let mut tools = ToolTable::new();
+    tools.insert(ToolNumber(1), Tool::flat(Mm(2.0)).unwrap());
+    tools.insert(ToolNumber(3), Tool::flat(Mm(10.0)).unwrap());
+    let cut = |events: Vec<FirmwareEvent>, start: Option<u32>| {
+        let run = Run::new(Machine::generic_3axis(), events).unwrap();
+        let mut playback = Playback::recorded(&run)
+            .unwrap()
+            .with_cutting(
+                Some(Stock::new(StockBox::default_box(), DEFAULT_CELL).unwrap()),
+                tools.clone(),
+            )
+            .with_tool_plan(plan(start, false, &[]))
+            .with_changer(Changer::Manual { change_time: Ns(0) });
+        playback.begin();
+        play(&mut playback);
+        playback.stock().unwrap().heights().to_vec()
+    };
+    // The same path with the tool named by the program, without a `T` event but the start tool 3, and with the default tool.
+    let named = cut(polyline_events(&path, 3), None);
+    let without_t = polyline_events(&path, 3)
+        .into_iter()
+        .skip(1)
+        .collect::<Vec<_>>();
+    let started = cut(without_t.clone(), Some(3));
+    let default = cut(without_t, None);
+    assert_eq!(
+        started, named,
+        "the start tool cuts like the program's own T3"
+    );
+    assert_ne!(default, named, "without a start tool the default tool cuts");
 }

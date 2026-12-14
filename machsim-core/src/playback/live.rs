@@ -1,5 +1,7 @@
 //! Feeds the events of a live run to the clients that follow it.
 
+use crate::ToolNumber;
+use crate::changer::Intervention;
 use crate::stream::ServerMessage;
 use crate::{FirmwareEvent, Ns};
 
@@ -10,11 +12,21 @@ impl Playback {
     /// A late client of a live run: feeds `history` (the events the next [`Playback::push`] brings) into the stock
     /// at once and returns the whole grid as one `StockDelta`; the push then sends positions without deltas.
     pub fn catch_up_stock(&mut self, history: &[FirmwareEvent]) -> Vec<ServerMessage> {
+        self.catch_up_stock_with(history, &[])
+    }
+
+    /// [`Playback::catch_up_stock`] for a history with the decisions `steps` of the customer at its holds (an index is
+    /// the first event after the decision).
+    pub fn catch_up_stock_with(
+        &mut self,
+        history: &[FirmwareEvent],
+        steps: &[(usize, Intervention)],
+    ) -> Vec<ServerMessage> {
         let Some(run) = &mut self.stock else {
             return Vec::new();
         };
         // The push that follows sends `history` through the timeline; a copy of it delays the events alike here.
-        let (history, _) = self.timeline.clone().rebase(history);
+        let (history, _) = self.timeline.clone().rebase_with(history, steps);
         // invariant: the live feed checks every event against the machine before it is pushed; a bad event here
         // is refused by that push as well.
         let _ = run.feed(&history);
@@ -28,13 +40,22 @@ impl Playback {
     /// ([`Playback::catch_up_stock`]) and, if the machine waits for a tool change then, that `ToolChange` with the
     /// remaining time. Nothing for an empty history.
     pub fn late_join(&mut self, history: &[FirmwareEvent]) -> Vec<ServerMessage> {
-        let (events, changes) = self.timeline.clone().rebase(history);
+        self.late_join_with(history, &[])
+    }
+
+    /// [`Playback::late_join`] for a history with the decisions `steps` of the customer at its holds.
+    pub fn late_join_with(
+        &mut self,
+        history: &[FirmwareEvent],
+        steps: &[(usize, Intervention)],
+    ) -> Vec<ServerMessage> {
+        let (events, changes) = self.timeline.clone().rebase_with(history, steps);
         let Some(at) = events.last().map(FirmwareEvent::at) else {
             return Vec::new();
         };
         self.catching_up = true;
         let mut out = vec![ServerMessage::Reset { at_ns: at }];
-        out.extend(self.catch_up_stock(history));
+        out.extend(self.catch_up_stock_with(history, steps));
         out.extend(running_change(&changes, at));
         out
     }
@@ -72,6 +93,29 @@ impl Playback {
             }
         }
         Ok(out)
+    }
+
+    /// The customer decided at a hold (live run): the mount table changes, or a tool is put in by hand, which is a change
+    /// at the end of the events so far.
+    pub fn intervene(&mut self, step: &Intervention) -> Vec<ServerMessage> {
+        if let Intervention::Mounts(mounts) = step {
+            self.plan.mounts.clone_from(mounts);
+        }
+        self.timeline
+            .intervene(step, &mut self.events, &mut self.changes);
+        let target = self.events.last().map_or(self.now, FirmwareEvent::at);
+        self.run_to(target, true, Last::IfChanged)
+    }
+
+    /// The tool in the spindle after `history` and the decisions `steps` of the customer, from the start of the run.
+    #[must_use]
+    pub fn tool_after(
+        &self,
+        history: &[FirmwareEvent],
+        steps: &[(usize, Intervention)],
+    ) -> Option<ToolNumber> {
+        let (_, _, timeline) = self.timeline.clone().replay(history, steps);
+        timeline.current()
     }
 
     /// A live run starts over, or its job changed in Setup: `Reset` at 0 and the whole uncut grid (spec hzak, part B).

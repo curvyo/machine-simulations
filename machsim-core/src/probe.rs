@@ -179,6 +179,48 @@ impl Rules {
         Rules(rules)
     }
 
+    /// The rules with every pair `(number, source)` of `pairs` applied against these rules, not against each other's
+    /// result: mounts that name each other's numbers (T1 for T2 and T2 for T1) each get the original lines. A number
+    /// named twice takes its last pair.
+    #[must_use]
+    pub fn with_tools_as(&self, pairs: &[(u32, u32)]) -> Rules {
+        let mut chosen: Vec<(u32, u32)> = Vec::new();
+        for &(number, source) in pairs {
+            if number == 0 || number == source {
+                continue;
+            }
+            chosen.retain(|(taken, _)| *taken != number);
+            chosen.push((number, source));
+        }
+        if chosen.is_empty() {
+            return self.clone();
+        }
+        let mut rules: Vec<Rule> = self
+            .0
+            .iter()
+            .filter(|rule| !chosen.iter().any(|(number, _)| *number == rule.tool))
+            .copied()
+            .collect();
+        for (number, source) in chosen {
+            let of = if self.0.iter().any(|rule| rule.tool == source) {
+                source
+            } else {
+                0
+            };
+            rules.extend(
+                self.0
+                    .iter()
+                    .filter(|rule| rule.tool == of)
+                    .map(|rule| Rule {
+                        tool: number,
+                        ..*rule
+                    }),
+            );
+        }
+        rules.sort_by_key(|rule| rule.tool);
+        Rules(rules)
+    }
+
     /// Whether the probe input is triggered with `tool` current and the axes at `steps` (X, Y, Z).
     #[must_use]
     pub fn level(&self, tool: Option<ToolNumber>, steps: [Steps; 3]) -> bool {

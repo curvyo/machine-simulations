@@ -8,6 +8,8 @@ mod hold;
 mod live;
 mod run;
 
+pub use hold::ToolCheckError;
+
 use crate::changer::{Change, Changer, Timeline};
 use crate::cut::{StockRun, ToolTable};
 use crate::job::JobInfo;

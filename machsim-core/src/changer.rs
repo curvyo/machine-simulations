@@ -170,6 +170,15 @@ impl Change {
     }
 }
 
+/// What the customer decided at a hold of a live run, between two events (spec hzak, part C).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Intervention {
+    /// The mount table from here on.
+    Mounts(Vec<Mount>),
+    /// This tool was put in by hand at an `M0`: no mount applies to it and the firmware's tool number stays.
+    ByHand(ToolNumber),
+}
+
 /// Firmware events in, the delayed events and the changes out; fed one event at a time, so it serves a live run too.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Timeline {
@@ -316,6 +325,101 @@ impl Timeline {
             self.warned.push((code, tool));
             out.push(ChangeWarning { code, text });
         }
+    }
+
+    /// The tool in the spindle (mounts applied).
+    #[must_use]
+    pub fn current(&self) -> Option<ToolNumber> {
+        self.current
+    }
+
+    /// Applies what the customer decided at a hold; a tool put in by hand is a change at the end of `events` (none when
+    /// it is the tool in the spindle already), taking the change time like any other.
+    pub fn intervene(
+        &mut self,
+        step: &Intervention,
+        events: &mut Vec<FirmwareEvent>,
+        changes: &mut Vec<Change>,
+    ) {
+        let tool = match step {
+            Intervention::Mounts(mounts) => {
+                self.set_mounts(mounts.clone());
+                return;
+            }
+            Intervention::ByHand(tool) => *tool,
+        };
+        if self.current == Some(tool) {
+            return;
+        }
+        let at = events.last().map_or(Ns(0), FirmwareEvent::at);
+        let duration = self.changer.change_time();
+        let slot = self.changer.slot_of(tool);
+        let mut warnings = Vec::new();
+        if self
+            .known
+            .as_ref()
+            .is_some_and(|known| known.binary_search(&tool).is_err())
+        {
+            self.warn(
+                WarningCode::UnknownTool,
+                tool,
+                format!(
+                    "tool {} is not in the tool library; it cuts as a flat 6 mm end mill",
+                    tool.0
+                ),
+                &mut warnings,
+            );
+        }
+        changes.push(Change {
+            at,
+            duration,
+            from: self.current,
+            to: tool,
+            slot,
+            warnings,
+            programmed: None,
+            event: events.len(),
+        });
+        self.offset = Ns(self.offset.0.saturating_add(duration.0));
+        self.current = Some(tool);
+        events.push(FirmwareEvent::ToolChanged {
+            at: Ns(at.0.saturating_add(duration.0)),
+            tool,
+        });
+    }
+
+    /// [`Timeline::rebase`] with the decisions of the customer: each `(index, step)` is applied before the event at
+    /// `index` of `events` (those at or past the end, after the last).
+    #[must_use]
+    pub fn rebase_with(
+        self,
+        events: &[FirmwareEvent],
+        steps: &[(usize, Intervention)],
+    ) -> (Vec<FirmwareEvent>, Vec<Change>) {
+        let (out, changes, _) = self.replay(events, steps);
+        (out, changes)
+    }
+
+    /// [`Timeline::rebase_with`], and the timeline as it stands after the last event.
+    #[must_use]
+    pub fn replay(
+        mut self,
+        events: &[FirmwareEvent],
+        steps: &[(usize, Intervention)],
+    ) -> (Vec<FirmwareEvent>, Vec<Change>, Timeline) {
+        let mut out = Vec::with_capacity(events.len());
+        let mut changes = Vec::new();
+        let mut steps = steps.iter().peekable();
+        for (index, event) in events.iter().enumerate() {
+            while let Some((_, step)) = steps.next_if(|(at, _)| *at <= index) {
+                self.intervene(step, &mut out, &mut changes);
+            }
+            self.push(event, &mut out, &mut changes);
+        }
+        for (_, step) in steps {
+            self.intervene(step, &mut out, &mut changes);
+        }
+        (out, changes, self)
     }
 
     /// The delayed events and the changes of a whole run.
