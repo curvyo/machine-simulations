@@ -51,23 +51,32 @@ pub(super) fn work_zero(
         for (anchor, fx, fy) in POINTS {
             let at = square.min + egui::vec2(square.width() * fx, square.height() * fy);
             let hit = egui::Rect::from_center_size(at, egui::Vec2::splat(DOT * 4.0));
-            let response = ui
-                .interact(
-                    hit,
-                    ui.id().with(("anchor", anchor.name())),
-                    egui::Sense::click(),
-                )
-                .on_hover_text(anchor.name());
+            let sense = if editable.is_ok() {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            };
+            let response = ui.interact(hit, ui.id().with(("anchor", anchor.name())), sense);
+            // A disabled picker is greyed and its tooltip says why, like the `machine` button beside it.
+            let response = match editable {
+                Ok(()) => response.on_hover_text(anchor.name()),
+                Err(reason) => response.on_hover_text(reason),
+            };
+            let colour = if editable.is_ok() {
+                ACCENT
+            } else {
+                ui.visuals().weak_text_color()
+            };
             let filled = anchor == current;
             ui.painter().circle(
                 at,
                 DOT,
                 if filled {
-                    ACCENT
+                    colour
                 } else {
                     ui.visuals().extreme_bg_color
                 },
-                egui::Stroke::new(1.5, ACCENT),
+                egui::Stroke::new(1.5, colour),
             );
             if editable.is_ok() && response.clicked() {
                 ask(JobIntent::Anchor(anchor));
@@ -122,8 +131,12 @@ pub(super) fn probes(
     }
     for (index, state) in job.pad_fields.iter().enumerate() {
         if let Some(range) = &state.error {
-            let field = PAD_FIELDS[index];
-            ui.colored_label(ERROR, format!("{} {}: {range}", field.key(), field.label()));
+            // The row's label as shown ("Plate", "Setter"), not the job file's table key.
+            let name = if index < 2 { "Plate" } else { "Setter" };
+            ui.colored_label(
+                ERROR,
+                format!("{name} {}: {range}", PAD_FIELDS[index].label()),
+            );
         }
     }
 }
