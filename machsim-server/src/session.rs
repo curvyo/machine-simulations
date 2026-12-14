@@ -5,6 +5,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use machsim_core::playback::Playback;
+use machsim_core::stream::ClientMessage;
 use machsim_core::{FirmwareEvent, Ns, Program};
 
 use crate::change::{self, Current, Run, bad_job, bad_message};
@@ -65,6 +66,17 @@ pub fn recorded(mut conn: Conn, source: &Recorded, stop: &AtomicBool) -> std::io
                     program: source.program.as_ref(),
                 };
                 let out = change::change(&mut source.current(), &run, &message, &mut playback);
+                conn.send(&out)?;
+            }
+            Ok(Inbound::Message(ClientMessage::Continue { tool: Some(tool) }))
+                if playback.hold().is_some_and(|hold| hold.suggested.0 != tool)
+                    && playback.check_tool(tool).is_ok() =>
+            {
+                let run = Run::Recorded {
+                    events: &source.events,
+                    program: source.program.as_ref(),
+                };
+                let out = change::mount(&mut source.current(), &run, tool, &mut playback);
                 conn.send(&out)?;
             }
             Ok(Inbound::Message(message)) => conn.send(&playback.handle(&message))?,

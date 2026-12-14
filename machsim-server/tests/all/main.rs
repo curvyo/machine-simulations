@@ -14,6 +14,7 @@ mod acceptance_ed3f;
 mod acceptance_hzak;
 mod config_ed3f;
 mod dependencies;
+mod hold_hzak;
 mod job_hzak;
 mod lines_8s5x;
 mod live;

@@ -6,6 +6,7 @@ use std::path::Path;
 use machsim_core::FirmwareEvent;
 use machsim_core::Program;
 use machsim_core::job::{JobInfo, JobValues};
+use machsim_core::mount::with_mount;
 use machsim_core::playback::Playback;
 use machsim_core::stream::{ClientMessage, ErrorCode, LiveState, ServerMessage};
 
@@ -41,17 +42,24 @@ pub enum Run<'a> {
         program: Option<&'a Program>,
     },
     /// A live run in Setup or Ended: the stock is fresh and nothing plays.
-    Live { program: &'a Program },
+    Live { program: &'a Program, holds: bool },
 }
 
 impl Run<'_> {
     fn playback(&self, setup: &Setup) -> Result<Playback, String> {
         match self {
             Run::Recorded { events, program } => setup.recorded(events, *program),
-            Run::Live { program } => Ok(setup
-                .live()
-                .with_program(Some((*program).clone()))
-                .with_live_state(LiveState::Setup)),
+            Run::Live { program, holds } => {
+                let playback = setup
+                    .live()
+                    .with_program(Some((*program).clone()))
+                    .with_live_state(LiveState::Setup);
+                Ok(if *holds {
+                    playback.with_live_holds()
+                } else {
+                    playback
+                })
+            }
         }
     }
 
@@ -191,6 +199,48 @@ fn new_job(current: &mut Current, run: &Run<'_>, playback: &mut Playback) -> Vec
     });
     request.saved = None;
     apply(current, run, request, How::NewJob, playback)
+}
+
+/// `Continue` with a tool other than the one the hold suggests, in a recorded run: the tool is mounted for the program's
+/// number, the run starts over with that mount and goes on from the hold, so the picture equals a run that had the mount
+/// from the start.
+pub fn mount(
+    current: &mut Current,
+    run: &Run<'_>,
+    tool: u32,
+    playback: &mut Playback,
+) -> Vec<ServerMessage> {
+    let Some(hold) = playback.hold() else {
+        return vec![ServerMessage::Error {
+            code: ErrorCode::NotHeld,
+            text: "nothing is held".to_owned(),
+        }];
+    };
+    let mut request = current.request.clone();
+    request.job = Some(with_mount(&playback.job().values, hold.programmed.0, tool));
+    let loaded = Setup::load(&request).and_then(|setup| {
+        let fresh = run.playback(&setup)?;
+        Ok((setup, fresh))
+    });
+    let (setup, mut fresh) = match loaded {
+        Ok(loaded) => loaded,
+        Err(text) => return vec![bad_job(text)],
+    };
+    request.saved.clone_from(&setup.saved);
+    *current = Current {
+        request,
+        playback: fresh.clone(),
+    };
+    drop(fresh.handle(&ClientMessage::Speed {
+        factor: playback.speed(),
+    }));
+    let mut out = vec![ServerMessage::Job {
+        job: fresh.job().clone(),
+        jobs: setup.hello.available.jobs.clone(),
+    }];
+    out.extend(fresh.resume_after_hold(hold.at));
+    *playback = fresh;
+    out
 }
 
 /// `SaveJob`: writes the values in force as `jobs/<name>.toml`; the job then has that name and is not dirty.

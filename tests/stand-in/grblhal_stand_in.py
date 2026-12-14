@@ -17,6 +17,9 @@ Spec kthx: `$n=v` stores a setting (the speeds and accelerations print with thre
 table lacks is `error:3`), `$$`, `$#` and `$G` print the settings, the offsets and the parser state; `G10 L2 P1` sets
 the G54 offset, `M61 Q<n>` the tool; G90 and G91 are understood; `G38.2` moves and then raises `ALARM:5` (the event
 `A 5` at the tick of the last step, `Alarm` in the status until the end).
+Spec hzak part C: `T<n> M6` to the tool it already has holds nothing and writes no event (like the real firmware); `M0` is
+answered only after `~` and the status says `Hold:0` meanwhile (real grblHAL, 2026-12-14); every `~` is logged as a line of
+`<event file>.realtime`.
 A line with the comment `(run <seconds>)` leaves the firmware in `Run` for that many wall seconds after its `ok` (a planner
 buffer that is still executing; a soft reset ends it), and one with `(die)` makes it exit with status 1 before it answers.
 """
@@ -36,6 +39,7 @@ args = sys.argv[1:]
 port = int(args[args.index("-p") + 1])
 events = open(args[args.index("-E") + 1], "a")  # append: the sender may have written the program block
 received = open(args[args.index("-E") + 1] + ".received", "w")  # every line the sender sent, for the tests
+realtime = open(args[args.index("-E") + 1] + ".realtime", "w")  # every `~` (cycle start), for the tests
 if "-P" in args:  # the probe rule file (spec n030), kept next to the event file for the tests
     shutil.copy(args[args.index("-P") + 1], args[args.index("-E") + 1] + ".rules")
 
@@ -143,7 +147,11 @@ def run_line(line):
             tool = int(words.get("Q", [0])[0])
         elif m == 6:
             tool_wanted = int(words.get("T", [0])[0])
-            state = "Tool"
+            if tool_wanted != tool:
+                state = "Tool"
+        elif m == 0:
+            state = "Hold:0"
+            return ""  # the reply comes with the cycle start
         elif m in (3, 5):
             emit(f"M {1 if m == 3 else 0} 0 {int(words.get('S', [0])[0]) if m == 3 else 0}")
         elif m in (8, 9):
@@ -241,7 +249,12 @@ while True:
         elif byte in (ord("?"), 0x87):  # 0x87: the status report with every field (grblHAL)
             client.sendall(status(byte == 0x87).encode())
         elif byte == ord("~"):
-            if state == "Tool":
+            realtime.write("~\n")
+            realtime.flush()
+            if state == "Hold:0":
+                state = "Idle"
+                client.sendall(b"[MSG:]\r\nok\r\n")
+            elif state == "Tool":
                 tick += 20_000
                 emit(f"T {tool_wanted}")
                 tool = tool_wanted

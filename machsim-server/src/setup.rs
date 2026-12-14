@@ -15,6 +15,7 @@ use machsim_core::cut::ToolTable;
 use machsim_core::job::{
     JobInfo, JobValues, Point, StockValues, effective_cell, origin_point, stock_outside_travel,
 };
+use machsim_core::mount::ToolPlan;
 use machsim_core::playback::{HelloConfig, Playback};
 use machsim_core::probe::{ContactModel, Probes};
 use machsim_core::stock::{DEFAULT_CELL, Stock, StockBox, StockError, Tool};
@@ -52,6 +53,8 @@ pub struct Setup {
     pub hello: HelloConfig,
     /// The rule file text of the contact model, if the machine has a setter or a plate.
     pub rules: Option<String>,
+    /// The contact model the rule file is made from.
+    pub contact: Option<ContactModel>,
     /// The job in force, defaults filled in.
     pub values: JobValues,
     /// The job as on disk, when it has a file.
@@ -147,7 +150,11 @@ impl Setup {
         };
         warnings.extend(plate_warnings);
         warnings.extend(travel_warning(&machine, stock.as_ref()));
-        let rules = ContactModel::new(&machine, probes, &tools).map(|model| model.rules().text());
+        // The firmware's tool number selects the thresholds; a mounted tool's lines go under the number the program asks for.
+        let contact = ContactModel::new(&machine, probes, &tools);
+        let rules = contact
+            .as_ref()
+            .map(|model| rule_text(model, &wanted.mounts, None));
         let values = values_in_force(
             &names,
             wanted,
@@ -172,6 +179,7 @@ impl Setup {
                 job: info,
             },
             rules,
+            contact,
             values,
             saved,
         })
@@ -192,6 +200,7 @@ impl Setup {
         Ok(Playback::recorded(&run)
             .map_err(|e| e.to_string())?
             .with_cutting(self.stock.clone(), self.tools.clone())
+            .with_tool_plan(ToolPlan::of(&self.values))
             .with_changer(self.changer.clone())
             .with_config(self.hello.clone()))
     }
@@ -200,9 +209,26 @@ impl Setup {
     pub fn live(&self) -> Playback {
         Playback::live(self.machine.clone())
             .with_cutting(self.stock.clone(), self.tools.clone())
+            .with_tool_plan(ToolPlan::of(&self.values))
             .with_changer(self.changer.clone())
             .with_config(self.hello.clone())
     }
+}
+
+/// The rule file text: the thresholds of each tool, with a tool mounted instead of the one the program asks for under the
+/// number the program asks for, and `also` (the firmware's number and the tool the customer put in at an `M0`) on top.
+pub fn rule_text(
+    model: &ContactModel,
+    mounts: &[machsim_core::job::Mount],
+    also: Option<(u32, u32)>,
+) -> String {
+    let rules = mounts.iter().fold(model.rules(), |rules, mount| {
+        rules.with_tool_as(mount.program, mount.tool)
+    });
+    also.map_or(rules.clone(), |(number, tool)| {
+        rules.with_tool_as(number, tool)
+    })
+    .text()
 }
 
 /// The job's values with everything filled in: the names in use, the stock, and the pads where they stand.

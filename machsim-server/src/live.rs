@@ -1,7 +1,6 @@
 //! The live source: a firmware simulator run by `machsim-firmware-io`, a sender for the program,
 //! and the growing event file as a list of events the clients read.
 
-use std::io::{Read, Seek, SeekFrom};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,24 +9,33 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use machsim_core::{ClockRate, FirmwareEvent, parse_events};
+use machsim_core::{FirmwareEvent, Ns, ToolNumber};
 use machsim_firmware_io::{
-    Config, FluidNcConfig, G2CoreConfig, LinuxCnc, LinuxCncConfig, Simulator, locate,
-    locate_fluidnc, locate_g2core, locate_linuxcnc, number_lines, program_block, run_g2core,
-    send_program, send_program_without_hold,
+    Config, FluidNcConfig, G2CoreConfig, HoldGate, HoldInfo, LinuxCnc, LinuxCncConfig, Simulator,
+    locate, locate_fluidnc, locate_g2core, locate_linuxcnc, number_lines, program_block,
+    run_g2core, send_program_held, send_program_without_hold,
 };
 
 use crate::args::Controller;
+pub use crate::live_hold::{HoldRecord, Release};
+use crate::live_hold::{extend, note_hold};
+use crate::live_tail::Tail;
 
 const POLL: Duration = Duration::from_millis(10);
 const STOP_WAIT: Duration = Duration::from_secs(5);
 
 /// What the firmware has produced so far.
 #[derive(Default)]
-struct Log {
-    events: Vec<FirmwareEvent>,
+pub(crate) struct Log {
+    pub(crate) events: Vec<FirmwareEvent>,
     ended: bool,
     failed: Option<String>,
+    /// The holds of the run so far (spec hzak, part C).
+    pub(crate) holds: Vec<HoldRecord>,
+    /// The tool number the firmware itself has (its last `T` event, not the ones the server made up).
+    pub(crate) firmware_tool: Option<u32>,
+    /// Where the firmware's probe rule file is, once it runs.
+    rules: Option<PathBuf>,
 }
 
 /// New events and the end of the run, as one clients sees them.
@@ -35,6 +43,7 @@ pub struct Update {
     pub events: Vec<FirmwareEvent>,
     pub ended: bool,
     pub failed: Option<String>,
+    pub holds: Vec<HoldRecord>,
 }
 
 /// How the firmware of every run is chosen.
@@ -52,6 +61,8 @@ pub struct Plan {
     pub setup: Vec<String>,
     /// The probe rule file text.
     pub probe_rules: Option<String>,
+    /// A manual tool change waits for the customer (the job's `confirm` on a manual changer); an `M0` always does.
+    pub tool_changes: bool,
 }
 
 /// Why a controller cannot take the rule file of a machine with a tool setter or a touch plate.
@@ -99,6 +110,7 @@ pub struct Live {
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
     workdir: PathBuf,
+    gate: Arc<HoldGate>,
 }
 
 impl Live {
@@ -122,9 +134,10 @@ impl Live {
         let (gcode, program) = (gcode.to_path_buf(), program.to_owned());
         let stop = Arc::new(AtomicBool::new(false));
         let log = Arc::new(Mutex::new(Log::default()));
+        let gate = Arc::new(HoldGate::new(plan.tool_changes));
         // The firmware starts on its own thread: a failure to start is an `Error` for the clients, like an early exit.
         let worker = {
-            let (log, stop) = (Arc::clone(&log), Arc::clone(&stop));
+            let (log, stop, gate) = (Arc::clone(&log), Arc::clone(&stop), Arc::clone(&gate));
             thread::spawn(move || {
                 let outcome = match controller {
                     Controller::Grblhal | Controller::Fluidnc => start_and_work(
@@ -133,8 +146,7 @@ impl Live {
                         plan,
                         &program,
                         &events,
-                        &log,
-                        &stop,
+                        (&log, &stop, &gate),
                     ),
                     Controller::Linuxcnc => {
                         start_and_work_linuxcnc(firmware.as_deref(), &gcode, &events, &log, &stop)
@@ -153,6 +165,7 @@ impl Live {
             stop,
             worker: Some(worker),
             workdir,
+            gate,
         })
     }
 
@@ -163,7 +176,64 @@ impl Live {
             events: log.events.get(from..).unwrap_or_default().to_vec(),
             ended: log.ended,
             failed: log.failed.clone(),
+            holds: log.holds.clone(),
         }
+    }
+
+    /// What the sender waits at now.
+    pub fn pending(&self) -> Option<HoldInfo> {
+        self.gate.pending()
+    }
+
+    /// The tool of the last tool change in the events, the server's own included.
+    pub fn last_tool(&self) -> Option<u32> {
+        lock(&self.log)
+            .events
+            .iter()
+            .rev()
+            .find_map(|event| match event {
+                FirmwareEvent::ToolChanged { tool, .. } => Some(tool.0),
+                _ => None,
+            })
+    }
+
+    /// The tool number the firmware has.
+    pub fn firmware_tool(&self) -> Option<u32> {
+        lock(&self.log).firmware_tool
+    }
+
+    /// Lets the sender go on after the customer's answer: the rule file is replaced first when `rules` is given, a tool
+    /// the server made up is added to the events, and the hold's record is closed. False when nothing is held.
+    pub fn release(
+        &self,
+        release: Release,
+        rules: Option<&str>,
+        made_up_tool: Option<u32>,
+    ) -> bool {
+        if self.gate.pending().is_none() {
+            return false;
+        }
+        {
+            let mut log = lock(&self.log);
+            if let (Some(text), Some(path)) = (rules, log.rules.clone()) {
+                let temporary = path.with_extension("rules.new");
+                drop(
+                    std::fs::write(&temporary, text)
+                        .and_then(|()| std::fs::rename(&temporary, &path)),
+                );
+            }
+            if let Some(tool) = made_up_tool {
+                let at = log.events.last().map_or(Ns(0), FirmwareEvent::at);
+                log.events.push(FirmwareEvent::ToolChanged {
+                    at,
+                    tool: ToolNumber(tool),
+                });
+            }
+            if let Some(record) = log.holds.last_mut() {
+                record.release = Some(release);
+            }
+        }
+        self.gate.release()
     }
 
     /// Soft-resets and stops the firmware and waits until it is gone; the events so far stay readable.
@@ -183,7 +253,7 @@ impl Drop for Live {
     }
 }
 
-fn lock(log: &Mutex<Log>) -> MutexGuard<'_, Log> {
+pub(crate) fn lock(log: &Mutex<Log>) -> MutexGuard<'_, Log> {
     // A panicked holder leaves the list as it was; reading on is better than a second panic.
     log.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -195,8 +265,7 @@ fn start_and_work(
     plan: Plan,
     program: &str,
     events: &Path,
-    log: &Arc<Mutex<Log>>,
-    stop: &AtomicBool,
+    (log, stop, gate): (&Arc<Mutex<Log>>, &AtomicBool, &Arc<HoldGate>),
 ) -> Result<()> {
     let simulator = if controller == Controller::Fluidnc {
         Simulator::start_fluidnc(&FluidNcConfig {
@@ -217,7 +286,14 @@ fn start_and_work(
         })?
     };
     let address = simulator.listen_tcp(0)?;
-    work(simulator, address, (program, controller), events, log, stop)
+    lock(log).rules = Some(simulator.probe_rules_path());
+    work(
+        simulator,
+        address,
+        (program, controller),
+        events,
+        (log, stop, gate),
+    )
 }
 
 /// g2core runs the program to its end, then the whole event file is read at once (batch, spec avqf). A stop before
@@ -274,7 +350,7 @@ fn start_and_work_linuxcnc(
     let mut tail = Tail::new(events, 0);
     while !runner.is_finished() {
         let new = tail.poll()?;
-        lock(log).events.extend(new);
+        extend(log, new);
         thread::sleep(POLL);
     }
     let (mut linuxcnc, result) = runner
@@ -299,18 +375,18 @@ fn work(
     address: SocketAddr,
     (program, controller): (&str, Controller),
     events: &Path,
-    log: &Arc<Mutex<Log>>,
-    stop: &AtomicBool,
+    (log, stop, gate): (&Arc<Mutex<Log>>, &AtomicBool, &Arc<HoldGate>),
 ) -> Result<()> {
     let sent = Arc::new(AtomicBool::new(false));
     let cancel = Arc::new(AtomicBool::new(false));
     let sender = {
         let (program, sent, cancel) = (program.to_owned(), Arc::clone(&sent), Arc::clone(&cancel));
+        let gate = Arc::clone(gate);
         thread::spawn(move || {
             let result = if controller == Controller::Fluidnc {
                 send_program_without_hold(address, &program, &cancel)
             } else {
-                send_program(address, &program, &cancel)
+                send_program_held(address, &program, &cancel, &gate)
             }
             .map_err(anyhow::Error::from);
             sent.store(true, Ordering::Relaxed);
@@ -318,6 +394,7 @@ fn work(
         })
     };
     let mut sender = Some(sender);
+    let mut announced = false;
     // The event file starts with the program block; the events follow it.
     let mut tail = Tail::new(events, program_block(program).len() as u64);
     let outcome = loop {
@@ -332,7 +409,8 @@ fn work(
             break Err(anyhow::anyhow!("firmware exited early ({status})"));
         }
         let new = tail.poll()?;
-        lock(log).events.extend(new);
+        extend(log, new);
+        note_hold(gate, log, &simulator, &mut tail, &mut announced)?;
         if let Some(handle) = sender.take_if(|_| sent.load(Ordering::Relaxed)) {
             match handle.join() {
                 Ok(Ok(())) => {}
@@ -361,45 +439,9 @@ fn work(
     simulator.flush_events();
     let stopped = simulator.stop(STOP_WAIT);
     let new = tail.poll()?;
-    lock(log).events.extend(new);
+    extend(log, new);
     stopped?;
     outcome
-}
-
-/// Reads what the simulator appended to its event file since the last call.
-struct Tail {
-    path: PathBuf,
-    offset: u64,
-    partial: String,
-}
-
-impl Tail {
-    fn new(path: &Path, offset: u64) -> Tail {
-        Tail {
-            path: path.to_path_buf(),
-            offset,
-            partial: String::new(),
-        }
-    }
-
-    fn poll(&mut self) -> Result<Vec<FirmwareEvent>> {
-        let Ok(mut file) = std::fs::File::open(&self.path) else {
-            return Ok(Vec::new());
-        };
-        file.seek(SeekFrom::Start(self.offset))?;
-        let mut bytes = Vec::new();
-        self.offset += file
-            .read_to_end(&mut bytes)
-            .context("read the event file")? as u64;
-        self.partial
-            .push_str(&String::from_utf8(bytes).context("the event file is not text")?);
-        let Some(end) = self.partial.rfind('\n') else {
-            return Ok(Vec::new());
-        };
-        let complete: String = self.partial.drain(..=end).collect();
-        parse_events(&complete, ClockRate::GRBLHAL_SIM)
-            .context("the firmware wrote an event line that cannot be read")
-    }
 }
 
 #[cfg(test)]
@@ -416,6 +458,7 @@ mod tests {
         let plan = Plan {
             setup: Vec::new(),
             probe_rules: Some("machsim-probe 1\n".to_owned()),
+            tool_changes: false,
         };
         let error = Live::start(&launch, Path::new("/nonexistent.nc"), "", plan, 0)
             .err()
