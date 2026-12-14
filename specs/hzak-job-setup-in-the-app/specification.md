@@ -1,6 +1,6 @@
 # Set up the job in the app: stock, touch plate, tool setter, manual tool change
 
-Status: In progress (part C); parts A and B Done (PR #60, PR #62); part D open; Fragen pke1 and 3bke open with defaults
+Status: Part C Done (parts A, B, C: PR #60, PR #62, PR #67); part D open; Fragen pke1 and 3bke open with defaults
 Priority: Should
 Origin: Customer (issue #51, 2026-12-13); the job file, drag with snapping, the live Setup state and tool substitution are Proposals
 
@@ -237,7 +237,7 @@ Part C: manual tool change
     then the server sends `Hold { line: 4 }` and `LiveState held` and no `~` reaches the stand-in for 2 s; after `Continue {}` exactly
     one `~` arrives and `LiveState running` follows. With `confirm = false`, a magazine changer or `machsim-ctl run`, the `~` is sent
     automatically as today (yq50 and ed3f criteria unchanged).
-36. Given live grblHAL with `m0-change.nc`, when the stand-in reports `<Hold:0|...>` after the `M0` line, then the server sends `Hold
+36. Given live grblHAL with `m0-change.nc`, when the stand-in reports `<Hold:0|...>` after the `M0` line, then the server sends `Hold (Lead note 2026-12-15, Proposal: where this criterion names a `ToolChange`, it applies when the changer takes time (`change_time_s` above 0); the shipped hobby router has 0 and sends only `Tool`, as ed3f criterion 1 says. The test uses a copy of the machine with 2 s.)
     { reason: program_pause, line: <the M0 line>, to: null }`; `Continue { tool: 2 }` makes a `ToolChange` to 2 with `programmed`
     null at the hold time, then the `~`; the second cut uses T2; `Continue {}` only sends `~`.
 37. Given a mount or manual change on a machine with probes, then the rule file is rewritten before the `~` so that the firmware's
