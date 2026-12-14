@@ -4,10 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use machsim_core::playback::Playback;
-use machsim_core::stream::{ClientMessage, ErrorCode, LiveState, ServerMessage};
+use machsim_core::stream::{ClientMessage, ErrorCode, HoldReason, LiveState, ServerMessage};
+use machsim_firmware_io::HoldKind;
 
 use crate::change::{bad_job, bad_message, is_change};
 use crate::conn::{Conn, Inbound};
+use crate::live::HoldRecord;
 use crate::live_source::{LiveSource, StartError};
 
 /// How often the live event list is looked at.
@@ -25,6 +27,10 @@ struct Follow {
     playback: Playback,
     taken: usize,
     ended: bool,
+    /// The holds before this index are over for this client.
+    holds_seen: usize,
+    /// The hold at `holds_seen` was announced.
+    announced: bool,
 }
 
 impl Follow {
@@ -53,15 +59,72 @@ impl Follow {
         let Some(update) = source.since(self.taken) else {
             return (Vec::new(), None);
         };
-        let mut out = match self.playback.push(&update.events) {
-            Ok(out) => out,
-            Err(error) => return (Vec::new(), Some(error.to_string())),
-        };
-        self.taken += update.events.len();
+        let mut out = Vec::new();
+        let mut rest = update.events.as_slice();
+        loop {
+            // The events up to the next hold come first, then the hold, then what follows its release.
+            let record = update.holds.get(self.holds_seen);
+            let boundary = record.map(|record| record.at_events.saturating_sub(self.taken));
+            let (now, later) = match boundary {
+                Some(count) if count <= rest.len() => rest.split_at(count),
+                _ => (rest, &[][..]),
+            };
+            match self.playback.push(now) {
+                Ok(messages) => out.extend(messages),
+                Err(error) => return (out, Some(error.to_string())),
+            }
+            self.taken += now.len();
+            let (Some(record), Some(count)) = (record, boundary) else {
+                break;
+            };
+            if count > rest.len() || !self.hold(record, &mut out) {
+                break;
+            }
+            rest = later;
+        }
         if update.ended {
             out.extend(self.end());
         }
         (out, update.failed)
+    }
+
+    /// Tells the client about a hold and, once the customer has let it go, about what followed from that. True when the
+    /// hold is over.
+    fn hold(&mut self, record: &HoldRecord, out: &mut Vec<ServerMessage>) -> bool {
+        if !self.announced {
+            self.announced = true;
+            let (reason, to) = match record.info.kind {
+                HoldKind::ToolChange => (HoldReason::ToolChange, record.info.tool),
+                HoldKind::ProgramPause => (HoldReason::ProgramPause, None),
+            };
+            out.push(self.playback.live_hold(reason, to, Some(record.info.line)));
+            out.push(self.live_state(LiveState::Held));
+            self.playback.set_live_state(LiveState::Held);
+        }
+        let Some(release) = &record.release else {
+            return false;
+        };
+        if let Some((job, jobs)) = &release.job {
+            self.playback.set_job(job.clone(), jobs.clone());
+            self.playback.set_mounts(release.mounts.clone());
+            out.push(ServerMessage::Job {
+                job: job.clone(),
+                jobs: jobs.clone(),
+            });
+        }
+        out.push(self.live_state(LiveState::Running));
+        self.playback.set_live_state(LiveState::Running);
+        self.holds_seen += 1;
+        self.announced = false;
+        true
+    }
+
+    /// `Continue`: the customer lets a hold go; what follows is sent at once.
+    fn go_on(&mut self, source: &LiveSource, tool: Option<u32>) -> Vec<ServerMessage> {
+        match source.continue_run(tool) {
+            Err((code, text)) => error(code, &text),
+            Ok(()) => self.feed(source).0,
+        }
     }
 
     /// `Start`: a fresh run for this client.
@@ -70,6 +133,7 @@ impl Follow {
             Ok(playback) => {
                 self.playback = playback;
                 (self.taken, self.ended) = (0, false);
+                (self.holds_seen, self.announced) = (0, false);
                 let mut out = self.playback.setup_messages();
                 out.push(self.live_state(LiveState::Running));
                 out
@@ -92,12 +156,13 @@ impl Follow {
     /// A message that changes the job.
     fn change(&mut self, source: &LiveSource, message: &ClientMessage) -> Vec<ServerMessage> {
         let saving = matches!(message, ClientMessage::SaveJob { .. });
-        if !saving && source.state() == LiveState::Running {
+        if !saving && matches!(source.state(), LiveState::Running | LiveState::Held) {
             return error(ErrorCode::Running, "stop the run to change the job");
         }
         let mut out = source.change(message, &mut self.playback);
         if matches!(out.first(), Some(ServerMessage::Hello { .. })) {
             (self.taken, self.ended) = (0, false);
+            (self.holds_seen, self.announced) = (0, false);
             out.push(self.live_state(LiveState::Setup));
         }
         out
@@ -107,10 +172,20 @@ impl Follow {
 /// Follows a live run for one client; returns when it leaves, a write fails or `stop` is set.
 pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::Result<()> {
     let attach = source.attach();
+    // The holds that are over were seen by the clients that were there; what this one joins is the one that is open.
+    let holds_seen = attach.history.as_ref().map_or(0, |update| {
+        update
+            .holds
+            .iter()
+            .take_while(|record| record.release.is_some())
+            .count()
+    });
     let mut follow = Follow {
         playback: attach.playback,
         taken: 0,
         ended: false,
+        holds_seen,
+        announced: false,
     };
     conn.send(&[follow.playback.hello()])?;
     conn.send(&follow.playback.program_messages())?;
@@ -132,6 +207,9 @@ pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::
         match conn.inbox.recv_timeout(LIVE_POLL) {
             Ok(Inbound::Message(ClientMessage::Start)) => conn.send(&follow.start(source))?,
             Ok(Inbound::Message(ClientMessage::Stop)) => conn.send(&follow.stop(source))?,
+            Ok(Inbound::Message(ClientMessage::Continue { tool })) => {
+                conn.send(&follow.go_on(source, tool))?;
+            }
             Ok(Inbound::Message(message)) if is_change(&message) => {
                 conn.send(&follow.change(source, &message))?;
             }
