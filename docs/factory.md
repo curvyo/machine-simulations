@@ -46,6 +46,10 @@ answered in a comment and closed.
 A failure in any step goes back one step with the finding as the brief; after three failed rounds
 the issue gets `factory:blocked` and a comment saying what is missing.
 
+## Priority (customer 2026-12-14)
+
+First grblHAL and LinuxCNC are made really good: the app (#51), the test harness and inputs for Curvyo's connector (#53, #54, #55, #59, #56) and LinuxCNC (#57). Other controllers (SmoothieV2 on Renode #64, the RRF spike #65, Marlin #31) and more axes (#12) wait for the customer's go; they carry `factory:blocked`.
+
 ## Rules the factory keeps
 
 - Customer decisions (CLAUDE.md §3) are asked as `Frage <id>` comments on the issue, with a default;
