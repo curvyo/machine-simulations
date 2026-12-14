@@ -147,6 +147,38 @@ impl Rules {
         out
     }
 
+    /// The rules in which a firmware that has tool number `number` gets the thresholds of tool `source` (a tool mounted
+    /// instead of the one the program asks for, spec hzak part C): the lines of `number` are replaced by copies of the
+    /// lines of `source`, or of tool 0 when `source` has none, as the firmware itself would choose.
+    #[must_use]
+    pub fn with_tool_as(&self, number: u32, source: u32) -> Rules {
+        if number == 0 || number == source {
+            return self.clone();
+        }
+        let of = if self.0.iter().any(|rule| rule.tool == source) {
+            source
+        } else {
+            0
+        };
+        let mut rules: Vec<Rule> = self
+            .0
+            .iter()
+            .filter(|rule| rule.tool != number)
+            .copied()
+            .collect();
+        rules.extend(
+            self.0
+                .iter()
+                .filter(|rule| rule.tool == of)
+                .map(|rule| Rule {
+                    tool: number,
+                    ..*rule
+                }),
+        );
+        rules.sort_by_key(|rule| rule.tool);
+        Rules(rules)
+    }
+
     /// Whether the probe input is triggered with `tool` current and the axes at `steps` (X, Y, Z).
     #[must_use]
     pub fn level(&self, tool: Option<ToolNumber>, steps: [Steps; 3]) -> bool {

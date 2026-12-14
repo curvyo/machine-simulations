@@ -4,6 +4,7 @@
 //! arrived (`push`); nothing here reads a clock.
 
 mod control;
+mod hold;
 mod live;
 mod run;
 
@@ -11,12 +12,13 @@ use crate::changer::{Change, Changer, Timeline};
 use crate::cut::{StockRun, ToolTable};
 use crate::job::JobInfo;
 use crate::lines;
+use crate::mount::ToolPlan;
 use crate::probe::Probes;
 use crate::stock::Stock;
 use crate::stream::{
-    Available, ChangerInfo, ConfigNames, Control, FORMAT_VERSION, LiveState, MachineInfo,
-    MaterialInfo, PROGRAM_CHUNK, ProgramInfo, ServerMessage, Source, SpeedFactor, StockInfo,
-    ToolInfo, WarningLine,
+    Available, ChangerInfo, ConfigNames, FORMAT_VERSION, LiveState, MachineInfo, MaterialInfo,
+    PROGRAM_CHUNK, ProgramInfo, ServerMessage, Source, SpeedFactor, StockInfo, ToolInfo,
+    WarningLine,
 };
 use crate::{ApplyError, FirmwareEvent, Machine, MachineState, Ns, Program, Run, Steps};
 
@@ -108,6 +110,12 @@ pub struct Playback {
     catching_up: bool,
     /// Where a live run stands, as `Hello` tells it (spec hzak, part B).
     live_state: LiveState,
+    /// The tool in the spindle at the start and the mounts (spec hzak, part C).
+    plan: ToolPlan,
+    /// Recorded: the changes that stop the clock, as indices into `changes`; `Continue` is a control.
+    holds: hold::Holds,
+    /// Live: the server holds the run at `M6` and `M0` and takes `Continue`.
+    live_holds: bool,
 }
 
 fn check(machine: &Machine, events: &[FirmwareEvent]) -> Result<(), ApplyError> {
@@ -168,7 +176,38 @@ impl Playback {
             quiet_lines: false,
             catching_up: false,
             live_state: LiveState::Running,
+            plan: ToolPlan::default(),
+            holds: hold::Holds::default(),
+            live_holds: false,
         }
+    }
+
+    /// The start state of a run: every axis at 0, the start tool in the spindle.
+    pub(super) fn fresh_state(&self) -> MachineState {
+        MachineState::new(&self.machine).with_tool(self.plan.start)
+    }
+
+    /// The same playback with the job's tool plan: the start tool, the mounts and whether a manual change holds the clock
+    /// (call after `with_cutting` and before `with_changer`).
+    #[must_use]
+    pub fn with_tool_plan(mut self, plan: ToolPlan) -> Playback {
+        self.state = MachineState::new(&self.machine).with_tool(plan.start);
+        let start = plan.start;
+        for run in [&mut self.stock, &mut self.stock_start]
+            .into_iter()
+            .flatten()
+        {
+            *run = run.clone().with_tool(start);
+        }
+        self.plan = plan;
+        self
+    }
+
+    /// The same playback of a live run that stops at `M6` and `M0` and takes `Continue` (grblHAL, spec hzak part C).
+    #[must_use]
+    pub fn with_live_holds(mut self) -> Playback {
+        self.live_holds = true;
+        self
     }
 
     /// The same playback of a live run in the given state (`Hello.live`).
@@ -187,12 +226,13 @@ impl Playback {
     /// `with_cutting`, whose tool table tells unknown tools, and before `begin`).
     #[must_use]
     pub fn with_changer(mut self, changer: Changer) -> Playback {
-        self.timeline = Timeline::new(changer, &self.tools);
+        self.timeline = Timeline::new(changer, &self.tools).with_plan(self.plan.clone());
         if !self.live {
             let (events, waits) = self.timeline.clone().rebase(&self.events);
             self.motion = motion(&events);
             self.events = events;
             self.changes = waits;
+            self.holds = hold::Holds::of(&self.plan, self.timeline.changer());
         }
         self
     }
@@ -277,16 +317,7 @@ impl Playback {
             },
             machine: MachineInfo::from(&self.machine),
             duration_ns: (!self.live).then(|| self.duration()),
-            controls: if self.live {
-                vec![Control::Start, Control::Stop]
-            } else {
-                let mut controls =
-                    vec![Control::Play, Control::Pause, Control::Speed, Control::Seek];
-                if lines::has_lines(&self.events) {
-                    controls.push(Control::SeekLine);
-                }
-                controls
-            },
+            controls: self.controls(),
             stock: self.stock().map(StockInfo::from),
             tools: self
                 .tools
@@ -319,6 +350,7 @@ impl Playback {
     /// Replaces the job `Hello` tells (a save, a rename, a change of `confirm`).
     pub fn set_job(&mut self, job: JobInfo, jobs: Vec<String>) {
         self.config.config.job.clone_from(&job.name);
+        self.follow_confirm(job.values.confirm);
         self.config.job = job;
         self.config.available.jobs = jobs;
     }

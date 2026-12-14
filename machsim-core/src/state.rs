@@ -79,6 +79,13 @@ impl MachineState {
         }
     }
 
+    /// The same state with `tool` in the spindle (the start tool of a job, spec hzak part C).
+    #[must_use]
+    pub fn with_tool(mut self, tool: Option<ToolNumber>) -> Self {
+        self.tool = tool;
+        self
+    }
+
     /// Applies one event. A step beyond the travel is counted, not clamped, and returned as
     /// one [`OutOfTravel`] per axis that ends outside (also while it stays outside).
     ///

@@ -12,6 +12,7 @@ mod event;
 pub mod job;
 mod lines;
 mod machine;
+pub mod mount;
 mod parse;
 pub mod playback;
 pub mod probe;
