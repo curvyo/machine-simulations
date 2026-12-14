@@ -1,6 +1,6 @@
 # ADR vy7t: MCU emulation for firmware without a PC build
 
-**Status:** Proposed (needs-customer: Frage 2zx1). Extends [ADR aafb](aafb-reuse-real-firmware-tap-at-the-step-layer.md)
+**Status:** Accepted (customer 2026-12-14: Frage 2zx1 B: SmoothieV2 on Renode as a controller, issue #64, then a two-day RRF STM32H7 spike with go/no-go, issue #65; stock boards stay out). Extends [ADR aafb](aafb-reuse-real-firmware-tap-at-the-step-layer.md)
 for Smoothieware and RepRapFirmware only; aafb's "QEMU dropped" note stands for every other firmware.
 
 ## Context
