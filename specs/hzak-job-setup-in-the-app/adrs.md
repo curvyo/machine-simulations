@@ -127,3 +127,20 @@ Pinned simulator `firmware/grblhal-sim/build/grblHAL_sim` (nightly tests `machsi
   (`M6` with the last `T` word, or `M0`, with the program line) and sleeps until `release`; the server's worker records the hold behind
   the events written so far, so a client sees the path before the card. `machsim-ctl run` keeps `send_program` (no `M0` handling, the
   automatic `~`).
+
+## Part C, 2026-12-14 (lead-proposal notes after the tester's and the review's findings; Proposal)
+
+- **Criterion 36 holds for a changer with a change time.** A change without a wait sends no `ToolChange` (ed3f: a machine with
+  `change_time_s = 0` behaves as m585), and the `config/machines/hobby-router.toml` of the tester's test has `change_time_s = 0`. A tool put
+  in by hand at an `M0` is the same kind of change: `Tool { tool: 2, programmed: null }` at the hold time always, `ToolChange` only when the
+  machine's changer has a change time. The test now gives its copy of the machine 2 s. The text of criterion 36 should read "makes a change
+  to 2 (a `ToolChange` when the changer takes time)".
+- **A tool put in by hand is not an event of the firmware.** The server does not add a `ToolChanged` to the event list (the mount table
+  would map it and the timeline would take its number for the firmware's); the hold's record says "by hand: T" (`Release.hand`) and each
+  client's playback applies it as a change at the end of the events so far (`Playback::intervene`). A late client replays the holds that
+  are over in the same way, with the mount table as it was before each of them, so it cuts what the other clients cut.
+- **The rule file follows the spindle at every release.** The pair "firmware number gets the thresholds of the tool in the spindle" is
+  recomputed from the run at each `Continue` (spindle = the timeline of the run, mounts and hand changes applied) and put on top of the
+  mounts, which are all applied to the original rules. Known limit: with `confirm = false` the program can change to a number whose lines
+  were replaced at an earlier `M0` without a hold to rewrite the file; that needs a hand change followed by an unconfirmed `M6` to the same
+  number.
