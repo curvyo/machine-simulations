@@ -129,3 +129,18 @@ fn idle_marker(
 fn shifted(tick: u64, shift: i128) -> Option<u64> {
     u64::try_from(i128::from(tick) - shift).ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::rebase_idle;
+
+    /// Spec kthx part A, criterion 14: an alarm `A` and a fault point `F` move like `M` and `C` (spindle, coolant).
+    #[test]
+    fn alarm_and_fault_point_events_move_with_the_step_before_them_and_after_the_group() {
+        let text = "16 S 1 0\n32 I 1\n40 A 3\n48 F 1\n48 M 1000\n1000 S 1 0\n1016 A 5\n1032 F 2\n";
+        assert_eq!(
+            rebase_idle(text, 16).unwrap(),
+            "16 S 1 0\n16 A 3\n16 F 1\n16 M 1000\n32 S 1 0\n48 A 5\n64 F 2\n"
+        );
+    }
+}

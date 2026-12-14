@@ -61,7 +61,9 @@ impl State {
         for &byte in bytes {
             if byte == SOFT_RESET {
                 // The firmware drops the lines it has not answered and answers none of them.
+                // An answer still to be dropped belonged to a line that reset flushed.
                 self.outstanding = 0;
+                self.swallow = 0;
                 self.partial = 0;
                 self.after_cr = false;
             } else if byte == b'\n' || byte == b'\r' {
@@ -143,8 +145,9 @@ impl Shared {
         drop(stream.write_all(bytes));
     }
 
-    /// Ends the hold and sends the owner's bytes it kept back (counted now) to the firmware. They are written while the
-    /// state is locked, so a sender's next bytes cannot get ahead of them.
+    /// Ends the hold and sends the owner's bytes it kept back (counted now) to the firmware. The upstream is locked before
+    /// the state is let go, so a sender's next bytes cannot get ahead of them; the write itself runs without the state
+    /// lock, which the firmware reader needs to drain what the firmware prints meanwhile.
     pub(crate) fn release_hold(&self) {
         let mut state = self.lock();
         state.hold = Hold::Off;
@@ -152,9 +155,15 @@ impl Shared {
         let counted = std::mem::take(&mut state.held_counted);
         state.count(held.get(counted..).unwrap_or_default());
         self.changed.notify_all();
-        if !held.is_empty() {
-            self.send_upstream(&held);
+        if held.is_empty() {
+            return;
         }
+        let mut stream = self
+            .upstream
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        drop(state);
+        drop(stream.write_all(&held));
     }
 
     fn register(&self, sink: Sink) -> u64 {
@@ -191,7 +200,8 @@ impl Shared {
         if state.owner == Some(id) {
             state.owner = None;
             state.senders_done += 1;
-            if !state.held.is_empty() {
+            let held_lines = !state.held.is_empty();
+            if held_lines {
                 // Lines it wrote during a dump's hold still go to the firmware when the hold ends, as they would
                 // have at once without the dump; they are counted now, and an unfinished one is ended.
                 let held = state.held.clone();
@@ -205,7 +215,10 @@ impl Shared {
                 }
                 state.partial = 0;
             }
-            state.outstanding = 0;
+            if !held_lines {
+                // What it wrote earlier is answered to nobody; the held lines above are still to be answered.
+                state.outstanding = 0;
+            }
             state.after_cr = false;
             if state.hold == Hold::Wanted && state.is_quiet() {
                 state.hold = Hold::Held;
@@ -226,15 +239,14 @@ impl Shared {
     /// broker waits for replies, the lines it asked for are kept back from the owner (module `query`).
     fn firmware_wrote(&self, bytes: &[u8], line: &mut Vec<u8>, sent: &mut usize) {
         let mut state = self.lock();
-        let swallowing = state.swallow > 0;
         let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
         for &byte in bytes {
             let kept = line.len() < 4096;
             if kept {
                 line.push(byte);
             }
-            if state.capture.is_none() {
-                // Everything of the line that was held back while a capture was set goes now.
+            if state.capture.is_none() && state.swallow == 0 {
+                // Everything of the line that was held back while a capture was set or an answer is dropped goes now.
                 if kept {
                     out.extend_from_slice(line.get(*sent..).unwrap_or_default());
                     *sent = line.len();
@@ -252,9 +264,6 @@ impl Shared {
             state.hold = Hold::Held;
         }
         self.changed.notify_all();
-        if swallowing {
-            return;
-        }
         if let Some(owner) = state.owner
             && !out.is_empty()
             && let Some(sink) = state.clients.get_mut(&owner)
@@ -284,16 +293,20 @@ impl State {
                 .capture
                 .as_mut()
                 .is_some_and(|capture| capture.takes(text));
-        if !taken && self.capture.is_some() {
-            out.extend_from_slice(line.get(sent..).unwrap_or_default());
-        }
+        let mut dropped = false;
         if !taken && (text.starts_with("ok") || text.starts_with("error")) {
             if self.swallow > 0 {
                 self.swallow -= 1;
+                dropped = true;
             } else {
                 self.outstanding = self.outstanding.saturating_sub(1);
                 self.counts.answered += 1;
             }
+        }
+        // What of the line was held back (while a capture waits or an answer is to be dropped) goes now, unless it was
+        // the broker's own reply or the answer to drop.
+        if !taken && !dropped {
+            out.extend_from_slice(line.get(sent..).unwrap_or_default());
         }
     }
 }
@@ -619,7 +632,47 @@ mod tests {
         shared.release_hold();
         assert_eq!(read_exactly(&mut firmware, 11), b"G0 X10\nM3#\n");
         let state = shared.lock();
-        assert_eq!((state.outstanding, state.partial, state.swallow), (0, 0, 1));
+        // The held line G0 X10 is unanswered until the firmware's ok; `#` is the one answer to drop.
+        assert_eq!((state.outstanding, state.partial, state.swallow), (1, 0, 1));
+    }
+
+    #[test]
+    fn a_soft_reset_of_the_new_owner_forgets_an_answer_that_will_never_come() {
+        let (shared, _firmware) = pair();
+        shared.lock().swallow = 1;
+        let id = shared.register(Box::new(Received::default()));
+        shared.client_wrote(id, &[SOFT_RESET]);
+        let state = shared.lock();
+        assert_eq!(state.swallow, 0);
+        assert!(state.is_quiet());
+    }
+
+    #[test]
+    fn an_ok_for_the_new_owner_in_the_read_of_a_swallowed_error_reaches_it() {
+        let (shared, _firmware) = pair();
+        let received = Received::default();
+        let id = shared.register(Box::new(received.clone()));
+        shared.client_wrote(id, b"G4 P0\n");
+        shared.lock().swallow = 1;
+        let (mut line, mut sent) = (Vec::new(), 0);
+        shared.firmware_wrote(b"error:3\r\nok\r\n", &mut line, &mut sent);
+        assert_eq!(*received.0.lock().unwrap(), b"ok\r\n");
+        let state = shared.lock();
+        assert_eq!((state.swallow, state.outstanding), (0, 0));
+    }
+
+    #[test]
+    fn a_status_line_while_an_answer_is_dropped_still_reaches_the_owner() {
+        let (shared, _firmware) = pair();
+        let received = Received::default();
+        let id = shared.register(Box::new(received.clone()));
+        shared.client_wrote(id, b"?");
+        shared.lock().swallow = 1;
+        let (mut line, mut sent) = (Vec::new(), 0);
+        shared.firmware_wrote(b"<Idle|MPos:0.000>\r\nerr", &mut line, &mut sent);
+        shared.firmware_wrote(b"or:3\r\n", &mut line, &mut sent);
+        assert_eq!(*received.0.lock().unwrap(), b"<Idle|MPos:0.000>\r\n");
+        assert_eq!(shared.lock().swallow, 0);
     }
 
     #[test]
