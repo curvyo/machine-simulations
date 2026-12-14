@@ -44,7 +44,7 @@ FluidNC stand-in that dies late); the cause of the remaining variance in yq50 `l
 - **`time_ns` is the time of the last step** (of the last event when the machine never stepped), not of the last event:
   the tap stamps the spindle, coolant and tool events at the end of a program with the clock of the thread that raises
   them, which differs by up to some tens of microseconds, so "the last event" made two end dumps differ (criterion 11).
-  `read_at_ns` uses the same time. Criterion 9 holds with that reading.
+  `read_at_ns` uses the same time. Criterion 9 holds with that reading (ADR note 2026-12-14 amends its wording).
 - **The status in the dump is the full report (`0x87`)**, not `?`: grblHAL sends `WCO:`, `Ov:` and more only every few
   reports, so the text of `?` depends on how often anyone asked. The broker takes only a report that names the firmware
   (`|FW:`), so a `?` of the sender or of `wait_idle` that is still on its way is never taken for it.

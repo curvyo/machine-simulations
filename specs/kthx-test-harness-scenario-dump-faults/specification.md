@@ -119,7 +119,7 @@ nanoseconds of the run clock. New keys keep the version; removing a key or chang
 | `reason` | `"end"`, `"request"` or `"reset"` |
 | `controller` | `"grblhal"` |
 | `scenario`, `job` | the scenario path as given and the job name, or null |
-| `time_ns` | run time of the last event the core has placed (rebased) |
+| `time_ns` | run time of the last step the core has placed (rebased), of the last event if it never stepped |
 | `steps` | `{ "x", "y", "z" }`: summed tapped steps, integers |
 | `position` | `{ "x", "y", "z" }`: the machine's position from the steps (`machsim-core`), not the firmware's `MPos` |
 | `tool` | tool number from the tap's `T` events, or null |
@@ -164,7 +164,7 @@ Part A: scenario file and state dump
    line 33), spindle and coolant off, `firmware.status.state` `"Idle"`, `firmware.settings.stale` false with the three
    settings, `alarms` and `faults` empty, `lines.started` 37 (every non-blank line, as the sender of spec 8s5x sends them).
 9. Given the same run, then `steps`, `position` and `time_ns` of the dump equal what `machsim-core` computes from the run's
-   rebased event file (`--rebased`): parse, apply all events, the time of the last one.
+   rebased event file (`--rebased`): parse, apply all events, the time of the last step (of the last event if there was none; ADR note 2026-12-14).
 10. Given a sender streaming the spike program with an `ok` handshake and `machsim-ctl dump --control c.sock` sent while it
     runs, then `machsim-ctl dump` prints one JSON line with `reason` `"request"` and exits 0; the bytes the sender received
     are the same as in a run without the request (none of the dump's own `?`, `$$`, `$#`, `$G` replies reach it); while the

@@ -662,10 +662,11 @@ fn c09_steps_position_and_time_of_the_dump_equal_the_rebased_event_file() {
             continue;
         }
         let tick: u64 = fields[0].parse().unwrap();
-        if fields[1] != "G" && tick > last_tick {
-            last_tick = tick;
-        }
         if fields.len() == 4 && fields[1] == "S" {
+            // The dump's `time_ns` is the time of the last step, not of the last event (plan.md Deviations, ADR note
+            // 2026-12-14): the tap stamps the spindle, coolant and tool events of a program's end with the clock of the
+            // thread that raises them, which differs between runs, so "the last event" would break criterion 11.
+            last_tick = tick;
             let bits: u32 = fields[2].parse().unwrap();
             let direction: u32 = fields[3].parse().unwrap();
             for (axis, count) in steps.iter_mut().enumerate() {
@@ -691,7 +692,7 @@ fn c09_steps_position_and_time_of_the_dump_equal_the_rebased_event_file() {
     let time_ns = dump["time_ns"].as_u64().unwrap();
     assert!(
         time_ns.abs_diff(want_ns) <= 1,
-        "time_ns {time_ns} vs last event {want_ns}"
+        "time_ns {time_ns} vs last step {want_ns}"
     );
 }
 
