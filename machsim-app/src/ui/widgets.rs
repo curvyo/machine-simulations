@@ -171,21 +171,21 @@ pub(super) fn number_input(
             ui.add_enabled(
                 enabled,
                 egui::TextEdit::singleline(text)
-                    .min_size(egui::vec2(theme::FIELD_WIDTH, theme::ROW - 4.0))
+                    .min_size(egui::vec2(theme::FIELD_WIDTH, theme::FIELD_HEIGHT))
                     .id(id)
                     .desired_width(theme::FIELD_WIDTH)
                     .horizontal_align(egui::Align::Max)
                     .margin(egui::Margin {
-                        left: 4,
+                        left: theme::MARGIN_XS,
                         right: theme::UNIT_ROOM,
-                        top: 2,
-                        bottom: 2,
+                        top: theme::MARGIN_XXS,
+                        bottom: theme::MARGIN_XXS,
                     }),
             )
         })
         .inner;
     ui.painter().text(
-        response.rect.right_center() - egui::vec2(5.0, 0.0),
+        response.rect.right_center() - egui::vec2(theme::UNIT_INSET, 0.0),
         egui::Align2::RIGHT_CENTER,
         "mm",
         theme::font_small(),

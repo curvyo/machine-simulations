@@ -369,3 +369,42 @@ fn c39_another_tab_by_key_closes_the_start_tool_list_and_the_digits_change_the_v
     tap(&mut h, KeyCode::Enter);
     assert!(h.sent().is_empty(), "an invisible list set a start tool");
 }
+
+/// Opens the start-tool list, runs `leave`, and checks the list is closed and Enter sets no start tool.
+fn list_closed_by(leave: impl FnOnce(&mut Harness)) {
+    use bevy::input::keyboard::KeyCode;
+    let mut h = Harness::new();
+    h.event(NetEvent::Connected);
+    // The G-code tab exists only for a run with a program (a run without one: G does nothing, by design).
+    let mut hello = recorded();
+    if let ServerMessage::Hello { program, .. } = &mut hello {
+        *program = Some(machsim_core::stream::ProgramInfo { lines: 3 });
+    }
+    h.feed(hello);
+    h.sent();
+    tap(&mut h, KeyCode::KeyC);
+    assert!(h.app.world().resource::<ToolPicker>().open);
+    leave(&mut h);
+    h.app.update();
+    assert!(!h.app.world().resource::<ToolPicker>().open);
+    tap(&mut h, KeyCode::Digit3);
+    tap(&mut h, KeyCode::Enter);
+    assert!(h.sent().is_empty(), "an invisible list set a start tool");
+}
+
+#[test]
+fn c39_the_g_key_closes_the_start_tool_list() {
+    list_closed_by(|h| tap(h, bevy::input::keyboard::KeyCode::KeyG));
+}
+
+#[test]
+fn c39_a_click_on_the_gcode_tab_closes_the_start_tool_list() {
+    use machsim_app::left_column::{LeftColumn, LeftTab};
+    list_closed_by(|h| {
+        // The tab button calls `LeftColumn::show` (ui/mod.rs).
+        h.app
+            .world_mut()
+            .resource_mut::<LeftColumn>()
+            .show(LeftTab::Gcode);
+    });
+}
