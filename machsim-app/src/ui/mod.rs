@@ -3,12 +3,15 @@
 mod bar;
 mod chip;
 pub mod gcode;
+mod hold;
 pub mod job;
 mod pad_overlay;
+mod picker;
 mod probes;
 mod readout_panel;
 mod setup;
 mod stock_overlay;
+mod tool;
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
@@ -22,6 +25,7 @@ use crate::pad_edit::PadEdit;
 use crate::scene::{UiHover, ViewRect};
 use crate::stock::StockView;
 use crate::stock_edit::{JobIntents, StockEdit};
+use crate::tool_pick::ToolPicker;
 
 /// Width of the Setup panel in points.
 const SETUP_WIDTH: f32 = 300.0;
@@ -50,6 +54,7 @@ pub fn draw(
     mut gcode_panel: ResMut<GcodePanel>,
     mut left_width: Local<f32>,
     mut job: (ResMut<JobUi>, ResMut<JobIntents>),
+    mut picker: ResMut<ToolPicker>,
     (edit, pads, camera): (Res<StockEdit>, Res<PadEdit>, Res<OrbitCamera>),
     mut intents: ResMut<Intents>,
     mut hover: ResMut<UiHover>,
@@ -75,7 +80,7 @@ pub fn draw(
         panels.1.0,
         &mut gcode_panel,
         time.elapsed_secs_f64(),
-        job_ui,
+        (job_ui, &mut picker),
         &mut ask,
         &mut ask_job,
     );
@@ -89,6 +94,7 @@ pub fn draw(
         free.max.x -= READOUT_WIDTH;
     }
 
+    hold::show(ctx, &sim, &mut picker, free, &mut ask);
     stock_overlay::paint(ctx, &sim, &edit, &camera, free);
     pad_overlay::paint(ctx, &sim, &pads, &camera, free);
     let rect = view_rect(ctx, free);
@@ -127,7 +133,7 @@ fn left_panel(
     setup_shown: bool,
     gcode_panel: &mut GcodePanel,
     now: f64,
-    job: &mut JobUi,
+    job: (&mut JobUi, &mut ToolPicker),
     ask: &mut impl FnMut(Intent),
     ask_job: &mut impl FnMut(JobIntent),
 ) -> f32 {
@@ -161,7 +167,7 @@ fn left_column(
     setup_shown: bool,
     panel: &mut GcodePanel,
     now: f64,
-    job: &mut JobUi,
+    job: (&mut JobUi, &mut ToolPicker),
     ask: &mut impl FnMut(Intent),
     ask_job: &mut impl FnMut(JobIntent),
 ) {

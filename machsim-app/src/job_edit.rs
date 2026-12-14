@@ -151,6 +151,10 @@ pub enum JobIntent {
     RevertPad(PadField),
     /// A point of the work-zero picker.
     Anchor(Anchor),
+    /// The tool in the spindle at the start (spec hzak, part C).
+    StartTool(u32),
+    /// Stop at a manual tool change (the checkbox).
+    Confirm(bool),
     /// Ctrl+Z.
     Undo,
     /// Ctrl+Shift+Z or Ctrl+Y.
@@ -296,6 +300,15 @@ impl JobUi {
             JobIntent::Anchor(anchor) => {
                 let mut values = self.current(sim);
                 values.anchor = anchor;
+                self.commit(sim, values)
+            }
+            JobIntent::StartTool(tool) => {
+                let values = crate::tool_pick::with_start_tool(&self.current(sim), tool);
+                self.commit(sim, values)
+            }
+            JobIntent::Confirm(confirm) => {
+                let mut values = self.current(sim);
+                values.confirm = confirm;
                 self.commit(sim, values)
             }
             JobIntent::RevertPad(field) => {

@@ -13,11 +13,12 @@ use crate::setup_panel::{self, LIVE_ONLY, Status};
 pub(super) fn show(
     ui: &mut egui::Ui,
     sim: &Sim,
-    job: &mut JobUi,
+    (job, picker): (&mut JobUi, &mut crate::tool_pick::ToolPicker),
     ask: &mut impl FnMut(Intent),
     ask_job: &mut impl FnMut(JobIntent),
 ) {
     job::show(ui, sim, job, ask_job);
+    super::tool::show(ui, sim, picker, ask_job);
     ui.separator();
     let enabled = sim.configurable();
     egui::CollapsingHeader::new("Files")

@@ -69,11 +69,15 @@ pub fn coolant(sim: &Sim) -> String {
     }
 }
 
-/// The tool number, or `-` before the first change.
+/// The tool number, or `-` before the first change; `T3 (program T2)` while a tool is mounted instead of the one the
+/// program asks for.
 #[must_use]
 pub fn tool(sim: &Sim) -> String {
-    sim.tool
-        .map_or_else(|| "-".to_owned(), |tool| format!("T{tool}"))
+    match (sim.tool, sim.programmed) {
+        (None, _) => "-".to_owned(),
+        (Some(tool), Some(programmed)) => format!("T{tool} (program T{programmed})"),
+        (Some(tool), None) => format!("T{tool}"),
+    }
 }
 
 /// The speed as the selector shows it: `1x`, `0.25x`, `max`.

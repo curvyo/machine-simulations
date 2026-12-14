@@ -14,6 +14,7 @@ pub(crate) fn keys_to_intents(
     keys: Res<ButtonInput<KeyCode>>,
     hover: Res<UiHover>,
     edit: Res<StockEdit>,
+    sim: Res<crate::model::Sim>,
     mut intents: ResMut<Intents>,
 ) {
     // Ctrl keys belong to the Job panel (undo, save); the arrows nudge the selected stock instead of seeking.
@@ -24,6 +25,8 @@ pub(crate) fn keys_to_intents(
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     intents.0.extend(
         keys.get_just_pressed()
+            // At a hold the digit keys choose a tool, not a view.
+            .filter(|key| sim.hold.is_none() || !is_digit(**key))
             .filter(|key| {
                 !(edit.selected
                     && matches!(
@@ -76,4 +79,21 @@ pub(crate) fn camera_input(
     if *camera != before && *framing != Framing::Free {
         *framing = Framing::Free;
     }
+}
+
+/// The digit keys of the top row.
+fn is_digit(key: KeyCode) -> bool {
+    matches!(
+        key,
+        KeyCode::Digit0
+            | KeyCode::Digit1
+            | KeyCode::Digit2
+            | KeyCode::Digit3
+            | KeyCode::Digit4
+            | KeyCode::Digit5
+            | KeyCode::Digit6
+            | KeyCode::Digit7
+            | KeyCode::Digit8
+            | KeyCode::Digit9
+    )
 }
