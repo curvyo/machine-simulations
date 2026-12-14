@@ -5,7 +5,7 @@ use machsim_core::dump::{
     self, Input, LineCounts, Offset, Reads, Reason, Transport, parse_offsets, parse_settings,
     parse_status, parser_tool,
 };
-use machsim_core::{ClockRate, Machine, Mm, Ns, parse_events};
+use machsim_core::{ClockRate, FeedRate, Machine, Mm, Ns, SpindleSpeed, parse_events};
 
 fn lines(text: &str) -> Vec<String> {
     text.lines().map(str::to_owned).collect()
@@ -27,7 +27,7 @@ fn an_idle_status_report_is_read_into_its_parts() {
     assert_eq!((status.wpos, status.wco), (None, None));
     assert_eq!(
         (status.pins.as_str(), status.feed, status.speed),
-        ("", Some(0.0), Some(0.0))
+        ("", Some(FeedRate(0.0)), Some(SpindleSpeed(0.0)))
     );
 }
 
@@ -43,7 +43,7 @@ fn an_alarm_status_report_has_wco_and_a_door_state_keeps_its_substate() {
     assert_eq!(door.state, "Door:1");
     assert_eq!(
         (door.wpos, door.feed, door.speed),
-        (Some(mm(&[1.0, 2.0, 3.0])), Some(500.0), None)
+        (Some(mm(&[1.0, 2.0, 3.0])), Some(FeedRate(500.0)), None)
     );
     assert_eq!(door.pins, "PD");
     assert_eq!(parse_status("ok"), None);

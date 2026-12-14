@@ -29,6 +29,6 @@ pub use program::Program;
 pub use run::{Run, RunError};
 pub use state::{ApplyError, CoolantState, MachineState, OutOfTravel, SpindleState};
 pub use units::{
-    Axis, AxisMask, ClockRate, Degrees, MAX_AXES, Mm, Mm3, Ns, Rpm, Steps, StepsPerMm, Ticks,
-    ToolNumber, Um,
+    Axis, AxisMask, ClockRate, Degrees, FeedRate, MAX_AXES, Mm, Mm3, Ns, Rpm, SpindleSpeed, Steps,
+    StepsPerMm, Ticks, ToolNumber, Um,
 };

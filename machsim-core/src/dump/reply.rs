@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Serialize, Serializer};
 
-use crate::Mm;
+use crate::{FeedRate, Mm, SpindleSpeed};
 
 /// A reply value rounded to the 0.001 mm the dump promises; never a negative zero.
 fn round3(value: f64) -> f64 {
@@ -38,9 +38,9 @@ pub struct Status {
     /// The input pins that are active (`Pn:`), empty when none.
     pub pins: String,
     /// The programmed feed rate of `FS:` or `F:`.
-    pub feed: Option<f64>,
+    pub feed: Option<FeedRate>,
     /// The spindle speed of `FS:`.
-    pub speed: Option<f64>,
+    pub speed: Option<SpindleSpeed>,
 }
 
 /// Reads a status report line (`<Idle|MPos:0.000,0.000,0.000|FS:0,0>`); `None` when it is not one.
@@ -70,10 +70,12 @@ pub fn parse_status(line: &str) -> Option<Status> {
             "Pn" => value.clone_into(&mut status.pins),
             "FS" => {
                 let parts = numbers(value).unwrap_or_default();
-                status.feed = parts.first().copied();
-                status.speed = parts.get(1).copied();
+                status.feed = parts.first().copied().map(FeedRate);
+                status.speed = parts.get(1).copied().map(SpindleSpeed);
             }
-            "F" => status.feed = numbers(value).and_then(|parts| parts.first().copied()),
+            "F" => {
+                status.feed = numbers(value).and_then(|parts| parts.first().copied().map(FeedRate));
+            }
             _ => {}
         }
     }
