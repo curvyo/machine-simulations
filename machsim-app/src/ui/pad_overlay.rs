@@ -7,8 +7,8 @@
 use bevy::math::{Vec2, Vec3};
 use bevy_egui::egui;
 
-use super::ACCENT;
 use super::stock_overlay::{label, point};
+use super::theme::{self, ACCENT};
 use crate::camera::OrbitCamera;
 use crate::job_edit::format_mm;
 use crate::model::Sim;
@@ -65,7 +65,7 @@ pub(super) fn paint(
     if let Some(ghost) = &edit.ghost
         && let Some(points) = outline(&view, ghost)
     {
-        let fill = egui::Color32::from_rgba_unmultiplied(0x4C, 0x8D, 0xFF, GHOST_ALPHA);
+        let fill = theme::accent_alpha(GHOST_ALPHA);
         painter.add(egui::Shape::convex_polygon(
             points.iter().map(|p| point(*p)).collect(),
             fill,
@@ -106,10 +106,7 @@ fn work_zero_marker(painter: &egui::Painter, view: &View, sim: &Sim) {
         if let Some(end) = view.project(at + direction * MARKER_MM) {
             painter.line_segment(
                 [point(start), point(end)],
-                egui::Stroke::new(
-                    3.0,
-                    egui::Color32::from_rgba_unmultiplied(r, g, b, MARKER_ALPHA),
-                ),
+                egui::Stroke::new(3.0, theme::rgb_alpha([r, g, b], MARKER_ALPHA)),
             );
         }
     }

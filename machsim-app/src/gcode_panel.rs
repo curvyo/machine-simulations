@@ -9,10 +9,6 @@ use crate::model::{Connection, Sim};
 
 /// Height of a row in points.
 pub const ROW_HEIGHT: f32 = 18.0;
-/// Default width of the left column that holds the panel, in points.
-pub const DEFAULT_WIDTH: f32 = 320.0;
-/// The narrowest and the widest the column can be dragged to.
-pub const WIDTH_RANGE: (f32, f32) = (200.0, 600.0);
 /// How long the status line shows a message, in seconds.
 pub const STATUS_SECONDS: f64 = 3.0;
 /// The running line stays inside this many rows around the middle of a panel of at least [`FAR_PANEL`] rows.
@@ -28,8 +24,6 @@ pub const NO_MARKERS: &str = "this run has no line markers";
 /// What the panel remembers between frames.
 #[derive(Resource, Debug)]
 pub struct GcodePanel {
-    /// The panel is open (it only shows while the run has a program).
-    pub shown: bool,
     /// The panel scrolls with the running line.
     pub follow: bool,
     /// How many rows the panel shows; the drawing sets it each frame.
@@ -38,8 +32,6 @@ pub struct GcodePanel {
     pub first_row: usize,
     /// The drawing must move the scroll area to `first_row` in this frame.
     pub scroll_to: bool,
-    /// The width of the left column while the panel is open.
-    pub width: f32,
     /// The line the user clicked last, for the text of a refusal.
     pub clicked: Option<u32>,
     status: Option<(String, f64)>,
@@ -49,12 +41,10 @@ pub struct GcodePanel {
 impl Default for GcodePanel {
     fn default() -> Self {
         GcodePanel {
-            shown: true,
             follow: true,
             visible_rows: 0,
             first_row: 0,
             scroll_to: false,
-            width: DEFAULT_WIDTH,
             clicked: None,
             status: None,
             seen_no_motion: 0,
@@ -67,12 +57,6 @@ impl GcodePanel {
     #[must_use]
     pub fn available(sim: &Sim) -> bool {
         sim.info.as_ref().is_some_and(|info| info.program.is_some())
-    }
-
-    /// Whether the panel is drawn: open, and the run has a program.
-    #[must_use]
-    pub fn visible(&self, sim: &Sim) -> bool {
-        self.shown && GcodePanel::available(sim)
     }
 
     /// Scrolls to the running line while following: call once per frame after the messages are folded.

@@ -260,15 +260,17 @@ fn n030_c23_the_probe_router_run_shows_the_setter_the_plate_and_the_green_pads_a
 #[test]
 #[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
 fn s8s5x_c24_the_panel_shows_the_program_with_the_running_line_highlighted_after_a_click_seek() {
-    // Speed max and Play to the end, then `SeekLine 22`: the picture shows the panel with row 22 highlighted. The
-    // highlight is egui's selection colour (0, 92, 128); the tester views the PNG for the readable code.
+    // Speed max and Play to the end, then `SeekLine 22`, with the G-code tab shown (`g`): the picture shows the panel with
+    // row 22 highlighted. The highlight is the theme's accent fill (0x2F, 0x6F, 0xE0, spec hzak part D); the tester views the
+    // PNG for the readable code.
     let (pixels, channels, picture) = shoot(
         "app-shot-8s5x",
         &["--events", "tests/fixtures/3axis-lines.events.txt.gz"],
-        &["--screenshot-line", "22"],
+        &["--screenshot-line", "22", "--screenshot-key", "g"],
     );
     let width = pixels.len() / channels / 800;
-    let close = |p: &[u8]| p[0] <= 12 && (80..=104).contains(&p[1]) && (116..=140).contains(&p[2]);
+    let close =
+        |p: &[u8]| (0x27..=0x37).contains(&p[0]) && (0x67..=0x77).contains(&p[1]) && p[2] >= 0xD8;
     let strip = pixels
         .chunks(width * channels)
         .map(|row| {
@@ -476,4 +478,81 @@ fn hzak_b_the_run_after_start_and_after_stop_are_drawn() {
         ],
     );
     assert!(stopped.metadata().unwrap().len() > 0);
+}
+
+/// Counts the pixels within `tolerance` of `colour` (`[r, g, b]`) in the rectangle `x0..x1`, `y0..y1`.
+fn count_colour(
+    (pixels, channels, width): (&[u8], usize, usize),
+    colour: [u8; 3],
+    (x0, y0, x1, y1): (usize, usize, usize, usize),
+) -> usize {
+    pixels
+        .chunks(channels)
+        .enumerate()
+        .filter(|(index, p)| {
+            let (x, y) = (index % width, index / width);
+            (x0..x1).contains(&x)
+                && (y0..y1).contains(&y)
+                && (0..3).all(|c| p[c].abs_diff(colour[c]) <= 3)
+        })
+        .count()
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn hzak_d_the_three_states_are_drawn_in_the_theme_at_1280_by_800() {
+    // Spec hzak part D, criterion 44: the recorded run at line 22 (Job tab), a live run in Setup, and the hold at T2 with
+    // the tool list open. The pictures are kept in `target/screenshots/` for the tester, who views them against the layout
+    // sketch of ux-notes.md; the checks here find the theme's colours where the sketch puts them: the accent line under the
+    // Job tab, the primary Start button, the primary Continue button, the panel colour of the left column.
+    let panel = [0x1D, 0x20, 0x26];
+    let accent = [0x4C, 0x8D, 0xFF];
+    let fill = [0x2F, 0x6F, 0xE0];
+    let recorded = [
+        "--events",
+        "tests/fixtures/3axis-lines.events.txt.gz",
+        "--config",
+        "config",
+        "--job",
+        "pine-sign",
+    ];
+    let (pixels, channels, _) = shoot(
+        "app-shot-hzak-d-recorded",
+        &recorded,
+        &["--screenshot-line", "22"],
+    );
+    let width = pixels.len() / channels / 800;
+    let image = (&pixels[..], channels, width);
+    assert!(
+        count_colour(image, accent, (0, 28, 80, 34)) >= 20,
+        "no accent line under the Job tab"
+    );
+    assert!(count_colour(image, panel, (0, 400, 300, 700)) >= 40_000);
+
+    let (pixels, channels, _) = shoot(
+        "app-shot-hzak-d-live-setup",
+        &live_args(),
+        &["--screenshot-job", "select-plate"],
+    );
+    let image = (&pixels[..], channels, width);
+    assert!(
+        count_colour(image, fill, (0, 740, 140, 800)) >= 500,
+        "no primary Start button in the bar"
+    );
+
+    let (pixels, channels, _) = shoot(
+        "app-shot-hzak-d-hold",
+        &recorded,
+        &[
+            "--screenshot-job",
+            "wait-hold",
+            "--screenshot-job",
+            "open-picker",
+        ],
+    );
+    let image = (&pixels[..], channels, width);
+    assert!(
+        count_colour(image, fill, (300, 560, 1060, 760)) >= 500,
+        "no primary Continue button in the card"
+    );
 }

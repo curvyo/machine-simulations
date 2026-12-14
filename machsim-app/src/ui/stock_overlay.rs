@@ -7,7 +7,7 @@
 use bevy::math::{Vec2, Vec3};
 use bevy_egui::egui;
 
-use super::ACCENT;
+use super::theme::{self, ACCENT};
 use crate::camera::OrbitCamera;
 use crate::job_panel::dimension_label;
 use crate::model::Sim;
@@ -66,7 +66,7 @@ pub(super) fn paint(
     if let Some(ghost) = &edit.ghost
         && let Some(points) = outline(ghost)
     {
-        let fill = egui::Color32::from_rgba_unmultiplied(0x4C, 0x8D, 0xFF, GHOST_ALPHA);
+        let fill = theme::accent_alpha(GHOST_ALPHA);
         painter.add(egui::Shape::convex_polygon(
             points.clone(),
             fill,
@@ -89,7 +89,7 @@ pub(super) fn paint(
                 painter.rect(
                     square,
                     1.0,
-                    egui::Color32::WHITE,
+                    theme::TEXT_ON_ACCENT,
                     egui::Stroke::new(1.5, ACCENT),
                     egui::StrokeKind::Inside,
                 );
@@ -131,21 +131,13 @@ fn guide_line(
 
 /// A small chip with the value being changed, beside `anchor`.
 pub(super) fn label(painter: &egui::Painter, anchor: egui::Pos2, text: &str) {
-    let galley = painter.layout_no_wrap(
-        text.to_owned(),
-        egui::FontId::proportional(12.0),
-        egui::Color32::WHITE,
-    );
+    let galley = painter.layout_no_wrap(text.to_owned(), theme::font_chip(), theme::TEXT);
     let rect = egui::Rect::from_min_size(
         anchor + egui::vec2(8.0, -26.0),
         galley.size() + egui::vec2(10.0, 6.0),
     );
-    painter.rect_filled(rect, 4.0, egui::Color32::from_rgb(0x26, 0x2A, 0x31));
-    painter.galley(
-        rect.min + egui::vec2(5.0, 3.0),
-        galley,
-        egui::Color32::WHITE,
-    );
+    painter.rect_filled(rect, 4.0, theme::BG_RAISED);
+    painter.galley(rect.min + egui::vec2(5.0, 3.0), galley, theme::TEXT);
 }
 
 /// The mouse cursor over the 3D view: grabbing while a drag goes on, resize arrows over a handle of the selected block,

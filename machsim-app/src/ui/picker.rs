@@ -4,7 +4,7 @@
 use bevy_egui::egui;
 use machsim_core::stream::ToolShape;
 
-use super::{ACCENT, ACTIVE};
+use super::theme::{self, ACCENT, ACTIVE, Colour};
 use crate::tool_pick::Choice;
 
 /// Height of a row of the picker and of its list.
@@ -19,7 +19,7 @@ pub(super) fn silhouette(
     painter: &egui::Painter,
     at: egui::Pos2,
     shape: ToolShape,
-    colour: egui::Color32,
+    colour: Colour,
 ) {
     let rect = egui::Rect::from_min_size(at, SILHOUETTE);
     let stroke = egui::Stroke::new(1.5, colour);
@@ -67,7 +67,7 @@ fn row(
     ui: &mut egui::Ui,
     choice: Option<&Choice>,
     text: &str,
-    (fill, colour): (Option<egui::Color32>, egui::Color32),
+    (fill, colour): (Option<Colour>, Colour),
     sense: egui::Sense,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), sense);
@@ -86,26 +86,36 @@ fn row(
         rect.left_center() + egui::vec2(26.0, 0.0),
         egui::Align2::LEFT_CENTER,
         text,
-        egui::FontId::proportional(13.0),
+        theme::font_body(),
         colour,
     );
     response
 }
 
-/// The picker: the chosen tool as a button (orange when `differs`), and under it, while `open`, the list in the flow of the
-/// panel (it scrolls with the panel and inside its own height). Returns the tool clicked in the list. A press elsewhere
-/// closes the list. Disabled with `reason` as its tooltip.
+/// Where the picker's list opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ListAt {
+    /// Not at all: the list belongs to another picker.
+    Nowhere,
+    /// Under the button, in the flow of the panel (it scrolls with the panel and inside its own height).
+    Below,
+    /// Above the button, over what is there: the card at the bottom of the view has no room below it.
+    Above,
+}
+
+/// The picker: the chosen tool as a button (orange when `differs`), and while `open` its list where `at` says. Returns the tool
+/// clicked in the list. A press elsewhere closes the list. Disabled with `reason` as its tooltip.
 pub(super) fn show(
     ui: &mut egui::Ui,
     (list, selected): (&[Choice], Option<u32>),
     enabled: Result<(), &'static str>,
-    (open, differs, show_list): (&mut bool, bool, bool),
+    (open, differs, at): (&mut bool, bool, ListAt),
 ) -> Option<u32> {
     let current = selected.and_then(|number| list.iter().find(|choice| choice.number == number));
     let colour = match (&enabled, differs) {
-        (Err(_), _) => ui.visuals().weak_text_color(),
+        (Err(_), _) => theme::TEXT_DISABLED,
         (Ok(()), true) => ACTIVE,
-        (Ok(()), false) => ui.visuals().text_color(),
+        (Ok(()), false) => theme::TEXT,
     };
     let text = current.map_or("-", |choice| choice.label.as_str());
     let sense = if enabled.is_ok() {
@@ -113,27 +123,25 @@ pub(super) fn show(
     } else {
         egui::Sense::hover()
     };
-    let head = row(
-        ui,
-        current,
-        text,
-        (Some(ui.visuals().widgets.inactive.bg_fill), colour),
-        sense,
-    );
+    let head = row(ui, current, text, (Some(theme::BG_RAISED), colour), sense);
     chevron(
         ui.painter(),
         head.rect.right_center() - egui::vec2(12.0, 0.0),
         *open,
         colour,
     );
-    if *open && enabled.is_ok() {
-        ui.painter().rect_stroke(
-            head.rect,
-            4.0,
-            egui::Stroke::new(1.5, ACCENT),
-            egui::StrokeKind::Inside,
-        );
-    }
+    // A hairline keeps the button apart from a card of the same colour; an open list has the accent.
+    let (width, edge) = if *open && enabled.is_ok() {
+        (1.5, ACCENT)
+    } else {
+        (1.0, theme::LINE)
+    };
+    ui.painter().rect_stroke(
+        head.rect,
+        4.0,
+        egui::Stroke::new(width, edge),
+        egui::StrokeKind::Inside,
+    );
     match enabled {
         Err(reason) => {
             head.on_hover_text(reason);
@@ -142,22 +150,45 @@ pub(super) fn show(
         Ok(()) if head.clicked() => *open = !*open,
         Ok(()) => {}
     }
-    if !(*open && show_list) {
+    if !*open || at == ListAt::Nowhere {
         ui.data_mut(|data| data.remove::<Option<u32>>(head.id.with("seen")));
         return None;
     }
-    let scrolled = egui::ScrollArea::vertical()
-        .id_salt(head.id.with("list"))
-        .max_height(ROW * LIST_ROWS)
-        .auto_shrink([false, true])
-        .show(ui, |ui| list_rows(ui, list, selected, head.id.with("seen")));
-    let chosen = scrolled.inner;
+    let seen = head.id.with("seen");
+    let scroll = |ui: &mut egui::Ui| {
+        egui::ScrollArea::vertical()
+            .id_salt(head.id.with("list"))
+            .max_height(ROW * LIST_ROWS)
+            .auto_shrink([false, true])
+            .show(ui, |ui| list_rows(ui, list, selected, seen))
+    };
+    let (chosen, list_rect) = if at == ListAt::Above {
+        // The height is known from the rows, so the list needs no measuring pass to sit above the button.
+        #[allow(clippy::cast_precision_loss)]
+        let height = ROW * (list.len() as f32).min(LIST_ROWS) + 2.0 * theme::SPACE_XS + 2.0;
+        let area = egui::Area::new(head.id.with("floating"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(head.rect.left_top() - egui::vec2(0.0, height + theme::SPACE_XS))
+            .show(ui.ctx(), |ui| {
+                theme::card_frame()
+                    .inner_margin(egui::Margin::same(theme::MARGIN_XS))
+                    .show(ui, |ui| {
+                        ui.set_width(head.rect.width() - 2.0 * theme::SPACE_XS - 2.0);
+                        scroll(ui).inner
+                    })
+                    .inner
+            });
+        (area.inner, area.response.rect)
+    } else {
+        let scrolled = scroll(ui);
+        (scrolled.inner, scrolled.inner_rect)
+    };
     let pressed_elsewhere = ui.input(|input| {
         input.pointer.any_pressed()
             && input
                 .pointer
                 .interact_pos()
-                .is_some_and(|at| !head.rect.contains(at) && !scrolled.inner_rect.contains(at))
+                .is_some_and(|at| !head.rect.contains(at) && !list_rect.contains(at))
     });
     if chosen.is_some() || pressed_elsewhere {
         *open = false;
@@ -173,17 +204,19 @@ fn list_rows(
     seen: egui::Id,
 ) -> Option<u32> {
     let mut chosen = None;
+    // Rows touch each other: the list's height is its rows times the row height.
+    ui.spacing_mut().item_spacing.y = 0.0;
     // The row the keys moved to is brought into view once, not on every frame (the wheel scrolls too).
     let moved = ui.data(|data| data.get_temp::<Option<u32>>(seen)) != Some(selected);
     ui.data_mut(|data| data.insert_temp(seen, selected));
     for choice in list {
         let picked = Some(choice.number) == selected;
-        let rect_fill = picked.then(|| ui.visuals().widgets.hovered.bg_fill);
+        let rect_fill = picked.then_some(theme::BG_HOVER);
         let line = row(
             ui,
             Some(choice),
             &choice.label,
-            (rect_fill, ui.visuals().text_color()),
+            (rect_fill, theme::TEXT),
             egui::Sense::click(),
         );
         if picked && moved {
@@ -205,7 +238,7 @@ fn list_rows(
 }
 
 /// A small triangle: down when closed, up when open.
-fn chevron(painter: &egui::Painter, at: egui::Pos2, open: bool, colour: egui::Color32) {
+fn chevron(painter: &egui::Painter, at: egui::Pos2, open: bool, colour: Colour) {
     let up = if open { -1.0 } else { 1.0 };
     painter.add(egui::Shape::convex_polygon(
         vec![

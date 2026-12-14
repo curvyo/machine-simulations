@@ -4,8 +4,8 @@
 use bevy_egui::egui;
 use machsim_core::job::Anchor;
 
-use super::job::{FIELD_HEIGHT, FIELD_WIDTH, LABEL_WIDTH, LABEL_WIDTH_RIGHT, UNIT_ROOM};
-use super::{ACCENT, ERROR};
+use super::theme::{self, ACCENT, ERROR};
+use super::widgets::{label_cell, number_input, section};
 use crate::job_edit::{JobIntent, JobUi, PAD_FIELDS, PadField, Typed, commit_pad_text, format_mm};
 use crate::model::Sim;
 
@@ -33,8 +33,18 @@ pub(super) fn work_zero(
     if sim.job.values.stock.is_none() {
         return;
     }
-    ui.separator();
-    ui.label(egui::RichText::new("WORK ZERO").small().weak());
+    section(ui, "work-zero", "Work zero", true, |ui| {
+        anchor_picker(ui, sim, editable, ask);
+    });
+}
+
+/// The picker's square with its five points, and the machine button.
+fn anchor_picker(
+    ui: &mut egui::Ui,
+    sim: &Sim,
+    editable: Result<(), &'static str>,
+    ask: &mut impl FnMut(JobIntent),
+) {
     let current = sim.job.values.anchor;
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(
@@ -45,7 +55,7 @@ pub(super) fn work_zero(
         ui.painter().rect_stroke(
             square,
             2.0,
-            egui::Stroke::new(1.0, ui.visuals().weak_text_color()),
+            egui::Stroke::new(1.0, theme::TEXT_SECONDARY),
             egui::StrokeKind::Inside,
         );
         for (anchor, fx, fy) in POINTS {
@@ -65,17 +75,13 @@ pub(super) fn work_zero(
             let colour = if editable.is_ok() {
                 ACCENT
             } else {
-                ui.visuals().weak_text_color()
+                theme::TEXT_DISABLED
             };
             let filled = anchor == current;
             ui.painter().circle(
                 at,
                 DOT,
-                if filled {
-                    colour
-                } else {
-                    ui.visuals().extreme_bg_color
-                },
+                if filled { colour } else { theme::BG_PANEL },
                 egui::Stroke::new(1.5, colour),
             );
             if editable.is_ok() && response.clicked() {
@@ -109,21 +115,37 @@ pub(super) fn probes(
     if values.plate.is_none() && values.setter.is_none() {
         return;
     }
-    ui.separator();
-    ui.label(egui::RichText::new("PROBES").small().weak());
+    section(ui, "probes", "Probes", true, |ui| {
+        probe_rows(ui, sim, job, editable, ask);
+    });
+}
+
+/// The rows of the plate and the setter.
+fn probe_rows(
+    ui: &mut egui::Ui,
+    sim: &Sim,
+    job: &mut JobUi,
+    editable: Result<(), &'static str>,
+    ask: &mut impl FnMut(JobIntent),
+) {
+    let values = &sim.job.values;
     for (name, row) in [("Plate", &PAD_FIELDS[..2]), ("Setter", &PAD_FIELDS[2..])] {
         if row[0].get(values).is_none() {
             continue;
         }
         ui.horizontal(|ui| {
-            ui.add_sized(
-                [LABEL_WIDTH, FIELD_HEIGHT],
-                egui::Label::new(name).truncate(),
+            label_cell(
+                ui,
+                theme::LABEL_WIDTH,
+                theme::secondary(name),
+                egui::Sense::hover(),
             );
             for field in row {
-                ui.add_sized(
-                    [LABEL_WIDTH_RIGHT - 24.0, FIELD_HEIGHT],
-                    egui::Label::new(field.label()),
+                label_cell(
+                    ui,
+                    theme::AXIS_LABEL,
+                    theme::secondary(field.label()),
+                    egui::Sense::hover(),
                 );
                 pad_field(ui, sim, job, *field, editable, ask);
             }
@@ -133,10 +155,10 @@ pub(super) fn probes(
         if let Some(range) = &state.error {
             // The row's label as shown ("Plate", "Setter"), not the job file's table key.
             let name = if index < 2 { "Plate" } else { "Setter" };
-            ui.colored_label(
-                ERROR,
+            ui.label(theme::coloured(
                 format!("{name} {}: {range}", PAD_FIELDS[index].label()),
-            );
+                ERROR,
+            ));
         }
     }
 }
@@ -157,40 +179,12 @@ fn pad_field(
         .map_or_else(String::new, format_mm);
     let invalid = job.pad_fields[index].error.is_some();
     let mut text = job.pad_fields[index].text.clone().unwrap_or(shown);
-    let stroke = egui::Stroke::new(
-        1.5,
-        if invalid {
-            ERROR
-        } else {
-            egui::Color32::TRANSPARENT
-        },
-    );
-    let response = egui::Frame::NONE
-        .stroke(stroke)
-        .corner_radius(3.0)
-        .show(ui, |ui| {
-            ui.add_enabled(
-                editable.is_ok(),
-                egui::TextEdit::singleline(&mut text)
-                    .min_size(egui::vec2(FIELD_WIDTH, FIELD_HEIGHT - 4.0))
-                    .id(egui::Id::new(("pad-field", field.key(), field.label())))
-                    .desired_width(FIELD_WIDTH)
-                    .horizontal_align(egui::Align::Max)
-                    .margin(egui::Margin {
-                        left: 4,
-                        right: UNIT_ROOM,
-                        top: 2,
-                        bottom: 2,
-                    }),
-            )
-        })
-        .inner;
-    ui.painter().text(
-        response.rect.right_center() - egui::vec2(5.0, 0.0),
-        egui::Align2::RIGHT_CENTER,
-        "mm",
-        egui::FontId::proportional(11.0),
-        ui.visuals().weak_text_color(),
+    let response = number_input(
+        ui,
+        egui::Id::new(("pad-field", field.key(), field.label())),
+        &mut text,
+        editable.is_ok(),
+        invalid,
     );
     if let Err(reason) = editable {
         response.on_disabled_hover_text(reason);

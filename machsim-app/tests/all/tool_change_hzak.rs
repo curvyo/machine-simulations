@@ -302,18 +302,17 @@ fn c39_c_opens_the_start_tool_list_and_the_keys_choose_set_and_close() {
     h.event(NetEvent::Connected);
     h.feed(recorded());
     h.sent();
-    // C shows the Setup panel when it is hidden, and opens the list.
+    // C shows the Tools tab when the column is hidden, and opens the list.
     h.app
         .world_mut()
-        .resource_mut::<machsim_app::controls::SetupShown>()
-        .0 = false;
+        .resource_mut::<machsim_app::left_column::LeftColumn>()
+        .open = false;
     tap(&mut h, KeyCode::KeyC);
-    assert!(
-        h.app
-            .world()
-            .resource::<machsim_app::controls::SetupShown>()
-            .0
-    );
+    let column = *h
+        .app
+        .world()
+        .resource::<machsim_app::left_column::LeftColumn>();
+    assert!(column.open && column.tab == machsim_app::left_column::LeftTab::Tools);
     assert!(h.app.world().resource::<ToolPicker>().open);
     // Down moves the row, the digit jumps, Esc closes without a change.
     tap(&mut h, KeyCode::ArrowDown);

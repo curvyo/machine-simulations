@@ -23,6 +23,12 @@ pub fn with_cutter((min, max): (Vec3, Vec3), height: f32, radius: f32) -> (Vec3,
     (min - side, max + side + Vec3::Z * height)
 }
 
+/// The box with `point` inside it.
+#[must_use]
+pub fn with_point((min, max): (Vec3, Vec3), point: Vec3) -> (Vec3, Vec3) {
+    (min.min(point), max.max(point))
+}
+
 /// The work: the stock and the trail together; the travel box when there is neither.
 #[must_use]
 pub fn work_box(
