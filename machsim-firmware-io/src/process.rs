@@ -255,6 +255,13 @@ impl Simulator {
         }
     }
 
+    /// The contact rule file the firmware was started with (`-P`); it is read again at a cycle start by the patched
+    /// simulator, so a whole new file written through a rename (spec hzak, part C) changes the probe's thresholds.
+    #[must_use]
+    pub fn probe_rules_path(&self) -> PathBuf {
+        self.process.workdir.join("probe.rules")
+    }
+
     /// Sends the firmware a soft reset (0x18): it stops what it is doing, as the Stop of a live run asks.
     pub fn soft_reset(&self) {
         self.broker.send(&[SOFT_RESET]);
