@@ -1,8 +1,8 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..d9c74da 100644
+index 246471e..c1dce75 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,237 @@
+@@ -32,6 +32,262 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -54,6 +54,7 @@ index 246471e..d9c74da 100644
 +static volatile bool probe_level;
 +static int64_t probe_steps[3];
 +static uint32_t probe_tool;
++static const char *probe_rules_name;
 +
 +static void probe_load (const char *name)
 +{
@@ -140,6 +141,30 @@ index 246471e..d9c74da 100644
 +        if(args.event_out_file)
 +            EVENT_WRITE("P %u", (unsigned)level);
 +    }
++}
++
++// Spec hzak part C: the rule file is read again when the core leaves a tool change or a hold, so that the sender can mount
++// another tool than the program asks for: it writes a whole new file (rename) before it sends the cycle start, and the
++// tool number the firmware has then selects the new thresholds. A bad file ends the simulator, as at the start.
++static void probe_reload (void)
++{
++    pthread_mutex_lock(&event_lock);
++    probe_rule_count = 0;
++    probe_load(probe_rules_name);
++    probe_update();
++    pthread_mutex_unlock(&event_lock);
++}
++
++static on_state_change_ptr on_state_change;
++static sys_state_t tap_state;
++
++static void onStateChange (sys_state_t state)
++{
++    if(probe_rules_name && (tap_state & (STATE_TOOL_CHANGE|STATE_HOLD)) && state != tap_state)
++        probe_reload();
++    tap_state = state;
++    if(on_state_change)
++        on_state_change(state);
 +}
 +
 +// After the S line of a step pulse: count the step, evaluate, write a change.
@@ -240,7 +265,7 @@ index 246471e..d9c74da 100644
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -159,6 +390,18 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +415,18 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
@@ -259,7 +284,7 @@ index 246471e..d9c74da 100644
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -267,6 +510,8 @@ probe_state_t probeGetState (void)
+@@ -267,6 +535,8 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -268,7 +293,7 @@ index 246471e..d9c74da 100644
  
      state.triggered ^= probe_invert;
  
-@@ -276,6 +521,7 @@ probe_state_t probeGetState (void)
+@@ -276,6 +546,7 @@ probe_state_t probeGetState (void)
  // Start or stop spindle
  static void spindleSetState (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
@@ -276,7 +301,7 @@ index 246471e..d9c74da 100644
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
  
-@@ -294,6 +540,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
+@@ -294,6 +565,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
  // Start or stop spindle
  static void spindleSetStateVariable (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
@@ -284,7 +309,7 @@ index 246471e..d9c74da 100644
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
  
-@@ -323,6 +570,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -323,6 +595,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
  
  static void coolantSetState (coolant_state_t mode)
  {
@@ -292,14 +317,16 @@ index 246471e..d9c74da 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -444,6 +692,15 @@ __attribute__((weak)) void board_init (void)
+@@ -444,6 +717,17 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
 +    // The core starts out waiting for the sender: the span begins at tick 0, whatever the boot takes on this host.
 +    idle = true;
-+    if(args.probe_rules_file)
-+        probe_load(args.probe_rules_file);
++    if(args.probe_rules_file) {
++        probe_rules_name = args.probe_rules_file;
++        probe_load(probe_rules_name);
++    }
 +    if(args.event_out_file) {
 +        fputs("0 I 1\n", args.event_out_file);
 +        fflush(args.event_out_file);
@@ -308,12 +335,15 @@ index 246471e..d9c74da 100644
      mcu_reset();
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
-@@ -460,6 +717,17 @@ bool driver_init ()
+@@ -460,6 +744,20 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
 +    on_tool_changed = grbl.on_tool_changed;
 +    grbl.on_tool_changed = onToolChanged;
++
++    on_state_change = grbl.on_state_change;
++    grbl.on_state_change = onStateChange;
 +
 +    on_probe_start = grbl.on_probe_start;
 +    grbl.on_probe_start = onProbeStart;
@@ -326,7 +356,7 @@ index 246471e..d9c74da 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -561,6 +829,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +859,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
