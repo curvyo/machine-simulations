@@ -195,3 +195,55 @@ numbers are those of `specification.md`.
 Gate of CLAUDE.md section 6 into a file; the `#[ignore]` suite once under `xvfb-run`; screenshots of the start tool picker in
 Setup, a recorded run held at a manual `M6` with the picker open, the same run after `Continue` with another tool mounted, a
 live grblHAL run held at `M6` and at `M0`.
+
+# Plan: job setup in the app, part D (hzak, issue #51)
+
+Branch `issue-51d-visual-pass`. Part D only (criteria 40 to 44): the visual and usability pass the customer asked for ("a bit more
+visually appealing and easier to operate"). Fragen pke1 and 3bke stay at their defaults. First, as its own commit, issue #68
+(the flaky kthx c11), which the simulator patch fixes.
+
+## Affected crates
+
+- `machsim-app`: `ui/theme.rs` (tokens, egui style, contrast), `ui/icons.rs` (painter icons, icon button), `ui/widgets.rs` (tabs,
+  sections, number field), `ui/tool.rs` and `ui/tool_list.rs` (the Tools tab), `ui/setup.rs` and `ui/job.rs` (the Job tab), `ui/bar.rs`,
+  `ui/chip.rs`, `ui/readout_panel.rs`, `ui/hold.rs`, `left_column.rs` (which tab, headless), `readout.rs` (chip text, travel note,
+  the tool a hold would mount), `tool_pick.rs` (the mounted tool's label), `controls.rs` (keys `L`, `,` and `.`).
+- `firmware-patches/grblhal-sim-event-tap.patch`: the stepper waits while a program line is on its way (issue #68).
+- `docs/design-system.md` (new), `specs/hzak-job-setup-in-the-app/` (status, plan).
+
+## Tasks
+
+- [x] D0 Issue #68: reproduce 4 failures in 28 runs, find the cause, patch, 60 runs without a difference.
+- [x] D1 Theme module with the tokens, the egui style, the contrast function; `docs/design-system.md` (criteria 40, 41).
+- [x] D2 Tests first: tokens equal the table, no colour or text size outside the theme, contrast of every text pair, 24 px targets,
+  nothing elided or cut or overlapping in the Job, Tools and G-code tabs of the three screens at 1280 x 800 and 1920 x 1080
+  (criteria 40, 41, 42).
+- [x] D3 `LeftColumn`: tabs Job, Tools and G-code, keys `P`, `L`, `G` (show the tab, hide the column when it is shown) (criterion 43).
+- [x] D4 Icons drawn with the painter; the bar with icon buttons, tooltips with name and key, toggles shown by their background
+  (criterion 43).
+- [x] D5 Sections (Files collapsed once a job is loaded, Warnings only with warnings), one row per tool with the gauge in the hover
+  card (criterion 43).
+- [x] D6 The inconsistencies: the Tools tab names the tool in the spindle and, on its own row, what Continue mounts, the readout
+  says so too; the travel note says which axis is how far outside and goes away when it is back; the chip names source and job.
+- [x] D7 Default camera: the cutter is inside the framed box wherever it is (see Deviations).
+- [x] D8 Screenshots before and after, looked at with the image viewer, two rounds of changes (criterion 44).
+
+## Deviations from the spec (all Proposals, vetoable at the demo)
+
+- **Three tabs, not two**: Job, Tools and G-code. The Job tab with the tool section as well was longer than the window at 1280 x 800;
+  the tools are a tab of their own with `L`, and `C` (the tool in the spindle) shows it. The program tab exists only for a run with a program.
+- **Tooltips show `,` and `.` for slower and faster**; the bracket keys still work. They sit under AltGr on a German keyboard.
+- **The chip reads `Recorded · pine-sign •`** (source, job, unsaved dot), `Live · Setup · pine-sign`; without a job the machine's name
+  stands where the job's would. Two earlier assertions of the `readout` tests that pinned `recorded: generic-3axis` follow it.
+- **The G-code panel's `shown` flag and `width` moved into `LeftColumn`**; the 8s5x tests that read them ask the column instead
+  (same assertions about what is shown).
+- **The outside-the-travel line is computed from the position now**, not latched by the first `OutOfTravel` message: it names the
+  axis and the distance and disappears when the axis is back. The stream is unchanged.
+- **`--window <w>x<h>`** on `machsim-app` (test tooling) opens the window at another size, for the 1920 x 1080 picture.
+- **Test tooling**: `--screenshot-key` knows `p`, `l` and `tab`.
+
+## Validation
+
+Gate of CLAUDE.md section 6 into a file; the `#[ignore]` suite once under `xvfb-run`; screenshots before and after of the recorded
+run with the Job tab, the Tools tab, the G-code tab during playback, a live run in Setup, a hold with the picker, the readout, the
+bar, and a 1280 x 800 and a 1920 x 1080 window, in the session's scratchpad (`screens51d/`).

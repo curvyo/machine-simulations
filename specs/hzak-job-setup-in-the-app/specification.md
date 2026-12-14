@@ -1,6 +1,6 @@
 # Set up the job in the app: stock, touch plate, tool setter, manual tool change
 
-Status: Part C Done (parts A, B, C: PR #60, PR #62, PR #67); part D open; Fragen pke1 and 3bke open with defaults
+Status: In progress (part D; parts A, B, C Done: PR #60, PR #62, PR #67); Fragen pke1 and 3bke open with defaults
 Priority: Should
 Origin: Customer (issue #51, 2026-12-13); the job file, drag with snapping, the live Setup state and tool substitution are Proposals
 
