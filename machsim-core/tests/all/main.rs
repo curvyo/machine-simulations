@@ -53,5 +53,6 @@ mod support;
 mod tester_8s5x;
 mod tester_hzak;
 mod tester_kthx_a;
+mod tool_change_hzak;
 mod tool_length_n030;
 mod units;

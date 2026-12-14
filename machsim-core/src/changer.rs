@@ -8,6 +8,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::cut::ToolTable;
+use crate::job::Mount;
+use crate::mount::ToolPlan;
 use crate::stream::WarningCode;
 use crate::{FirmwareEvent, Mm, Ns, ToolNumber};
 
@@ -148,6 +150,10 @@ pub struct Change {
     pub slot: Option<u32>,
     /// Warnings first raised by this change.
     pub warnings: Vec<ChangeWarning>,
+    /// The tool the program asked for, set only when another one is mounted (spec hzak, part C).
+    pub programmed: Option<ToolNumber>,
+    /// The index of the change's `ToolChanged` among the delayed events.
+    pub event: usize,
 }
 
 impl Change {
@@ -171,7 +177,11 @@ pub struct Timeline {
     /// The library's tool numbers, sorted; `None` for the built-in table, where every number is the default tool.
     known: Option<Vec<ToolNumber>>,
     offset: Ns,
+    /// The tool in the spindle (mounts applied).
     current: Option<ToolNumber>,
+    /// The tool number the firmware has, as the program asks for it; tracked only with a start tool.
+    firmware: Option<ToolNumber>,
+    plan: ToolPlan,
     warned: Vec<(WarningCode, ToolNumber)>,
 }
 
@@ -192,8 +202,30 @@ impl Timeline {
             known,
             offset: Ns(0),
             current: None,
+            firmware: None,
+            plan: ToolPlan::default(),
             warned: Vec::new(),
         }
+    }
+
+    /// The same timeline for a run that starts with `plan.start` in the spindle and mounts tools by `plan.mounts`.
+    #[must_use]
+    pub fn with_plan(mut self, plan: ToolPlan) -> Timeline {
+        self.current = plan.start;
+        self.firmware = plan.start;
+        self.plan = plan;
+        self
+    }
+
+    /// The tool plan.
+    #[must_use]
+    pub fn plan(&self) -> &ToolPlan {
+        &self.plan
+    }
+
+    /// Replaces the mount table; the next change on follows it (a mount made at a hold of a live run).
+    pub fn set_mounts(&mut self, mounts: Vec<Mount>) {
+        self.plan.mounts = mounts;
     }
 
     /// The changer.
@@ -210,10 +242,22 @@ impl Timeline {
         changes: &mut Vec<Change>,
     ) {
         let at = Ns(event.at().0.saturating_add(self.offset.0));
-        let FirmwareEvent::ToolChanged { tool, .. } = *event else {
+        let FirmwareEvent::ToolChanged {
+            tool: programmed, ..
+        } = *event
+        else {
             events.push(event.at_time(at));
             return;
         };
+        if self.plan.start.is_some() && self.firmware == Some(programmed) {
+            // The firmware has this tool already: it holds no change and no tool is mounted (a recording made without
+            // the start tool still has the event; it changes nothing).
+            let tool = self.current.unwrap_or(programmed);
+            events.push(FirmwareEvent::ToolChanged { at, tool });
+            return;
+        }
+        self.firmware = Some(programmed);
+        let tool = self.plan.mounted(programmed);
         let duration = self.changer.change_time();
         let slot = self.changer.slot_of(tool);
         let mut warnings = Vec::new();
@@ -250,10 +294,15 @@ impl Timeline {
             to: tool,
             slot,
             warnings,
+            programmed: (tool != programmed).then_some(programmed),
+            event: events.len(),
         });
         self.offset = Ns(self.offset.0.saturating_add(duration.0));
         self.current = Some(tool);
-        events.push(event.at_time(Ns(at.0.saturating_add(duration.0))));
+        events.push(FirmwareEvent::ToolChanged {
+            at: Ns(at.0.saturating_add(duration.0)),
+            tool,
+        });
     }
 
     fn warn(

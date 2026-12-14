@@ -1,7 +1,7 @@
 //! Answers the client's control messages, moving the clock of a recorded run.
 
+use crate::Ns;
 use crate::stream::{ClientMessage, ErrorCode, ServerMessage, SpeedFactor};
-use crate::{MachineState, Ns};
 
 use super::run::running_change;
 use super::{Last, MAX_CHUNK_NS, Playback, SAMPLE_NS};
@@ -21,6 +21,7 @@ impl Playback {
         if self.sends_lines() && !self.catching_up {
             out.push(self.line_message(Ns(0)));
         }
+        out.extend(self.start_tool_message());
         out.extend(self.run_to(Ns(0), true, Last::Always));
         out
     }
@@ -37,7 +38,7 @@ impl Playback {
         self.playing && self.speed == SpeedFactor::Max
     }
 
-    fn state_message(&self) -> ServerMessage {
+    pub(super) fn state_message(&self) -> ServerMessage {
         ServerMessage::State {
             playing: self.playing,
             speed: self.speed,
@@ -45,7 +46,7 @@ impl Playback {
         }
     }
 
-    fn error(code: ErrorCode, text: &str) -> Vec<ServerMessage> {
+    pub(super) fn error(code: ErrorCode, text: &str) -> Vec<ServerMessage> {
         vec![ServerMessage::Error {
             code,
             text: text.to_owned(),
@@ -65,6 +66,9 @@ impl Playback {
                 _ => "a live run cannot be played, paused, sped up or searched",
             };
             return Playback::error(ErrorCode::Unsupported, text);
+        }
+        if let Some(out) = self.play_or_continue(message) {
+            return out;
         }
         match message {
             ClientMessage::Play => {
@@ -103,7 +107,7 @@ impl Playback {
             ClientMessage::Start | ClientMessage::Stop | ClientMessage::Continue { .. } => {
                 Playback::error(
                     ErrorCode::Unsupported,
-                    "this run cannot be started, stopped or continued",
+                    "this run cannot be started or stopped",
                 )
             }
         }
@@ -130,15 +134,17 @@ impl Playback {
     }
 
     /// Replays from 0 to `at` (clamped to the end) and sends the path with a `Reset` in front.
-    fn seek(&mut self, at: Ns) -> Vec<ServerMessage> {
+    pub(super) fn seek(&mut self, at: Ns) -> Vec<ServerMessage> {
         let target = at.min(self.duration());
-        self.state = MachineState::new(&self.machine);
+        self.reset_holds(target);
+        self.state = self.fresh_state();
         self.next = 0;
         self.now = Ns(0);
         self.sent = None;
         self.ended = false;
         self.change_next = 0;
         let mut out = vec![ServerMessage::Reset { at_ns: target }];
+        out.extend(self.start_tool_message());
         if let Some(start) = &self.stock_start {
             let mut run = start.clone();
             let count = self.events.partition_point(|event| event.at() <= target);
@@ -181,8 +187,9 @@ impl Playback {
         };
         let duration = self.duration();
         let target = wanted.min(duration);
-        let at_end = target >= duration;
-        let last = if at_end {
+        let (target, hit) = self.cap_at_hold(target);
+        let at_end = !hit && target >= duration;
+        let last = if at_end || hit {
             Last::Always
         } else if self.speed == SpeedFactor::Max {
             Last::Skip
@@ -196,6 +203,10 @@ impl Playback {
             Last::IfChanged
         };
         let mut out = self.run_to(target, true, last);
+        if hit {
+            self.reach_hold(&mut out);
+            return out;
+        }
         if at_end {
             self.ended = true;
             self.playing = false;

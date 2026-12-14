@@ -59,8 +59,10 @@ impl Playback {
     fn apply_until(&mut self, stop: Ns, out_of_travel: bool, out: &mut Vec<ServerMessage>) {
         while let Some(&event) = self.events.get(self.next)
             && event.at() <= stop
+            && !self.blocked(self.next)
         {
             self.announce_changes(event.at(), false, out_of_travel, out);
+            let index = self.next;
             self.next += 1;
             if let Some(run) = &mut self.stock
                 && self.next > self.stock_next
@@ -82,10 +84,15 @@ impl Playback {
                     mist,
                 }),
                 FirmwareEvent::ToolChanged { at, tool } => {
+                    let programmed = self
+                        .changes
+                        .binary_search_by_key(&index, |change| change.event)
+                        .ok()
+                        .and_then(|found| self.changes[found].programmed);
                     out.push(ServerMessage::Tool {
                         at_ns: at,
                         tool,
-                        programmed: None,
+                        programmed,
                     });
                 }
                 FirmwareEvent::Probe { at, triggered } => out.push(ServerMessage::Probe {
@@ -131,6 +138,7 @@ impl Playback {
     ) {
         while let Some(change) = self.changes.get(self.change_next)
             && (change.at < until || (inclusive && change.at == until))
+            && !self.change_blocked(self.change_next)
         {
             if playing && change.duration > Ns(0) {
                 out.push(tool_change(change, change.at));
@@ -186,7 +194,7 @@ fn tool_change(change: &Change, at: Ns) -> ServerMessage {
         to: change.to,
         slot: change.slot,
         duration_ns: Ns(change.end().0.saturating_sub(at.0)),
-        programmed: None,
+        programmed: change.programmed,
     }
 }
 

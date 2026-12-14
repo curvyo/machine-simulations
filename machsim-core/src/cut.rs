@@ -149,6 +149,13 @@ impl StockRun {
         }
     }
 
+    /// The same run with `tool` in the spindle from the start (the start tool of a job, spec hzak part C).
+    #[must_use]
+    pub fn with_tool(mut self, tool: Option<ToolNumber>) -> StockRun {
+        self.state = self.state.with_tool(tool);
+        self
+    }
+
     /// The stock as cut so far.
     #[must_use]
     pub fn stock(&self) -> &Stock {
