@@ -9,7 +9,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use machsim_core::{FirmwareEvent, Ns, ToolNumber};
+use machsim_core::playback::Playback;
+use machsim_core::{FirmwareEvent, ToolNumber};
 use machsim_firmware_io::{
     Config, FluidNcConfig, G2CoreConfig, HoldGate, HoldInfo, LinuxCnc, LinuxCncConfig, Simulator,
     locate, locate_fluidnc, locate_g2core, locate_linuxcnc, number_lines, program_block,
@@ -17,7 +18,7 @@ use machsim_firmware_io::{
 };
 
 use crate::args::Controller;
-pub use crate::live_hold::{HoldRecord, Release};
+pub use crate::live_hold::{HoldRecord, Release, steps_of};
 use crate::live_hold::{extend, note_hold};
 use crate::live_tail::Tail;
 
@@ -185,16 +186,11 @@ impl Live {
         self.gate.pending()
     }
 
-    /// The tool of the last tool change in the events, the server's own included.
-    pub fn last_tool(&self) -> Option<u32> {
-        lock(&self.log)
-            .events
-            .iter()
-            .rev()
-            .find_map(|event| match event {
-                FirmwareEvent::ToolChanged { tool, .. } => Some(tool.0),
-                _ => None,
-            })
+    /// The tool in the spindle (mounts applied): what `base`, the playback the run started with, makes of the events so
+    /// far and the customer's decisions at the holds.
+    pub fn spindle(&self, base: &Playback) -> Option<ToolNumber> {
+        let log = lock(&self.log);
+        base.tool_after(&log.events, &steps_of(&log.holds))
     }
 
     /// The tool number the firmware has.
@@ -202,38 +198,36 @@ impl Live {
         lock(&self.log).firmware_tool
     }
 
-    /// Lets the sender go on after the customer's answer: the rule file is replaced first when `rules` is given, a tool
-    /// the server made up is added to the events, and the hold's record is closed. False when nothing is held.
-    pub fn release(
-        &self,
-        release: Release,
-        rules: Option<&str>,
-        made_up_tool: Option<u32>,
-    ) -> bool {
-        if self.gate.pending().is_none() {
-            return false;
-        }
+    /// Lets the sender go on after the customer's answer: the rule file is replaced first when `rules` is given, and the
+    /// hold's record is closed with `release`. `Ok(false)` when nothing that is recorded is held.
+    ///
+    /// # Errors
+    /// The rule file cannot be written; the hold stays then.
+    pub fn release(&self, release: Release, rules: Option<&str>) -> std::io::Result<bool> {
+        let Some(pending) = self.gate.pending() else {
+            return Ok(false);
+        };
         {
             let mut log = lock(&self.log);
+            // The worker records a hold within a poll; an answer before that is for no hold the customer has seen, and it
+            // must not close the one before.
+            if !log
+                .holds
+                .last()
+                .is_some_and(|record| record.release.is_none() && record.info == pending)
+            {
+                return Ok(false);
+            }
             if let (Some(text), Some(path)) = (rules, log.rules.clone()) {
                 let temporary = path.with_extension("rules.new");
-                drop(
-                    std::fs::write(&temporary, text)
-                        .and_then(|()| std::fs::rename(&temporary, &path)),
-                );
-            }
-            if let Some(tool) = made_up_tool {
-                let at = log.events.last().map_or(Ns(0), FirmwareEvent::at);
-                log.events.push(FirmwareEvent::ToolChanged {
-                    at,
-                    tool: ToolNumber(tool),
-                });
+                std::fs::write(&temporary, text)
+                    .and_then(|()| std::fs::rename(&temporary, &path))?;
             }
             if let Some(record) = log.holds.last_mut() {
                 record.release = Some(release);
             }
         }
-        self.gate.release()
+        Ok(self.gate.release())
     }
 
     /// Soft-resets and stops the firmware and waits until it is gone; the events so far stay readable.
@@ -394,7 +388,6 @@ fn work(
         })
     };
     let mut sender = Some(sender);
-    let mut announced = false;
     // The event file starts with the program block; the events follow it.
     let mut tail = Tail::new(events, program_block(program).len() as u64);
     let outcome = loop {
@@ -410,7 +403,7 @@ fn work(
         }
         let new = tail.poll()?;
         extend(log, new);
-        note_hold(gate, log, &simulator, &mut tail, &mut announced)?;
+        note_hold(gate, log, &simulator, &mut tail)?;
         if let Some(handle) = sender.take_if(|_| sent.load(Ordering::Relaxed)) {
             match handle.join() {
                 Ok(Ok(())) => {}

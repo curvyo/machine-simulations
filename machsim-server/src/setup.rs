@@ -222,13 +222,12 @@ pub fn rule_text(
     mounts: &[machsim_core::job::Mount],
     also: Option<(u32, u32)>,
 ) -> String {
-    let rules = mounts.iter().fold(model.rules(), |rules, mount| {
-        rules.with_tool_as(mount.program, mount.tool)
-    });
-    also.map_or(rules.clone(), |(number, tool)| {
-        rules.with_tool_as(number, tool)
-    })
-    .text()
+    let mut pairs: Vec<(u32, u32)> = mounts
+        .iter()
+        .map(|mount| (mount.program, mount.tool))
+        .collect();
+    pairs.extend(also);
+    model.rules().with_tools_as(&pairs).text()
 }
 
 /// The job's values with everything filled in: the names in use, the stock, and the pads where they stand.

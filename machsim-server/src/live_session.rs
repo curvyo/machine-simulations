@@ -3,13 +3,15 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use machsim_core::ToolNumber;
+use machsim_core::changer::Intervention;
 use machsim_core::playback::Playback;
 use machsim_core::stream::{ClientMessage, ErrorCode, HoldReason, LiveState, ServerMessage};
 use machsim_firmware_io::HoldKind;
 
 use crate::change::{bad_job, bad_message, is_change};
 use crate::conn::{Conn, Inbound};
-use crate::live::HoldRecord;
+use crate::live::{HoldRecord, steps_of};
 use crate::live_source::{LiveSource, StartError};
 
 /// How often the live event list is looked at.
@@ -29,6 +31,9 @@ struct Follow {
     ended: bool,
     /// The holds before this index are over for this client.
     holds_seen: usize,
+    /// The holds before this index were over when the client joined: they are replayed for the tools they changed, and
+    /// told nothing.
+    replayed: usize,
     /// The hold at `holds_seen` was announced.
     announced: bool,
 }
@@ -77,7 +82,7 @@ impl Follow {
             let (Some(record), Some(count)) = (record, boundary) else {
                 break;
             };
-            if count > rest.len() || !self.hold(record, &mut out) {
+            if count > rest.len() || !self.hold(record, update.ended, &mut out) {
                 break;
             }
             rest = later;
@@ -90,8 +95,15 @@ impl Follow {
 
     /// Tells the client about a hold and, once the customer has let it go, about what followed from that. True when the
     /// hold is over.
-    fn hold(&mut self, record: &HoldRecord, out: &mut Vec<ServerMessage>) -> bool {
-        if !self.announced {
+    fn hold(&mut self, record: &HoldRecord, ended: bool, out: &mut Vec<ServerMessage>) -> bool {
+        if ended && record.release.is_none() {
+            // The run was stopped at this hold: nothing is asked any more, and what the firmware wrote after it follows.
+            self.holds_seen += 1;
+            self.announced = false;
+            return true;
+        }
+        let silent = self.holds_seen < self.replayed;
+        if !self.announced && !silent {
             self.announced = true;
             let (reason, to) = match record.info.kind {
                 HoldKind::ToolChange => (HoldReason::ToolChange, record.info.tool),
@@ -104,16 +116,24 @@ impl Follow {
         let Some(release) = &record.release else {
             return false;
         };
-        if let Some((job, jobs)) = &release.job {
+        self.playback.set_mounts(release.mounts.clone());
+        if let (Some((job, jobs)), false) = (&release.job, silent) {
             self.playback.set_job(job.clone(), jobs.clone());
-            self.playback.set_mounts(release.mounts.clone());
             out.push(ServerMessage::Job {
                 job: job.clone(),
                 jobs: jobs.clone(),
             });
         }
-        out.push(self.live_state(LiveState::Running));
-        self.playback.set_live_state(LiveState::Running);
+        if let Some(tool) = release.hand {
+            out.extend(
+                self.playback
+                    .intervene(&Intervention::ByHand(ToolNumber(tool))),
+            );
+        }
+        if !silent {
+            out.push(self.live_state(LiveState::Running));
+            self.playback.set_live_state(LiveState::Running);
+        }
         self.holds_seen += 1;
         self.announced = false;
         true
@@ -133,7 +153,7 @@ impl Follow {
             Ok(playback) => {
                 self.playback = playback;
                 (self.taken, self.ended) = (0, false);
-                (self.holds_seen, self.announced) = (0, false);
+                (self.holds_seen, self.announced, self.replayed) = (0, false, 0);
                 let mut out = self.playback.setup_messages();
                 out.push(self.live_state(LiveState::Running));
                 out
@@ -162,7 +182,7 @@ impl Follow {
         let mut out = source.change(message, &mut self.playback);
         if matches!(out.first(), Some(ServerMessage::Hello { .. })) {
             (self.taken, self.ended) = (0, false);
-            (self.holds_seen, self.announced) = (0, false);
+            (self.holds_seen, self.announced, self.replayed) = (0, false, 0);
             out.push(self.live_state(LiveState::Setup));
         }
         out
@@ -171,27 +191,36 @@ impl Follow {
 
 /// Follows a live run for one client; returns when it leaves, a write fails or `stop` is set.
 pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::Result<()> {
-    let attach = source.attach();
-    // The holds that are over were seen by the clients that were there; what this one joins is the one that is open.
-    let holds_seen = attach.history.as_ref().map_or(0, |update| {
+    let mut attach = source.attach();
+    // What this client joins is the run as it is: the holds that are over are replayed without a word (the tools they
+    // changed and the mounts they made count), the one that is open is announced.
+    let replayed = attach.history.as_ref().map_or(0, |update| {
         update
             .holds
             .iter()
             .take_while(|record| record.release.is_some())
             .count()
     });
+    if attach.history.is_some() {
+        attach.playback.set_mounts(attach.start_mounts.clone());
+    }
     let mut follow = Follow {
         playback: attach.playback,
         taken: 0,
         ended: false,
-        holds_seen,
+        holds_seen: 0,
+        replayed,
         announced: false,
     };
     conn.send(&[follow.playback.hello()])?;
     conn.send(&follow.playback.program_messages())?;
     if let Some(history) = attach.history {
         // A late client: `Reset`, the stock so far as one whole grid and a running tool change; the path so far follows.
-        conn.send(&follow.playback.late_join(&history.events))?;
+        conn.send(
+            &follow
+                .playback
+                .late_join_with(&history.events, &steps_of(&history.holds)),
+        )?;
     }
     conn.send(&follow.playback.begin())?;
     while !stop.load(Ordering::Relaxed) {
