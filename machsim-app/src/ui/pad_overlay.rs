@@ -21,10 +21,10 @@ use crate::stock_pick::{Guide, View};
 pub const MARKER_MM: f32 = 20.0;
 
 /// The marker's axes: direction, colour (the axis colours of the machine's gizmo: X red, Y green, Z blue).
-const AXES: [(Vec3, [u8; 3]); 3] = [
-    (Vec3::X, [0xE5, 0x48, 0x4D]),
-    (Vec3::Y, [0x4C, 0xC3, 0x8A]),
-    (Vec3::Z, [0x4C, 0x8D, 0xFF]),
+const AXES: [(Vec3, theme::Colour); 3] = [
+    (Vec3::X, theme::AXIS_X),
+    (Vec3::Y, theme::AXIS_Y),
+    (Vec3::Z, theme::AXIS_Z),
 ];
 
 /// Paints the overlay into `free`, the part of the window the panels leave for the 3D view (points).
@@ -100,11 +100,14 @@ fn work_zero_marker(painter: &egui::Painter, view: &View, sim: &Sim) {
     let Some(start) = view.project(at) else {
         return;
     };
-    for (direction, [r, g, b]) in AXES {
+    for (direction, colour) in AXES {
         if let Some(end) = view.project(at + direction * MARKER_MM) {
             painter.line_segment(
                 [point(start), point(end)],
-                egui::Stroke::new(3.0, theme::rgb_alpha([r, g, b], theme::MARKER_ALPHA)),
+                egui::Stroke::new(
+                    3.0,
+                    theme::rgb_alpha([colour.r(), colour.g(), colour.b()], theme::MARKER_ALPHA),
+                ),
             );
         }
     }

@@ -25,6 +25,7 @@ panels are calm, dense and quiet; the 3D view is the product and the chrome stay
 | `ACCENT_FILL` | `#2F6FE0` | primary button (Start, Continue), the G-code row of the running line; text on it is `TEXT_ON_ACCENT` `#FFFFFF` |
 | `ACCENT_FILL_ACTIVE` | `#2A5FC4` | the primary button under the pointer or pressed; text on it is `TEXT_ON_ACCENT` |
 | `ACTIVE` | `#FF8C1A` | the current tool, a running change, a mounted tool that differs from the program |
+| `AXIS_X` / `AXIS_Y` / `AXIS_Z` | `#E5484D` / `#4CC38A` / `#4C8DFF` | the work-zero marker's axes (X red, Y green, Z blue, as the gizmo) |
 | `OK` / `WARN` / `ERROR` | `#4CC38A` / `#E5B341` / `#F2666A` | status lines, probe triggered, field errors |
 
 Contrast (WCAG 2.x relative luminance, computed by `theme::contrast`, checked by a test for every pair the app draws):

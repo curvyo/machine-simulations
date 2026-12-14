@@ -124,6 +124,16 @@ pub const ROW_ICON_INSET: f32 = 6.0;
 pub const ROW_TEXT_INDENT: f32 = 26.0;
 /// How far the picker's chevron sits in from the button's right edge.
 pub const CHEVRON_INSET: f32 = 12.0;
+/// Width the "Save as" name field leaves free to the right for the buttons beside it.
+pub const SAVE_NAME_RESERVE: f32 = 64.0;
+/// How much larger than the probe dot's diameter its focus ring is.
+pub const DOT_FOCUS_ROOM: f32 = 4.0;
+/// The X axis of the work-zero marker (red).
+pub const AXIS_X: Colour = Colour::from_rgb(0xE5, 0x48, 0x4D);
+/// The Y axis of the work-zero marker (green).
+pub const AXIS_Y: Colour = Colour::from_rgb(0x4C, 0xC3, 0x8A);
+/// The Z axis of the work-zero marker (blue).
+pub const AXIS_Z: Colour = Colour::from_rgb(0x4C, 0x8D, 0xFF);
 
 /// The contrast ratio of two colours (WCAG 2.x), 1 to 21.
 #[must_use]

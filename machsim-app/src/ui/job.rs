@@ -120,7 +120,7 @@ fn questions(ui: &mut egui::Ui, job: &mut JobUi, ask: &mut impl FnMut(JobIntent)
             let response = ui.add(
                 egui::TextEdit::singleline(text)
                     .hint_text("name")
-                    .desired_width(ui.available_width() - 64.0),
+                    .desired_width(ui.available_width() - theme::SAVE_NAME_RESERVE),
             );
             // Only when the field opens: a field that takes the focus back every frame is a trap.
             if focus {
