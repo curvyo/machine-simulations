@@ -8,6 +8,17 @@ use crate::{Ns, ToolNumber, lines};
 
 use super::Playback;
 
+/// Why a tool cannot be mounted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ToolCheckError {
+    /// The run has a tool library and the tool is not in it.
+    #[error("tool {0} is not in the tool library")]
+    NotInLibrary(u32),
+    /// The run has no tool library and the number is not one a job may name.
+    #[error("tool {0} is not a tool number (1 to 99)")]
+    OutOfRange(u32),
+}
+
 /// The tools a job may name.
 const TOOLS: std::ops::RangeInclusive<u32> = 1..=99;
 
@@ -135,17 +146,18 @@ impl Playback {
     /// Whether `tool` can be mounted: a number of a job, in the library when there is one.
     ///
     /// # Errors
-    /// The text for the person: the tool is not in the library or not a tool number.
-    pub fn check_tool(&self, tool: u32) -> Result<(), String> {
-        let known = if self.tools.entries().len() == 0 {
-            TOOLS.contains(&tool)
-        } else {
-            self.tools.contains(ToolNumber(tool))
-        };
-        if known {
+    /// [`ToolCheckError`]: the tool is not in the library, or (without a library) not a tool number.
+    pub fn check_tool(&self, tool: u32) -> Result<(), ToolCheckError> {
+        if self.tools.entries().len() == 0 {
+            if TOOLS.contains(&tool) {
+                Ok(())
+            } else {
+                Err(ToolCheckError::OutOfRange(tool))
+            }
+        } else if self.tools.contains(ToolNumber(tool)) {
             Ok(())
         } else {
-            Err(format!("tool {tool} is not in the tool library"))
+            Err(ToolCheckError::NotInLibrary(tool))
         }
     }
 
@@ -155,8 +167,8 @@ impl Playback {
             return Playback::error(ErrorCode::NotHeld, "nothing is held");
         };
         if let Some(tool) = tool {
-            if let Err(text) = self.check_tool(tool) {
-                return Playback::error(ErrorCode::BadMessage, &text);
+            if let Err(error) = self.check_tool(tool) {
+                return Playback::error(ErrorCode::BadMessage, &error.to_string());
             }
             if tool != info.suggested.0 {
                 return Playback::error(
@@ -219,6 +231,11 @@ impl Playback {
 
     /// Takes the job's `confirm`: whether a manual change stops the clock from now on.
     pub(super) fn follow_confirm(&mut self, confirm: bool) {
+        if confirm && !self.holds.confirm {
+            // The changes the clock has passed were not asked about; only those ahead are.
+            self.holds.next = self.changes.partition_point(|change| change.at < self.now);
+            self.holds.held = false;
+        }
         self.holds.confirm = confirm;
     }
 
