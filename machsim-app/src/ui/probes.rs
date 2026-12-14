@@ -87,7 +87,10 @@ fn anchor_picker(
             if response.has_focus() {
                 theme::focus_ring(
                     ui.painter(),
-                    egui::Rect::from_center_size(at, egui::Vec2::splat(DOT * 2.0 + 4.0)),
+                    egui::Rect::from_center_size(
+                        at,
+                        egui::Vec2::splat(DOT * 2.0 + theme::DOT_FOCUS_ROOM),
+                    ),
                 );
             }
             if editable.is_ok() && response.clicked() {

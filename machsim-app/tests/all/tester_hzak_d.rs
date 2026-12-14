@@ -91,7 +91,7 @@ fn ratio(a: [u8; 3], b: [u8; 3]) -> f64 {
 fn c40_every_colour_token_of_the_theme_has_the_value_of_the_design_system_table() {
     let colours = doc_colours();
     // The theme's own colour values, through its API, against the table.
-    let tokens: [(&str, theme::Colour); 16] = [
+    let tokens: [(&str, theme::Colour); 19] = [
         ("BG_VIEW", theme::BG_VIEW),
         ("BG_PANEL", theme::BG_PANEL),
         ("BG_RAISED", theme::BG_RAISED),
@@ -108,6 +108,9 @@ fn c40_every_colour_token_of_the_theme_has_the_value_of_the_design_system_table(
         ("OK", theme::OK),
         ("WARN", theme::WARN),
         ("ERROR", theme::ERROR),
+        ("AXIS_X", theme::AXIS_X),
+        ("AXIS_Y", theme::AXIS_Y),
+        ("AXIS_Z", theme::AXIS_Z),
     ];
     for (name, colour) in tokens {
         let wanted = colours
@@ -128,6 +131,8 @@ fn c40_no_panel_outside_the_theme_names_a_colour_or_a_font_size() {
         "visuals().",
         // Sizes of the design system come from the theme, not from a second copy.
         "const ROW",
+        // Colour arrays belong to the theme as tokens.
+        "[0x",
     ];
     let mut checked = 0;
     for entry in std::fs::read_dir(root().join("src/ui")).unwrap() {
@@ -161,13 +166,21 @@ fn c40_no_panel_outside_the_theme_names_a_colour_or_a_font_size() {
             {
                 continue;
             }
-            for call in ["vec2(", "add_space(", "shrink(", "shrink2("] {
+            for call in [
+                "vec2(",
+                "add_space(",
+                "shrink(",
+                "shrink2(",
+                "desired_width(",
+                "Vec2::splat(",
+            ] {
                 let mut rest = line;
                 while let Some(at) = rest.find(call) {
                     rest = &rest[at + call.len()..];
                     // Halving and doubling (`/ 2.0`, `* 2.0`) is arithmetic on a named size, not a size.
+                    // `desired_width(ui.available_width() - 64.0)` nests a call: look at the rest of the line.
                     let args = rest
-                        .split(')')
+                        .split(if call == "desired_width(" { ';' } else { ')' })
                         .next()
                         .unwrap_or("")
                         .replace("/ 2.0", "")
