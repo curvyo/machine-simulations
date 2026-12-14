@@ -143,7 +143,8 @@ fn c22_a_live_run_waits_in_setup_with_the_jobs_stock_and_no_firmware() {
     let mut client = server.connect();
     let (state, controls, job, hello) = hello(&mut client);
     assert_eq!(state, Some(LiveState::Setup));
-    assert_eq!(controls, [Control::Start, Control::Stop]);
+    // A grblHAL run also takes `Continue` (spec hzak part C).
+    assert_eq!(controls, [Control::Start, Control::Stop, Control::Continue]);
     assert_eq!(job.name.as_deref(), Some("pine-sign"));
     let ServerMessage::Hello { stock, .. } = hello else {
         unreachable!()

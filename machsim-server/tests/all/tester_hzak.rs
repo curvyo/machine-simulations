@@ -144,7 +144,8 @@ fn t22_tester_setup_has_no_firmware_and_set_job_answers_without_state() {
     let mut client = server.connect();
     let (live, controls, job) = hello(&mut client);
     assert_eq!(live, Some(LiveState::Setup));
-    assert_eq!(controls, [Control::Start, Control::Stop]);
+    // A grblHAL run also takes `Continue` (spec hzak part C).
+    assert_eq!(controls, [Control::Start, Control::Stop, Control::Continue]);
     assert_eq!(job.name.as_deref(), Some("pine-sign"));
     std::thread::sleep(Duration::from_millis(500));
     assert!(!run_dir(&server, 1).exists(), "a firmware run in Setup");

@@ -103,7 +103,19 @@ fn expect_hello(client: &mut Raw) -> Value {
 fn play_out(client: &mut Raw) -> Vec<Value> {
     client.send(&json!({"t": "Speed", "factor": "max"}));
     client.send(&json!({"t": "Play"}));
-    client.until(|m| kind(m) == "Ended")
+    // A job with `confirm` (pine-sign) holds at every manual tool change (part C): the test goes on at once.
+    let mut out = Vec::new();
+    loop {
+        let message = client.read();
+        let done = kind(&message) == "Ended";
+        if kind(&message) == "Hold" {
+            client.send(&json!({"t": "Continue"}));
+        }
+        out.push(message);
+        if done {
+            return out;
+        }
+    }
 }
 
 fn positions(messages: &[Value]) -> Vec<Value> {
@@ -1000,6 +1012,12 @@ fn edge_invalid_set_job_values_are_refused_and_the_run_goes_on() {
 fn edge_a_set_job_during_playback_restarts_paused_at_zero() {
     let (dir, config) = config_copy("hzak-a-edge-playing");
     let (_server, mut client, hello) = connected(&dir, &config, &["--job", "pine-sign"]);
+    // pine-sign has `confirm`, which would hold the clock at the first manual change (spec hzak part C): switched off
+    // first (a change of `confirm` alone sends `Job` and restarts nothing), so that the clock plays.
+    let mut unconfirmed = hello["job"]["values"].clone();
+    unconfirmed["confirm"] = json!(false);
+    client.send(&json!({"t": "SetJob", "job": unconfirmed}));
+    client.until(|m| kind(m) == "Job");
     client.send(&json!({"t": "Play"}));
     let mut seen = 0;
     while seen < 3 {
