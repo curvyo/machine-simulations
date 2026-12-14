@@ -19,6 +19,8 @@ pub struct Dumper {
     prober: Prober,
     /// Where the front ends listen; set once they do.
     transport: Mutex<Transport>,
+    /// One dump at a time: two would each take the other's state.
+    one_at_a_time: Mutex<()>,
     /// The last full read of `$$`, `$#` and `$G`: a dump taken while the machine runs shows it as stale.
     memory: Mutex<Reads>,
 }
@@ -38,6 +40,7 @@ impl Dumper {
             prober,
             transport: Mutex::new(Transport::default()),
             memory: Mutex::new(Reads::default()),
+            one_at_a_time: Mutex::new(()),
         }
     }
 
@@ -54,6 +57,7 @@ impl Dumper {
 
     /// The dump of the run as it stands: asks the firmware, then reads the event file.
     pub fn dump(&self, reason: Reason) -> Result<Dump> {
+        let _alone = lock(&self.one_at_a_time);
         let replies = self.prober.read();
         let events = self.events_now()?;
         let time_ns = dump::run_time(&events);
