@@ -448,8 +448,10 @@ mod tests {
 
     #[test]
     fn while_lines_are_held_only_realtime_bytes_pass_and_the_rest_is_counted_on_release() {
-        let mut state = State::default();
-        state.hold = Hold::Held;
+        let mut state = State {
+            hold: Hold::Held,
+            ..State::default()
+        };
         assert_eq!(state.owner_bytes(b"G1 X1\n?G1 X2\n"), b"?");
         assert_eq!((state.outstanding, state.counts.started), (0, 0));
         assert_eq!(state.held, b"G1 X1\nG1 X2\n");
