@@ -127,3 +127,71 @@ live test) is fixed first, as its own commit (`Closes #61`).
 
 Gate of CLAUDE.md section 7 into a file; the `#[ignore]` suite once under `xvfb-run`; screenshots of a live run in Setup with
 the Start button, the selected plate and after a drag, the setter fields, the run after Start and after Stop.
+
+# Plan: job setup in the app, part C (hzak, issue #51)
+
+Branch `issue-51c-manual-tool-change`. Part C only (criteria 31 to 39): the start tool, holds at a manual `M6` (recorded and
+live) and at `M0` (live), `Continue` with a tool picker, mounting another tool than the program asks for. Frage 3bke: default A
+(no change of tool at any moment of a paused playback). Part D (theme, tabs) is not built. Tests first for core logic; criterion
+numbers are those of `specification.md`.
+
+## Affected crates
+
+- `machsim-core`: `mount` (tool plan, mount table helpers), `changer::Timeline` (start tool, mounts, `Change.programmed`),
+  `playback::hold` (the clock of a recorded run stops at a change, `Continue`, `resume_after_hold`, live `Hold` messages),
+  `probe::Rules::with_tool_as`.
+- `machsim-firmware-io`: `HoldGate`, the sender's holds at `M6` and `M0`, `Simulator::probe_rules_path`.
+- `machsim-server`: live holds (`live_hold`, `live_source::continue_run`, `live_session`), recorded `Continue` with a mount
+  (`change::mount`), the rule file with the mounts, `live` split (`live_tail`, `live_hold`).
+- `machsim-app`: `tool_pick` (picker logic and keys), `ui/hold` (the card), `ui/picker`, `ui/tool` (Tool section), model folds
+  `Hold`, `Tool.programmed`; screenshot steps (`screenshot_steps`).
+- `firmware-patches/grblhal-sim-event-tap.patch`: the rule file is read again when the core leaves a tool change or a hold.
+- `tests/stand-in/grblhal_stand_in.py` (M0, `M6` to the tool it has, `~` log), `tests/fixtures/m0-change.nc`.
+
+## Tasks
+
+- [x] C1 Core: start tool in the playback (state, stock run, `Tool` at 0 and after a seek) (criterion 31).
+- [x] C2 Core: mounts in the timeline, `programmed` on `Tool` and `ToolChange` (criterion 33).
+- [x] C3 Core: the clock of a recorded run holds at a manual change, `Continue`, `Play`, seeks (criteria 32, 34).
+- [x] C4 Core: `Rules::with_tool_as` (criterion 37).
+- [x] C5 Firmware-io: `HoldGate`, `send_program_held` with `M6` and `M0` (criteria 35, 36).
+- [x] C6 Server: live holds, `Continue`, `LiveState held`, the `Hold` message, the rule file before the `~` (criteria 35 to 37).
+- [x] C7 Server: recorded `Continue` with another tool mounts it and starts the run over from 0 to the hold (criterion 33).
+- [x] C8 Patch: the simulator reads the rule file again after a hold; nightly test with the real firmware (criterion 37).
+- [x] C9 App: hold folded into the state, keys, intents, readout "Tool T3 (program T2)" (criteria 38, 39).
+- [x] C10 App: Hold card, picker, Tool section with "In spindle" and "Stop at tool changes" (criteria 38, 39).
+- [x] C11 Screenshot run and UI review against `ux-notes.md`.
+
+## Deviations from the spec (all Proposals, vetoable at the demo)
+
+- **The rule file is read again at a cycle start: a small patch does it, so there is no restriction.** The note of part B
+  (adrs.md) said a live hold on a machine with probes offers only the programmed tool unless the tap patch re-reads the rules.
+  The patch is 25 lines (`on_state_change`: leaving `Tool` or `Hold` reads the file again under the tap's lock), the
+  nightly test shows a setter probe at -30.000 instead of -37.5 after a mount, so every hold offers every tool.
+- **`Hello.controls` lists `Continue`** for a recorded run with `confirm` on a manual changer, and for every live grblHAL run
+  (`M0` holds whatever `confirm` says); the app does not need it: Continue is offered while a `Hold` is open. The part B
+  test that pinned `[Start, Stop]` for the grblHAL stand-in now expects `Continue` as well.
+- **The start tool is announced** as a `Tool` at time 0 after `Hello` (and after every seek) of a recorded run and a live run in
+  Setup; after a `SetJob` in Setup the app takes it from `Hello.job` (no message of its own, so the part B stream of `SetJob`
+  stays as it was).
+- **A change to the tool the firmware already has holds nothing and changes nothing** (the first `T` event equal to the start
+  tool in a recorded run): the real firmware does not hold for it (part B finding).
+- **An `M0` hold with a tool** adds a `ToolChanged` event to the run's events at the hold time; a mount for that number still
+  maps it (a limitation: the customer's explicit choice at an `M0` is a firmware number).
+- **`Continue { tool }` with the programmed number removes a mount** for it instead of adding the entry `2 -> 2`.
+- **A client that joins a live run late** sees the mounts as they are now for the whole path so far.
+- **The picker is an own widget** (button and list), not an egui ComboBox: its list opens in the card (inline, the card grows
+  upwards) and over the Job tab (floating, not clipped by the 45 percent of the left column); digits 1 to 9 choose a tool;
+  a run without a tool library offers T1 to T9 as the default flat 6 mm.
+- **Space continues with the preset, Enter with the picker's tool**, as ux-notes; at a hold the digit keys choose a tool and no
+  longer select a view.
+- **Test tooling**: `--screenshot-job` knows `wait-hold`, `wait-mounted`, `open-picker`, `pick:<n>`, `continue[:<n>]` and
+  `tool:<n>`; `--screenshot-key g`. Their steps are made one after the other, also for a recorded run.
+- **Sizes**: `live.rs` (`live_tail`, `live_hold`), `model.rs` (`model_types`) and `screenshot.rs` (`screenshot_steps`) were split to
+  stay under 500 lines.
+
+## Validation
+
+Gate of CLAUDE.md section 6 into a file; the `#[ignore]` suite once under `xvfb-run`; screenshots of the start tool picker in
+Setup, a recorded run held at a manual `M6` with the picker open, the same run after `Continue` with another tool mounted, a
+live grblHAL run held at `M6` and at `M0`.

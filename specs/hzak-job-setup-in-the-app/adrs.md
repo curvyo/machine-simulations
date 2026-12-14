@@ -112,3 +112,18 @@ Pinned simulator `firmware/grblhal-sim/build/grblHAL_sim` (nightly tests `machsi
   message and the position within 0.6 mm of the contact point, the stop distance of 150 steps measured in n030); with the plate moved to
   (20, 20) by `SetJob` before `Start` the tool runs the whole 60 mm without a contact. The test sees the firmware's `ALARM:5` as that
   missing contact, since the stream carries no alarm text.
+
+## Part C, 2026-12-14 (implementer; Proposal)
+
+- **The rule file is read again at a cycle start (neer amendment, now built).** `firmware-patches/grblhal-sim-event-tap.patch` gains a
+  `grbl.on_state_change` hook: when the core leaves `Tool` or `Hold` the tap reads the rule file again under its own lock and
+  evaluates the probe input anew (`probe_reload`). The server writes a whole new file through a rename before it releases the sender's
+  `~`, so the fallback of part B (a hold on a machine with probes offers only the programmed tool) is not needed. Nightly test
+  `hzak_live::c37_the_rule_file_is_read_again_when_the_firmware_leaves_a_hold`: the firmware holds T2 (contact at -37.5), the rule file
+  is replaced during an `M0` hold, the probe after it touches at -30.000. One patch file, as ADR aafb says.
+- **`M0` in real grblHAL** (seen 2026-12-14): the line gets no `ok` until the `~`; the status says `<Hold:0|...>` meanwhile. The sender polls
+  `?` while the `ok` of an `M0` line is outstanding and reports the hold when the status says `Hold`; the stand-in follows this.
+- **Holds in the sender**: `HoldGate` (firmware-io) is the one place the sender and the server meet: the sender publishes what it waits at
+  (`M6` with the last `T` word, or `M0`, with the program line) and sleeps until `release`; the server's worker records the hold behind
+  the events written so far, so a client sees the path before the card. `machsim-ctl run` keeps `send_program` (no `M0` handling, the
+  automatic `~`).
