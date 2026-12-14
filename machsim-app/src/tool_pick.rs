@@ -206,6 +206,7 @@ pub fn picker_keys(
     keys: bevy::prelude::Res<bevy::prelude::ButtonInput<bevy::prelude::KeyCode>>,
     hover: bevy::prelude::Res<crate::scene::UiHover>,
     sim: bevy::prelude::Res<Sim>,
+    column: bevy::prelude::Res<crate::left_column::LeftColumn>,
     mut picker: bevy::prelude::ResMut<ToolPicker>,
     mut intents: bevy::prelude::ResMut<crate::controls::Intents>,
     mut job_intents: bevy::prelude::ResMut<crate::stock_edit::JobIntents>,
@@ -213,6 +214,11 @@ pub fn picker_keys(
     use bevy::prelude::KeyCode;
     picker.sync(&sim);
     let at_hold = sim.hold.is_some();
+    // The start-tool list is drawn in the Tools tab: another tab (key or click) or a hidden column closes it.
+    if picker.open && !at_hold && !column.shows(&sim, crate::left_column::LeftTab::Tools) {
+        picker.open = false;
+        picker.chosen = None;
+    }
     if !at_hold && !picker.open && picker.chosen.is_some() {
         picker.chosen = None;
     }

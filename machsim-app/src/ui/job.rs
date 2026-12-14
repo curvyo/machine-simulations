@@ -25,6 +25,9 @@ pub fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(
     });
     super::probes::work_zero(ui, sim, editable, ask);
     super::probes::probes(ui, sim, job, editable, ask);
+    if super::widgets::section_toggled(ui) {
+        job.pending().into_iter().for_each(&mut *ask);
+    }
 }
 
 /// The job choice with its New button.
