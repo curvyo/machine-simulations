@@ -241,6 +241,13 @@ visually appealing and easier to operate"). Fragen pke1 and 3bke stay at their d
   axis and the distance and disappears when the axis is back. The stream is unchanged.
 - **`--window <w>x<h>`** on `machsim-app` (test tooling) opens the window at another size, for the 1920 x 1080 picture.
 - **Test tooling**: `--screenshot-key` knows `p`, `l` and `tab`.
+- **One test file is longer than 500 lines**: `tests/all/visual_hzak.rs` (the window harness that reads texts back from the shapes
+  and the part D tests); the other test files of the crate are longer still.
+- **Two changed old assertions**: the 8s5x picture test (`s8s5x_c24`) looks for the accent fill of the theme and presses `g`; the
+  `readout` tests expect the new chip text. Nothing was weakened.
+- **The travel box is drawn at 35 percent** (ux-notes "3D"): `BOX` in `visuals.rs`.
+- **Issue 68**: the cause was the planner's recalculation at a moment that depended on the host (adrs.md of kthx, dated note);
+  0 differences in 60 runs after the fix against 4 in 28 before. The two runs of the test take twice as long now.
 
 ## Validation
 
