@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use crate::files::{Kind, available, read};
 use machsim_core::changer::Changer;
 use machsim_core::config::{
-    ConfigError, JobFile, MachineConfig, Material, parse_job, parse_machine, parse_material,
+    ConfigError, JobFile, MachineConfig, Material, Pad, parse_job, parse_machine, parse_material,
     parse_tools, probes_of, slot_warnings,
 };
 use machsim_core::cut::ToolTable;
@@ -358,21 +358,12 @@ fn place_pads(
     wanted: &JobValues,
     job: &JobInput,
 ) -> Result<(), String> {
-    if let Some(at) = wanted.plate {
-        let plate = config
-            .plate
-            .as_mut()
-            .ok_or_else(|| missing_pad(job, "touch_plate", "touch plate"))?;
-        (plate.x, plate.y) = (at.x, at.y);
-    }
-    if let Some(at) = wanted.setter {
-        let setter = config
-            .setter
-            .as_mut()
-            .ok_or_else(|| missing_pad(job, "tool_setter", "tool setter"))?;
-        (setter.x, setter.y) = (at.x, at.y);
-    }
-    Ok(())
+    config
+        .place_pads(wanted.plate, wanted.setter)
+        .map_err(|pad| match pad {
+            Pad::TouchPlate => missing_pad(job, "touch_plate", "touch plate"),
+            Pad::ToolSetter => missing_pad(job, "tool_setter", "tool setter"),
+        })
 }
 
 /// A machine without a machine file has no pads at all.

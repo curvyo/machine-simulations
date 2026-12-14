@@ -56,6 +56,21 @@ pub enum FirmwareEvent {
         /// The 1-based program line, or 0.
         line: u32,
     },
+    /// The firmware raised alarm `code` (spec kthx, the tap's `A` event). It changes no position.
+    Alarm {
+        /// When it was raised.
+        at: Ns,
+        /// The alarm code (`ALARM:<code>`).
+        code: u32,
+    },
+    /// The simulator reached fault point `n` of the inputs file (spec kthx part D, the tap's `F` event). It changes
+    /// nothing in the machine.
+    FaultPoint {
+        /// When it was reached or acknowledged.
+        at: Ns,
+        /// The fault point's number.
+        n: u32,
+    },
     /// The core starts (`idle`) or stops waiting for the sender or a tool-change acknowledgement.
     /// Simulated time spent between the two depends on the host, not on the machine; callers that
     /// need a reproducible stream rebase it (spec yq50 part B). It does not change the machine.
@@ -78,6 +93,8 @@ impl FirmwareEvent {
             | FirmwareEvent::ToolChanged { at, .. }
             | FirmwareEvent::Probe { at, .. }
             | FirmwareEvent::Line { at, .. }
+            | FirmwareEvent::Alarm { at, .. }
+            | FirmwareEvent::FaultPoint { at, .. }
             | FirmwareEvent::Idle { at, .. } => at,
         }
     }
@@ -93,6 +110,8 @@ impl FirmwareEvent {
             | FirmwareEvent::ToolChanged { at, .. }
             | FirmwareEvent::Probe { at, .. }
             | FirmwareEvent::Line { at, .. }
+            | FirmwareEvent::Alarm { at, .. }
+            | FirmwareEvent::FaultPoint { at, .. }
             | FirmwareEvent::Idle { at, .. } => *at = t,
         }
         event

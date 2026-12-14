@@ -97,7 +97,10 @@ impl Playback {
                         out.push(ServerMessage::Line { at_ns: at, line });
                     }
                 }
-                FirmwareEvent::Step { .. } | FirmwareEvent::Idle { .. } => {}
+                FirmwareEvent::Step { .. }
+                | FirmwareEvent::Alarm { .. }
+                | FirmwareEvent::FaultPoint { .. }
+                | FirmwareEvent::Idle { .. } => {}
             }
             // invariant: every step's axes were checked against the machine when the events came in.
             if let Ok(reports) = self.state.apply(&event)

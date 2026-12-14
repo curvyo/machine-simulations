@@ -6,6 +6,7 @@ use toml::Spanned;
 
 use super::{ConfigError, Source};
 use crate::changer::{Changer, ChangerKind, Rack, Slot};
+use crate::job::Point;
 use crate::probe::{DISC_RADIUS_MAX, PlateSpec, ToolSetter};
 use crate::{AxisConfig, Machine, Mm, Ns, StepsPerMm, ToolNumber};
 
@@ -31,6 +32,33 @@ pub struct MachineConfig {
     pub setter: Option<ToolSetter>,
     /// The touch plate, if the file has `[touch_plate]`; its top is known once the stock is.
     pub plate: Option<PlateSpec>,
+}
+
+/// The pad of a machine that a job moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pad {
+    /// `[touch_plate]`.
+    TouchPlate,
+    /// `[tool_setter]`.
+    ToolSetter,
+}
+
+impl MachineConfig {
+    /// Moves the plate and the setter to the positions a job names.
+    ///
+    /// # Errors
+    /// The pad the job names but the machine lacks.
+    pub fn place_pads(&mut self, plate: Option<Point>, setter: Option<Point>) -> Result<(), Pad> {
+        if let Some(at) = plate {
+            let pad = self.plate.as_mut().ok_or(Pad::TouchPlate)?;
+            (pad.x, pad.y) = (at.x, at.y);
+        }
+        if let Some(at) = setter {
+            let pad = self.setter.as_mut().ok_or(Pad::ToolSetter)?;
+            (pad.x, pad.y) = (at.x, at.y);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]

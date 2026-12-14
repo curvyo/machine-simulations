@@ -448,11 +448,19 @@ pub fn stock_outside_travel(
 }
 
 /// The lines a live grblHAL run is sent before its program, in this order: `$341=0` (no automatic tool-change
-/// handling), `M61 Q<n>` when the job names the tool in the spindle, and `G10 L2 P1 X Y Z` (the work zero, in
-/// machine coordinates, three decimals) when the anchor is not the machine origin (spec hzak, part B).
+/// handling), then [`start_lines`] (spec hzak, part B).
 #[must_use]
 pub fn setup_lines(values: &JobValues, origin: Option<OriginPoint>) -> Vec<String> {
     let mut lines = vec!["$341=0".to_owned()];
+    lines.extend(start_lines(values, origin));
+    lines
+}
+
+/// The lines that put a job's start state into the firmware: `M61 Q<n>` when the job names the tool in the spindle, and
+/// `G10 L2 P1 X Y Z` (the work zero, in machine coordinates, three decimals) when the anchor is not the machine origin.
+#[must_use]
+pub fn start_lines(values: &JobValues, origin: Option<OriginPoint>) -> Vec<String> {
+    let mut lines = Vec::new();
     if let Some(tool) = values.start_tool {
         lines.push(format!("M61 Q{tool}"));
     }

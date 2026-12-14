@@ -113,7 +113,9 @@ impl MachineState {
             FirmwareEvent::ToolChanged { tool, .. } => self.tool = Some(tool),
             FirmwareEvent::Probe { triggered, .. } => self.probe = triggered,
             FirmwareEvent::Line { line, .. } => self.line = line,
-            FirmwareEvent::Idle { .. } => {}
+            FirmwareEvent::Alarm { .. }
+            | FirmwareEvent::FaultPoint { .. }
+            | FirmwareEvent::Idle { .. } => {}
         }
         Ok(reports)
     }
