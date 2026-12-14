@@ -7,11 +7,13 @@
 mod job;
 mod machine;
 mod material;
+mod scenario;
 mod tools;
 
 pub use job::{JobFile, JobKeys, job_toml, parse_job};
-pub use machine::{MachineConfig, parse_machine};
+pub use machine::{MachineConfig, Pad, parse_machine};
 pub use material::{Material, parse_material};
+pub use scenario::{SETTING_MAX, Scenario, parse_scenario};
 pub use tools::{ToolLibrary, parse_tools};
 
 use std::ops::Range;

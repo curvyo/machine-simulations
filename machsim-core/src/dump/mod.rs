@@ -1,0 +1,369 @@
+//! The state dump (spec kthx, ADR kjrm M): what a run's events and the firmware's own replies say about the machine,
+//! as the JSON object `machsim-dump` 1. Pure: callers pass the events, the replies and the counters in.
+
+mod reply;
+
+pub use reply::{
+    Offset, Offsets, Probe, Status, parse_offsets, parse_settings, parse_status, parser_tool,
+};
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use crate::{Axis, FirmwareEvent, Machine, MachineState, Mm};
+
+/// The format name and version of the dump; removing a key or changing its meaning bumps the version.
+pub const FORMAT: &str = "machsim-dump";
+/// See [`FORMAT`].
+pub const FORMAT_VERSION: u32 = 1;
+
+/// Why the dump was written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// The run ended.
+    End,
+    /// Someone asked while it ran.
+    Request,
+    /// The run was reset (spec kthx part C).
+    Reset,
+}
+
+impl Reason {
+    fn name(self) -> &'static str {
+        match self {
+            Reason::End => "end",
+            Reason::Request => "request",
+            Reason::Reset => "reset",
+        }
+    }
+}
+
+/// What the firmware itself said, as read by the broker; the lines are raw, without line ends.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reads {
+    /// The reply to the last `?`.
+    pub status: Option<String>,
+    /// The lines of the last `$$` reply, if it was ever read.
+    pub settings: Option<Vec<String>>,
+    /// The lines of the last `$#` reply.
+    pub offsets: Option<Vec<String>>,
+    /// The `$G` reply line.
+    pub parser: Option<String>,
+    /// The run time of the last read of `$$`, `$#`, `$G`.
+    pub read_at_ns: Option<u64>,
+    /// The reads are older than the state they stand next to.
+    pub stale: bool,
+}
+
+/// How many lines of the sender the broker has seen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct LineCounts {
+    /// Lines the sender began (blank lines left out).
+    pub started: u64,
+    /// Lines the broker handed to the firmware.
+    pub forwarded: u64,
+    /// `ok` and `error` replies that went back to the sender.
+    pub answered: u64,
+}
+
+/// Where the front ends listen.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Transport {
+    /// `127.0.0.1:<port>`.
+    pub tcp: Option<String>,
+    /// The slave device of the pty.
+    pub pty: Option<String>,
+}
+
+/// Everything the dump is made from.
+pub struct Input<'a> {
+    /// Why the dump is written.
+    pub reason: Reason,
+    /// The scenario path as given.
+    pub scenario: Option<&'a str>,
+    /// The job's name.
+    pub job: Option<&'a str>,
+    /// The machine the events ran on.
+    pub machine: &'a Machine,
+    /// The run's events in the rebased time base.
+    pub events: &'a [FirmwareEvent],
+    /// The firmware's replies.
+    pub reads: &'a Reads,
+    /// The broker's counters.
+    pub lines: LineCounts,
+    /// The front ends.
+    pub transport: Transport,
+}
+
+#[derive(Serialize)]
+struct Axes<T> {
+    x: T,
+    y: T,
+    z: T,
+}
+
+#[derive(Serialize)]
+struct SpindleOut {
+    on: bool,
+    ccw: bool,
+    rpm: u32,
+}
+
+#[derive(Serialize)]
+struct CoolantOut {
+    flood: bool,
+    mist: bool,
+}
+
+#[derive(Serialize)]
+struct WarningOut {
+    kind: &'static str,
+    axis: String,
+    time_ns: u64,
+}
+
+#[derive(Serialize)]
+struct SettingsOut {
+    read_at_ns: Option<u64>,
+    stale: bool,
+    values: BTreeMap<u32, String>,
+}
+
+#[derive(Serialize)]
+struct OffsetsOut {
+    #[serde(flatten)]
+    entries: Offsets,
+    raw: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct ParserOut {
+    raw: String,
+    tool: Option<u32>,
+}
+
+#[derive(Serialize)]
+struct FirmwareOut {
+    status: Option<Status>,
+    settings: SettingsOut,
+    offsets: Option<OffsetsOut>,
+    parser: Option<ParserOut>,
+}
+
+#[derive(Serialize)]
+struct AlarmOut {
+    code: u32,
+    time_ns: u64,
+}
+
+/// The dump: serialise it with [`Dump::to_line`] or [`Dump::to_pretty`].
+#[derive(Serialize)]
+pub struct Dump {
+    format: &'static str,
+    format_version: u32,
+    reason: &'static str,
+    controller: &'static str,
+    scenario: Option<String>,
+    job: Option<String>,
+    time_ns: u64,
+    steps: Axes<i64>,
+    position: Axes<f64>,
+    tool: Option<u32>,
+    spindle: SpindleOut,
+    coolant: CoolantOut,
+    warnings: Vec<WarningOut>,
+    firmware: FirmwareOut,
+    alarms: Vec<AlarmOut>,
+    /// Filled by spec kthx part B; always empty in part A.
+    faults: Vec<serde_json::Value>,
+    lines: LineCounts,
+    transport: Transport,
+}
+
+impl Dump {
+    /// The dump as one JSON line without a line end.
+    #[must_use]
+    pub fn to_line(&self) -> String {
+        // invariant: the dump holds only strings, numbers, booleans, arrays and maps with text keys.
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// The dump as indented JSON with a final line end, as a file holds it.
+    #[must_use]
+    pub fn to_pretty(&self) -> String {
+        // invariant: as in `to_line`.
+        let mut text = collapse_arrays(&serde_json::to_string_pretty(self).unwrap_or_default());
+        text.push('\n');
+        text
+    }
+}
+
+/// Puts every array of plain values that fits in 100 columns on one line, so that `[0.0, 0.0, 5.0]` is not five lines.
+fn collapse_arrays(pretty: &str) -> String {
+    let lines: Vec<&str> = pretty.lines().collect();
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index];
+        let end = lines[index + 1..]
+            .iter()
+            .position(|next| next.trim_start().starts_with(']'))
+            .map(|offset| index + 1 + offset);
+        if line.ends_with('[')
+            && let Some(end) = end
+            && lines[index + 1..end].iter().all(|item| {
+                let item = item.trim();
+                !item.ends_with('{') && !item.ends_with('[') && !item.starts_with('{')
+            })
+        {
+            let items: Vec<&str> = lines[index + 1..end]
+                .iter()
+                .map(|item| item.trim().trim_end_matches(','))
+                .collect();
+            let tail = lines[end].trim_start().trim_start_matches(']');
+            let joined = format!("{line}{}]{tail}", items.join(", "));
+            if joined.len() <= 100 {
+                out.push(joined);
+                index = end + 1;
+                continue;
+            }
+        }
+        out.push(line.to_owned());
+        index += 1;
+    }
+    out.join("\n")
+}
+
+/// The run time of the dump: the time of the last step, or of the last event when the machine never stepped.
+///
+/// Only steps stand on the run clock: the tap stamps spindle, coolant and tool events with the clock of the thread that
+/// raises them, which differs from run to run by some microseconds (Proposal; the spec says "the last event", which
+/// would make two runs of the same job write different dumps).
+#[must_use]
+pub fn run_time(events: &[FirmwareEvent]) -> u64 {
+    events
+        .iter()
+        .rev()
+        .find(|event| matches!(event, FirmwareEvent::Step { .. }))
+        .or(events.last())
+        .map_or(0, |event| event.at().0)
+}
+
+/// A length in mm as the dump holds it: rounded to 0.001, never a negative zero.
+fn mm3(value: Mm) -> f64 {
+    (value.0 * 1000.0).round() / 1000.0 + 0.0
+}
+
+/// Builds the dump.
+#[must_use]
+pub fn build(input: &Input<'_>) -> Dump {
+    let (state, warnings, alarms) = replay(input.machine, input.events);
+    let position = state.position();
+    let at = |index: usize| position.get(index).copied().unwrap_or(Mm(0.0));
+    let steps = |index: usize| state.steps().get(index).map_or(0, |steps| steps.0);
+    let spindle = state.spindle();
+    let coolant = state.coolant();
+    Dump {
+        format: FORMAT,
+        format_version: FORMAT_VERSION,
+        reason: input.reason.name(),
+        controller: "grblhal",
+        scenario: input.scenario.map(str::to_owned),
+        job: input.job.map(str::to_owned),
+        time_ns: run_time(input.events),
+        steps: Axes {
+            x: steps(0),
+            y: steps(1),
+            z: steps(2),
+        },
+        position: Axes {
+            x: mm3(at(0)),
+            y: mm3(at(1)),
+            z: mm3(at(2)),
+        },
+        tool: state.tool().map(|tool| tool.0),
+        spindle: SpindleOut {
+            on: spindle.on,
+            ccw: spindle.ccw,
+            rpm: spindle.rpm.0,
+        },
+        coolant: CoolantOut {
+            flood: coolant.flood,
+            mist: coolant.mist,
+        },
+        warnings,
+        firmware: firmware_of(input.reads),
+        alarms,
+        faults: Vec::new(),
+        lines: input.lines,
+        transport: input.transport.clone(),
+    }
+}
+
+/// The state after every event, the first step of every excursion out of the travel, and the alarms.
+fn replay(
+    machine: &Machine,
+    events: &[FirmwareEvent],
+) -> (MachineState, Vec<WarningOut>, Vec<AlarmOut>) {
+    let mut state = MachineState::new(machine);
+    let mut outside = vec![false; machine.axis_count()];
+    let (mut warnings, mut alarms) = (Vec::new(), Vec::new());
+    for event in events {
+        if let FirmwareEvent::Alarm { at, code } = *event {
+            alarms.push(AlarmOut {
+                code,
+                time_ns: at.0,
+            });
+        }
+        // A step on an axis the machine lacks is left out: the dump shows what the machine can place.
+        let Ok(reports) = state.apply(event) else {
+            continue;
+        };
+        if let FirmwareEvent::Step { axes, .. } = *event {
+            for axis in axes.axes() {
+                let now = reports.iter().any(|report| report.axis == axis);
+                let was = std::mem::replace(&mut outside[usize::from(axis.0)], now);
+                if now && !was {
+                    warnings.push(WarningOut {
+                        kind: "out_of_travel",
+                        axis: axis_name(axis),
+                        time_ns: event.at().0,
+                    });
+                }
+            }
+        }
+    }
+    (state, warnings, alarms)
+}
+
+fn axis_name(axis: Axis) -> String {
+    match axis.0 {
+        0 => "x".to_owned(),
+        1 => "y".to_owned(),
+        2 => "z".to_owned(),
+        other => format!("axis{other}"),
+    }
+}
+
+fn firmware_of(reads: &Reads) -> FirmwareOut {
+    FirmwareOut {
+        status: reads.status.as_deref().and_then(parse_status),
+        settings: SettingsOut {
+            read_at_ns: reads.read_at_ns,
+            stale: reads.stale || reads.settings.is_none(),
+            values: reads
+                .settings
+                .as_deref()
+                .map_or_else(BTreeMap::new, parse_settings),
+        },
+        offsets: reads.offsets.as_ref().map(|lines| OffsetsOut {
+            entries: parse_offsets(lines),
+            raw: lines.clone(),
+        }),
+        parser: reads.parser.as_ref().map(|line| ParserOut {
+            raw: line.trim().to_owned(),
+            tool: parser_tool(line),
+        }),
+    }
+}

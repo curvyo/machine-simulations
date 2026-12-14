@@ -1,0 +1,5 @@
+format_version = 1
+
+# A connector test machine: the probe router's job with three axis speeds set (spec kthx, criterion 1).
+job = "probe-demo"
+settings = ["$110=5000", "$111=4000", "$112=3000"]

@@ -7,6 +7,7 @@
 pub mod changer;
 pub mod config;
 pub mod cut;
+pub mod dump;
 mod event;
 pub mod job;
 mod lines;

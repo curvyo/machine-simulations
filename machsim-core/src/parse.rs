@@ -2,7 +2,8 @@
 //!
 //! Lines: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <rpm>`, `<tick> C <flood> <mist>`,
 //! `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50), `<tick> P <0|1>` (probe input, spec n030),
-//! `<tick> L <line>` (program line, spec 8s5x; files without these parse as before); a set direction bit
+//! `<tick> L <line>` (program line, spec 8s5x), `<tick> A <code>` (alarm raised) and `<tick> F <n>` (fault point,
+//! spec kthx; files without these parse as before); a set direction bit
 //! means negative. `0 G <n> <text>` is line `n` of the program the run was made from: the block of such lines (1 up,
 //! no gap) stands at tick 0 before every other event. Blank lines are ignored.
 
@@ -23,7 +24,7 @@ pub struct ParseError {
 /// What is wrong with an event line.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParseErrorKind {
-    /// The tag is not `S`, `M`, `C`, `T`, `I`, `P`, `L` or `G`.
+    /// The tag is not `S`, `M`, `C`, `T`, `I`, `P`, `L`, `A`, `F` or `G`.
     #[error("unknown event tag `{0}`")]
     UnknownTag(String),
     /// The line ends before this field.
@@ -200,6 +201,14 @@ fn parse_line(line: &str, clock: ClockRate) -> Result<(u64, FirmwareEvent), Pars
         "L" => FirmwareEvent::Line {
             at,
             line: number(&mut fields, "line")?,
+        },
+        "A" => FirmwareEvent::Alarm {
+            at,
+            code: number(&mut fields, "alarm code")?,
+        },
+        "F" => FirmwareEvent::FaultPoint {
+            at,
+            n: number(&mut fields, "fault point")?,
         },
         "I" => FirmwareEvent::Idle {
             at,
