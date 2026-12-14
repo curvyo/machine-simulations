@@ -7,6 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::Error;
+use crate::hold::{HoldGate, HoldInfo, HoldKind};
 
 /// The longest program line, in bytes: the firmware's line buffer is 256 bytes, and `N` plus eight digits plus a space
 /// take the rest.
@@ -87,7 +88,21 @@ fn without_line_number(text: &str) -> &str {
 /// The limits of [`number_lines`] (nothing is sent then), a connection that fails or closes, a line the firmware
 /// rejects, a tool change the firmware does not wait for, or `cancel`.
 pub fn send_program(address: SocketAddr, program: &str, cancel: &AtomicBool) -> Result<(), Error> {
-    send(address, program, cancel, true)
+    send(address, program, cancel, Some(None))
+}
+
+/// [`send_program`] that waits at a program pause (`M0`) and, if the gate says so, at a tool change, until the gate is
+/// released (spec hzak, part C); the `~` goes after the release.
+///
+/// # Errors
+/// As [`send_program`].
+pub fn send_program_held(
+    address: SocketAddr,
+    program: &str,
+    cancel: &AtomicBool,
+    gate: &HoldGate,
+) -> Result<(), Error> {
+    send(address, program, cancel, Some(Some(gate)))
 }
 
 /// [`send_program`] for a firmware that does not hold for a tool change (FluidNC without a changer): `M6` gets no `~`.
@@ -99,14 +114,17 @@ pub fn send_program_without_hold(
     program: &str,
     cancel: &AtomicBool,
 ) -> Result<(), Error> {
-    send(address, program, cancel, false)
+    send(address, program, cancel, None)
 }
+
+/// `None`: no `~` for a tool change; `Some(None)`: the sender sends it itself; `Some(Some(gate))`: after the gate lets go.
+type ToolHold<'a> = Option<Option<&'a HoldGate>>;
 
 fn send(
     address: SocketAddr,
     program: &str,
     cancel: &AtomicBool,
-    hold_for_tool: bool,
+    hold_for_tool: ToolHold<'_>,
 ) -> Result<(), Error> {
     let numbered = number_lines(program)?;
     let stream = TcpStream::connect(address).map_err(Error::io("connect to the firmware"))?;
@@ -115,28 +133,87 @@ fn send(
         .map_err(Error::io("set read timeout"))?;
     let mut writer = stream.try_clone().map_err(Error::io("clone connection"))?;
     let mut reader = BufReader::new(stream);
-    for line in numbered.iter().flatten() {
+    let mut selected = None;
+    for (index, line) in numbered.iter().enumerate() {
+        let Some(line) = line else { continue };
+        let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
+        selected = tool_word(line).or(selected);
         writer
             .write_all(format!("{line}\n").as_bytes())
             .map_err(Error::io("send a program line"))?;
-        let reply = read_reply(&mut reader, cancel)?;
+        let gate = hold_for_tool.flatten();
+        let reply = match gate {
+            Some(gate) if has_m_word(line, 0) => {
+                read_pause_reply(&mut reader, &mut writer, cancel, (gate, number))?
+            }
+            _ => read_reply(&mut reader, cancel)?,
+        };
         if !reply.starts_with("ok") {
             return Err(Error::LineRejected {
                 line: line.clone(),
                 reply,
             });
         }
-        if hold_for_tool && changes_tool(line) {
-            wait_for_tool_change(&mut reader, &mut writer, cancel)?;
+        if hold_for_tool.is_some() && changes_tool(line) {
+            let hold = gate.filter(|gate| gate.holds_tool_changes()).map(|gate| {
+                (
+                    gate,
+                    HoldInfo {
+                        kind: HoldKind::ToolChange,
+                        line: number,
+                        tool: selected,
+                    },
+                )
+            });
+            wait_for_tool_change(&mut reader, &mut writer, cancel, hold)?;
         }
     }
     Ok(())
+}
+
+/// The reply to a line with `M0`: grblHAL answers it only after `~`, so the status is asked for meanwhile; at
+/// `Hold` the gate decides when the `~` goes (observed 2026-12-14, spec hzak part C).
+fn read_pause_reply(
+    reader: &mut impl BufRead,
+    writer: &mut impl Write,
+    cancel: &AtomicBool,
+    (gate, line): (&HoldGate, u32),
+) -> Result<String, Error> {
+    let mut released = false;
+    let mut buffer = String::new();
+    loop {
+        if !released {
+            writer
+                .write_all(b"?")
+                .map_err(Error::io("ask for the status"))?;
+        }
+        while let Some(reply) = poll_line(reader, cancel, &mut buffer)? {
+            if reply.starts_with("ok") || reply.starts_with("error") {
+                return Ok(reply);
+            }
+            if !released && reply.starts_with("<Hold") {
+                gate.wait(
+                    HoldInfo {
+                        kind: HoldKind::ProgramPause,
+                        line,
+                        tool: None,
+                    },
+                    cancel,
+                )?;
+                writer
+                    .write_all(b"~")
+                    .map_err(Error::io("send the cycle start"))?;
+                released = true;
+            }
+        }
+    }
 }
 
 fn wait_for_tool_change(
     reader: &mut impl BufRead,
     writer: &mut impl Write,
     cancel: &AtomicBool,
+    hold: Option<(&HoldGate, HoldInfo)>,
 ) -> Result<(), Error> {
     let end = Instant::now() + TOOL_WAIT;
     let mut idle_since: Option<Instant> = None;
@@ -159,6 +236,9 @@ fn wait_for_tool_change(
             return Err(Error::ToolChangeNotWaiting);
         }
         thread::sleep(Duration::from_millis(20));
+    }
+    if let Some((gate, info)) = hold {
+        gate.wait(info, cancel)?;
     }
     writer
         .write_all(b"~")
@@ -184,35 +264,50 @@ fn read_status(reader: &mut impl BufRead, cancel: &AtomicBool) -> Result<String,
     }
 }
 
+/// One attempt to read a line: `Some` when it is complete (`line` is emptied), `None` after a read timeout, which
+/// keeps what has come so far in `line`.
+fn poll_line(
+    reader: &mut impl BufRead,
+    cancel: &AtomicBool,
+    line: &mut String,
+) -> Result<Option<String>, Error> {
+    match reader.read_line(line) {
+        Ok(0) => Err(Error::ConnectionClosed),
+        Ok(_) => Ok(Some(std::mem::take(line).trim_end().to_owned())),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            ) =>
+        {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            Ok(None)
+        }
+        Err(error) => Err(Error::io("read from the firmware")(error)),
+    }
+}
+
 /// One line from the firmware: gives up after [`REPLY_WAIT`], and when `cancel` is set.
 fn read_line(reader: &mut impl BufRead, cancel: &AtomicBool) -> Result<String, Error> {
     let end = Instant::now() + REPLY_WAIT;
     let mut line = String::new();
     loop {
-        // A read that times out keeps what it has read so far in `line`.
-        match reader.read_line(&mut line) {
-            Ok(0) => return Err(Error::ConnectionClosed),
-            Ok(_) => return Ok(line.trim_end().to_owned()),
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) =>
-            {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(Error::Cancelled);
-                }
-                if Instant::now() >= end {
-                    return Err(Error::io("read from the firmware")(error));
-                }
-            }
-            Err(error) => return Err(Error::io("read from the firmware")(error)),
+        if let Some(done) = poll_line(reader, cancel, &mut line)? {
+            return Ok(done);
+        }
+        if Instant::now() >= end {
+            return Err(Error::io("read from the firmware")(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "no answer",
+            )));
         }
     }
 }
 
-/// A line with an `M6` word (also written `M06`) outside comments.
-fn changes_tool(line: &str) -> bool {
+/// The code of a line without comments, upper case and without blanks.
+fn code_of(line: &str) -> Vec<char> {
     let mut code = String::new();
     let mut depth = 0_u32;
     for c in line.chars() {
@@ -224,17 +319,38 @@ fn changes_tool(line: &str) -> bool {
             _ => {}
         }
     }
-    let code: Vec<char> = code.chars().filter(|c| !c.is_whitespace()).collect();
-    code.iter().enumerate().any(|(at, c)| {
-        if *c != 'M' {
-            return false;
-        }
-        let digits: String = code[at + 1..]
-            .iter()
-            .take_while(|c| c.is_ascii_digit())
-            .collect();
-        digits.parse::<u32>() == Ok(6)
-    })
+    code.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// The numbers written right behind `letter` in the line's code.
+fn words(line: &str, letter: char) -> Vec<u32> {
+    let code = code_of(line);
+    code.iter()
+        .enumerate()
+        .filter(|(_, c)| **c == letter)
+        .filter_map(|(at, _)| {
+            let digits: String = code[at + 1..]
+                .iter()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            digits.parse::<u32>().ok()
+        })
+        .collect()
+}
+
+/// A line with an `M<number>` word (`M6` is also written `M06`) outside comments.
+fn has_m_word(line: &str, number: u32) -> bool {
+    words(line, 'M').contains(&number)
+}
+
+/// A line with an `M6` word.
+fn changes_tool(line: &str) -> bool {
+    has_m_word(line, 6)
+}
+
+/// The tool a `T` word selects.
+fn tool_word(line: &str) -> Option<u32> {
+    words(line, 'T').last().copied()
 }
 
 /// The `G` lines of the event file's program block: `0 G <n> <text>` for every physical line, blank ones included.
@@ -354,7 +470,7 @@ mod tests {
         let mut reader = io::Cursor::new("<Idle|MPos:0.000,0.000,0.000>\r\n".repeat(200));
         let mut written = Vec::new();
         let cancel = AtomicBool::new(false);
-        wait_for_tool_change(&mut reader, &mut written, &cancel).unwrap();
+        wait_for_tool_change(&mut reader, &mut written, &cancel, None).unwrap();
         assert!(!written.contains(&b'~'));
         assert!(written.starts_with(b"?"));
     }
@@ -363,7 +479,7 @@ mod tests {
     fn a_firmware_that_holds_gets_its_tilde() {
         let mut reader = io::Cursor::new("<Run|MPos:0,0,0>\r\n<Tool|MPos:0,0,0>\r\n");
         let mut written = Vec::new();
-        wait_for_tool_change(&mut reader, &mut written, &AtomicBool::new(false)).unwrap();
+        wait_for_tool_change(&mut reader, &mut written, &AtomicBool::new(false), None).unwrap();
         assert!(written.ends_with(b"~"));
     }
 }
