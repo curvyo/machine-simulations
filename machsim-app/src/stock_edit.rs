@@ -371,11 +371,14 @@ pub fn job_keys(
     hover: Res<UiHover>,
     sim: Res<Sim>,
     ui: Res<JobUi>,
+    picker: Res<crate::tool_pick::ToolPicker>,
     mut edit: ResMut<StockEdit>,
     mut pads: ResMut<PadEdit>,
     mut intents: ResMut<JobIntents>,
 ) {
     let now = time.elapsed_secs_f64();
+    // Up and Down belong to the tool picker at a hold and while its list is open; Esc closes the list first.
+    let picking = sim.hold.is_some() || picker.open;
     let editable = sim.job_editable().is_ok();
     let stock = ui.current(&sim).stock;
     if let (Some(stock), true) = (stock, editable)
@@ -398,7 +401,9 @@ pub fn job_keys(
             }
             (KeyCode::KeyS, true, false) => intents.0.push(JobIntent::Save),
             (KeyCode::KeyS, true, true) => intents.0.push(JobIntent::SaveAs),
+            (KeyCode::Escape, ..) if picker.open => {}
             (KeyCode::Escape, ..) => escape(&ui, &mut edit, &mut pads, &mut intents),
+            (KeyCode::ArrowUp | KeyCode::ArrowDown, false, _) if picking => {}
             (arrow, false, _) if edit.selected && editable => {
                 let step = if shift { 10.0 * NUDGE_MM } else { NUDGE_MM };
                 let (dx, dy) = match arrow {

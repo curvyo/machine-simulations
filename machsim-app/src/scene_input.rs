@@ -15,6 +15,7 @@ pub(crate) fn keys_to_intents(
     hover: Res<UiHover>,
     edit: Res<StockEdit>,
     sim: Res<crate::model::Sim>,
+    picker: Res<crate::tool_pick::ToolPicker>,
     mut intents: ResMut<Intents>,
 ) {
     // Ctrl keys belong to the Job panel (undo, save); the arrows nudge the selected stock instead of seeking.
@@ -25,8 +26,8 @@ pub(crate) fn keys_to_intents(
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     intents.0.extend(
         keys.get_just_pressed()
-            // At a hold the digit keys choose a tool, not a view.
-            .filter(|key| sim.hold.is_none() || !is_digit(**key))
+            // At a hold and with the tool list open the digit keys choose a tool, not a view.
+            .filter(|key| !(sim.hold.is_some() || picker.open) || !is_digit(**key))
             .filter(|key| {
                 !(edit.selected
                     && matches!(

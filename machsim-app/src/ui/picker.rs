@@ -9,6 +9,8 @@ use crate::tool_pick::Choice;
 
 /// Height of a row of the picker and of its list.
 const ROW: f32 = 24.0;
+/// Rows of the list that show at once; a longer list scrolls inside this height.
+const LIST_ROWS: f32 = 8.0;
 /// The silhouette's size in points.
 const SILHOUETTE: egui::Vec2 = egui::vec2(12.0, 16.0);
 
@@ -90,14 +92,14 @@ fn row(
     response
 }
 
-/// The picker: the chosen tool as a button (orange when `differs`), and under it, while `open`, the list. Returns the
-/// tool clicked in the list. Disabled with `reason` as its tooltip.
+/// The picker: the chosen tool as a button (orange when `differs`), and under it, while `open`, the list in the flow of the
+/// panel (it scrolls with the panel and inside its own height). Returns the tool clicked in the list. A press elsewhere
+/// closes the list. Disabled with `reason` as its tooltip.
 pub(super) fn show(
     ui: &mut egui::Ui,
     (list, selected): (&[Choice], Option<u32>),
     enabled: Result<(), &'static str>,
     (open, differs, show_list): (&mut bool, bool, bool),
-    floating: bool,
 ) -> Option<u32> {
     let current = selected.and_then(|number| list.iter().find(|choice| choice.number == number));
     let colour = match (&enabled, differs) {
@@ -141,32 +143,39 @@ pub(super) fn show(
         Ok(()) => {}
     }
     if !(*open && show_list) {
+        ui.data_mut(|data| data.remove::<Option<u32>>(head.id.with("seen")));
         return None;
     }
-    let mut chosen = None;
-    if floating {
-        // Over whatever lies below (the G-code panel), not clipped by the scroll area of the Job tab.
-        egui::Area::new(head.id.with("list"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(head.rect.left_bottom() + egui::vec2(0.0, 2.0))
-            .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_width(head.rect.width() - 12.0);
-                    chosen = list_rows(ui, list, selected);
-                });
-            });
-    } else {
-        chosen = list_rows(ui, list, selected);
-    }
-    if chosen.is_some() {
+    let scrolled = egui::ScrollArea::vertical()
+        .id_salt(head.id.with("list"))
+        .max_height(ROW * LIST_ROWS)
+        .auto_shrink([false, true])
+        .show(ui, |ui| list_rows(ui, list, selected, head.id.with("seen")));
+    let chosen = scrolled.inner;
+    let pressed_elsewhere = ui.input(|input| {
+        input.pointer.any_pressed()
+            && input
+                .pointer
+                .interact_pos()
+                .is_some_and(|at| !head.rect.contains(at) && !scrolled.inner_rect.contains(at))
+    });
+    if chosen.is_some() || pressed_elsewhere {
         *open = false;
     }
     chosen
 }
 
 /// The rows of the list; returns the one clicked.
-fn list_rows(ui: &mut egui::Ui, list: &[Choice], selected: Option<u32>) -> Option<u32> {
+fn list_rows(
+    ui: &mut egui::Ui,
+    list: &[Choice],
+    selected: Option<u32>,
+    seen: egui::Id,
+) -> Option<u32> {
     let mut chosen = None;
+    // The row the keys moved to is brought into view once, not on every frame (the wheel scrolls too).
+    let moved = ui.data(|data| data.get_temp::<Option<u32>>(seen)) != Some(selected);
+    ui.data_mut(|data| data.insert_temp(seen, selected));
     for choice in list {
         let picked = Some(choice.number) == selected;
         let rect_fill = picked.then(|| ui.visuals().widgets.hovered.bg_fill);
@@ -177,6 +186,9 @@ fn list_rows(ui: &mut egui::Ui, list: &[Choice], selected: Option<u32>) -> Optio
             (rect_fill, ui.visuals().text_color()),
             egui::Sense::click(),
         );
+        if picked && moved {
+            line.scroll_to_me(None);
+        }
         if line.hovered() {
             ui.painter().rect_stroke(
                 line.rect,

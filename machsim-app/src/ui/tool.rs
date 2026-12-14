@@ -43,9 +43,9 @@ pub(super) fn show(
                 (&list, selected),
                 enabled,
                 (&mut picker_state.open, differs, mode == Mode::Start),
-                true,
             );
             if let (Some(tool), Mode::Start) = (chosen, mode) {
+                picker_state.chosen = None;
                 ask(JobIntent::StartTool(tool));
             }
         });
