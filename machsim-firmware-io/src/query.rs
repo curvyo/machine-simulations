@@ -47,6 +47,15 @@ pub(crate) struct Capture {
 }
 
 impl Capture {
+    #[cfg(test)]
+    pub(crate) fn finished_for_test() -> Capture {
+        Capture {
+            expect: Expect::Block,
+            lines: Vec::new(),
+            done: Some(true),
+        }
+    }
+
     /// Whether `line` is part of the reply; if so it is kept here and not sent to the owner.
     pub(crate) fn takes(&mut self, line: &str) -> bool {
         if self.done.is_some() {
@@ -114,6 +123,12 @@ impl Prober {
     /// The sender's next line waits meanwhile and none of the replies reaches it.
     #[must_use]
     pub fn read(&self) -> Replies {
+        // One read at a time: a second would replace the first one's hold and capture.
+        let _only_one = self
+            .shared
+            .probing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let held = self.hold(QUIET_WAIT);
         let mut replies = Replies::default();
         let status = self
@@ -164,10 +179,7 @@ impl Prober {
 
     /// Lets the owner's lines through again.
     fn release(&self) {
-        let held = self.shared.release_hold();
-        if !held.is_empty() {
-            self.shared.send_upstream(&held);
-        }
+        self.shared.release_hold();
     }
 
     /// Sends `bytes` and returns the lines of the reply, or `None` when it did not come or was an `error`.
@@ -197,5 +209,69 @@ impl Prober {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::{Ipv4Addr, TcpListener, TcpStream};
+
+    use super::*;
+    use crate::broker::Broker;
+
+    /// A firmware that answers the broker's four questions.
+    fn answer_queries(mut firmware: TcpStream) {
+        let mut seen = Vec::new();
+        let mut byte = [0_u8; 1];
+        while firmware.read(&mut byte).is_ok_and(|n| n == 1) {
+            let reply: &[u8] = match byte[0] {
+                FULL_STATUS => b"<Idle|MPos:0.000,0.000,0.000|FS:0,0|FW:grblHAL>\r\n",
+                b'\n' => {
+                    let reply: &[u8] = match seen.as_slice() {
+                        b"$$" => b"$110=5000.000\r\nok\r\n",
+                        b"$#" => b"[G54:0.000,0.000,0.000]\r\nok\r\n",
+                        _ => b"[GC:G0 G54 T0 F0 S0]\r\nok\r\n",
+                    };
+                    seen.clear();
+                    reply
+                }
+                other => {
+                    seen.push(other);
+                    continue;
+                }
+            };
+            if firmware.write_all(reply).is_err() {
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn two_reads_at_once_each_get_their_own_replies() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let upstream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (firmware, _) = listener.accept().unwrap();
+        std::thread::spawn(move || answer_queries(firmware));
+        let broker = Broker::start(upstream).unwrap();
+        let prober = Prober::new(broker.shared());
+        let started = Instant::now();
+        let readers: Vec<_> = (0..2)
+            .map(|_| {
+                let prober = prober.clone();
+                std::thread::spawn(move || prober.read())
+            })
+            .collect();
+        for reader in readers {
+            let replies = reader.join().unwrap();
+            assert!(replies.status.is_some_and(|line| line.contains("|FW:")));
+            assert_eq!(replies.settings, Some(vec!["$110=5000.000".to_owned()]));
+            assert_eq!(replies.offsets.map(|lines| lines.len()), Some(1));
+            assert!(replies.parser.is_some_and(|line| line.starts_with("[GC:")));
+        }
+        assert!(
+            started.elapsed() < REPLY_WAIT,
+            "no read waited for a reply that was taken"
+        );
     }
 }

@@ -44,6 +44,8 @@ pub(crate) struct State {
     pub(crate) hold: Hold,
     /// The owner's bytes kept back while `hold` is `Held`.
     held: Vec<u8>,
+    /// How many leading bytes of `held` are counted already (the lines of a sender that left during the hold).
+    held_counted: usize,
     /// The replies the broker's own query is waiting for.
     pub(crate) capture: Option<Capture>,
 }
@@ -57,7 +59,12 @@ impl State {
     /// Counts the owner's lines in `bytes`; nothing is held back.
     fn count(&mut self, bytes: &[u8]) {
         for &byte in bytes {
-            if byte == b'\n' || byte == b'\r' {
+            if byte == SOFT_RESET {
+                // The firmware drops the lines it has not answered and answers none of them.
+                self.outstanding = 0;
+                self.partial = 0;
+                self.after_cr = false;
+            } else if byte == b'\n' || byte == b'\r' {
                 let line_feed_after_cr = byte == b'\n' && self.after_cr;
                 self.after_cr = byte == b'\r';
                 if line_feed_after_cr {
@@ -84,8 +91,20 @@ impl State {
             self.count(bytes);
             return bytes.to_vec();
         }
-        let (now, later): (Vec<u8>, Vec<u8>) = bytes.iter().partition(|byte| is_realtime(**byte));
-        self.held.extend(later);
+        let mut now = Vec::new();
+        for &byte in bytes {
+            if byte == SOFT_RESET {
+                // What was held is dropped by the reset, as the firmware drops its own queue.
+                self.held.clear();
+                self.held_counted = 0;
+                self.count(&[byte]);
+            }
+            if is_realtime(byte) {
+                now.push(byte);
+            } else {
+                self.held.push(byte);
+            }
+        }
         now
     }
 
@@ -102,6 +121,8 @@ pub(crate) struct Shared {
     /// Signalled when a reply came in or the owner changed: what `query` waits on.
     pub(crate) changed: Condvar,
     upstream: Mutex<TcpStream>,
+    /// Held by a `Prober::read` from its first to its last byte.
+    pub(crate) probing: Mutex<()>,
     closing: AtomicBool,
 }
 
@@ -122,14 +143,18 @@ impl Shared {
         drop(stream.write_all(bytes));
     }
 
-    /// Ends the hold and returns the owner's bytes it kept back (counted now), to be sent to the firmware.
-    pub(crate) fn release_hold(&self) -> Vec<u8> {
+    /// Ends the hold and sends the owner's bytes it kept back (counted now) to the firmware. They are written while the
+    /// state is locked, so a sender's next bytes cannot get ahead of them.
+    pub(crate) fn release_hold(&self) {
         let mut state = self.lock();
         state.hold = Hold::Off;
         let held = std::mem::take(&mut state.held);
-        state.count(&held);
+        let counted = std::mem::take(&mut state.held_counted);
+        state.count(held.get(counted..).unwrap_or_default());
         self.changed.notify_all();
-        held
+        if !held.is_empty() {
+            self.send_upstream(&held);
+        }
     }
 
     fn register(&self, sink: Sink) -> u64 {
@@ -166,7 +191,20 @@ impl Shared {
         if state.owner == Some(id) {
             state.owner = None;
             state.senders_done += 1;
-            state.held.clear();
+            if !state.held.is_empty() {
+                // Lines it wrote during a dump's hold still go to the firmware when the hold ends, as they would
+                // have at once without the dump; they are counted now, and an unfinished one is ended.
+                let held = state.held.clone();
+                let counted = state.held_counted;
+                state.count(&held[counted..]);
+                state.held_counted = held.len();
+                state.swallow += u32::from(state.partial > 0);
+                if state.partial > 0 {
+                    state.held.extend_from_slice(b"#\n");
+                    state.held_counted = state.held.len();
+                }
+                state.partial = 0;
+            }
             state.outstanding = 0;
             state.after_cr = false;
             if state.hold == Hold::Wanted && state.is_quiet() {
@@ -191,12 +229,18 @@ impl Shared {
         let swallowing = state.swallow > 0;
         let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
         for &byte in bytes {
-            if line.len() < 4096 {
+            let kept = line.len() < 4096;
+            if kept {
                 line.push(byte);
             }
             if state.capture.is_none() {
-                out.push(byte);
-                *sent = line.len();
+                // Everything of the line that was held back while a capture was set goes now.
+                if kept {
+                    out.extend_from_slice(line.get(*sent..).unwrap_or_default());
+                    *sent = line.len();
+                } else {
+                    out.push(byte);
+                }
             }
             if byte == b'\n' {
                 state.line_done(line, *sent, &mut out);
@@ -272,6 +316,7 @@ impl Broker {
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
             upstream: Mutex::new(upstream),
+            probing: Mutex::new(()),
             closing: AtomicBool::new(false),
         });
         let from_firmware = Arc::clone(&shared);
@@ -475,5 +520,114 @@ mod tests {
         assert!(state.is_quiet());
         state.swallow = 1;
         assert!(!state.is_quiet(), "an answer still to be dropped");
+    }
+
+    /// A broker over a loopback pair; the second stream is the firmware's end.
+    fn pair() -> (Arc<Shared>, TcpStream) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let upstream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (firmware, _) = listener.accept().unwrap();
+        let broker = Broker::start(upstream).unwrap();
+        // The broker handle is dropped with the test; the threads end when the connection does.
+        let shared = broker.shared();
+        std::mem::forget(broker);
+        (shared, firmware)
+    }
+
+    /// A sender the test can read: what the broker wrote to it.
+    #[derive(Clone, Default)]
+    struct Received(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Received {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn read_exactly(stream: &mut TcpStream, length: usize) -> Vec<u8> {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut bytes = vec![0; length];
+        stream.read_exact(&mut bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn a_soft_reset_of_the_sender_forgets_the_lines_the_firmware_drops() {
+        let mut state = State::default();
+        state.owner = Some(1);
+        state.count(b"G4 P5\nG1 X1\nG1 X");
+        assert!(!state.is_quiet());
+        state.count(&[SOFT_RESET]);
+        assert_eq!((state.outstanding, state.partial), (0, 0));
+        assert!(state.is_quiet());
+        state.count(b"$$\n");
+        assert_eq!(state.outstanding, 1, "lines after the reset count again");
+    }
+
+    #[test]
+    fn a_soft_reset_during_a_hold_drops_the_held_lines_and_passes_through() {
+        let mut state = State {
+            hold: Hold::Held,
+            outstanding: 2,
+            ..State::default()
+        };
+        assert_eq!(state.owner_bytes(b"G1 X1\n\x18G1 X2\n"), [SOFT_RESET]);
+        assert_eq!(state.outstanding, 0);
+        assert_eq!(state.held, b"G1 X2\n");
+    }
+
+    #[test]
+    fn the_part_of_a_firmware_line_held_back_while_a_capture_ended_is_not_lost() {
+        let (shared, _firmware) = pair();
+        let received = Received::default();
+        let id = shared.register(Box::new(received.clone()));
+        shared.client_wrote(id, b"?");
+        shared.lock().capture = Some(Capture::finished_for_test());
+        let (mut line, mut sent) = (Vec::new(), 0);
+        shared.firmware_wrote(b"o", &mut line, &mut sent);
+        assert!(
+            received.0.lock().unwrap().is_empty(),
+            "held while the capture is set"
+        );
+        shared.lock().capture = None;
+        shared.firmware_wrote(b"k\r\n", &mut line, &mut sent);
+        assert_eq!(*received.0.lock().unwrap(), b"ok\r\n");
+    }
+
+    #[test]
+    fn lines_written_during_a_hold_by_a_sender_that_leaves_still_reach_the_firmware() {
+        let (shared, mut firmware) = pair();
+        let id = shared.register(Box::new(Received::default()));
+        shared.client_wrote(id, b"?");
+        let _ = read_exactly(&mut firmware, 1);
+        shared.lock().hold = Hold::Held;
+        shared.client_wrote(id, b"G0 X10\nM3");
+        shared.client_left(id);
+        assert_eq!(
+            shared.lock().counts.started,
+            1,
+            "the unfinished line is not a started line"
+        );
+        shared.release_hold();
+        assert_eq!(read_exactly(&mut firmware, 11), b"G0 X10\nM3#\n");
+        let state = shared.lock();
+        assert_eq!((state.outstanding, state.partial, state.swallow), (0, 0, 1));
+    }
+
+    #[test]
+    fn what_the_sender_wrote_during_a_hold_goes_to_the_firmware_before_what_it_writes_after_it() {
+        let (shared, mut firmware) = pair();
+        let id = shared.register(Box::new(Received::default()));
+        shared.lock().hold = Hold::Held;
+        shared.client_wrote(id, b"G1 X1\n");
+        shared.release_hold();
+        shared.client_wrote(id, b"G1 X2\n");
+        assert_eq!(read_exactly(&mut firmware, 12), b"G1 X1\nG1 X2\n");
     }
 }
