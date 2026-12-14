@@ -519,7 +519,8 @@ fn hzak_d_the_three_states_are_drawn_in_the_theme_at_1280_by_800() {
     let (pixels, channels, _) = shoot(
         "app-shot-hzak-d-recorded",
         &recorded,
-        &["--screenshot-line", "22"],
+        // 30 s is the program's line 22. `pine-sign` stops at each tool change (`confirm`), so the run never "ends".
+        &["--screenshot-at", "30"],
     );
     let width = pixels.len() / channels / 800;
     let image = (&pixels[..], channels, width);
