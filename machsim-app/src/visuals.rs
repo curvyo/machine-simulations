@@ -26,7 +26,8 @@ use crate::stock_draw::sync_stock;
 use crate::tool_shape::{ShownTool, ToolDetail};
 
 const TRAIL: Color = Color::srgb(1.0, 0.55, 0.1);
-const BOX: Color = Color::srgb(0.75, 0.75, 0.78);
+// The travel box is a guide, not the product: 35 percent (design-system.md, 3D).
+const BOX: Color = Color::srgba(0.75, 0.75, 0.78, 0.35);
 const GRID: Color = Color::srgba(0.5, 0.5, 0.55, 0.35);
 const STEEL: Color = Color::srgb(0.62, 0.64, 0.68);
 const PART: Color = Color::srgb(0.36, 0.45, 0.56);

@@ -35,3 +35,4 @@ mod tester_8s5x;
 mod tester_hzak;
 mod tool_change_hzak;
 mod view_issue21;
+mod visual_hzak;

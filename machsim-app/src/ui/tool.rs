@@ -1,55 +1,30 @@
-//! The Tool section of the Job tab: the tool in the spindle with its picker, and the stop at tool changes (spec hzak
-//! part C, criterion 39).
+//! The Tools tab: the tool in the spindle with its picker, the stop at tool changes, the tool library and the magazine (spec
+//! hzak part C, criterion 39, and part D, criterion 43).
 
 use bevy_egui::egui;
 use machsim_core::changer::ChangerKind;
 
-use super::job::{FIELD_HEIGHT, LABEL_WIDTH};
-use super::picker;
+use super::picker::{self, ListAt};
+use super::theme;
+use super::tool_list;
+use super::widgets::{label_cell, section};
 use crate::job_edit::JobIntent;
 use crate::model::Sim;
+use crate::setup_panel;
 use crate::tool_pick::{self, Mode, ToolPicker};
 
-/// Draws the section; a tool chosen before the start and the checkbox become job intents through `ask`.
+/// Draws the tab; a tool chosen before the start and the checkbox become job intents through `ask`.
 pub(super) fn show(
     ui: &mut egui::Ui,
     sim: &Sim,
     picker_state: &mut ToolPicker,
     ask: &mut impl FnMut(JobIntent),
 ) {
-    let Some(info) = &sim.info else { return };
-    ui.separator();
-    ui.label(egui::RichText::new("TOOL").small().weak());
-    let mode = tool_pick::mode(sim);
-    let list = tool_pick::choices(sim);
-    ui.horizontal(|ui| {
-        ui.add_sized(
-            [LABEL_WIDTH + 14.0, FIELD_HEIGHT],
-            egui::Label::new("In spindle").truncate(),
-        );
-        ui.vertical(|ui| {
-            let selected = picker_state.selected(sim);
-            let enabled = match mode {
-                Mode::Fixed(reason) => Err(reason),
-                _ => Ok(()),
-            };
-            let differs = sim
-                .hold
-                .as_ref()
-                .is_some_and(|hold| tool_pick::differs(hold, selected));
-            // At a hold the list belongs to the card.
-            let chosen = picker::show(
-                ui,
-                (&list, selected),
-                enabled,
-                (&mut picker_state.open, differs, mode == Mode::Start),
-            );
-            if let (Some(tool), Mode::Start) = (chosen, mode) {
-                picker_state.chosen = None;
-                ask(JobIntent::StartTool(tool));
-            }
-        });
-    });
+    let Some(info) = &sim.info else {
+        ui.label(theme::secondary("no run"));
+        return;
+    };
+    in_spindle(ui, sim, picker_state, ask);
     if info.changer.kind == ChangerKind::Manual {
         let editable = sim.job_editable();
         let mut confirm = sim.job.values.confirm;
@@ -63,4 +38,84 @@ pub(super) fn show(
             ask(JobIntent::Confirm(confirm));
         }
     }
+    section(ui, "tool-library", "Tool library", true, |ui| {
+        tool_list::show(ui, sim);
+    });
+    if !setup_panel::magazine_rows(sim).is_empty() {
+        section(ui, "magazine", "Magazine", true, |ui| {
+            tool_list::magazine(ui, sim);
+        });
+    }
+}
+
+/// "In spindle" with its picker. At a hold the tool in the spindle is the one the readout shows and the picker is another
+/// row, "Mount next": what Continue puts in, in the active colour when it is not what the program asks for.
+fn in_spindle(
+    ui: &mut egui::Ui,
+    sim: &Sim,
+    picker_state: &mut ToolPicker,
+    ask: &mut impl FnMut(JobIntent),
+) {
+    let mode = tool_pick::mode(sim);
+    let list = tool_pick::choices(sim);
+    let selected = picker_state.selected(sim);
+    let enabled = match mode {
+        Mode::Fixed(reason) => Err(reason),
+        _ => Ok(()),
+    };
+    if let Some(hold) = &sim.hold {
+        row(ui, "In spindle", |ui| {
+            ui.label(tool_pick::mounted_label(sim));
+        });
+        // The card owns the picker; this row says what Continue will mount.
+        let differs = tool_pick::differs(hold, selected);
+        let next = selected
+            .and_then(|number| list.iter().find(|choice| choice.number == number))
+            .map_or_else(|| "-".to_owned(), |choice| choice.label.clone());
+        row(ui, "Mount next", |ui| {
+            let colour = if differs { theme::ACTIVE } else { theme::TEXT };
+            ui.label(theme::coloured(next, colour));
+        });
+        return;
+    }
+    picker_row(ui, "In spindle", |ui| {
+        let chosen = picker::show(
+            ui,
+            (&list, selected),
+            enabled,
+            (
+                &mut picker_state.open,
+                false,
+                if mode == Mode::Start {
+                    ListAt::Below
+                } else {
+                    ListAt::Nowhere
+                },
+            ),
+        );
+        if let (Some(tool), Mode::Start) = (chosen, mode) {
+            picker_state.chosen = None;
+            ask(JobIntent::StartTool(tool));
+        }
+    });
+}
+
+/// A labelled row: the label in a column of its own, the control right of it.
+fn row(ui: &mut egui::Ui, label: &str, control: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        label_cell(
+            ui,
+            theme::LABEL_WIDTH + theme::SPACE_S,
+            theme::secondary(label),
+            egui::Sense::hover(),
+        );
+        control(ui);
+    });
+}
+
+/// The same row for a picker, whose list opens below its button: the control gets a column of its own.
+fn picker_row(ui: &mut egui::Ui, label: &str, control: impl FnOnce(&mut egui::Ui)) {
+    row(ui, label, |ui| {
+        ui.vertical(control);
+    });
 }

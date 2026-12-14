@@ -1,0 +1,322 @@
+//! The theme: every colour, spacing and text size of the panels, and the egui style built from them (`docs/design-system.md`).
+
+use bevy_egui::egui;
+
+/// The colour type of the tokens; the panels name it through this alias, so that only this module names egui's own.
+pub type Colour = egui::Color32;
+
+/// The 3D clear colour.
+pub const BG_VIEW: Colour = Colour::from_rgb(0x17, 0x1A, 0x1F);
+/// Panels and the bar.
+pub const BG_PANEL: Colour = Colour::from_rgb(0x1D, 0x20, 0x26);
+/// Fields, buttons, cards, the chip.
+pub const BG_RAISED: Colour = Colour::from_rgb(0x26, 0x2A, 0x31);
+/// A hovered control.
+pub const BG_HOVER: Colour = Colour::from_rgb(0x2E, 0x33, 0x3B);
+/// A pressed control, a toggle that is on.
+pub const BG_PRESSED: Colour = Colour::from_rgb(0x36, 0x3C, 0x46);
+/// Hairlines and field borders.
+pub const LINE: Colour = Colour::from_rgb(0x32, 0x38, 0x43);
+/// Values and names.
+pub const TEXT: Colour = Colour::from_rgb(0xE6, 0xE8, 0xEB);
+/// Labels, units, section headers.
+pub const TEXT_SECONDARY: Colour = Colour::from_rgb(0xA3, 0xAA, 0xB5);
+/// Disabled controls (exempt from the contrast rule).
+pub const TEXT_DISABLED: Colour = Colour::from_rgb(0x62, 0x6A, 0x76);
+/// Selection outline, focus ring, handles, snap guides; lines and fills, never text.
+pub const ACCENT: Colour = Colour::from_rgb(0x4C, 0x8D, 0xFF);
+/// The fill of the primary button and of the running G-code row.
+pub const ACCENT_FILL: Colour = Colour::from_rgb(0x2F, 0x6F, 0xE0);
+/// Text on [`ACCENT_FILL`].
+pub const TEXT_ON_ACCENT: Colour = Colour::from_rgb(0xFF, 0xFF, 0xFF);
+/// The current tool, a running change, a mounted tool that differs from the program.
+pub const ACTIVE: Colour = Colour::from_rgb(0xFF, 0x8C, 0x1A);
+/// Status lines, a probe that triggered.
+pub const OK: Colour = Colour::from_rgb(0x4C, 0xC3, 0x8A);
+/// Warnings.
+pub const WARN: Colour = Colour::from_rgb(0xE5, 0xB3, 0x41);
+/// Field errors.
+pub const ERROR: Colour = Colour::from_rgb(0xF2, 0x66, 0x6A);
+/// A line number in the G-code panel.
+pub const NUMBER: Colour = TEXT_SECONDARY;
+
+/// Inside a control.
+pub const SPACE_XS: f32 = 4.0;
+/// Between the items of a row.
+pub const SPACE_S: f32 = 8.0;
+/// Panel padding.
+pub const SPACE_M: f32 = 12.0;
+/// Between sections.
+pub const SPACE_L: f32 = 16.0;
+/// Between the groups of the bar.
+pub const SPACE_XL: f32 = 24.0;
+/// The same three paddings as whole points, for egui's margins.
+pub const MARGIN_XS: i8 = 4;
+/// See [`MARGIN_XS`].
+pub const MARGIN_S: i8 = 8;
+/// See [`MARGIN_XS`].
+pub const MARGIN_M: i8 = 12;
+/// The radius of fields, buttons, the chip and the cards.
+pub const RADIUS: u8 = 4;
+/// The height of a form row and the smallest clickable size.
+pub const ROW: f32 = 24.0;
+/// A button of the bar with an icon.
+pub const ICON_BUTTON: f32 = 28.0;
+/// The icon inside it.
+pub const ICON: f32 = 16.0;
+/// The bottom bar.
+pub const BAR_HEIGHT: f32 = 40.0;
+/// The strip of tabs.
+pub const TAB_HEIGHT: f32 = 32.0;
+/// Body text.
+pub const BODY: f32 = 13.0;
+/// Units, captions, section headers.
+pub const SMALL: f32 = 11.0;
+/// The width of the left column, and the range it can be dragged to.
+pub const LEFT_WIDTH: f32 = 300.0;
+/// The narrowest and the widest the left column becomes.
+pub const LEFT_RANGE: (f32, f32) = (260.0, 480.0);
+/// The width of the readout.
+pub const READOUT_WIDTH: f32 = 220.0;
+/// Width of a number field.
+pub const FIELD_WIDTH: f32 = 68.0;
+/// Width of the label left of a field, and of the one right of the first field of a row.
+pub const LABEL_WIDTH: f32 = 60.0;
+/// The label of the second field of a row.
+pub const LABEL_WIDTH_RIGHT: f32 = 40.0;
+/// The label of an axis (`X`, `Y`) in front of a field.
+pub const AXIS_LABEL: f32 = 16.0;
+/// Room at the right of a field for its unit.
+pub const UNIT_ROOM: i8 = 26;
+
+/// The contrast ratio of two colours (WCAG 2.x), 1 to 21.
+#[must_use]
+pub fn contrast(a: Colour, b: Colour) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The relative luminance of a colour.
+#[must_use]
+pub fn luminance(colour: Colour) -> f32 {
+    let channel = |value: u8| {
+        let value = f32::from(value) / 255.0;
+        if value <= 0.03928 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let [red, green, blue, _] = colour.to_array();
+    0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
+}
+
+/// Every text colour the panels draw with the backgrounds it is drawn on: its name, the text, the backgrounds. A test checks
+/// that each pair has at least 4.5 : 1.
+pub const TEXT_PAIRS: [(&str, Colour, &[Colour]); 8] = [
+    (
+        "text",
+        TEXT,
+        &[BG_VIEW, BG_PANEL, BG_RAISED, BG_HOVER, BG_PRESSED],
+    ),
+    (
+        "secondary",
+        TEXT_SECONDARY,
+        &[BG_VIEW, BG_PANEL, BG_RAISED, BG_HOVER, BG_PRESSED],
+    ),
+    (
+        "active",
+        ACTIVE,
+        &[BG_VIEW, BG_PANEL, BG_RAISED, BG_HOVER, BG_PRESSED],
+    ),
+    ("ok", OK, &[BG_PANEL, BG_RAISED]),
+    ("warn", WARN, &[BG_PANEL, BG_RAISED, BG_HOVER]),
+    ("error", ERROR, &[BG_PANEL, BG_RAISED]),
+    ("on accent", TEXT_ON_ACCENT, &[ACCENT_FILL]),
+    ("accent line", ACCENT, &[BG_PANEL]),
+];
+
+/// No colour at all.
+pub const NONE: Colour = Colour::TRANSPARENT;
+
+/// The font of body text.
+#[must_use]
+pub fn font_body() -> egui::FontId {
+    egui::FontId::proportional(BODY)
+}
+
+/// The font of units and captions.
+#[must_use]
+pub fn font_small() -> egui::FontId {
+    egui::FontId::proportional(SMALL)
+}
+
+/// The accent at the opacity of a ghost or a marker (`alpha` 0 to 255).
+#[must_use]
+pub fn accent_alpha(alpha: u8) -> Colour {
+    Colour::from_rgba_unmultiplied(0x4C, 0x8D, 0xFF, alpha)
+}
+
+/// A colour given as red, green, blue at the opacity of a marker.
+#[must_use]
+pub fn rgb_alpha([red, green, blue]: [u8; 3], alpha: u8) -> Colour {
+    Colour::from_rgba_unmultiplied(red, green, blue, alpha)
+}
+
+/// The font of the chip that rides along a dragged edge.
+#[must_use]
+pub fn font_chip() -> egui::FontId {
+    egui::FontId::proportional(SMALL + 1.0)
+}
+
+/// A section header: small, upper case, letter-spaced, secondary.
+#[must_use]
+pub fn section(text: &str) -> egui::RichText {
+    egui::RichText::new(text.to_uppercase())
+        .size(SMALL)
+        .extra_letter_spacing(0.5)
+        .color(TEXT_SECONDARY)
+}
+
+/// A caption or a unit.
+#[must_use]
+pub fn small(text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text.into())
+        .size(SMALL)
+        .color(TEXT_SECONDARY)
+}
+
+/// A label: secondary text.
+#[must_use]
+pub fn secondary(text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text.into()).color(TEXT_SECONDARY)
+}
+
+/// Text in a colour of the theme.
+#[must_use]
+pub fn coloured(text: impl Into<String>, colour: Colour) -> egui::RichText {
+    egui::RichText::new(text.into()).color(colour)
+}
+
+/// The text of the primary button.
+#[must_use]
+pub fn on_accent(text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text.into()).color(TEXT_ON_ACCENT)
+}
+
+/// A line of a number or a name in the monospace font.
+#[must_use]
+pub fn mono(text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text.into()).monospace()
+}
+
+/// The frame of a panel: its fill and its padding.
+pub fn panel_frame() -> egui::Frame {
+    egui::Frame::NONE
+        .fill(BG_PANEL)
+        .inner_margin(egui::Margin::same(MARGIN_M))
+}
+
+/// The frame of the chip and the cards: raised, rounded, one hairline.
+pub fn card_frame() -> egui::Frame {
+    egui::Frame::NONE
+        .fill(BG_RAISED)
+        .stroke(egui::Stroke::new(1.0, LINE))
+        .corner_radius(egui::CornerRadius::same(RADIUS))
+        .inner_margin(egui::Margin::same(MARGIN_S))
+}
+
+/// The 2 px ring of a control that has the keyboard focus.
+pub fn focus_ring(painter: &egui::Painter, rect: egui::Rect) {
+    painter.rect_stroke(
+        rect.expand(1.0),
+        egui::CornerRadius::same(RADIUS),
+        egui::Stroke::new(2.0, ACCENT),
+        egui::StrokeKind::Outside,
+    );
+}
+
+/// Draws a hairline across the top of `ui`'s next row.
+pub fn separator(ui: &mut egui::Ui) {
+    ui.add_space(SPACE_S);
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, LINE);
+    ui.add_space(SPACE_S);
+}
+
+fn widget(fill: Colour, stroke: Colour, text: Colour) -> egui::style::WidgetVisuals {
+    egui::style::WidgetVisuals {
+        bg_fill: fill,
+        weak_bg_fill: fill,
+        bg_stroke: egui::Stroke::new(1.0, stroke),
+        corner_radius: egui::CornerRadius::same(RADIUS),
+        fg_stroke: egui::Stroke::new(1.0, text),
+        expansion: 0.0,
+    }
+}
+
+/// The egui visuals of the theme.
+#[must_use]
+pub fn visuals() -> egui::Visuals {
+    let mut visuals = egui::Visuals::dark();
+    visuals.override_text_color = None;
+    visuals.weak_text_color = Some(TEXT_SECONDARY);
+    visuals.panel_fill = BG_PANEL;
+    visuals.window_fill = BG_RAISED;
+    visuals.window_stroke = egui::Stroke::new(1.0, LINE);
+    visuals.window_shadow = egui::Shadow::NONE;
+    visuals.popup_shadow = egui::Shadow::NONE;
+    visuals.window_corner_radius = egui::CornerRadius::same(RADIUS);
+    visuals.menu_corner_radius = egui::CornerRadius::same(RADIUS);
+    visuals.extreme_bg_color = BG_VIEW;
+    visuals.faint_bg_color = BG_RAISED;
+    visuals.text_edit_bg_color = Some(BG_VIEW);
+    visuals.error_fg_color = ERROR;
+    visuals.warn_fg_color = WARN;
+    visuals.hyperlink_color = ACCENT;
+    visuals.selection.bg_fill = ACCENT_FILL;
+    visuals.selection.stroke = egui::Stroke::new(1.0, TEXT_ON_ACCENT);
+    visuals.widgets.noninteractive = widget(BG_PANEL, LINE, TEXT);
+    visuals.widgets.inactive = widget(BG_RAISED, LINE, TEXT);
+    visuals.widgets.hovered = widget(BG_HOVER, LINE, TEXT);
+    visuals.widgets.active = widget(BG_PRESSED, LINE, TEXT);
+    visuals.widgets.open = widget(BG_PRESSED, LINE, TEXT);
+    visuals
+}
+
+/// Gives egui's style (both themes, so that the system's choice does not matter) the colours, spacing and text sizes of
+/// the theme. Call it once.
+pub fn apply(ctx: &egui::Context) {
+    ctx.set_theme(egui::ThemePreference::Dark);
+    ctx.all_styles_mut(|style| {
+        style.visuals = visuals();
+        style.spacing.item_spacing = egui::vec2(SPACE_S, SPACE_XS);
+        style.spacing.button_padding = egui::vec2(SPACE_S, SPACE_XS);
+        style.spacing.interact_size = egui::vec2(ROW, ROW);
+        style.spacing.combo_width = 0.0;
+        style.spacing.indent = SPACE_M;
+        for (text_style, size) in [
+            (egui::TextStyle::Body, BODY),
+            (egui::TextStyle::Button, BODY),
+            (egui::TextStyle::Monospace, BODY),
+            (egui::TextStyle::Heading, BODY + 2.0),
+            (egui::TextStyle::Small, SMALL),
+        ] {
+            if let Some(font) = style.text_styles.get_mut(&text_style) {
+                font.size = size;
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_contrast_of_black_on_white_is_21() {
+        assert!((contrast(Colour::BLACK, Colour::WHITE) - 21.0).abs() < 0.01);
+        assert!((contrast(TEXT, TEXT) - 1.0).abs() < 0.01);
+    }
+}

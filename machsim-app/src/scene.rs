@@ -12,11 +12,12 @@ use machsim_core::stock::CellRect;
 
 use crate::camera::View;
 use crate::camera::{DragState, OrbitCamera};
-use crate::controls::{Intent, Intents, PanelShown, SetupShown, messages};
+use crate::controls::{Intent, Intents, PanelShown, messages};
 use crate::cutter::{Holder, spin_rate};
-use crate::framing::{Framing, with_cutter, work_box};
+use crate::framing::{Framing, with_cutter, with_point, work_box};
 use crate::gcode_panel::{GcodePanel, follow_gcode};
 use crate::job_edit::{JobIntent, JobUi};
+use crate::left_column::{LeftColumn, LeftTab};
 use crate::machine_shape::{MachineShape, ShapeInput};
 use crate::model::{Connection, Sim, Trail};
 use crate::net::NetEvent;
@@ -166,7 +167,7 @@ impl Plugin for ScenePlugin {
             .init_resource::<JobUi>()
             .init_resource::<crate::tool_pick::ToolPicker>()
             .insert_resource(PanelShown(true))
-            .insert_resource(SetupShown(true))
+            .insert_resource(LeftColumn::default())
             .insert_resource(ViewAspect(16.0 / 10.0))
             .add_systems(Startup, spawn_machine)
             .add_systems(
@@ -375,6 +376,7 @@ fn shape_on_hello(
 
 /// While the camera follows the work, it frames the stock and the trail every frame.
 fn follow_work(
+    sim: Res<Sim>,
     framing: Res<Framing>,
     travel: Res<TravelBox>,
     stock: Res<StockView>,
@@ -387,8 +389,11 @@ fn follow_work(
         return;
     };
     let holder = Holder::of(shape.spindle);
+    // The tool is part of the work wherever it stands: at the start, before the trail has a point, it stands at the machine's
+    // zero, which is often outside the stock (the cutter was cut off at the edge of the picture).
+    let tip = sim.tip();
     let (min, max) = with_cutter(
-        work_box(stock_box(&stock), trail.bounds(), travel),
+        with_point(work_box(stock_box(&stock), trail.bounds(), travel), tip),
         SHANK + holder.height(),
         holder.nose_radius,
     );
@@ -406,7 +411,7 @@ fn apply_intents(
     machine: Res<Machine>,
     aspect: Res<ViewAspect>,
     mut trail: ResMut<Trail>,
-    mut panels: (ResMut<PanelShown>, ResMut<SetupShown>, ResMut<GcodePanel>),
+    mut panels: (ResMut<PanelShown>, ResMut<LeftColumn>, ResMut<GcodePanel>),
     mut camera: (ResMut<OrbitCamera>, ResMut<Framing>),
     mut stock: ResMut<StockView>,
     mut frame: ResMut<FrameShown>,
@@ -420,9 +425,9 @@ fn apply_intents(
                 if !matches!(mode, crate::tool_pick::Mode::Fixed(_)) {
                     picker.open = !picker.open;
                     picker.chosen = None;
-                    // The start-tool list lives in the Setup panel: opening it shows the panel.
+                    // The start-tool list lives in the Tools tab: opening it shows the tab.
                     if picker.open && mode == crate::tool_pick::Mode::Start {
-                        panels.1.0 = true;
+                        panels.1.show(LeftTab::Tools);
                     }
                 }
             }
@@ -433,14 +438,11 @@ fn apply_intents(
                 }
             }
             Intent::TogglePanel => panels.0.0 = !panels.0.0,
-            Intent::ToggleSetup => panels.1.0 = !panels.1.0,
+            Intent::ToggleSetup => panels.1.press(&sim, LeftTab::Job),
+            Intent::ToggleTools => panels.1.press(&sim, LeftTab::Tools),
             Intent::ToggleFrame => frame.0 = !frame.0,
-            Intent::ToggleGcode => {
-                // Nothing to show or hide in a run without a program.
-                if GcodePanel::available(&sim) {
-                    panels.2.shown = !panels.2.shown;
-                }
-            }
+            // Nothing to show in a run without a program.
+            Intent::ToggleGcode => panels.1.press(&sim, LeftTab::Gcode),
             Intent::Frame => {
                 if let Some(shape) = &machine.0 {
                     let (min, max) = shape.bounds(frame.0);

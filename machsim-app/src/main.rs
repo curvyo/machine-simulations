@@ -1,4 +1,4 @@
-//! `machsim-app [--socket <path>] [--screenshot <png> [--screenshot-at <seconds>] [--screenshot-key <key>]... [--screenshot-job <step>]... [--screenshot-line <n>]]`:
+//! `machsim-app [--socket <path>] [--screenshot <png> [--screenshot-at <seconds>] [--screenshot-key <key>]... [--screenshot-job <step>]... [--screenshot-line <n>]] [--window <w>x<h>]`:
 //! the 3D view of a running `machsim-server`.
 
 use std::process::ExitCode;
@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use bevy::app::AppExit;
 use machsim_app::{AppConfig, default_socket, run};
 
-const USAGE: &str = "usage: machsim-app [--socket <path>] [--screenshot <png> [--screenshot-at <seconds>] [--screenshot-key <key>]... [--screenshot-job <step>]... [--screenshot-line <n>]]";
+const USAGE: &str = "usage: machsim-app [--socket <path>] [--screenshot <png> [--screenshot-at <seconds>] [--screenshot-key <key>]... [--screenshot-job <step>]... [--screenshot-line <n>]] [--window <w>x<h>]";
 
 fn main() -> ExitCode {
     if std::env::args().skip(1).any(|a| a == "--help" || a == "-h") {
@@ -20,6 +20,7 @@ fn main() -> ExitCode {
         screenshot_keys: Vec::new(),
         screenshot_steps: Vec::new(),
         screenshot_line: None,
+        window: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
@@ -43,6 +44,16 @@ fn main() -> ExitCode {
                     return ExitCode::from(2);
                 }
             },
+            "--window" => {
+                let size = value
+                    .split_once('x')
+                    .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)));
+                let Some(size) = size.filter(|(w, h)| *w >= 640 && *h >= 400) else {
+                    eprintln!("machsim-app: --window `{value}` is not <width>x<height>; {USAGE}");
+                    return ExitCode::from(2);
+                };
+                config.window = Some(size);
+            }
             "--screenshot-line" => {
                 let Ok(line) = value.parse::<u32>() else {
                     eprintln!(

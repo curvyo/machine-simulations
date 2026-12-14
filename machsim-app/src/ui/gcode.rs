@@ -9,8 +9,7 @@ use crate::model::Sim;
 
 /// Height reserved below the rows for the status line and the follow toggle.
 const FOOTER: f32 = 44.0;
-const NUMBER_COLOUR: egui::Color32 = egui::Color32::from_gray(130);
-const HOVER_COLOUR: egui::Color32 = egui::Color32::from_rgba_premultiplied(22, 22, 22, 22);
+use super::theme::{self, BG_HOVER as HOVER_COLOUR, NUMBER as NUMBER_COLOUR};
 
 /// Draws the panel into `ui`; a click on a row becomes an intent through `ask`. Returns how many rows were laid out.
 pub fn show(
@@ -20,10 +19,6 @@ pub fn show(
     now: f64,
     ask: &mut impl FnMut(Intent),
 ) -> usize {
-    ui.horizontal(|ui| {
-        ui.heading(gcode_panel::heading(sim));
-        ui.weak("program");
-    });
     // A whole number of rows, so that the last scroll position does not cut the first row.
     let rows_height = ((ui.available_height() - FOOTER) / ROW_HEIGHT)
         .floor()
@@ -31,7 +26,7 @@ pub fn show(
         * ROW_HEIGHT;
     let laid_out = rows(ui, sim, panel, rows_height, ask);
     if let Some(text) = panel.status(now) {
-        ui.colored_label(egui::Color32::LIGHT_RED, text);
+        ui.label(theme::coloured(text, theme::ERROR));
     } else {
         ui.label("");
     }
@@ -105,12 +100,12 @@ fn row(
     let font = egui::TextStyle::Monospace.resolve(ui.style());
     let text = gcode_panel::row_text(&sim.program[index]);
     let number = gcode_panel::row_number(line, number_width);
-    let colour = ui.visuals().text_color();
+    let colour = theme::TEXT;
     let number_galley = ui
         .painter()
         .layout_no_wrap(number, font.clone(), NUMBER_COLOUR);
     let text_colour = if running {
-        egui::Color32::WHITE
+        theme::TEXT_ON_ACCENT
     } else {
         colour
     };
@@ -121,8 +116,7 @@ fn row(
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let clickable = gcode_panel::clickable(sim);
     if running {
-        ui.painter()
-            .rect_filled(rect, 0.0, ui.visuals().selection.bg_fill);
+        ui.painter().rect_filled(rect, 0.0, theme::ACCENT_FILL);
     } else if clickable && response.hovered() {
         ui.painter().rect_filled(rect, 0.0, HOVER_COLOUR);
     }

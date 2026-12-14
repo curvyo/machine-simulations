@@ -102,10 +102,15 @@ pub fn status(sim: &Sim) -> String {
             Some(info) if info.source == Source::Live && sim.live.is_some() => live_status(sim),
             Some(info) => {
                 let source = match info.source {
-                    Source::Recorded => "recorded",
-                    Source::Live => "live",
+                    Source::Recorded => "Recorded",
+                    Source::Live => "Live",
                 };
-                format!("{source}: {}", info.machine)
+                // The job's name says more than the machine's; a run without a job is named by its machine.
+                let what = match sim.job.name {
+                    Some(_) => crate::job_panel::title(sim),
+                    None => info.machine.clone(),
+                };
+                format!("{source} \u{b7} {what}")
             }
             None => "Connected".to_owned(),
         },
@@ -168,5 +173,47 @@ pub fn probe(sim: &Sim) -> Option<String> {
         } else {
             "Probe: open".to_owned()
         }
+    })
+}
+
+/// The axes that are outside their travel now, each as one sentence: `Z 5.000 mm is 5.000 mm above its travel (-60 to 0 mm)`.
+/// A program that ends with a retract above the machine's zero is outside the travel, and the machine says so honestly; the
+/// sentence says where, instead of a red warning that does not say what is wrong.
+#[must_use]
+pub fn travel_notes(sim: &Sim) -> Vec<String> {
+    const TOLERANCE: f64 = 0.001;
+    let Some(info) = &sim.info else {
+        return Vec::new();
+    };
+    let at = [sim.position.x, sim.position.y, sim.position.z].map(f64::from);
+    ["X", "Y", "Z"]
+        .into_iter()
+        .zip(at)
+        .zip(&info.travel)
+        .filter_map(|((name, value), &(low, high))| {
+            let (distance, side) = if value < low - TOLERANCE {
+                (low - value, "below")
+            } else if value > high + TOLERANCE {
+                (value - high, "above")
+            } else {
+                return None;
+            };
+            Some(format!(
+                "{name} {value:.3} mm is {distance:.3} mm {side} its travel ({} to {} mm)",
+                crate::job_edit::format_mm(low),
+                crate::job_edit::format_mm(high)
+            ))
+        })
+        .collect()
+}
+
+/// What Continue will mount while the run holds, as `T3 (program T2)` or `T2`; `None` without a hold or a choice.
+#[must_use]
+pub fn chosen(sim: &Sim, selected: Option<u32>) -> Option<String> {
+    let hold = sim.hold?;
+    let tool = selected?;
+    Some(match hold.to {
+        Some(asked) if asked != tool => format!("T{tool} (program T{asked})"),
+        _ => format!("T{tool}"),
     })
 }

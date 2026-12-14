@@ -141,6 +141,18 @@ pub fn with_start_tool(values: &JobValues, tool: u32) -> JobValues {
     }
 }
 
+/// The tool in the spindle as the Tools tab names it at a hold: `T1  flat 6 mm`, or `none` before the first tool.
+#[must_use]
+pub fn mounted_label(sim: &Sim) -> String {
+    let Some(tool) = sim.tool else {
+        return "none".to_owned();
+    };
+    choices(sim)
+        .into_iter()
+        .find(|choice| choice.number == tool)
+        .map_or_else(|| format!("T{tool}"), |choice| choice.label)
+}
+
 impl ToolPicker {
     /// A new hold starts over: the list is closed and the preset shows.
     pub fn sync(&mut self, sim: &Sim) {

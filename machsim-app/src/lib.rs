@@ -18,6 +18,7 @@ pub mod framing;
 pub mod gcode_panel;
 pub mod job_edit;
 pub mod job_panel;
+pub mod left_column;
 pub mod machine_shape;
 pub mod model;
 mod model_types;
@@ -75,6 +76,8 @@ pub struct AppConfig {
     pub screenshot_steps: Vec<screenshot::JobStep>,
     /// Play the run to its end, then seek to the start of this program line and take the picture there.
     pub screenshot_line: Option<u32>,
+    /// The window's size in pixels; `None`: 1280 x 800 (test tooling, for the pictures of other window sizes).
+    pub window: Option<(u32, u32)>,
 }
 
 /// `$XDG_RUNTIME_DIR/machsim.sock`, else `/tmp/machsim-<uid>.sock` (the server's default).
@@ -100,7 +103,7 @@ pub fn run(config: AppConfig) -> AppExit {
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "Machine Simulations".to_owned(),
-            resolution: (1280, 800).into(),
+            resolution: config.window.unwrap_or((1280, 800)).into(),
             ..default()
         }),
         ..default()

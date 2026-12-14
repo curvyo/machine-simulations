@@ -3,13 +3,17 @@
 use bevy_egui::egui;
 use machsim_core::stream::HoldReason;
 
-use super::{ACCENT_FILL, picker};
+use super::picker::{self, ListAt};
+use super::theme;
+use super::widgets::label_cell;
 use crate::controls::Intent;
 use crate::model::{HoldShown, Sim};
 use crate::tool_pick::{self, ToolPicker};
 
 /// Width of the card in points.
 const WIDTH: f32 = 400.0;
+/// Width of the label column of the card.
+const CARD_LABEL: f32 = 110.0;
 /// Room between the card and the bar.
 const GAP: f32 = 16.0;
 
@@ -40,10 +44,12 @@ pub(super) fn show(
     egui::Area::new("hold-card".into())
         .anchor(egui::Align2::CENTER_BOTTOM, offset)
         .show(ctx, |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.set_width(WIDTH);
-                card(ui, sim, hold, picker_state, ask);
-            });
+            theme::card_frame()
+                .inner_margin(egui::Margin::same(theme::MARGIN_M))
+                .show(ui, |ui| {
+                    ui.set_width(WIDTH);
+                    card(ui, sim, hold, picker_state, ask);
+                });
         });
 }
 
@@ -58,19 +64,16 @@ fn card(
     let list = tool_pick::choices(sim);
     if let Some(program) = hold.to {
         ui.horizontal(|ui| {
-            ui.add_sized(
-                [110.0, 24.0],
-                egui::Label::new(egui::RichText::new("Program asks for").weak()),
+            label_cell(
+                ui,
+                CARD_LABEL,
+                theme::secondary("Program asks for"),
+                egui::Sense::hover(),
             );
             let shape = list.iter().find(|choice| choice.number == program);
             let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 16.0), egui::Sense::hover());
             if let Some(choice) = shape {
-                picker::silhouette(
-                    ui.painter(),
-                    rect.min,
-                    choice.shape,
-                    ui.visuals().text_color(),
-                );
+                picker::silhouette(ui.painter(), rect.min, choice.shape, theme::TEXT);
             }
             ui.label(shape.map_or_else(|| format!("T{program}"), |choice| choice.full.clone()));
         });
@@ -78,16 +81,18 @@ fn card(
     let selected = picker_state.selected(sim);
     let differs = tool_pick::differs(&hold, selected);
     ui.horizontal(|ui| {
-        ui.add_sized(
-            [110.0, 24.0],
-            egui::Label::new(egui::RichText::new("Mount").weak()),
+        label_cell(
+            ui,
+            CARD_LABEL,
+            theme::secondary("Mount"),
+            egui::Sense::hover(),
         );
         ui.vertical(|ui| {
             let chosen = picker::show(
                 ui,
                 (&list, selected),
                 Ok(()),
-                (&mut picker_state.open, differs, true),
+                (&mut picker_state.open, differs, ListAt::Above),
             );
             if chosen.is_some() {
                 picker_state.chosen = chosen;
@@ -97,11 +102,11 @@ fn card(
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let go = ui.add(
-                egui::Button::new(egui::RichText::new("Continue").color(egui::Color32::WHITE))
-                    .fill(ACCENT_FILL)
-                    .min_size(egui::vec2(96.0, 26.0)),
+                egui::Button::new(theme::on_accent("Continue"))
+                    .fill(theme::ACCENT_FILL)
+                    .min_size(egui::vec2(96.0, theme::ROW)),
             );
-            ui.weak("Enter");
+            ui.label(theme::small("Enter"));
             if go.clicked() {
                 ask(Intent::Continue(selected));
             }

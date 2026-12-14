@@ -86,9 +86,11 @@ pub enum Intent {
     Choose(ConfigKind, usize),
     /// Read the configuration files again.
     Reload,
-    /// Show or hide the Setup panel.
+    /// The Job tab of the left column, or hide the column when it shows the Job tab (`P`).
     ToggleSetup,
-    /// Show or hide the G-code panel (spec 8s5x).
+    /// The Tools tab (`L`), likewise.
+    ToggleTools,
+    /// The G-code tab (`G`, spec 8s5x), likewise.
     ToggleGcode,
     /// Seek to the start of this program line (a click on a row of the G-code panel).
     SeekLine(u32),
@@ -112,10 +114,6 @@ pub struct Intents(pub Vec<Intent>);
 #[derive(Resource, Debug)]
 pub struct PanelShown(pub bool);
 
-/// Whether the Setup panel is shown.
-#[derive(Resource, Debug)]
-pub struct SetupShown(pub bool);
-
 /// The request a key press means; `shift` is held.
 #[must_use]
 pub fn key_intent(key: KeyCode, shift: bool) -> Option<Intent> {
@@ -125,14 +123,16 @@ pub fn key_intent(key: KeyCode, shift: bool) -> Option<Intent> {
         KeyCode::Home => Intent::Restart,
         KeyCode::ArrowLeft => Intent::SeekBy(-seconds),
         KeyCode::ArrowRight => Intent::SeekBy(seconds),
-        KeyCode::BracketLeft => Intent::SpeedDown,
-        KeyCode::BracketRight => Intent::SpeedUp,
+        // Comma and period are the keys beside M on a German and a US keyboard; the brackets sit under AltGr on a German one.
+        KeyCode::Comma | KeyCode::BracketLeft => Intent::SpeedDown,
+        KeyCode::Period | KeyCode::BracketRight => Intent::SpeedUp,
         KeyCode::KeyF => Intent::Frame,
         KeyCode::KeyT => Intent::ToggleTrail,
         KeyCode::KeyS => Intent::ToggleStock,
         KeyCode::Tab => Intent::TogglePanel,
         KeyCode::KeyR => Intent::Reload,
         KeyCode::KeyP => Intent::ToggleSetup,
+        KeyCode::KeyL => Intent::ToggleTools,
         KeyCode::KeyM => Intent::ToggleFrame,
         KeyCode::KeyG => Intent::ToggleGcode,
         KeyCode::KeyC => Intent::ToggleToolPicker,

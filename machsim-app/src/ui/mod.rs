@@ -4,6 +4,7 @@ mod bar;
 mod chip;
 pub mod gcode;
 mod hold;
+pub mod icons;
 pub mod job;
 mod pad_overlay;
 mod picker;
@@ -11,15 +12,19 @@ mod probes;
 mod readout_panel;
 mod setup;
 mod stock_overlay;
+pub mod theme;
 mod tool;
+mod tool_list;
+mod widgets;
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
 use crate::camera::OrbitCamera;
-use crate::controls::{Intent, Intents, PanelShown, SetupShown};
-use crate::gcode_panel::{self, GcodePanel};
+use crate::controls::{Intent, Intents, PanelShown};
+use crate::gcode_panel::GcodePanel;
 use crate::job_edit::{JobIntent, JobUi};
+use crate::left_column::{LeftColumn, LeftTab};
 use crate::model::{Sim, Trail};
 use crate::pad_edit::PadEdit;
 use crate::scene::{UiHover, ViewRect};
@@ -27,18 +32,27 @@ use crate::stock::StockView;
 use crate::stock_edit::{JobIntents, StockEdit};
 use crate::tool_pick::ToolPicker;
 
-/// Width of the Setup panel in points.
-const SETUP_WIDTH: f32 = 300.0;
-/// Width of the readout panel in points.
-const READOUT_WIDTH: f32 = 190.0;
-const ERROR: egui::Color32 = egui::Color32::LIGHT_RED;
-const WARNING: egui::Color32 = egui::Color32::YELLOW;
-const LOADED: egui::Color32 = egui::Color32::LIGHT_GREEN;
-const ACTIVE: egui::Color32 = egui::Color32::from_rgb(255, 140, 0);
-/// Selection outline, handles, ghost and snap guides.
-const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x4C, 0x8D, 0xFF);
-/// The fill of the primary button (Start).
-const ACCENT_FILL: egui::Color32 = egui::Color32::from_rgb(0x2F, 0x6F, 0xE0);
+/// What the panels read and change while they are drawn.
+pub struct Panels<'a> {
+    /// The folded state of the run.
+    pub sim: &'a Sim,
+    /// The trail, for the toggle's state.
+    pub trail: &'a Trail,
+    /// The stock, for its toggle and the readout.
+    pub stock: &'a StockView,
+    /// The left column: open, its tab, its width.
+    pub column: &'a mut LeftColumn,
+    /// The G-code panel's scrolling state.
+    pub gcode: &'a mut GcodePanel,
+    /// Wall time in seconds, for the G-code status line.
+    pub now: f64,
+    /// The job panel's field state.
+    pub job: &'a mut JobUi,
+    /// The tool picker's state.
+    pub picker: &'a mut ToolPicker,
+    /// The readout is shown.
+    pub readout: bool,
+}
 
 /// Draws all panels and collects what the user asked for.
 ///
@@ -49,10 +63,10 @@ pub fn draw(
     sim: Res<Sim>,
     trail: Res<Trail>,
     stock: Res<StockView>,
-    panels: (Res<PanelShown>, Res<SetupShown>),
+    panels: (Res<PanelShown>, ResMut<LeftColumn>),
     time: Res<Time>,
     mut gcode_panel: ResMut<GcodePanel>,
-    mut left_width: Local<f32>,
+    mut themed: Local<bool>,
     mut job: (ResMut<JobUi>, ResMut<JobIntents>),
     mut picker: ResMut<ToolPicker>,
     (edit, pads, camera): (Res<StockEdit>, Res<PadEdit>, Res<OrbitCamera>),
@@ -61,40 +75,31 @@ pub fn draw(
     mut view: ResMut<ViewRect>,
 ) -> Result {
     let ctx = &contexts.ctx_mut()?.clone();
-    let mut viewport = background_ui(ctx);
+    if !*themed {
+        theme::apply(ctx);
+        *themed = true;
+    }
     let mut ask = |intent: Intent| intents.0.push(intent);
-    let (job_ui, job_intents) = (&mut *job.0, &mut *job.1);
+    let job_intents = &mut *job.1;
     let mut ask_job = |intent: JobIntent| job_intents.0.push(intent);
-
-    chip::show(ctx, &sim, *left_width);
-
-    let mut free = ctx.viewport_rect();
-    let bar = egui::Panel::bottom("bar").show(&mut viewport, |ui| {
-        bar::show(ui, &sim, &trail, &stock, &mut ask);
-    });
-    free.max.y = free.max.y.min(bar.response.rect.min.y);
-
-    let width = left_panel(
-        &mut viewport,
-        &sim,
-        panels.1.0,
-        &mut gcode_panel,
-        time.elapsed_secs_f64(),
-        (job_ui, &mut picker),
+    let (readout, mut column) = (panels.0.0, panels.1);
+    let free = layout(
+        ctx,
+        Panels {
+            sim: &sim,
+            trail: &trail,
+            stock: &stock,
+            column: &mut column,
+            gcode: &mut gcode_panel,
+            now: time.elapsed_secs_f64(),
+            job: &mut job.0,
+            picker: &mut picker,
+            readout,
+        },
         &mut ask,
         &mut ask_job,
     );
-    free.min.x += width;
-    *left_width = width;
 
-    if panels.0.0 {
-        egui::Panel::right("readout")
-            .exact_size(READOUT_WIDTH)
-            .show(&mut viewport, |ui| readout_panel::show(ui, &sim, &stock));
-        free.max.x -= READOUT_WIDTH;
-    }
-
-    hold::show(ctx, &sim, &mut picker, free, &mut ask);
     stock_overlay::paint(ctx, &sim, &edit, &camera, free);
     pad_overlay::paint(ctx, &sim, &pads, &camera, free);
     let rect = view_rect(ctx, free);
@@ -114,6 +119,87 @@ pub fn draw(
     Ok(())
 }
 
+/// Lays out the bar, the left column, the readout, the chip and the Hold card; returns the part of the window they leave
+/// for the 3D view. The headless tests call this with a plain egui context.
+pub fn layout(
+    ctx: &egui::Context,
+    panels: Panels<'_>,
+    ask: &mut impl FnMut(Intent),
+    ask_job: &mut impl FnMut(JobIntent),
+) -> egui::Rect {
+    let Panels {
+        sim,
+        trail,
+        stock,
+        column,
+        gcode,
+        now,
+        job,
+        picker,
+        readout,
+    } = panels;
+    let mut viewport = background_ui(ctx);
+    let mut free = ctx.viewport_rect();
+    let bar = egui::Panel::bottom("bar")
+        .exact_size(theme::BAR_HEIGHT)
+        .frame(
+            egui::Frame::NONE
+                .fill(theme::BG_PANEL)
+                .inner_margin(egui::Margin::symmetric(theme::MARGIN_M, 6)),
+        )
+        .show(&mut viewport, |ui| {
+            bar::show(ui, sim, trail, stock, readout, ask);
+        });
+    edge(&viewport, bar.response.rect, Edge::Top);
+    free.max.y = free.max.y.min(bar.response.rect.min.y);
+
+    let width = left_panel(
+        &mut viewport,
+        sim,
+        column,
+        gcode,
+        now,
+        (job, picker),
+        ask,
+        ask_job,
+    );
+    free.min.x += width;
+
+    if readout {
+        let panel = egui::Panel::right("readout")
+            .exact_size(theme::READOUT_WIDTH)
+            .frame(theme::panel_frame())
+            .show(&mut viewport, |ui| {
+                readout_panel::show(ui, sim, stock, picker.selected(sim));
+            });
+        edge(&viewport, panel.response.rect, Edge::Left);
+        free.max.x -= theme::READOUT_WIDTH;
+    }
+
+    chip::show(ctx, sim, free.min.x);
+    hold::show(ctx, sim, picker, free, ask);
+    free
+}
+
+/// Which edge of a panel the hairline goes on.
+#[derive(Clone, Copy)]
+enum Edge {
+    Top,
+    Left,
+    Right,
+}
+
+/// The hairline between a panel and the 3D view, drawn on top of the panel's own edge.
+fn edge(viewport: &egui::Ui, rect: egui::Rect, side: Edge) {
+    let stroke = egui::Stroke::new(1.0, theme::LINE);
+    let painter = viewport.painter();
+    match side {
+        Edge::Top => painter.hline(rect.x_range(), rect.top(), stroke),
+        Edge::Left => painter.vline(rect.left(), rect.y_range(), stroke),
+        Edge::Right => painter.vline(rect.right(), rect.y_range(), stroke),
+    };
+}
+
 /// A `Ui` on the background layer over the whole window, which the panels are added to.
 fn background_ui(ctx: &egui::Context) -> egui::Ui {
     egui::Ui::new(
@@ -125,61 +211,79 @@ fn background_ui(ctx: &egui::Context) -> egui::Ui {
     )
 }
 
-/// The left side: the column with the G-code panel when the run has a program, else the Setup panel when shown.
-/// Returns its width, 0 when there is none.
+/// The names on the tabs: the Job tab says when the server is away.
+fn tab_names(sim: &Sim) -> Vec<(LeftTab, String)> {
+    LeftColumn::tabs(sim)
+        .into_iter()
+        .map(|tab| {
+            let name = match tab {
+                LeftTab::Job if sim.connection == crate::model::Connection::Disconnected => {
+                    "Job (Disconnected)".to_owned()
+                }
+                other => other.name().to_owned(),
+            };
+            (tab, name)
+        })
+        .collect()
+}
+
+/// The left column: the strip of tabs and the tab's content. Returns its width, 0 when it is hidden.
 fn left_panel(
     viewport: &mut egui::Ui,
     sim: &Sim,
-    setup_shown: bool,
-    gcode_panel: &mut GcodePanel,
+    column: &mut LeftColumn,
+    gcode: &mut GcodePanel,
     now: f64,
-    job: (&mut JobUi, &mut ToolPicker),
+    (job, picker): (&mut JobUi, &mut ToolPicker),
     ask: &mut impl FnMut(Intent),
     ask_job: &mut impl FnMut(JobIntent),
 ) -> f32 {
-    if gcode_panel.visible(sim) {
-        let (low, high) = gcode_panel::WIDTH_RANGE;
-        let column = egui::Panel::left("left")
-            .resizable(true)
-            .default_size(gcode_panel.width)
-            .size_range(low..=high)
-            .show(viewport, |ui| {
-                left_column(ui, sim, setup_shown, gcode_panel, now, job, ask, ask_job);
-            });
-        let width = column.response.rect.width();
-        gcode_panel.width = width;
-        width
-    } else if setup_shown {
-        egui::Panel::left("setup")
-            .exact_size(SETUP_WIDTH)
-            .show(viewport, |ui| setup::show(ui, sim, job, ask, ask_job));
-        SETUP_WIDTH
-    } else {
-        0.0
+    if !column.open {
+        return 0.0;
     }
+    let (low, high) = theme::LEFT_RANGE;
+    let panel = egui::Panel::left("left")
+        .resizable(true)
+        .default_size(column.width)
+        .size_range(low..=high)
+        .frame(egui::Frame::NONE.fill(theme::BG_PANEL))
+        .show(viewport, |ui| {
+            let current = column.current(sim);
+            if let Some(tab) = widgets::tabs(ui, &tab_names(sim), current) {
+                column.show(tab);
+            }
+            match column.current(sim) {
+                LeftTab::Job => scrolled(ui, "left-job", |ui| {
+                    setup::show(ui, sim, job, ask, ask_job);
+                }),
+                LeftTab::Tools => scrolled(ui, "left-tools", |ui| {
+                    tool::show(ui, sim, picker, ask_job);
+                }),
+                LeftTab::Gcode => {
+                    egui::Frame::NONE
+                        .inner_margin(egui::Margin::same(theme::MARGIN_M))
+                        .show(ui, |ui| {
+                            gcode::show(ui, sim, gcode, now, ask);
+                        });
+                }
+            }
+        });
+    edge(viewport, panel.response.rect, Edge::Right);
+    let width = panel.response.rect.width();
+    column.width = width;
+    width
 }
 
-/// The left column with the G-code panel: Setup on top (when shown) in at most 45 percent of the height, the program
-/// below with the rest.
-fn left_column(
-    ui: &mut egui::Ui,
-    sim: &Sim,
-    setup_shown: bool,
-    panel: &mut GcodePanel,
-    now: f64,
-    job: (&mut JobUi, &mut ToolPicker),
-    ask: &mut impl FnMut(Intent),
-    ask_job: &mut impl FnMut(JobIntent),
-) {
-    if setup_shown {
-        let height = ui.available_height() * 0.45;
-        egui::ScrollArea::vertical()
-            .id_salt("left-setup")
-            .max_height(height)
-            .show(ui, |ui| setup::show(ui, sim, job, ask, ask_job));
-        ui.separator();
-    }
-    gcode::show(ui, sim, panel, now, ask);
+/// A tab's content in a vertical scroll area with the padding of a panel.
+fn scrolled(ui: &mut egui::Ui, id: &str, content: impl FnOnce(&mut egui::Ui)) {
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::same(theme::MARGIN_M))
+                .show(ui, content);
+        });
 }
 
 /// Whether a mouse press at `pointer` belongs to egui: egui says so, or the pointer is outside the `free` rect the

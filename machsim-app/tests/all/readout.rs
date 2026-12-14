@@ -71,7 +71,8 @@ fn c23_a_live_run_shows_elapsed_time_only() {
     h.feed(position(5_000_000_000, 1.0, 1.0, 1.0));
     assert_eq!(readout::time_line(h.sim()), "00:05.0");
     assert_eq!(readout::timeline_fraction(h.sim()), 0.0);
-    assert_eq!(readout::status(h.sim()), "live: generic-3axis");
+    // Part D: the chip names the source and the job or machine as ux-notes.md shows it ("Recorded \u{b7} pine-sign").
+    assert_eq!(readout::status(h.sim()), "Live \u{b7} generic-3axis");
 }
 
 #[test]
@@ -83,7 +84,7 @@ fn c25_the_status_texts() {
     );
     h.event(NetEvent::Connected);
     h.feed(recorded_hello());
-    assert_eq!(readout::status(h.sim()), "recorded: generic-3axis");
+    assert_eq!(readout::status(h.sim()), "Recorded \u{b7} generic-3axis");
     h.event(NetEvent::Closed);
     assert_eq!(readout::status(h.sim()), "Disconnected");
     assert_eq!(h.sim().connection, Connection::Disconnected);

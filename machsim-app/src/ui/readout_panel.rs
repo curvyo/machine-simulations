@@ -1,50 +1,80 @@
-//! The readout panel: position, spindle, coolant, tool, time, stock.
+//! The readout panel: position, spindle, coolant, tool, time, stock. Labels left in the secondary colour, values right.
 
 use bevy_egui::egui;
 
-use super::ACTIVE;
+use super::theme::{self, ACTIVE, WARN};
 use crate::gcode_panel;
 use crate::model::Sim;
 use crate::readout;
 use crate::setup_panel;
 use crate::stock::StockView;
 
-/// Draws the readout panel of the simulation and the stock.
-pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, stock: &StockView) {
-    ui.heading("Readout");
+/// One row: the label left, the value right (monospace for numbers).
+fn row(ui: &mut egui::Ui, label: &str, value: egui::RichText) -> egui::Response {
+    ui.horizontal(|ui| {
+        ui.add(egui::Label::new(theme::secondary(label)).truncate());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add(egui::Label::new(value).truncate())
+        })
+        .inner
+    })
+    .inner
+}
+
+/// Draws the readout panel of the simulation and the stock; `chosen` is the tool Continue would mount at a hold.
+pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, stock: &StockView, chosen: Option<u32>) {
+    ui.spacing_mut().item_spacing.y = theme::SPACE_XS;
     let [x, y, z] = readout::axes(sim);
-    egui::Grid::new("axes").num_columns(2).show(ui, |ui| {
-        for (name, value) in [("X", x), ("Y", y), ("Z", z)] {
-            ui.label(name);
-            ui.monospace(format!("{value} mm"));
-            ui.end_row();
-        }
-        ui.label("Spindle");
-        ui.label(readout::spindle(sim));
-        ui.end_row();
-        ui.label("Coolant");
-        ui.label(readout::coolant(sim));
-        ui.end_row();
-        ui.label("Tool");
-        ui.label(readout::tool(sim));
-        ui.end_row();
-        ui.label("Time");
-        ui.monospace(readout::time_line(sim));
-        ui.end_row();
-        ui.label("Stock");
-        ui.label(readout::stock(stock));
-        ui.end_row();
-    });
+    for (name, value) in [("X", x), ("Y", y), ("Z", z)] {
+        row(ui, name, theme::mono(format!("{value} mm")));
+    }
+    theme::separator(ui);
+    row(ui, "Spindle", egui::RichText::new(readout::spindle(sim)));
+    row(ui, "Coolant", egui::RichText::new(readout::coolant(sim)));
+    tool_rows(ui, sim, chosen);
+    row(ui, "Time", theme::mono(readout::time_line(sim)));
+    let removed = readout::stock(stock);
+    let (short, full) = match removed.split_once(" (") {
+        Some((short, _)) => (short.replace("mm^3", "mm\u{b3}"), removed.clone()),
+        None => (removed.clone(), removed.clone()),
+    };
+    row(ui, "Stock", egui::RichText::new(short)).on_hover_text(full);
     if let Some(line) = gcode_panel::readout_line(sim) {
-        ui.label(line);
+        row_text(ui, &line);
     }
     if let Some(line) = readout::probe(sim) {
-        ui.label(line);
+        row_text(ui, &line);
     }
-    if sim.out_of_travel {
-        ui.colored_label(egui::Color32::LIGHT_RED, "outside the travel");
+    for note in readout::travel_notes(sim) {
+        ui.add_space(theme::SPACE_XS);
+        ui.label(theme::coloured(note, WARN));
     }
     if let Some(line) = setup_panel::change_line(sim) {
-        ui.colored_label(ACTIVE, line);
+        ui.label(theme::coloured(line, ACTIVE));
+    }
+}
+
+/// The Tool row: the tool in the spindle now. At a hold a row below it says what Continue mounts, in the active colour when
+/// that is not what the program asks for.
+fn tool_rows(ui: &mut egui::Ui, sim: &Sim, chosen: Option<u32>) {
+    row(ui, "Tool", egui::RichText::new(readout::tool(sim)));
+    if let Some(next) = readout::chosen(sim, chosen) {
+        let differs = sim
+            .hold
+            .is_some_and(|hold| crate::tool_pick::differs(&hold, chosen));
+        let colour = if differs { ACTIVE } else { theme::TEXT };
+        row(ui, "Mount next", theme::coloured(next, colour));
+    }
+}
+
+/// A line of the form `Label: value` split into the two columns of a row; any other line as it is.
+fn row_text(ui: &mut egui::Ui, line: &str) {
+    match line.split_once(": ") {
+        Some((label, value)) => {
+            row(ui, label, egui::RichText::new(value));
+        }
+        None => {
+            ui.label(line);
+        }
     }
 }

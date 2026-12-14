@@ -7,6 +7,7 @@ use machsim_app::controls::{Intent, Intents, key_intent, messages};
 use machsim_app::gcode_panel::{
     self, FAR_PANEL, GcodePanel, MIDDLE_BAND, STATUS_SECONDS, scroll_target,
 };
+use machsim_app::left_column::{LeftColumn, LeftTab};
 use machsim_app::net::NetEvent;
 use machsim_app::readout;
 use machsim_app::ui::gcode;
@@ -92,6 +93,12 @@ fn panel(h: &Harness) -> &GcodePanel {
     h.app.world().resource::<GcodePanel>()
 }
 
+/// Whether the G-code tab is shown (spec hzak part D, criterion 43: the program is a tab of the left column).
+fn gcode_visible(h: &Harness) -> bool {
+    let column = *h.app.world().resource::<LeftColumn>();
+    column.shows(h.sim(), LeftTab::Gcode)
+}
+
 fn panel_mut(h: &mut Harness) -> bevy::prelude::Mut<'_, GcodePanel> {
     h.app.world_mut().resource_mut::<GcodePanel>()
 }
@@ -102,16 +109,20 @@ fn c17_a_run_without_a_program_has_no_panel_and_the_key_does_nothing() {
     h.event(NetEvent::Connected);
     h.feed(hello_with(Source::Recorded, &ALL, None));
     assert!(!GcodePanel::available(h.sim()));
-    assert!(!panel(&h).visible(h.sim()));
-    let before = panel(&h).shown;
+    assert!(!gcode_visible(&h));
+    let before = *h.app.world().resource::<LeftColumn>();
     h.app
         .world_mut()
         .resource_mut::<Intents>()
         .0
         .push(Intent::ToggleGcode);
     h.app.update();
-    assert_eq!(panel(&h).shown, before, "the key changes nothing");
-    assert!(!panel(&h).visible(h.sim()));
+    assert_eq!(
+        *h.app.world().resource::<LeftColumn>(),
+        before,
+        "the key changes nothing"
+    );
+    assert!(!gcode_visible(&h));
     assert_eq!(key_intent(KeyCode::KeyG, false), Some(Intent::ToggleGcode));
 }
 
@@ -128,7 +139,7 @@ fn c17_the_rows_are_the_program_lines_with_tabs_as_four_spaces_and_none_is_highl
     });
     let sim = h.sim();
     assert_eq!(sim.program.len(), 37);
-    assert!(panel(&h).visible(sim));
+    assert!(LeftColumn::tabs(sim).contains(&LeftTab::Gcode));
     assert_eq!(gcode_panel::highlighted(sim), None, "none before Line");
     assert_eq!(gcode_panel::row_text(&sim.program[2]), "G1    X3");
     assert_eq!(
@@ -408,21 +419,22 @@ fn c22_a_line_without_a_program_shows_in_the_readout_and_no_panel_exists() {
         gcode_panel::readout_line(h.sim()).as_deref(),
         Some("Line: 22")
     );
-    assert!(!panel(&h).visible(h.sim()));
+    assert!(!LeftColumn::tabs(h.sim()).contains(&LeftTab::Gcode));
 }
 
 #[test]
 fn c23_the_key_g_shows_and_hides_the_panel_and_the_key_map_has_no_duplicates() {
     let mut h = recorded(37);
-    assert!(panel(&h).visible(h.sim()));
-    for expected in [false, true] {
+    // The Job tab is the one shown at first; G shows the program, and G again hides the column.
+    assert!(!gcode_visible(&h));
+    for expected in [true, false, true] {
         h.app
             .world_mut()
             .resource_mut::<Intents>()
             .0
             .push(Intent::ToggleGcode);
         h.app.update();
-        assert_eq!(panel(&h).visible(h.sim()), expected);
+        assert_eq!(gcode_visible(&h), expected);
     }
     let keys = [
         KeyCode::Space,
