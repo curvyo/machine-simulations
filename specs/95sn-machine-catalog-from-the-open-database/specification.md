@@ -1,6 +1,6 @@
 # Machine catalog from the open machine database
 
-Status: In progress (parts A and B); Fragen xfdn and ge7s open with defaults (A, A); Part C is built inside s9ke (cross-spec note 2026-12-14)
+Status: Part B Done (parts A and B: PR #73); part C is built with the start screen of spec s9ke; Fragen xfdn, ge7s, dhmw built with default A
 Priority: Should
 Origin: Customer (issue #70, 2026-12-15); the `db:` names, the assumed values, the stream messages, `machsim-ctl machines` and
 the picker layout are Proposals
