@@ -79,7 +79,6 @@ impl LiveSource {
         setup: &Setup,
     ) -> Result<LiveSource> {
         check_rules(launch.controller, setup.rules.as_ref())?;
-        check_db_machine(launch.controller, setup)?;
         let text = read_program(launch.controller, gcode)?;
         check_firmware(launch.controller, launch.firmware.as_deref())?;
         let program = Program::from_text(&text);
@@ -114,7 +113,6 @@ impl LiveSource {
         ports: Arc<Ports>,
     ) -> Result<LiveSource> {
         check_rules(launch.controller, setup.rules.as_ref())?;
-        check_db_machine(launch.controller, setup)?;
         check_firmware(launch.controller, launch.firmware.as_deref())?;
         let playback = live_playback(&launch, setup, None);
         let mut request = request;
@@ -137,6 +135,11 @@ impl LiveSource {
                 .map_err(|error| anyhow::anyhow!("{error}"))?;
         }
         Ok(source)
+    }
+
+    /// The request the source runs with now.
+    pub fn request(&self) -> Request {
+        self.inner().current.request.clone()
     }
 
     /// Whether this is the sender source.
@@ -272,8 +275,6 @@ impl LiveSource {
     /// The setup the current request makes and the plan of a run made from it: the rule file and the setup lines.
     fn plan_of(&self, inner: &Inner) -> Result<(Setup, Plan), StartError> {
         let setup = Setup::load(&inner.current.request).map_err(StartError::Failed)?;
-        check_db_machine(self.launch.controller, &setup)
-            .map_err(|error| StartError::Failed(error.to_string()))?;
         let lines = if self.launch.controller == Controller::Grblhal {
             // The machine is the base: its lines come before every other one, so later lines win.
             let mut lines = setup
@@ -425,24 +426,6 @@ fn wait_until_ready(live: &Live, timeout: std::time::Duration) -> Result<(), Str
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-}
-
-/// A machine of the database runs on the grblHAL simulator only (spec 95sn).
-///
-/// # Errors
-/// The machine is from the database and the controller is not grblHAL.
-pub fn check_db_machine(controller: Controller, setup: &Setup) -> Result<()> {
-    if let Some(db) = &setup.db
-        && controller != Controller::Grblhal
-    {
-        anyhow::bail!(
-            "{} runs on grblhal (controller {}), not {}",
-            db.name,
-            db.controller.name(),
-            controller.name()
-        );
-    }
-    Ok(())
 }
 
 /// The playback of a live run in Setup; a grblHAL run stops at `M0` and `M6` and takes `Continue`.

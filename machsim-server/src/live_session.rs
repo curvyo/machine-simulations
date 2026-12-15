@@ -11,6 +11,7 @@ use machsim_firmware_io::HoldKind;
 
 use crate::change::{bad_job, bad_message, is_change};
 use crate::conn::{Conn, Inbound};
+use crate::host::{Host, Outcome};
 use crate::live::{HoldRecord, steps_of};
 use crate::live_source::{LiveSource, StartError};
 
@@ -219,6 +220,12 @@ impl Follow {
         out
     }
 
+    /// `Open` while the run runs or holds is refused (nothing else is checked first).
+    fn open_refused(&self, source: &LiveSource) -> Option<Vec<ServerMessage>> {
+        matches!(source.state(), LiveState::Running | LiveState::Held)
+            .then(|| error(ErrorCode::Running, "stop the run to change the setup"))
+    }
+
     /// A message that changes the job.
     fn change(&mut self, source: &LiveSource, message: &ClientMessage) -> Vec<ServerMessage> {
         let saving = matches!(message, ClientMessage::SaveJob { .. });
@@ -244,7 +251,13 @@ impl Follow {
 }
 
 /// Follows a live run for one client; returns when it leaves, a write fails or `stop` is set.
-pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::Result<()> {
+pub fn live(
+    conn: &mut Conn,
+    source: &LiveSource,
+    stop: &AtomicBool,
+    host: &Host,
+    first: bool,
+) -> std::io::Result<Outcome> {
     let mut attach = source.attach();
     // What this client joins is the run as it is: the holds that are over are replayed without a word (the tools they
     // changed and the mounts they made count), the one that is open is announced.
@@ -271,7 +284,9 @@ pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::
     conn.send(&[follow.playback.hello()])?;
     conn.send(&follow.playback.program_messages())?;
     // A client that has gone ends the session at the next write; its queued control lines are still read first.
-    drop(conn.send_catalog());
+    if first {
+        drop(conn.send_catalog());
+    }
     if let Some(history) = attach.history {
         // A late client: `Reset`, the stock so far as one whole grid and a running tool change; the path so far follows.
         conn.send(
@@ -286,6 +301,10 @@ pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::
     }
     // A client that has gone already (it pressed Start and left) still has its queued control lines read below.
     drop(conn.send(&follow.playback.begin()));
+    if !first {
+        // A setup that `Open` made says where the live run stands, as a `Start` does (spec s9ke criterion 18).
+        drop(conn.send(&[follow.live_state(source.state())]));
+    }
     while !stop.load(Ordering::Relaxed) {
         let (out, failure) = follow.feed(source);
         conn.send(&out)?;
@@ -294,9 +313,24 @@ pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::
                 code: ErrorCode::Failed,
                 text,
             }])?;
-            return Ok(());
+            // A server that was started idle has no run again and says so; one started with a run ends (main).
+            return Ok(if host.drop_to_idle() {
+                Outcome::Switched
+            } else {
+                Outcome::Done
+            });
         }
         match conn.inbox.recv_timeout(LIVE_POLL) {
+            Ok(Inbound::Message(message @ ClientMessage::Open { .. })) => {
+                if let Some(out) = follow.open_refused(source) {
+                    conn.send(&out)?;
+                } else {
+                    match host.open(&message) {
+                        Ok(()) => return Ok(Outcome::Switched),
+                        Err(out) => conn.send(&out)?,
+                    }
+                }
+            }
             Ok(Inbound::Message(ClientMessage::Start)) => conn.send(&follow.start(source))?,
             Ok(Inbound::Message(ClientMessage::Stop)) => conn.send(&follow.stop(source))?,
             Ok(Inbound::Message(ClientMessage::Continue { tool })) => {
@@ -312,8 +346,8 @@ pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::
             Ok(Inbound::Bad(text)) => conn.send(&[bad_message(text)])?,
             Ok(Inbound::BadJob(text)) => conn.send(&[bad_job(text)])?,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(Outcome::Done),
         }
     }
-    Ok(())
+    Ok(Outcome::Done)
 }

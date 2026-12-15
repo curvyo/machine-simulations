@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use machsim_core::stock::{StockBox, Tool};
-use machsim_core::stream::ConfigNames;
+use machsim_core::stream::{ConfigNames, Pace, RunInfo, SenderRequest, Source};
 use machsim_core::{Degrees, Mm, ToolNumber};
 
 use crate::setup::Request;
@@ -52,6 +52,8 @@ pub enum Input {
         /// The firmware's time factor (`-t`): 1 real time, 0 as fast as possible.
         speed: f64,
     },
+    /// No run: the server waits for `Open` (spec s9ke part B).
+    Idle,
     /// A firmware that an outside sender drives through the sender ports (spec 2vw2).
     Sender {
         /// The firmware (grblHAL or FluidNC).
@@ -85,7 +87,7 @@ pub struct Args {
     pub request: Request,
 }
 
-pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--controller grblhal|linuxcnc|fluidnc|g2core] [--firmware <path>] [--speed <factor>] | --live [--sender] [--tcp <port|addr:port>] [--pty] [--open-to-network] [--controller grblhal|fluidnc] [--firmware <path>] [--speed <factor>]) \
+pub const USAGE: &str = "usage: machsim-server [--events <file> | --live --gcode <file> [--controller grblhal|linuxcnc|fluidnc|g2core] [--firmware <path>] [--speed <factor>] | --live [--sender] [--tcp <port|addr:port>] [--pty] [--open-to-network] [--controller grblhal|fluidnc] [--firmware <path>] [--speed <factor>]] \
 [--socket <path>] [--exit-on-stdin-eof] [--config <dir>] [--job <name>] [--machine <name>] [--tools <name>] [--material <name>] \
 [--stock <x0>,<y0>,<x1>,<y1>,<thickness> | --no-stock] [--cell <mm>] \
 [--tool <n>=flat:<d> | <n>=ball:<d> | <n>=v:<d>:<angle>]...";
@@ -96,6 +98,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     let (mut events, mut live, mut gcode, mut firmware) = (None, false, None, None);
     let (mut sender, mut tcp_text, mut pty, mut open_to_network) = (false, None, false, false);
     let (mut socket, mut speed, mut speed_given) = (None, 1.0, false);
+    let (mut events_text, mut gcode_text) = (None, None);
     let mut exit_on_stdin_eof = false;
     let mut controller = Controller::Grblhal;
     let (mut stock, mut cell, mut no_stock) = (None, None, false);
@@ -104,13 +107,21 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     while let Some(flag) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
         match flag.as_str() {
-            "--events" => events = Some(PathBuf::from(value("--events")?)),
+            "--events" => {
+                let text = value("--events")?;
+                events = Some(PathBuf::from(&text));
+                events_text = Some(text);
+            }
             "--live" => live = true,
             "--sender" => sender = true,
             "--tcp" => tcp_text = Some(value("--tcp")?),
             "--pty" => pty = true,
             "--open-to-network" => open_to_network = true,
-            "--gcode" => gcode = Some(PathBuf::from(value("--gcode")?)),
+            "--gcode" => {
+                let text = value("--gcode")?;
+                gcode = Some(PathBuf::from(&text));
+                gcode_text = Some(text);
+            }
             "--firmware" => firmware = Some(PathBuf::from(value("--firmware")?)),
             "--socket" => socket = Some(PathBuf::from(value("--socket")?)),
             "--exit-on-stdin-eof" => exit_on_stdin_eof = true,
@@ -144,6 +155,12 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
         speed = 0.0;
     }
     let wants_sender = sender || tcp_text.is_some() || pty;
+    let sender_request = wants_sender.then(|| SenderRequest {
+        tcp: tcp_text.clone(),
+        pty,
+        open_to_network,
+    });
+    let firmware_flag = firmware.clone().map(|path| (controller, path));
     let ports = sender_ports(
         (sender, tcp_text.as_deref(), pty, open_to_network),
         (events.is_some(), gcode.is_some()),
@@ -153,6 +170,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     } else {
         input(events, live, gcode, controller, firmware, speed)?
     };
+    let run = run_info(&input, sender_request, &events_text, &gcode_text);
     if controller == Controller::Linuxcnc && speed_given && (speed - 1.0).abs() > f64::EPSILON {
         return Err(
             "--speed must be 1 with --controller linuxcnc: LinuxCNC runs in real time only"
@@ -175,8 +193,57 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             tools,
             job: None,
             saved: None,
+            run,
+            firmware: firmware_flag,
         },
     })
+}
+
+/// What `Hello.run` says for the run the flags name; `None` for the idle server.
+fn run_info(
+    input: &Input,
+    sender: Option<SenderRequest>,
+    events: &Option<String>,
+    gcode: &Option<String>,
+) -> Option<RunInfo> {
+    let pace = |speed: f64| {
+        if speed == 0.0 {
+            Pace::Fast
+        } else {
+            Pace::RealTime
+        }
+    };
+    match input {
+        Input::Idle => None,
+        Input::Events(_) => Some(RunInfo {
+            source: Source::Recorded,
+            controller: None,
+            program: None,
+            recording: events.clone(),
+            pace: Pace::RealTime,
+            sender: None,
+        }),
+        Input::Live {
+            controller, speed, ..
+        } => Some(RunInfo {
+            source: Source::Live,
+            controller: Some((*controller).into()),
+            program: gcode.clone(),
+            recording: None,
+            pace: pace(*speed),
+            sender: None,
+        }),
+        Input::Sender {
+            controller, speed, ..
+        } => Some(RunInfo {
+            source: Source::Live,
+            controller: Some((*controller).into()),
+            program: None,
+            recording: None,
+            pace: pace(*speed),
+            sender,
+        }),
+    }
 }
 
 /// The sender flags: the ports they name. `--tcp` and `--pty` and `--sender` exclude a program and a recording; without
@@ -276,7 +343,8 @@ fn input(
             speed,
         },
         (None, true, None) => return Err(format!("--live needs --gcode; {USAGE}")),
-        (None, false, _) => return Err(format!("--events or --live is required; {USAGE}")),
+        (None, false, None) => Input::Idle,
+        (None, false, Some(_)) => return Err(format!("--gcode needs --live; {USAGE}")),
         _ => return Err(format!("--events and --live exclude each other; {USAGE}")),
     })
 }

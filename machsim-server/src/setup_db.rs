@@ -1,7 +1,7 @@
 //! Resolves a `db:<id>` machine name to the machine, its facts and the setup lines of its database entry (spec 95sn).
 
 use machsim_core::Machine;
-use machsim_core::catalog::{Catalog, ControllerKind, MachineFacts, db_id};
+use machsim_core::catalog::{Catalog, MachineFacts, db_id};
 use machsim_core::changer::Changer;
 
 /// A machine from the machine database as the run needs it.
@@ -9,8 +9,6 @@ use machsim_core::changer::Changer;
 pub struct DbMachine {
     /// `db:<id>`.
     pub name: String,
-    /// The controller the database names.
-    pub controller: ControllerKind,
     /// The lines grblHAL gets before every other setup line.
     pub lines: Vec<String>,
 }
@@ -32,7 +30,6 @@ pub(crate) fn db_machine(
     // A database machine has no setter and no plate, so there is no file the pads or slots could be named from.
     let db = DbMachine {
         name: name.to_owned(),
-        controller: mapped.controller,
         lines: mapped.setup_lines(),
     };
     let facts = mapped.machine_facts();

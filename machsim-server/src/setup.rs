@@ -5,7 +5,8 @@
 
 use std::path::PathBuf;
 
-use crate::files::{Kind, available, read};
+use crate::args::Controller;
+use crate::files::{Kind, available, programs, read};
 use crate::setup_db::{DbMachine, db_machine};
 use machsim_core::catalog::{MachineFacts, db_id};
 use machsim_core::changer::Changer;
@@ -21,7 +22,7 @@ use machsim_core::mount::ToolPlan;
 use machsim_core::playback::{HelloConfig, Playback};
 use machsim_core::probe::{ContactModel, Probes};
 use machsim_core::stock::{DEFAULT_CELL, Stock, StockBox, StockError, Tool};
-use machsim_core::stream::{ConfigNames, MaterialInfo, WarningCode, WarningLine};
+use machsim_core::stream::{ConfigNames, MaterialInfo, RunInfo, WarningCode, WarningLine};
 use machsim_core::{Axis, FirmwareEvent, Machine, Mm, Program, Run, ToolNumber};
 
 /// What the command line asks for: file names and the m585 overrides.
@@ -43,6 +44,10 @@ pub struct Request {
     pub job: Option<JobValues>,
     /// The values of the named job as they are on disk, to tell whether the edited ones are unsaved.
     pub saved: Option<JobValues>,
+    /// What the run was opened with, as `Hello.run` tells it (spec s9ke part B).
+    pub run: Option<RunInfo>,
+    /// The `--firmware` of the server and the controller it is for; the lookup of `Hello.controllers` uses it.
+    pub firmware: Option<(Controller, PathBuf)>,
 }
 
 /// Everything a playback needs from the configuration.
@@ -183,6 +188,9 @@ impl Setup {
                 probes,
                 job: info,
                 machine_facts: db.as_ref().map(|(facts, _)| facts.clone()),
+                run: request.run.clone(),
+                controllers: crate::controllers::list(request.firmware.as_ref()),
+                programs: programs(&request.dir),
             },
             rules,
             contact,

@@ -10,6 +10,7 @@ use machsim_core::{FirmwareEvent, Ns, Program};
 
 use crate::change::{self, Current, Run, bad_job, bad_message};
 use crate::conn::{Conn, Inbound};
+use crate::host::{Host, Outcome};
 use crate::setup::Request;
 
 /// One wall tick: 1/60 s.
@@ -37,6 +38,11 @@ impl Recorded {
         }
     }
 
+    /// The request the next client starts with.
+    pub fn request(&self) -> Request {
+        self.current().request.clone()
+    }
+
     fn current(&self) -> MutexGuard<'_, Current> {
         // A panicked holder leaves a whole value; reading on is better than a second panic.
         self.current
@@ -46,12 +52,20 @@ impl Recorded {
 }
 
 /// Plays a recorded run to one client; returns when it leaves, a write fails or `stop` is set.
-pub fn recorded(mut conn: Conn, source: &Recorded, stop: &AtomicBool) -> std::io::Result<()> {
+pub fn recorded(
+    conn: &mut Conn,
+    source: &Recorded,
+    stop: &AtomicBool,
+    host: &Host,
+    first: bool,
+) -> std::io::Result<Outcome> {
     let mut playback = source.current().playback.clone();
     conn.send(&[playback.hello()])?;
     conn.send(&playback.program_messages())?;
     // A client that has gone ends the session at the next write; its queued control lines are still read first.
-    drop(conn.send_catalog());
+    if first {
+        drop(conn.send_catalog());
+    }
     conn.send(&playback.begin())?;
     let mut last = Instant::now();
     let mut next = last + TICK;
@@ -62,6 +76,11 @@ pub fn recorded(mut conn: Conn, source: &Recorded, stop: &AtomicBool) -> std::io
             next.saturating_duration_since(Instant::now())
         };
         match conn.inbox.recv_timeout(wait) {
+            Ok(Inbound::Message(message @ ClientMessage::Open { .. })) => match host.open(&message)
+            {
+                Ok(()) => return Ok(Outcome::Switched),
+                Err(out) => conn.send(&out)?,
+            },
             Ok(Inbound::Message(message)) if change::is_change(&message) => {
                 let run = Run::Recorded {
                     events: &source.events,
@@ -85,7 +104,7 @@ pub fn recorded(mut conn: Conn, source: &Recorded, stop: &AtomicBool) -> std::io
             Ok(Inbound::Bad(text)) => conn.send(&[bad_message(text)])?,
             Ok(Inbound::BadJob(text)) => conn.send(&[bad_job(text)])?,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(Outcome::Done),
         }
         let now = Instant::now();
         if playback.wants_immediate() || now >= next {
@@ -97,5 +116,5 @@ pub fn recorded(mut conn: Conn, source: &Recorded, stop: &AtomicBool) -> std::io
             conn.send(&playback.advance(Ns(nanos)))?;
         }
     }
-    Ok(())
+    Ok(Outcome::Done)
 }

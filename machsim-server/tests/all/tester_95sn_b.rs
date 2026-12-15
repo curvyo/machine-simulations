@@ -428,9 +428,8 @@ fn c15_a_live_altmill_run_sends_the_twelve_lines_before_the_hzak_setup_and_the_p
 }
 
 #[test]
-fn c18_bad_database_names_and_the_linuxcnc_refusal_exit_non_zero_and_start_nothing() {
+fn c18_bad_database_names_exit_non_zero_and_start_nothing() {
     let ev = events();
-    let gcode = gcode();
     let cases: Vec<(&str, Vec<&str>, Vec<&str>)> = vec![
         (
             "t95-c18a",
@@ -443,32 +442,6 @@ fn c18_bad_database_names_and_the_linuxcnc_refusal_exit_non_zero_and_start_nothi
             "t95-c18b",
             vec!["--events", &ev, "--machine", "db:nothing-here"],
             vec!["db:nothing-here is not in the machine database snapshot"],
-        ),
-        (
-            "t95-c18c",
-            vec![
-                "--live",
-                "--gcode",
-                &gcode,
-                "--controller",
-                "linuxcnc",
-                "--machine",
-                "db:sienci-altmill-4x8",
-            ],
-            vec!["db:sienci-altmill-4x8 runs on grblhal (controller grblhal), not linuxcnc"],
-        ),
-        (
-            "t95-c18d",
-            vec![
-                "--live",
-                "--gcode",
-                &gcode,
-                "--controller",
-                "linuxcnc",
-                "--machine",
-                "db:sienci-longmill-mk2-30x30",
-            ],
-            vec!["db:sienci-longmill-mk2-30x30 runs on grblhal (controller grbl), not linuxcnc"],
         ),
         (
             "t95-c18e",
@@ -575,7 +548,7 @@ fn c20_the_hello_with_and_without_facts_round_trips_and_a_format_6_hello_is_refu
         else {
             panic!("{name}: not a Hello");
         };
-        assert_eq!(*format_version, 8, "{name}");
+        assert_eq!(*format_version, 9, "{name}");
         let again = encode_server(&message);
         assert!(!again.contains('\n'), "{name}: one line");
         assert_eq!(
@@ -591,11 +564,11 @@ fn c20_the_hello_with_and_without_facts_round_trips_and_a_format_6_hello_is_refu
         } else {
             assert!(machine_facts.is_some(), "{name}: the facts are there");
         }
-        let old = raw.replacen("\"format_version\":8", "\"format_version\":7", 1);
+        let old = raw.replacen("\"format_version\":9", "\"format_version\":7", 1);
         assert_ne!(old, raw, "{name}: the line has the format number");
         let error = decode_server(1, &old).expect_err("a format 7 Hello is refused");
         let text = error.to_string();
-        assert!(text.contains('7') && text.contains('8'), "{name}: {text}");
+        assert!(text.contains('7') && text.contains('9'), "{name}: {text}");
         drop(server.child.kill());
     }
 }
