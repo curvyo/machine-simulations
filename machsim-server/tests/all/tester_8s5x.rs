@@ -127,7 +127,7 @@ fn criterion_8_recorded_run_streams_program_and_line_marks() {
 
     let hello = &start[0];
     assert_eq!(kind(hello), "Hello");
-    assert_eq!(hello["format_version"], 6);
+    assert_eq!(hello["format_version"], 7);
     assert_eq!(hello["program"]["lines"], 37);
     let controls = hello["controls"].to_string();
     assert!(controls.contains("SeekLine"), "controls: {controls}");

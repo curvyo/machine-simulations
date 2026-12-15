@@ -214,6 +214,8 @@ pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::
     };
     conn.send(&[follow.playback.hello()])?;
     conn.send(&follow.playback.program_messages())?;
+    // A client that has gone ends the session at the next write; its queued control lines are still read first.
+    drop(conn.send_catalog());
     if let Some(history) = attach.history {
         // A late client: `Reset`, the stock so far as one whole grid and a running tool change; the path so far follows.
         conn.send(
@@ -222,7 +224,8 @@ pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::
                 .late_join_with(&history.events, &steps_of(&history.holds)),
         )?;
     }
-    conn.send(&follow.playback.begin())?;
+    // A client that has gone already (it pressed Start and left) still has its queued control lines read below.
+    drop(conn.send(&follow.playback.begin()));
     while !stop.load(Ordering::Relaxed) {
         let (out, failure) = follow.feed(source);
         conn.send(&out)?;

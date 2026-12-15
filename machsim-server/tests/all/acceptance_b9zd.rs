@@ -185,11 +185,15 @@ impl Client {
 
     /// The next line, `None` at end of stream; a timeout is a failure.
     fn next(&mut self) -> Option<String> {
-        let mut line = String::new();
-        match self.reader.read_line(&mut line) {
-            Ok(0) => None,
-            Ok(_) => Some(line.trim_end().to_owned()),
-            Err(e) => panic!("read failed or timed out: {e}"),
+        loop {
+            let mut line = String::new();
+            match self.reader.read_line(&mut line) {
+                Ok(0) => return None,
+                // The `Catalog` follows every `Hello` (spec 95sn); the tests of the older specs do not look at it.
+                Ok(_) if message_kind(&line) == "Catalog" => {}
+                Ok(_) => return Some(line.trim_end().to_owned()),
+                Err(e) => panic!("read failed or timed out: {e}"),
+            }
         }
     }
 
@@ -199,6 +203,10 @@ impl Client {
         let mut line = String::new();
         let result = match self.reader.read_line(&mut line) {
             Ok(0) => Ok(None),
+            Ok(_) if message_kind(&line) == "Catalog" => {
+                self.reader.get_ref().set_read_timeout(Some(LONG)).unwrap();
+                return self.next_within(limit);
+            }
             Ok(_) => Ok(Some(line.trim_end().to_owned())),
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => Err(()),
             Err(e) => panic!("read failed: {e}"),
@@ -366,8 +374,8 @@ fn criterion_3_hello_state_and_first_position() {
         "first message is Hello, got {hello}"
     );
     assert!(
-        hello.contains("\"format_version\":6"),
-        "format_version 6 (spec hzak): {hello}"
+        hello.contains("\"format_version\":7"),
+        "format_version 7 (spec 95sn): {hello}"
     );
     assert!(
         hello.contains("\"source\":\"recorded\""),

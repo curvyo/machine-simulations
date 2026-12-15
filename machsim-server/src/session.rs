@@ -50,6 +50,8 @@ pub fn recorded(mut conn: Conn, source: &Recorded, stop: &AtomicBool) -> std::io
     let mut playback = source.current().playback.clone();
     conn.send(&[playback.hello()])?;
     conn.send(&playback.program_messages())?;
+    // A client that has gone ends the session at the next write; its queued control lines are still read first.
+    drop(conn.send_catalog());
     conn.send(&playback.begin())?;
     let mut last = Instant::now();
     let mut next = last + TICK;

@@ -12,6 +12,7 @@
 mod acceptance_b9zd;
 mod acceptance_ed3f;
 mod acceptance_hzak;
+mod catalog_95sn;
 mod config_ed3f;
 mod dependencies;
 mod hold_hzak;

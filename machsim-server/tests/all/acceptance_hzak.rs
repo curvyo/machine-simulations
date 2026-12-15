@@ -59,10 +59,15 @@ impl Raw {
             .unwrap();
         match result {
             Ok(0) | Err(_) => None,
-            Ok(_) => Some(
-                serde_json::from_str(&line)
-                    .unwrap_or_else(|e| panic!("a server line is not JSON ({e}): {line}")),
-            ),
+            Ok(_) => {
+                let value: Value = serde_json::from_str(&line)
+                    .unwrap_or_else(|e| panic!("a server line is not JSON ({e}): {line}"));
+                // The `Catalog` follows every `Hello` (spec 95sn); these tests of the job do not look at it.
+                if value["t"] == json!("Catalog") {
+                    return self.try_read(wait);
+                }
+                Some(value)
+            }
         }
     }
 
@@ -420,7 +425,7 @@ fn c4_the_machine_flag_wins_over_the_job_and_the_rest_comes_from_it() {
 fn c5_without_a_job_the_values_come_from_the_files() {
     let (dir, config) = config_copy("hzak-a-c5-nojob");
     let (_server, _client, hello) = connected(&dir, &config, &[]);
-    assert_eq!(hello["format_version"], json!(6));
+    assert_eq!(hello["format_version"], json!(7));
     assert!(
         hello["job"]["name"].is_null(),
         "name: {}",
@@ -1028,7 +1033,12 @@ fn edge_a_set_job_during_playback_restarts_paused_at_zero() {
     let mut values = hello["job"]["values"].clone();
     values["stock"]["x"] = json!(73.0);
     client.send(&json!({"t": "SetJob", "job": values}));
-    let restart = client.until(|m| kind(m) == "State");
+    let all = client.until(|m| kind(m) == "State");
+    // Positions that were already on their way when `SetJob` arrived come before the restart's `Hello`.
+    let restart = &all[all
+        .iter()
+        .position(|m| kind(m) == "Hello")
+        .expect("a Hello")..];
     assert!(
         restart.iter().any(|m| kind(m) == "Reset"),
         "no Reset while playing"
@@ -1045,7 +1055,7 @@ fn edge_a_set_job_during_playback_restarts_paused_at_zero() {
 }
 
 #[test]
-fn edge_a_client_with_stream_format_5_gets_a_decode_error_naming_6_and_5() {
+fn edge_a_client_with_stream_format_5_gets_a_decode_error_naming_7_and_5() {
     let (dir, config) = config_copy("hzak-a-edge-format5");
     let (_server, _client, mut hello) = connected(&dir, &config, &[]);
     hello["format_version"] = json!(5);
@@ -1055,7 +1065,7 @@ fn edge_a_client_with_stream_format_5_gets_a_decode_error_naming_6_and_5() {
         Err(error) => error.to_string(),
         Ok(_) => panic!("a format 5 Hello decoded"),
     };
-    assert!(message.contains('6') && message.contains('5'), "{message}");
+    assert!(message.contains('7') && message.contains('5'), "{message}");
 }
 
 #[test]
