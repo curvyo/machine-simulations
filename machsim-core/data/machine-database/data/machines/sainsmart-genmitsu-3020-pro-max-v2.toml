@@ -1,0 +1,22 @@
+schema = 1
+id     = "sainsmart-genmitsu-3020-pro-max-v2"
+name   = "SainSmart Genmitsu 3020-PRO MAX V2"
+vendor = "SainSmart"
+
+[[sources]]
+id    = "manual"
+title = "Genmitsu 3020-PRO MAX V2 User Manual, SainSmart (linked from docs.sainsmart.com/article/3batun0e7p-3020-pro-max-v-2)"
+url   = "https://genmitsu.s3.us-east-1.amazonaws.com/101-60-3020PM-V2/Genmitsu_3020_PRO_MAX_V2_User_Manual.pdf"
+
+[machine]
+kind       = { v = "cnc", src = "manual", at = "Specifications (PDF p. 5): Model Name 3020-PRO MAX V2" }
+controller = { v = "grbl", src = "manual", at = "Specifications (PDF p. 5): Control Board Compatibility, GRBL 1.1h" }
+work_area  = { v = [300, 205], src = "manual", at = "Specifications (PDF p. 5): Work Area, 300 x 205 x 78mm" }
+max_speed  = { v = 2000, src = "manual", at = "Specifications (PDF p. 5): Max Speed, 2000mm/min" }
+
+[cnc]
+z_travel = { v = 78, src = "manual", at = "Specifications (PDF p. 5): Work Area, 300 x 205 x 78mm" }
+
+[connection]
+transport = { v = "usb-serial", src = "manual", at = "Software Setup (PDF p. 21): USB Serial Port (COMX), manufacturer CH340" }
+baud      = { v = 115200, src = "manual", at = "Software Setup (PDF p. 22): select Baud 115200" }

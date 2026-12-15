@@ -1,0 +1,26 @@
+schema = 1
+id     = "foxalien-4040-xe"
+name   = "FoxAlien 4040-XE"
+vendor = "FoxAlien"
+
+[[sources]]
+id    = "defaults"
+title = "Default Grbl settings (file '4040-XE.nc', 4040-XE default configuration), FoxAlien Help Center"
+url   = "https://foxalien.gorgias.help/en-US/default-grbl-settings-492871"
+
+[machine]
+kind       = { v = "cnc", src = "defaults", at = "Default Grbl settings: XE series (CNC machine)" }
+controller = { v = "grbl", src = "defaults", at = "Default Grbl settings: article title and text, default Grbl settings for FoxAlien CNC machines" }
+work_area  = { v = [400, 400], src = "defaults", at = "4040-XE.nc: $130=400.000 (X-axis maximum travel), $131=400.000 (Y-axis maximum travel)" }
+homing     = { v = true, src = "defaults", at = "4040-XE.nc: $22=1 (Homing cycle enable)" }
+
+[cnc]
+z_travel = { v = 70, src = "defaults", at = "4040-XE.nc: $132=70.000 (Z-axis maximum travel)" }
+
+[settings]
+"$110" = { v = 2000, src = "defaults", at = "4040-XE.nc: $110" }
+"$111" = { v = 2000, src = "defaults", at = "4040-XE.nc: $111" }
+"$112" = { v = 2000, src = "defaults", at = "4040-XE.nc: $112" }
+"$130" = { v = 400, src = "defaults", at = "4040-XE.nc: $130" }
+"$131" = { v = 400, src = "defaults", at = "4040-XE.nc: $131" }
+"$132" = { v = 70, src = "defaults", at = "4040-XE.nc: $132" }

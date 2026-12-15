@@ -1,0 +1,23 @@
+schema = 1
+id     = "sainsmart-genmitsu-proverxl-4030-v2"
+name   = "SainSmart Genmitsu PROVerXL 4030 V2"
+vendor = "SainSmart"
+
+[[sources]]
+id    = "manual"
+title = "Genmitsu PROVerXL 4030 V2 User Manual (GM-43V2), SainSmart (linked from docs.sainsmart.com/article/bhhdcyg7hk-prover-xl-4030-v2)"
+url   = "https://genmitsu.s3.dualstack.us-east-1.amazonaws.com/GM-43V2/GM-43V2-AJ_Manual%20260708.pdf"
+
+[machine]
+kind       = { v = "cnc", src = "manual", at = "Specifications (PDF p. 5): Model Name PROVerXL 4030 V2" }
+controller = { v = "grbl", src = "manual", at = "Specifications (PDF p. 5): Control Board Compatibility, GRBL 1.1h" }
+work_area  = { v = [400, 300], src = "manual", at = "Specifications (PDF p. 5): Work Area, 400 x 300 x 110mm" }
+max_speed  = { v = 5000, src = "manual", at = "Specifications (PDF p. 5): Max Speed, 5000mm/min" }
+homing     = { v = true, src = "manual", at = "Wiring (PDF p. 23-24): X/Y/Z Axis Limit Switch Wiring" }
+
+[cnc]
+z_travel = { v = 110, src = "manual", at = "Specifications (PDF p. 5): Work Area, 400 x 300 x 110mm" }
+
+[connection]
+transport = { v = "usb-serial", src = "manual", at = "Software Setup (PDF p. 27): USB Serial Port (COMX), manufacturer CH340" }
+baud      = { v = 115200, src = "manual", at = "Software Setup (PDF p. 28): select Baud 115200" }

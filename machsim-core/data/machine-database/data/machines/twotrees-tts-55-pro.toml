@@ -1,0 +1,28 @@
+schema = 1
+id     = "twotrees-tts-55-pro"
+name   = "Two Trees TTS-55 Pro 5.5 W"
+vendor = "Two Trees"
+
+[[sources]]
+id    = "manual"
+title = "Two Trees TTS-55 PRO / TTS-10 PRO Product Manual (3091404), Two Trees download page"
+url   = "https://www.mediafire.com/file_premium/emv1b1umc6cwqoj/TTS-Pro_Mamual-A3.pdf/file"
+
+[[sources]]
+id    = "wiki"
+title = "TTS-55PRO Brief Introduction, TWOTREES Wiki"
+url   = "https://wiki.twotrees3d.com/en/LaserEngravingMachine/TTS-55PRO/BriefIntroduction"
+
+[machine]
+kind       = { v = "laser", src = "manual", at = "PDF p. 3-4: Part list 5.5W Laser; Main Parameters" }
+controller = { v = "grbl", src = "manual", at = "PDF p. 10: LightBurn setup 'Choose GRBL'; PDF p. 11: GRBL configuration" }
+work_area  = { v = [300, 300], src = "manual", at = "PDF p. 4, Main Parameters: Engraving Size 300*300 mm" }
+max_speed  = { v = 30000, src = "manual", at = "PDF p. 4, Main Parameters: Engraving Speed 30000mm / min" }
+
+[laser]
+optical_power_w = { v = 5.5, src = "wiki", at = "The laser head component: 5.5W power laser module" }
+wavelength_nm   = { v = 445, src = "manual", at = "PDF p. 4, Main Parameters: Laser Wavelength 445±5 nm" }
+
+[connection]
+transport = { v = "usb-serial", src = "manual", at = "PDF p. 10, Connect PC: USB data cable, CH340 driver" }
+baud      = { v = 115200, src = "manual", at = "PDF p. 10, Connect PC: baud rate 115200" }

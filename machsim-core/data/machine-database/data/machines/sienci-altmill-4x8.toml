@@ -1,0 +1,19 @@
+schema = 1
+id     = "sienci-altmill-4x8"
+name   = "Sienci AltMill 4x8"
+vendor = "Sienci Labs"
+
+[[sources]]
+id    = "specs"
+title = "Altmill 4×8 Specifications, AltMill 4x8 CNC, Sienci Resources"
+url   = "https://resources.sienci.com/view/am4x8-specifications/"
+
+[machine]
+kind       = { v = "cnc", src = "specs", at = "Machine Dimensions and Cutting Areas (AltMill 4x8)" }
+controller = { v = "grblhal", src = "specs", at = "Specifications: Control System (SLB-Ext 32-bit controller with grblHAL firmware)" }
+work_area  = { v = [1265, 2460], src = "specs", at = "Machine Dimensions and Cutting Areas: 4x8 Cutting Area 1265 x 2460 x 210 mm" }
+max_speed  = { v = 25000, src = "specs", at = "Specifications: Max cutting speed Approx. 25,000 mm/min in Y-axis (16,000 X, 6,000 Z)" }
+homing     = { v = true, src = "specs", at = "Included with your AltMill 4x8: Inductive sensors for homing" }
+
+[cnc]
+z_travel = { v = 210, src = "specs", at = "Machine Dimensions and Cutting Areas: 4x8 Cutting Area 1265 x 2460 x 210 mm" }

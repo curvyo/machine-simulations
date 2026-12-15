@@ -1,0 +1,19 @@
+schema = 1
+id     = "sainsmart-genmitsu-proverxl-4030"
+name   = "SainSmart Genmitsu PROVerXL 4030"
+vendor = "SainSmart"
+
+[[sources]]
+id    = "manual"
+title = "Genmitsu PROVerXL 4030 User Manual (EN+DE) V1.3 Jun 2021, SainSmart (linked from docs.sainsmart.com/article/vdgvaufcu1-genmitsu-prover-xl-4030-resources)"
+url   = "https://genmitsu.s3.us-east-1.amazonaws.com/101-60-4030PROVER/PROVERXL_4030_MANUAL_V1.3_EN%2BDE_2021.06.04.pdf"
+
+[machine]
+kind       = { v = "cnc", src = "manual", at = "cover: PROVerXL 4030 CNC Router" }
+controller = { v = "grbl", src = "manual", at = "Specifications (PDF p. 5): Control Board Compatibility, GRBL 1.1h" }
+work_area  = { v = [400, 300], src = "manual", at = "Specifications (PDF p. 5): Work Area, 400 x 300 x 110mm" }
+max_speed  = { v = 2000, src = "manual", at = "Specifications (PDF p. 5): Max speed, 2000mm/min" }
+homing     = { v = true, src = "manual", at = "Specifications (PDF p. 5): Homing Switches, X, Y, Z Limit Switches + ESTOP" }
+
+[cnc]
+z_travel = { v = 110, src = "manual", at = "Specifications (PDF p. 5): Work Area, 400 x 300 x 110mm" }

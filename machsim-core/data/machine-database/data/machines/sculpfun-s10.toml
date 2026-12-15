@@ -1,0 +1,19 @@
+schema = 1
+id     = "sculpfun-s10"
+name   = "Sculpfun S10"
+vendor = "Sculpfun"
+
+[[sources]]
+id    = "manual"
+title = "SCULPFUN S10 Series Laser Engraving Machine User Manual, Sculpfun Download Center"
+url   = "https://cdn.shopify.com/s/files/1/0628/0695/0066/files/User_Manual_of_SCULPFUN_S10_Laser.pdf?v=1729223760"
+
+[machine]
+kind       = { v = "laser", src = "manual", at = "p. 3, Introduction of SCULPFUN S10 Engraving Machine" }
+controller = { v = "grbl", src = "manual", at = "p. 5, Section 3, step 3b: check laser mode in the GRBL configuration" }
+work_area  = { v = [410, 420], src = "manual", at = "p. 3, Introduction: 410x420mm large-area engraving interval" }
+homing     = { v = false, src = "manual", at = "p. 6, step 4: S10 does not have a limit switch" }
+
+[connection]
+transport = { v = "usb-serial", src = "manual", at = "p. 4, Section 2: connect via USB, install CH340 driver" }
+baud      = { v = 115200, src = "manual", at = "p. 4, Section 2: baud rate 115200" }

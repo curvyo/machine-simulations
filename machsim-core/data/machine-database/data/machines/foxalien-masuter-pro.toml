@@ -1,0 +1,26 @@
+schema = 1
+id     = "foxalien-masuter-pro"
+name   = "FoxAlien Masuter Pro"
+vendor = "FoxAlien"
+
+[[sources]]
+id    = "defaults"
+title = "Default Grbl settings (file 'Masuter PRO.nc', Masuter Pro default configuration), FoxAlien Help Center"
+url   = "https://foxalien.gorgias.help/en-US/default-grbl-settings-492871"
+
+[machine]
+kind       = { v = "cnc", src = "defaults", at = "Default Grbl settings: Masuter series (CNC machine)" }
+controller = { v = "grbl", src = "defaults", at = "Default Grbl settings: article title and text, default Grbl settings for FoxAlien CNC machines" }
+work_area  = { v = [380, 380], src = "defaults", at = "Masuter PRO.nc: $130=380.000 (X-axis maximum travel), $131=380.000 (Y-axis maximum travel)" }
+homing     = { v = true, src = "defaults", at = "Masuter PRO.nc: $22=1 (Homing cycle enable)" }
+
+[cnc]
+z_travel = { v = 50, src = "defaults", at = "Masuter PRO.nc: $132=50.000 (Z-axis maximum travel)" }
+
+[settings]
+"$110" = { v = 2000, src = "defaults", at = "Masuter PRO.nc: $110" }
+"$111" = { v = 2000, src = "defaults", at = "Masuter PRO.nc: $111" }
+"$112" = { v = 500, src = "defaults", at = "Masuter PRO.nc: $112" }
+"$130" = { v = 380, src = "defaults", at = "Masuter PRO.nc: $130" }
+"$131" = { v = 380, src = "defaults", at = "Masuter PRO.nc: $131" }
+"$132" = { v = 50, src = "defaults", at = "Masuter PRO.nc: $132" }

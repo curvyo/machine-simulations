@@ -1,0 +1,15 @@
+schema = 1
+id     = "neje-master-2s-max"
+name   = "NEJE Master 2S Max"
+vendor = "NEJE"
+
+[[sources]]
+id    = "wiki"
+title = "NEJE Master 2 / 2S Max user guide, NEJE wiki"
+url   = "https://neje.wiki/doku.php?id=nejelaser_master_2_max"
+
+[machine]
+kind       = { v = "laser", src = "wiki", at = "page for NEJE master 2 / 2s Max laser engraver & cutter" }
+controller = { v = "grbl", src = "wiki", at = "LightBurn Software: Based on GRBL 1.1f" }
+work_area  = { v = [810, 460], src = "wiki", at = "LightBurn Software: Area setting: X: 810mm, Y: 460mm" }
+homing     = { v = true, src = "wiki", at = "LightBurn Software: Automatic reset of limit switch" }

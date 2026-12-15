@@ -1,0 +1,23 @@
+schema = 1
+id     = "sainsmart-genmitsu-3018-prover-v2"
+name   = "SainSmart Genmitsu 3018-PROVer V2"
+vendor = "SainSmart"
+
+[[sources]]
+id    = "manual"
+title = "Genmitsu 3018-PROVer V2 User Manual, V2.1 Jun. 2026, SainSmart (linked from docs.sainsmart.com/3018-prover-v2)"
+url   = "https://genmitsu.s3.dualstack.us-east-1.amazonaws.com/101-60-3018PV2L/Genmitsu_3018-PROVer_V2_User_Manual_2606.pdf"
+
+[machine]
+kind       = { v = "cnc", src = "manual", at = "cover: 3018-PROVer V2 CNC Machine" }
+controller = { v = "grbl", src = "manual", at = "p. 03 Specifications: Control Board Compatibility (GRBL 1.1h)" }
+work_area  = { v = [284, 180], src = "manual", at = "p. 03 Specifications: Work Area (284 x 180 x 40 mm)" }
+max_speed  = { v = 2000, src = "manual", at = "p. 03 Specifications: Max Speed" }
+homing     = { v = true, src = "manual", at = "p. 06 Part 1 Unboxing: (5) Limit Switch" }
+
+[cnc]
+z_travel = { v = 40, src = "manual", at = "p. 03 Specifications: Work Area (284 x 180 x 40 mm)" }
+
+[connection]
+transport = { v = "usb-serial", src = "manual", at = "p. 32 Part 3: USB Serial Port, CH340" }
+baud      = { v = 115200, src = "manual", at = "p. 33 Part 3: Grblcontrol (Candle) connecting, Baud 115200" }
