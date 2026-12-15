@@ -311,6 +311,49 @@ Both cuts come out as deep as programmed, 2.000 and 1.000 mm. `tool-length-fixed
 35.5`) the same program cuts 4 mm deep, 3 mm too deep, which shows in the stock. `machsim-server --live` takes the same
 files with the same flags and draws the setter, the plate and the tool at its gauge length.
 
+## Machine database (spec 95sn)
+
+A machine name `db:<id>` stands for an entry of the open machine database
+([curvyo/machine-database](https://github.com/curvyo/machine-database), CC0, schema 1) wherever a machine name is accepted:
+`--machine` of `machsim-server` and `machsim-ctl run`, `Configure { machine }`, the job file's `machine` key and the
+scenario's job. A name starting with `db:` is never looked up in `machines/`. `machsim-ctl machines` lists the entries.
+The database is a pinned copy inside the program (`machsim-core/data/machine-database/`, its commit, date and one SHA-256
+per file in `SOURCE.toml`), so it works offline; the stream's `Catalog` message and `Hello.machine_facts` carry it to the
+app. Every value of the machine is shown with its origin: `vendor` (source id, title, URL and the place in it), `own` (the
+database maintainer's own measurement), `assumed` (a named constant of ours) or `unstated` (the entry leaves it out).
+
+| What | From the entry | Otherwise (assumed, constant) |
+|---|---|---|
+| Kind, controller | `machine.kind`, `machine.controller` | required |
+| X, Y travel | `0..work_area` | required |
+| Z travel | mill: `-z_travel..0` | `-50..0` mm (`LASER_Z_TRAVEL`, `MILL_Z_TRAVEL`) |
+| Steps per mm | never in schema 1 | 250 (`STEPS_PER_MM`) |
+| Max rate X, Y | `[settings]` `$110`/`$111`, else `max_speed` | 3000 mm/min (`MAX_RATE_XY`) |
+| Max rate Z | `[settings]` `$112` | 1000 mm/min (`MAX_RATE_Z`) |
+| Acceleration X, Y / Z | never in schema 1 | 500 / 200 mm/s² (`ACCELERATION_XY`, `ACCELERATION_Z`) |
+| Tool changer, setter, plate | `[tool_change]` is read, not applied | manual, 0 s (`CHANGER`); none (`NO_SETTER`, `NO_PLATE`) |
+| Limit switches, spindle, laser, connection | shown as stated | "not stated" |
+
+The travel starts at X 0, Y 0 with Z top 0; the firmware's own coordinates after homing are not modelled. Acceleration
+and steps per mm are simulation defaults, not safety limits.
+
+**Setup lines.** A live grblHAL run gets `$100 $101 $102 $110 $111 $112 $120 $121 $122 $130 $131 $132` from the mapping
+with three decimals (`$110=25000.000`), the entry's own `[settings]` in the place of the line with the same number (own
+settings beyond the twelve follow in number order), before every other setup line: `machsim-server` at `Start` before
+`$341=0`, `machsim-ctl run` before the scenario's settings. A line the firmware rejects stops the run with
+`db:<id>: the firmware rejected `<line>`: error:<n>`. A recorded run uses the travel only.
+
+**Controllers.** `grblhal` entries run on the grblHAL simulator, `grbl` entries run on it as the GRBL-family stand-in
+(the line protocol and the `$` numbers are the same); `machsim-server` and `machsim-ctl` refuse another controller with
+`db:<id> runs on grblhal (controller <grbl|grblhal>), not <name>`. A laser is listed and refused until laser support
+(issue #71): `db:<id> is a laser; laser machines run once laser support is built (issue #71)`.
+
+**Updating the snapshot.** `python3 -I scripts/sync_machine_database.py <commit-or-tag>` (needs the network and `git`)
+copies the entries, `SCHEMA.md`, `LICENSE` and the database's `scripts/check.py`, refuses a commit whose entries `check.py`
+reports, and writes `SOURCE.toml` and `machsim-core/src/catalog/snapshot.rs`. `python3 -I scripts/check_catalog.py` (offline,
+run in CI) checks the files against `SOURCE.toml`, `snapshot.rs` against the script, and the copied `check.py`. Update the
+golden counts of `machsim-core/tests/all/catalog_95sn.rs` in the same change.
+
 ## Known limits
 
 - The machine file does not set the firmware: `steps_per_mm` must match the controller's `$100..$102` (sent by the
