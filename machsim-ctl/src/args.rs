@@ -29,8 +29,11 @@ pub struct Run {
     pub controller: Controller,
     pub gcode: Option<PathBuf>,
     pub events: PathBuf,
-    pub tcp: Option<u16>,
+    /// The sender port (`--tcp`, spec 2vw2: `<port>` or `<addr:port>`), checked against the loopback rule.
+    pub tcp: Option<std::net::SocketAddr>,
     pub pty: bool,
+    /// `--open-to-network`: the sender port may listen on a non-loopback address.
+    pub open_to_network: bool,
     pub firmware: Option<PathBuf>,
     /// Where to keep FluidNC's raw tap file (`--tap`), for recording fixtures.
     pub tap: Option<PathBuf>,
@@ -71,7 +74,7 @@ pub enum Command {
     },
 }
 
-pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port>] [--pty] [--controller grblhal|linuxcnc|fluidnc|g2core] [--gcode <file>] [--firmware <path>] [--tap <file>] [--raw <dir>] [--speed <factor>] \
+pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port|addr:port>] [--pty] [--open-to-network] [--controller grblhal|linuxcnc|fluidnc|g2core] [--gcode <file>] [--firmware <path>] [--tap <file>] [--raw <dir>] [--speed <factor>] \
 [--setup <line>]... [--exit-when-idle] [--idle-gap <seconds>] [--rebased <file>] \
 [--config <dir>] [--machine <name>] [--tools <name>] [--material <name>] [--scenario <file>] [--dump <file>] [--control <path>]
        machsim-ctl dump --control <path>
@@ -114,6 +117,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<Run, String> {
         events: PathBuf::new(),
         tcp: None,
         pty: false,
+        open_to_network: false,
         firmware: None,
         tap: None,
         raw: None,
@@ -132,6 +136,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<Run, String> {
     };
     let mut have_events = false;
     let mut speed_given = false;
+    let mut tcp_text = None;
     while let Some(flag) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
         match flag.as_str() {
@@ -139,8 +144,9 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<Run, String> {
                 run.events = PathBuf::from(value("--events")?);
                 have_events = true;
             }
-            "--tcp" => run.tcp = Some(number(&value("--tcp")?, "--tcp")?),
+            "--tcp" => tcp_text = Some(value("--tcp")?),
             "--pty" => run.pty = true,
+            "--open-to-network" => run.open_to_network = true,
             "--controller" => run.controller = controller_named(&value("--controller")?)?,
             "--gcode" => run.gcode = Some(PathBuf::from(value("--gcode")?)),
             "--firmware" => run.firmware = Some(PathBuf::from(value("--firmware")?)),
@@ -164,12 +170,17 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<Run, String> {
             other => return Err(format!("unknown argument `{other}`; {USAGE}")),
         }
     }
+    if let Some(text) = tcp_text {
+        let address = machsim_firmware_io::checked_address(&text, run.open_to_network)
+            .map_err(|error| format!("--tcp {error}"))?;
+        run.tcp = Some(address);
+    }
     check(&run, have_events, speed_given)?;
     if run.controller != Controller::G2core
         && run.tcp.is_none()
         && (!run.pty || run.gcode.is_some())
     {
-        run.tcp = Some(0);
+        run.tcp = Some(std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)));
     }
     Ok(run)
 }
@@ -263,11 +274,6 @@ fn check_g2core(run: &Run, speed_given: bool) -> Result<(), String> {
         return Err("--speed must be 0 with --controller g2core: g2core runs on a simulated clock and has no real-time pacing".to_owned());
     }
     Ok(())
-}
-
-fn number(text: &str, name: &str) -> Result<u16, String> {
-    text.parse()
-        .map_err(|_| format!("{name} `{text}` is not a port"))
 }
 
 fn non_negative(text: &str, name: &str) -> Result<f64, String> {
