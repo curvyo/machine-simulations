@@ -3,7 +3,8 @@
 
 Usage: python3 -I scripts/sync_machine_database.py <commit-or-tag> [--repository <url-or-path>] [--root <checkout>]
 
-Clones the database into a temporary directory, checks out the commit, runs the database's own `scripts/check.py`
+Refuses a branch name and a commit that does not descend from the pinned one (`--accept-history-change` overrides the
+second). Clones the database into a temporary directory, checks out the commit, runs the database's own `scripts/check.py`
 and stops on a problem without changing anything. Otherwise it replaces the copied files (`data/machines/*.toml`,
 `SCHEMA.md`, `LICENSE`, `scripts/check.py`) of the snapshot folder, writes `SOURCE.toml` (repository, commit, tag,
 commit date and one SHA-256 per copied file) and `machsim-core/src/catalog/snapshot.rs`, and prints the counts by
@@ -95,10 +96,33 @@ def counts(source: Path) -> str:
     return f"{total} entries; kind: {by(kinds)}; controller: {by(controllers)}"
 
 
-def sync(argument: str, repository: str, root: Path) -> int:
+def pinned_commit(root: Path) -> str | None:
+    """The commit the snapshot at `root` is pinned to, if it has one."""
+    try:
+        return tomllib.loads((root / FOLDER / "SOURCE.toml").read_text(encoding="utf-8")).get("commit")
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+
+
+def refuse_branch(argument: str, clone: Path) -> None:
+    """A branch moves; the snapshot is pinned to a commit, a tag or `HEAD` of what was cloned."""
+    branch = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{argument}"],
+        cwd=clone, capture_output=True, text=True, check=False,
+    ).returncode == 0
+    tag = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{argument}"],
+        cwd=clone, capture_output=True, text=True, check=False,
+    ).returncode == 0
+    if branch and not tag and argument != "HEAD":
+        sys.exit(f"sync_machine_database: `{argument}` is a branch; name a commit or a tag so the pin stays reproducible")
+
+
+def sync(argument: str, repository: str, root: Path, accept_history_change: bool = False) -> int:
     with tempfile.TemporaryDirectory(prefix="machine-database-") as scratch:
         clone = Path(scratch) / "clone"
         git("clone", "--quiet", repository, str(clone))
+        refuse_branch(argument, clone)
         git("checkout", "--quiet", argument, cwd=clone)
         commit = git("rev-parse", "HEAD", cwd=clone)
         commit_date = git("log", "-1", "--format=%cI", cwd=clone)
@@ -110,6 +134,21 @@ def sync(argument: str, repository: str, root: Path) -> int:
             print(checked.stdout.rstrip())
             print("sync_machine_database: the database's check.py reports problems; nothing was changed", file=sys.stderr)
             return 1
+        old = pinned_commit(root)
+        if old and not accept_history_change:
+            ancestor = subprocess.run(
+                ["git", "merge-base", "--is-ancestor", old, "HEAD"], cwd=clone, capture_output=True, check=False
+            ).returncode == 0
+            if not ancestor:
+                print(
+                    f"sync_machine_database: the pinned commit {old[:7]} is not an ancestor of {commit[:7]} "
+                    "(history rewritten, a tag moved, or another database); nothing was changed. "
+                    "Look at the difference, then repeat with --accept-history-change",
+                    file=sys.stderr,
+                )
+                return 1
+        if repository != REPOSITORY:
+            print(f"sync_machine_database: warning: {repository} is not {REPOSITORY}", file=sys.stderr)
         files = snapshot_files(clone)
         data = {path: (clone / path).read_bytes() for path in files}
         folder = root / FOLDER
@@ -134,8 +173,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("commit", help="a commit or tag of the database")
     parser.add_argument("--repository", default=REPOSITORY, help="the database to clone (default: its GitHub URL)")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent, help="the checkout to write")
+    parser.add_argument(
+        "--accept-history-change",
+        action="store_true",
+        help="go on although the pinned commit is not an ancestor of the new one",
+    )
     args = parser.parse_args(argv)
-    return sync(args.commit, args.repository, args.root)
+    return sync(args.commit, args.repository, args.root, args.accept_history_change)
 
 
 if __name__ == "__main__":

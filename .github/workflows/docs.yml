@@ -1,6 +1,7 @@
 # The pipeline of a documentation-only pull request: specs, ADRs and Markdown under docs/ and
 # specs/. The code gate (ci.yml) and the wasm size record (wasm-size.yml) skip such pull requests
 # with `paths-ignore`; a pull request that changes anything else still runs them as well.
+# scripts/check_catalog.py: the snapshot files equal their pinned hashes (a .md file of it is skipped by ci.yml).
 # scripts/check_docs.py: unique spec and ADR numbers, every ADR file in the ADR index, and
 # relative Markdown links that resolve.
 name: docs
@@ -12,6 +13,7 @@ on:
       - "specs/**"
       - "**/*.md"
       - "scripts/check_docs.py"
+      - "scripts/check_catalog.py"
       - ".github/workflows/docs.yml"
 
 permissions:
@@ -30,3 +32,6 @@ jobs:
       - name: Check numbers, the ADR index and links
         run: |
           python3 -I scripts/check_docs.py
+      # SCHEMA.md of the machine database snapshot is a Markdown file ci.yml skips; its hash is pinned (spec 95sn).
+      - name: Check the machine database snapshot
+        run: python3 -I scripts/check_catalog.py

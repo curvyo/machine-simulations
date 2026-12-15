@@ -43,6 +43,8 @@ def check(root: Path) -> tuple[list[str], str]:
     commit = source.get("commit", "")
     if not COMMIT.match(commit):
         problems.append(f"{sync.FOLDER}/SOURCE.toml: commit must be 40 hex characters")
+    if source.get("repository") != sync.REPOSITORY:
+        problems.append(f"{sync.FOLDER}/SOURCE.toml: repository must be {sync.REPOSITORY}")
     if not str(source.get("commit_date", "")).strip():
         problems.append(f"{sync.FOLDER}/SOURCE.toml: commit_date is missing")
     listed = {entry.get("path", ""): entry.get("sha256", "") for entry in source.get("file", [])}
