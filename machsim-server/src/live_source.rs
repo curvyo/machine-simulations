@@ -147,6 +147,11 @@ impl LiveSource {
             setup: lines,
             probe_rules: setup.rules.clone(),
             tool_changes: setup.values.confirm && setup.changer.kind() == ChangerKind::Manual,
+            db: setup
+                .db
+                .as_ref()
+                .filter(|_| self.launch.controller == Controller::Grblhal)
+                .map(|db| (db.name.clone(), db.lines.len())),
         };
         inner.runs += 1;
         let number = inner.runs;

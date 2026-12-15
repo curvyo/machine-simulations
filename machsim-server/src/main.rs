@@ -12,6 +12,7 @@ mod live_source;
 mod live_tail;
 mod session;
 mod setup;
+mod setup_db;
 mod socket;
 
 use std::io::{Read, Write};

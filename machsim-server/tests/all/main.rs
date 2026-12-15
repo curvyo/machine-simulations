@@ -25,8 +25,10 @@ mod process;
 #[path = "../../../tests/support/reap.rs"]
 mod reap;
 mod recorded;
+mod rejection_95sn;
 mod stock_m585;
 mod support;
 mod tester_8s5x;
+mod tester_95sn_b;
 mod tester_hzak;
 mod tester_hzak_c;
