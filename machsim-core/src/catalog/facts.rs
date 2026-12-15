@@ -1,6 +1,6 @@
 //! The rows of the facts panel: every value of a mapped machine with where it comes from.
 
-use super::entry::{Entry, Sourced};
+use super::entry::{Entry, Nanometres, Sourced, SpindleRpm, Watts};
 use super::map::{
     ACCELERATION_XY, ACCELERATION_Z, LASER_Z_TRAVEL, MAX_RATE_XY, MAX_RATE_Z, MILL_Z_TRAVEL,
     STEPS_PER_MM,
@@ -319,21 +319,23 @@ impl<'a> Facts<'a> {
         let entry = self.entry;
         if entry.kind.value == Kind::Cnc {
             let spindle = entry.cnc.as_ref().and_then(|cnc| cnc.spindle_rpm.as_ref());
-            return vec![self.stated("spindle_rpm", spindle, |[min, max]| {
-                format!("{}..{} rpm", n(*min), n(*max))
-            })];
+            return vec![self.stated(
+                "spindle_rpm",
+                spindle,
+                |[SpindleRpm(min), SpindleRpm(max)]| format!("{}..{} rpm", n(*min), n(*max)),
+            )];
         }
         let laser = entry.laser.as_ref();
         vec![
             self.stated(
                 "optical_power_w",
                 laser.and_then(|l| l.optical_power_w.as_ref()),
-                |watts| format!("{} W", n(*watts)),
+                |Watts(watts)| format!("{} W", n(*watts)),
             ),
             self.stated(
                 "wavelength_nm",
                 laser.and_then(|l| l.wavelength_nm.as_ref()),
-                |nm| format!("{} nm", n(*nm)),
+                |Nanometres(nm)| format!("{} nm", n(*nm)),
             ),
             self.stated("s_max", laser.and_then(|l| l.s_max.as_ref()), |s| n(*s)),
             self.stated(

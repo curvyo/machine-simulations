@@ -13,7 +13,8 @@ mod values;
 mod wire;
 
 pub use entry::{
-    CncValues, ConnectionValues, Entry, EntrySource, LaserValues, Sourced, ToolChangeValues,
+    CncValues, ConnectionValues, Entry, EntrySource, LaserValues, Nanometres, Sourced, SpindleRpm,
+    ToolChangeValues, Watts,
 };
 pub use map::{
     ACCELERATION_XY, ACCELERATION_Z, Acceleration, LASER_Z_TRAVEL, MAX_RATE_XY, MAX_RATE_Z,

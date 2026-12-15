@@ -167,11 +167,12 @@ fn c11_a_commit_whose_entries_check_py_refuses_changes_nothing() {
     git(&database, &["add", "."]);
     git(&database, &["commit", "-q", "-m", "bad"]);
     let root = tree("c11");
+    let commit = head(&database);
     let before = std::fs::read(root.join("machsim-core/src/catalog/snapshot.rs")).unwrap();
     let out = Command::new("python3")
         .arg("-I")
         .arg(repo().join("scripts/sync_machine_database.py"))
-        .args(["HEAD", "--repository"])
+        .args([commit.as_str(), "--repository"])
         .arg(&database)
         .arg("--root")
         .arg(&root)
@@ -231,8 +232,25 @@ fn sync(database: &Path, root: &Path, extra: &[&str]) -> (bool, String) {
 fn review_the_sync_refuses_a_branch_name() {
     let database = database("branch");
     let root = tree("branch");
-    let (ok, text) = sync(&database, &root, &["main"]);
-    assert!(!ok && text.contains("is a branch"), "{text}");
+    for spelling in [
+        "main",
+        "origin/main",
+        "refs/heads/main",
+        "refs/remotes/origin/main",
+        "HEAD",
+    ] {
+        let (ok, text) = sync(&database, &root, &[spelling]);
+        assert!(!ok && text.contains("is a branch"), "{spelling}: {text}");
+    }
+}
+
+fn head(dir: &Path) -> String {
+    let out = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
 #[test]
@@ -240,9 +258,10 @@ fn review_the_sync_refuses_a_commit_that_does_not_descend_from_the_pinned_one_un
     let database = database("history");
     let root = tree("history");
     // The database's one commit is unrelated to the pinned a8e705b, as after a rewritten history.
-    let (ok, text) = sync(&database, &root, &["HEAD"]);
+    let commit = head(&database);
+    let (ok, text) = sync(&database, &root, &[&commit]);
     assert!(!ok && text.contains("not an ancestor"), "{text}");
-    let (ok, text) = sync(&database, &root, &["HEAD", "--accept-history-change"]);
+    let (ok, text) = sync(&database, &root, &[&commit, "--accept-history-change"]);
     assert!(ok, "{text}");
     assert!(
         text.contains("is not https://github.com/curvyo/machine-database"),
