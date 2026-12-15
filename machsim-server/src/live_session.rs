@@ -227,7 +227,10 @@ impl Follow {
             return error(ErrorCode::Running, "stop the run to change the job");
         }
         if !saving && source.is_sender() && state == LiveState::Ended {
-            return error(ErrorCode::Running, "turn the controller on to change the job");
+            return error(
+                ErrorCode::Running,
+                "turn the controller on to change the job",
+            );
         }
         let mut out = source.change(message, &mut self.playback);
         if matches!(out.first(), Some(ServerMessage::Hello { .. })) {

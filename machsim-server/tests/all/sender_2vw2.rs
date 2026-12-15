@@ -56,7 +56,10 @@ pub(crate) fn start(name: &str, extra: &[&str]) -> (Server, String) {
     (server, address)
 }
 
-pub(crate) fn until(client: &mut Client, found: impl Fn(&ServerMessage) -> bool) -> Vec<ServerMessage> {
+pub(crate) fn until(
+    client: &mut Client,
+    found: impl Fn(&ServerMessage) -> bool,
+) -> Vec<ServerMessage> {
     let mut out = Vec::new();
     loop {
         let message = client.read();
@@ -193,7 +196,10 @@ fn c1_the_firmware_runs_before_a_client_connects_and_hello_tells_the_sender_port
     assert_eq!(live, Some(LiveState::Setup));
     let sender = sender.unwrap();
     assert_eq!(sender.tcp.as_deref(), Some(address.as_str()));
-    assert_eq!((sender.pty, sender.network, sender.connected), (None, false, None));
+    assert_eq!(
+        (sender.pty, sender.network, sender.connected),
+        (None, false, None)
+    );
     assert_eq!(controls, [Control::Start, Control::Stop, Control::Mount]);
 }
 
@@ -258,12 +264,12 @@ fn c3_a_network_address_needs_the_switch_and_then_warns_once() {
     );
     let (mut server, address) = start("s75-c3", &["--tcp", "0.0.0.0:0", "--open-to-network"]);
     assert!(address.starts_with("0.0.0.0:"), "{address}");
-    let (_client, hello) = hello(&mut server);
+    let (client, hello) = hello(&mut server);
     let ServerMessage::Hello { sender, .. } = hello else {
         unreachable!()
     };
     assert!(sender.unwrap().network);
-    drop(_client);
+    drop(client);
     let (code, stderr) = {
         server.signal("TERM");
         let (status, stderr) = server.wait(10);
@@ -272,7 +278,10 @@ fn c3_a_network_address_needs_the_switch_and_then_warns_once() {
     assert_eq!(code, 0, "{stderr}");
     let warning = "The sender port 0.0.0.0:";
     assert_eq!(stderr.matches(warning).count(), 1, "{stderr}");
-    assert!(stderr.contains("GRBL's protocol has no password."), "{stderr}");
+    assert!(
+        stderr.contains("GRBL's protocol has no password."),
+        "{stderr}"
+    );
     for address in ["[::1]:0", "localhost:0"] {
         let (mut server, shown) = start("s75-c3b", &["--tcp", address]);
         assert!(shown.contains(':'), "{shown}");
@@ -285,7 +294,9 @@ fn c6_c7_the_sender_is_announced_its_lines_are_numbered_and_a_failed_answer_name
     let (mut server, address) = start("s75-c6", &[]);
     let (mut client, _) = hello(&mut server);
     let mut sender = Sender::connect(&address);
-    let out = until(&mut client, |m| matches!(m, ServerMessage::Sender { connected: Some(_) }));
+    let out = until(&mut client, |m| {
+        matches!(m, ServerMessage::Sender { connected: Some(_) })
+    });
     let Some(ServerMessage::Sender { connected }) = out.last() else {
         unreachable!()
     };
@@ -298,7 +309,9 @@ fn c6_c7_the_sender_is_announced_its_lines_are_numbered_and_a_failed_answer_name
     assert_eq!(sender.line("G0 X10"), "ok");
     sender.write("~");
     assert_eq!(sender.line("G1 X5"), "error:22");
-    let out = until(&mut client, |m| matches!(m, ServerMessage::SenderAnswer { .. }));
+    let out = until(&mut client, |m| {
+        matches!(m, ServerMessage::SenderAnswer { .. })
+    });
     let lines: Vec<(u32, String)> = out
         .iter()
         .filter_map(|m| match m {
@@ -323,11 +336,17 @@ fn c6_c7_the_sender_is_announced_its_lines_are_numbered_and_a_failed_answer_name
     assert!(out.iter().any(is_state(LiveState::Running)), "{out:?}");
     // The sender closes: `Sender { connected: null }`; the next one continues the numbering.
     drop(sender);
-    until(&mut client, |m| matches!(m, ServerMessage::Sender { connected: None }));
+    until(&mut client, |m| {
+        matches!(m, ServerMessage::Sender { connected: None })
+    });
     let mut again = Sender::connect(&address);
-    until(&mut client, |m| matches!(m, ServerMessage::Sender { connected: Some(_) }));
+    until(&mut client, |m| {
+        matches!(m, ServerMessage::Sender { connected: Some(_) })
+    });
     again.line("G90");
-    let out = until(&mut client, |m| matches!(m, ServerMessage::SenderLine { .. }));
+    let out = until(&mut client, |m| {
+        matches!(m, ServerMessage::SenderLine { .. })
+    });
     assert!(matches!(
         out.last(),
         Some(ServerMessage::SenderLine { n: 6, .. })
@@ -345,13 +364,18 @@ fn c7_a_client_that_connects_late_gets_the_last_thousand_entries_and_the_connect
         seen += sender.read_until("ok\r\n").matches("ok\r\n").count();
     }
     let (mut client, hello) = hello(&mut server);
-    let ServerMessage::Hello { sender: info, live, .. } = hello else {
+    let ServerMessage::Hello {
+        sender: info, live, ..
+    } = hello
+    else {
         unreachable!()
     };
     let info = info.unwrap();
     assert!(info.connected.is_some(), "the connected sender is in Hello");
     assert_eq!(live, Some(LiveState::Running));
-    let out = until(&mut client, |m| matches!(m, ServerMessage::SenderLine { n: 1200, .. }));
+    let out = until(&mut client, |m| {
+        matches!(m, ServerMessage::SenderLine { n: 1200, .. })
+    });
     let numbers: Vec<u32> = out
         .iter()
         .filter_map(|m| match m {
@@ -378,9 +402,17 @@ fn c9_a_manual_tool_change_holds_without_the_sender_asking_and_nothing_is_sent_f
     let mut sender = Sender::connect(&address);
     let started = Instant::now();
     let out = hold_at_t2(&mut client, &mut sender);
-    assert!(started.elapsed() < Duration::from_secs(2), "within 1 s of the line plus polling");
-    let Some(ServerMessage::Hold { reason, to, suggested, line, .. }) =
-        out.iter().find(|m| is_hold(m))
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "within 1 s of the line plus polling"
+    );
+    let Some(ServerMessage::Hold {
+        reason,
+        to,
+        suggested,
+        line,
+        ..
+    }) = out.iter().find(|m| is_hold(m))
     else {
         unreachable!()
     };
@@ -392,13 +424,25 @@ fn c9_a_manual_tool_change_holds_without_the_sender_asking_and_nothing_is_sent_f
     assert_eq!((to.unwrap().0, suggested.unwrap().0), (2, 2));
     assert_eq!(*line, line_n);
     std::thread::sleep(Duration::from_secs(3));
-    assert_eq!(firmware_file(&server, ".realtime"), "", "no `~` from the server");
+    assert_eq!(
+        firmware_file(&server, ".realtime"),
+        "",
+        "no `~` from the server"
+    );
     sender.write("~");
     let out = until(&mut client, is_state(LiveState::Running));
     assert!(!out.is_empty());
     let out = until(&mut client, |m| matches!(m, ServerMessage::Tool { .. }));
-    assert!(out.iter().any(|m| matches!(m, ServerMessage::ToolChange { .. })) || !out.is_empty());
-    assert_eq!(firmware_file(&server, ".realtime"), "~\n", "only the sender's `~`");
+    assert!(
+        out.iter()
+            .any(|m| matches!(m, ServerMessage::ToolChange { .. }))
+            || !out.is_empty()
+    );
+    assert_eq!(
+        firmware_file(&server, ".realtime"),
+        "~\n",
+        "only the sender's `~`"
+    );
 }
 
 #[test]
@@ -424,14 +468,33 @@ fn c10_mount_sets_the_tool_without_a_byte_to_the_firmware_and_continue_is_refuse
         unreachable!()
     };
     assert!(job.dirty);
-    assert_eq!(job.values.mounts, [Mount { program: 2, tool: 1 }]);
+    assert_eq!(
+        job.values.mounts,
+        [Mount {
+            program: 2,
+            tool: 1
+        }]
+    );
     wait_for("the rule file", || probe_rules(&server) != before);
-    assert_eq!(firmware_file(&server, ".realtime"), "", "Mount sends nothing");
+    assert_eq!(
+        firmware_file(&server, ".realtime"),
+        "",
+        "Mount sends nothing"
+    );
     sender.write("~");
     let out = until(&mut client, |m| {
-        matches!(m, ServerMessage::Tool { programmed: Some(_), .. })
+        matches!(
+            m,
+            ServerMessage::Tool {
+                programmed: Some(_),
+                ..
+            }
+        )
     });
-    let ServerMessage::Tool { tool, programmed, .. } = out.last().unwrap() else {
+    let ServerMessage::Tool {
+        tool, programmed, ..
+    } = out.last().unwrap()
+    else {
         unreachable!()
     };
     assert_eq!((tool.0, programmed.map(|p| p.0)), (1, Some(2)));
@@ -448,14 +511,20 @@ fn c11_a_program_pause_and_a_feed_hold_are_told_and_end_at_the_senders_tilde() {
         ServerMessage::SenderLine { n, text } if text == "M0" => Some(*n),
         _ => None,
     });
-    let Some(ServerMessage::Hold { reason, line, to, .. }) = out.last() else {
+    let Some(ServerMessage::Hold {
+        reason, line, to, ..
+    }) = out.last()
+    else {
         unreachable!()
     };
     assert_eq!((*reason, *line, *to), (HoldReason::ProgramPause, n, None));
     client.send(&ClientMessage::Mount { tool: 2 });
     sender.write("~");
     let out = until(&mut client, |m| matches!(m, ServerMessage::Tool { .. }));
-    let Some(ServerMessage::Tool { tool, programmed, .. }) = out.last() else {
+    let Some(ServerMessage::Tool {
+        tool, programmed, ..
+    }) = out.last()
+    else {
         unreachable!()
     };
     assert_eq!((tool.0, *programmed), (2, None));
@@ -493,7 +562,10 @@ fn c13_the_job_changes_in_setup_with_a_new_firmware_and_the_same_port_and_not_wh
     else {
         panic!("{out:?}")
     };
-    assert_eq!(sender.as_ref().unwrap().tcp.as_deref(), Some(address.as_str()));
+    assert_eq!(
+        sender.as_ref().unwrap().tcp.as_deref(),
+        Some(address.as_str())
+    );
     let mut sender = Sender::connect(&address);
     let g54 = {
         sender.write("$#\n");
@@ -516,19 +588,33 @@ fn c14_stop_turns_the_controller_off_and_start_back_on_with_a_fresh_stock_on_the
     until(&mut client, is_state(LiveState::Running));
     client.send(&ClientMessage::Stop);
     until(&mut client, is_state(LiveState::Ended));
-    assert!(firmware_file(&server, ".received").ends_with("0x18\n"), "soft reset");
+    assert!(
+        firmware_file(&server, ".received").ends_with("0x18\n"),
+        "soft reset"
+    );
     let mut rest = Vec::new();
-    assert!(sender.stream.read_to_end(&mut rest).is_ok(), "the sender is disconnected");
+    assert!(
+        sender.stream.read_to_end(&mut rest).is_ok(),
+        "the sender is disconnected"
+    );
     let mut late = Sender::connect(&address);
     let text = late.read_until("\r\n");
-    assert_eq!(text, "[MSG:machsim: the controller is off; press Start in the app]\r\n");
+    assert_eq!(
+        text,
+        "[MSG:machsim: the controller is off; press Start in the app]\r\n"
+    );
     client.send(&ClientMessage::Start);
     let out = until(&mut client, is_state(LiveState::Setup));
     assert!(out.iter().any(|m| matches!(m, ServerMessage::Reset { .. })));
-    assert!(out.iter().any(|m| matches!(m, ServerMessage::StockDelta { .. })));
+    assert!(
+        out.iter()
+            .any(|m| matches!(m, ServerMessage::StockDelta { .. }))
+    );
     let mut again = Sender::connect(&address);
     assert_eq!(again.line("G90"), "ok");
-    let out = until(&mut client, |m| matches!(m, ServerMessage::SenderLine { .. }));
+    let out = until(&mut client, |m| {
+        matches!(m, ServerMessage::SenderLine { .. })
+    });
     assert!(matches!(
         out.last(),
         Some(ServerMessage::SenderLine { n: 1, .. })
@@ -543,32 +629,57 @@ fn c15_a_sender_that_leaves_while_the_machine_moves_does_not_end_the_run() {
     let (mut server, address) = start("s75-c15", &[]);
     let (mut client, _) = hello(&mut server);
     let mut sender = Sender::connect(&address);
-    sender.line("G90");
-    sender.line("G0 X1");
-    sender.write("G4 P2\n");
+    assert_eq!(sender.line("G90"), "ok");
+    // The stand-in reports `Run` for two seconds after this line.
+    assert_eq!(sender.line("G0 X20 (run 2)"), "ok");
     drop(sender);
-    until(&mut client, |m| matches!(m, ServerMessage::Sender { connected: None }));
+    let out = until(&mut client, |m| {
+        matches!(m, ServerMessage::Sender { connected: None })
+    });
+    assert!(
+        out.iter()
+            .any(|m| matches!(m, ServerMessage::Position { .. }))
+    );
+    // Nothing ends: no `Ended`, no `Error`, no state other than running, while the machine is still in `Run`.
+    let end = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < end {
+        if let Some(message) = client.read_within(Duration::from_millis(100)) {
+            assert!(
+                !matches!(
+                    message,
+                    ServerMessage::Ended { .. }
+                        | ServerMessage::Error { .. }
+                        | ServerMessage::LiveState { .. }
+                ),
+                "{message:?}"
+            );
+        }
+    }
     let mut second = Sender::connect(&address);
-    assert_eq!(second.line("G90"), "ok");
-    assert!(matches!(
-        client.read_within(Duration::from_millis(100)),
-        Some(_) | None
-    ));
-    let (_, state) = {
-        let (_client2, hello) = hello(&mut server_reconnect(&mut server, client));
-        ((), hello)
-    };
-    let ServerMessage::Hello { live, .. } = state else {
-        unreachable!()
-    };
-    assert_eq!(live, Some(LiveState::Running));
+    second.write("?");
+    let status = second.read_until(">\r\n");
+    assert!(status.starts_with("<Run"), "{status}");
+    assert_eq!(second.line("$I"), "ok");
+    drop(second);
 }
 
-/// Closes the client so that the server takes the next one.
-fn server_reconnect(server: &mut Server, client: Client) -> &mut Server {
-    drop(client);
-    std::thread::sleep(Duration::from_millis(300));
-    server
+#[test]
+fn c5_the_port_answers_as_the_ctl_port_does_and_a_second_sender_is_told_it_is_busy() {
+    let (_server, address) = start("s75-c5", &[]);
+    let mut first = Sender::connect(&address);
+    first.write("$I\n");
+    let reply = first.read_until("ok\r\n");
+    assert!(reply.starts_with("[VER:"), "{reply}");
+    first.write("?");
+    let status = first.read_until(">\r\n");
+    assert!(status.starts_with("<Idle|MPos:"), "{status}");
+    let mut second = Sender::connect(&address);
+    second.write("G0 X1\n");
+    assert_eq!(
+        second.read_until("\r\n"),
+        "[MSG:busy: another sender is connected]\r\n"
+    );
+    assert_eq!(first.line("G90"), "ok", "the first sender is not disturbed");
 }
 
 #[test]

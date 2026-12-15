@@ -56,7 +56,19 @@ impl GcodePanel {
     /// Whether the run has a program to show.
     #[must_use]
     pub fn available(sim: &Sim) -> bool {
-        sim.info.as_ref().is_some_and(|info| info.program.is_some())
+        sim.sender.is_some() || sim.info.as_ref().is_some_and(|info| info.program.is_some())
+    }
+
+    /// Follows the end of the Received log while following: call once per frame (spec 2vw2 criterion 21).
+    pub fn follow_end(&mut self, sim: &Sim) {
+        if !self.follow || sim.sender.is_none() {
+            return;
+        }
+        let first = sim.received.len().saturating_sub(self.visible_rows);
+        if first != self.first_row {
+            self.first_row = first;
+            self.scroll_to = true;
+        }
     }
 
     /// Scrolls to the running line while following: call once per frame after the messages are folded.
@@ -123,6 +135,7 @@ impl GcodePanel {
 pub fn follow_gcode(sim: Res<Sim>, time: Res<Time>, mut panel: ResMut<GcodePanel>) {
     panel.observe(&sim, time.elapsed_secs_f64());
     panel.follow_line(&sim);
+    panel.follow_end(&sim);
 }
 
 /// The 0-based row of the running line; `None` for line 0 and for a number beyond the program.

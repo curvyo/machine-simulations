@@ -66,7 +66,7 @@ Dated notes (2026-12-14, ux-engineer and product owner, Proposal; each reversibl
 Cross-spec note (architect, 2026-12-15): spec [2vw2](../2vw2-sender-mode-and-server-file/adrs.md) adds the sender source.
 "Tell the server by messages" holds for it: `Open { sender }` replaces the run in-process like a program or a recording; the
 sender port (`Ports` in `machsim-firmware-io`) is bound per `Open` and kept while later `Open`s ask for the same address. The
-stream format of this part B moves to 9 when 2vw2 part A takes 8 first.
+stream format of this part B moves to 9 now that 2vw2 part A has taken 8 (issue #75, branch `issue-75a-sender-source`; the number is the next free one when it merges, `specs/README.md`).
 
 ## Lead proposals, 2026-12-15 (part A, tester and review findings)
 

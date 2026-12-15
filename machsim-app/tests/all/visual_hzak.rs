@@ -356,32 +356,33 @@ fn raw(width: f32, height: f32) -> RawInput {
 }
 
 /// A window of `width` x `height` with the app's state; draws frames and keeps what was drawn.
-struct Window {
-    ctx: egui::Context,
-    column: LeftColumn,
-    gcode: GcodePanel,
+pub(crate) struct Window {
+    pub(crate) ctx: egui::Context,
+    pub(crate) column: LeftColumn,
+    pub(crate) gcode: GcodePanel,
     job: JobUi,
-    picker: ToolPicker,
+    pub(crate) picker: ToolPicker,
     trail: Trail,
     stock: StockView,
     size: (f32, f32),
-    time: f64,
-    events: Vec<egui::Event>,
-    asked: Vec<Intent>,
-    free: Rect,
+    pub(crate) time: f64,
+    pub(crate) events: Vec<egui::Event>,
+    pub(crate) asked: Vec<Intent>,
+    pub(crate) free: Rect,
+    pub(crate) strip: machsim_app::ui::strip::StripState,
 }
 
 /// One drawn text: what it says, where, and the clip rectangle of the layer it was drawn in.
 #[derive(Clone, Debug)]
-struct Text {
-    words: String,
-    rect: Rect,
+pub(crate) struct Text {
+    pub(crate) words: String,
+    pub(crate) rect: Rect,
     clip: Rect,
     elided: bool,
 }
 
 impl Window {
-    fn new(width: f32, height: f32) -> Window {
+    pub(crate) fn new(width: f32, height: f32) -> Window {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
         Window {
@@ -397,11 +398,12 @@ impl Window {
             events: Vec::new(),
             asked: Vec::new(),
             free: Rect::NOTHING,
+            strip: machsim_app::ui::strip::StripState::default(),
         }
     }
 
     /// The tooltips shown after the pointer rested at `at` for a second.
-    fn hover(&mut self, sim: &Sim, at: Pos2) -> Vec<String> {
+    pub(crate) fn hover(&mut self, sim: &Sim, at: Pos2) -> Vec<String> {
         self.events.push(egui::Event::PointerMoved(at));
         // Twelve frames of a tenth of a second: longer than the delay before a tooltip shows.
         self.draw(sim);
@@ -409,7 +411,7 @@ impl Window {
     }
 
     /// Draws three frames (the first ones settle sizes) and returns the texts of the last.
-    fn draw(&mut self, sim: &Sim) -> Vec<Text> {
+    pub(crate) fn draw(&mut self, sim: &Sim) -> Vec<Text> {
         let mut texts = Vec::new();
         for _ in 0..6 {
             self.time += 0.1;
@@ -431,6 +433,7 @@ impl Window {
                         job: &mut self.job,
                         picker: &mut self.picker,
                         readout: true,
+                        strip: &mut self.strip,
                     },
                     &mut |intent| asked.push(intent),
                     &mut |_: JobIntent| {},
@@ -527,7 +530,7 @@ fn faults(texts: &[Text], size: (f32, f32)) -> Vec<String> {
     faults
 }
 
-fn assert_clean(name: &str, texts: &[Text], size: (f32, f32)) {
+pub(crate) fn assert_clean(name: &str, texts: &[Text], size: (f32, f32)) {
     assert!(texts.len() > 10, "{name}: only {} texts", texts.len());
     let found = faults(texts, size);
     assert!(found.is_empty(), "{name}: {found:#?}");

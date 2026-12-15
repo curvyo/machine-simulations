@@ -28,6 +28,9 @@ pub enum StartError {
     Failed(String),
 }
 
+/// A job that a mount changed, and the names in `jobs/`.
+pub type JobChange = (JobInfo, Vec<String>);
+
 /// What a client that connects sees: the playback of the job and, once a run exists, its events so far.
 pub struct Attach {
     pub playback: Playback,
@@ -213,7 +216,8 @@ impl LiveSource {
 
     /// Why the run failed, if it did.
     pub fn failed(&self) -> Option<String> {
-        self.since(usize::MAX, usize::MAX).and_then(|update| update.failed)
+        self.since(usize::MAX, usize::MAX)
+            .and_then(|update| update.failed)
     }
 
     /// Starts a run from the job as it is now: the rule file and the setup lines are made from it. Returns the
@@ -231,7 +235,10 @@ impl LiveSource {
             self.power_on(&mut inner).map_err(StartError::Failed)?;
             return Ok(self.playback_in(&inner, LiveState::Setup, None));
         }
-        if matches!(state_of(&inner, false), LiveState::Running | LiveState::Held) {
+        if matches!(
+            state_of(&inner, false),
+            LiveState::Running | LiveState::Held
+        ) {
             return Err(StartError::Running);
         }
         let (setup, plan) = self.plan_of(&inner)?;
@@ -357,7 +364,7 @@ impl LiveSource {
     ///
     /// # Errors
     /// `not_held` when nothing is held, `bad_message` for a tool the library lacks, `unsupported` for a program run.
-    pub fn mount(&self, tool: u32) -> Result<Option<(JobInfo, Vec<String>)>, (ErrorCode, String)> {
+    pub fn mount(&self, tool: u32) -> Result<Option<JobChange>, (ErrorCode, String)> {
         if !self.is_sender() {
             return Err((
                 ErrorCode::Unsupported,
@@ -374,7 +381,7 @@ impl LiveSource {
         &self,
         tool: Option<u32>,
         sender: bool,
-    ) -> Result<Option<(JobInfo, Vec<String>)>, (ErrorCode, String)> {
+    ) -> Result<Option<JobChange>, (ErrorCode, String)> {
         let mut inner = self.inner();
         let Some(info) = inner.run.as_ref().and_then(Live::pending) else {
             return Err((ErrorCode::NotHeld, "nothing is held".to_owned()));

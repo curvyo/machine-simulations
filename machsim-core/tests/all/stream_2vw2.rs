@@ -82,7 +82,9 @@ fn c1_c19_a_sender_hello_has_the_sender_no_program_and_the_controls_start_stop_m
     let hello = playback.hello();
     let line = round_trip(&hello);
     assert!(
-        line.contains(r#""sender":{"tcp":"127.0.0.1:41234","pty":null,"network":false,"connected":null}"#),
+        line.contains(
+            r#""sender":{"tcp":"127.0.0.1:41234","pty":null,"network":false,"connected":null}"#
+        ),
         "{line}"
     );
     let ServerMessage::Hello {

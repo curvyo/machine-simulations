@@ -110,7 +110,8 @@ fn c6_c7_the_watch_numbers_lines_and_realtime_bytes_and_names_the_failed_answer(
 }
 
 #[test]
-fn c14_a_sender_that_comes_while_nothing_is_attached_hears_the_controller_is_off_and_the_port_stays() {
+fn c14_a_sender_that_comes_while_nothing_is_attached_hears_the_controller_is_off_and_the_port_stays()
+ {
     let mut simulator = start("w-off");
     let ports = loopback_ports();
     let address = ports.tcp().unwrap();
@@ -124,7 +125,10 @@ fn c14_a_sender_that_comes_while_nothing_is_attached_hears_the_controller_is_off
     sender
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
-    assert!(sender.read_to_end(&mut rest).is_ok(), "the connection is closed");
+    assert!(
+        sender.read_to_end(&mut rest).is_ok(),
+        "the connection is closed"
+    );
     simulator.stop(Duration::from_secs(5)).unwrap();
     drop(simulator);
     let mut late = TcpStream::connect(address).unwrap();
@@ -141,7 +145,8 @@ fn c14_a_sender_that_comes_while_nothing_is_attached_hears_the_controller_is_off
 }
 
 #[test]
-fn c9_c11_the_watch_finds_a_tool_change_a_program_pause_and_a_feed_hold_without_the_sender_asking() {
+fn c9_c11_the_watch_finds_a_tool_change_a_program_pause_and_a_feed_hold_without_the_sender_asking()
+{
     let simulator = start("w-holds");
     let ports = loopback_ports();
     ports.attach(&simulator);
@@ -149,15 +154,16 @@ fn c9_c11_the_watch_finds_a_tool_change_a_program_pause_and_a_feed_hold_without_
     let mut sender = TcpStream::connect(ports.tcp().unwrap()).unwrap();
     sender.write_all(b"T2 M6\n").unwrap();
     let seen = until(&mut watch, |events| {
-        events
-            .iter()
-            .any(|e| matches!(e, Event::HoldStarted(_)))
+        events.iter().any(|e| matches!(e, Event::HoldStarted(_)))
     });
     let Some(Event::HoldStarted(info)) = seen.iter().find(|e| matches!(e, Event::HoldStarted(_)))
     else {
         panic!()
     };
-    assert_eq!((info.kind, info.line, info.tool), (machsim_firmware_io::HoldKind::ToolChange, 1, Some(2)));
+    assert_eq!(
+        (info.kind, info.line, info.tool),
+        (machsim_firmware_io::HoldKind::ToolChange, 1, Some(2))
+    );
     sender.write_all(b"~").unwrap();
     until(&mut watch, |events| events.contains(&Event::HoldEnded));
     sender.write_all(b"M0\n").unwrap();
@@ -168,7 +174,10 @@ fn c9_c11_the_watch_finds_a_tool_change_a_program_pause_and_a_feed_hold_without_
     else {
         panic!()
     };
-    assert_eq!((info.kind, info.line), (machsim_firmware_io::HoldKind::ProgramPause, 3));
+    assert_eq!(
+        (info.kind, info.line),
+        (machsim_firmware_io::HoldKind::ProgramPause, 3)
+    );
     sender.write_all(b"~").unwrap();
     until(&mut watch, |events| events.contains(&Event::HoldEnded));
     sender.write_all(b"!").unwrap();
@@ -180,4 +189,57 @@ fn c9_c11_the_watch_finds_a_tool_change_a_program_pause_and_a_feed_hold_without_
         panic!()
     };
     assert_eq!(info.kind, machsim_firmware_io::HoldKind::FeedHold);
+}
+
+#[test]
+fn c6_c14_a_pty_sender_is_connected_from_its_first_byte_until_it_closes_and_hears_the_off_line() {
+    use std::fs::OpenOptions;
+    use std::io::BufRead;
+    let simulator = start("w-pty");
+    let ports = Ports::bind(&PortsConfig {
+        tcp: None,
+        pty: true,
+    })
+    .unwrap();
+    ports.attach(&simulator);
+    let mut watch = simulator.watch();
+    let device = ports.pty().unwrap().to_path_buf();
+    let mut port = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&device)
+        .unwrap();
+    assert!(
+        watch.connected().is_none(),
+        "not connected before the first byte"
+    );
+    port.write_all(b"$I\n").unwrap();
+    let seen = until(&mut watch, |events| {
+        events.iter().any(|e| matches!(e, Event::Connected(_)))
+    });
+    let Some(Event::Connected(who)) = seen.first() else {
+        panic!("{seen:?}")
+    };
+    assert_eq!(
+        (who.via, who.peer.as_str()),
+        (Via::Pty, device.to_str().unwrap())
+    );
+    let mut reader = std::io::BufReader::new(port.try_clone().unwrap());
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    assert!(line.starts_with("[VER:"), "{line:?}");
+    drop((reader, port));
+    until(&mut watch, |events| events.contains(&Event::Left));
+    // Power off: the device answers the controller-is-off line to the next opener.
+    ports.detach();
+    let mut port = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&device)
+        .unwrap();
+    port.write_all(b"$I\n").unwrap();
+    let mut reader = std::io::BufReader::new(port);
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    assert_eq!(line, machsim_firmware_io::OFF);
 }

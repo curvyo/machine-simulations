@@ -12,8 +12,8 @@ use anyhow::{Context, Result, bail};
 use machsim_core::playback::Playback;
 use machsim_core::{FirmwareEvent, ToolNumber};
 use machsim_firmware_io::{
-    Config, FluidNcConfig, G2CoreConfig, HoldGate, HoldInfo, LinuxCnc, LinuxCncConfig, Ports, Simulator,
-    locate, locate_fluidnc, locate_g2core, locate_linuxcnc, number_lines, program_block,
+    Config, FluidNcConfig, G2CoreConfig, HoldGate, HoldInfo, LinuxCnc, LinuxCncConfig, Ports,
+    Simulator, locate, locate_fluidnc, locate_g2core, locate_linuxcnc, number_lines, program_block,
     run_g2core, send_program_held, send_program_without_hold,
 };
 
@@ -299,10 +299,10 @@ impl Live {
     /// The rule file cannot be written; nothing is decided then.
     pub fn decide(&self, release: Release, rules: Option<&str>) -> std::io::Result<bool> {
         let mut log = lock(&self.log);
-        if !log
+        if log
             .holds
             .last()
-            .is_some_and(|record| record.release.is_none())
+            .is_none_or(|record| record.release.is_some())
         {
             return Ok(false);
         }

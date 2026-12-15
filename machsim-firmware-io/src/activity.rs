@@ -77,9 +77,9 @@ impl Activity {
         self.connected.values().next()
     }
 
-    fn shown_changed(&mut self, before: Option<Connected>) {
+    fn shown_changed(&mut self, before: Option<&Connected>) {
         let now = self.shown().cloned();
-        if now != before {
+        if now.as_ref() != before {
             self.push(now.map_or(Item::Left, Item::Connected));
         }
     }
@@ -87,13 +87,13 @@ impl Activity {
     pub(crate) fn joined(&mut self, id: u64, who: Connected) {
         let before = self.shown().cloned();
         self.connected.insert(id, who);
-        self.shown_changed(before);
+        self.shown_changed(before.as_ref());
     }
 
     pub(crate) fn left(&mut self, id: u64) {
         let before = self.shown().cloned();
         self.connected.remove(&id);
-        self.shown_changed(before);
+        self.shown_changed(before.as_ref());
     }
 
     /// A byte of the owner that is not realtime.
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn old_items_are_dropped_in_blocks_and_indexes_stay_absolute() {
         let mut activity = Activity::default();
-        for _ in 0..(KEEP + 1) {
+        for _ in 0..=KEEP {
             activity.realtime(b'~');
         }
         let (items, next) = activity.since(0);

@@ -16,9 +16,9 @@ use anyhow::{Context, Result, bail};
 use machsim_core::ClockRate;
 use machsim_core::dump::Reason;
 use machsim_firmware_io::{
-    Config, FluidNcConfig, G2CoreConfig, LinuxCnc, LinuxCncConfig, Ports, PortsConfig, Simulator, locate,
-    locate_fluidnc, locate_g2core, locate_linuxcnc, number_lines, rebase_idle, run_g2core,
-    network_warning, send_program, send_program_without_hold,
+    Config, FluidNcConfig, G2CoreConfig, LinuxCnc, LinuxCncConfig, Ports, PortsConfig, Simulator,
+    locate, locate_fluidnc, locate_g2core, locate_linuxcnc, network_warning, number_lines,
+    rebase_idle, run_g2core, send_program, send_program_without_hold,
 };
 
 use crate::args::{Command, Controller, Run};

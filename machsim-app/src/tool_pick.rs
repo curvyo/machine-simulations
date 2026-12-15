@@ -120,6 +120,7 @@ pub fn preset(hold: &HoldShown) -> Option<u32> {
     match hold.reason {
         HoldReason::ToolChange => hold.suggested.or(hold.to),
         HoldReason::ProgramPause => hold.from,
+        HoldReason::FeedHold => None,
     }
 }
 
@@ -129,6 +130,7 @@ pub fn differs(hold: &HoldShown, tool: Option<u32>) -> bool {
     match hold.reason {
         HoldReason::ToolChange => tool != hold.to,
         HoldReason::ProgramPause => tool != hold.from,
+        HoldReason::FeedHold => false,
     }
 }
 
@@ -236,6 +238,12 @@ pub fn picker_keys(
     }
     for key in keys.get_just_pressed() {
         match key {
+            KeyCode::Enter | KeyCode::NumpadEnter if at_hold && sim.sender.is_some() => {
+                // Cycle start belongs to the sender: Enter says which tool is mounted.
+                if let Some(tool) = picker.selected(&sim) {
+                    intents.0.push(crate::controls::Intent::Mount(tool));
+                }
+            }
             KeyCode::Enter | KeyCode::NumpadEnter if at_hold => {
                 intents
                     .0

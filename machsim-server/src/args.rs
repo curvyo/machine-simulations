@@ -193,10 +193,14 @@ fn sender_ports(
     ];
     for (flag, given) in named {
         if given && gcode {
-            return Err(format!("{flag} cannot be used with --gcode: the sender source has no program of its own"));
+            return Err(format!(
+                "{flag} cannot be used with --gcode: the sender source has no program of its own"
+            ));
         }
         if given && events {
-            return Err(format!("{flag} cannot be used with --events: a recorded run has no sender"));
+            return Err(format!(
+                "{flag} cannot be used with --events: a recorded run has no sender"
+            ));
         }
     }
     let tcp = match tcp_text {
@@ -205,7 +209,10 @@ fn sender_ports(
                 .map_err(|error| format!("--tcp {error}"))?,
         ),
         None if pty => None,
-        None => Some(std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0))),
+        None => Some(std::net::SocketAddr::from((
+            std::net::Ipv4Addr::LOCALHOST,
+            0,
+        ))),
     };
     Ok(SenderPorts { tcp, pty })
 }

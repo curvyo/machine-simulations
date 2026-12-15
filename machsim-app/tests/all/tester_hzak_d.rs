@@ -493,6 +493,7 @@ impl Window {
                         job: &mut self.job,
                         picker: &mut self.picker,
                         readout: self.readout,
+                        strip: &mut machsim_app::ui::strip::StripState::default(),
                     },
                     &mut |intent| asked.push(intent),
                     &mut |intent: JobIntent| job_asked.push(intent),

@@ -9,7 +9,9 @@ use machsim_core::job::JobInfo;
 use machsim_core::stream::{Control, ErrorCode, LiveState, ServerMessage, Source, SpeedFactor};
 use machsim_core::{Ns, Rpm, ToolNumber};
 
-pub use crate::model_types::{ChangeShown, Connection, HoldShown, Info, WarningShown};
+pub use crate::model_types::{
+    ChangeShown, Connection, HoldShown, Info, ReceivedRow, SenderShown, WarningShown,
+};
 use crate::net::NetEvent;
 pub use crate::trail::{TRAIL_CAP, Trail};
 
@@ -20,6 +22,8 @@ pub const JOB_DISCONNECTED: &str = "Disconnected";
 
 /// The warnings list keeps at most this many lines; the oldest are dropped.
 pub const WARNINGS_CAP: usize = 50;
+/// The Received log keeps at most this many rows (spec 2vw2 criterion 21).
+pub const RECEIVED_CAP: usize = 1000;
 
 /// The folded stream: connection, what `Hello` said, and the latest value of everything else.
 // The latest value of each switch the stream reports is a bool of its own; a bit set would hide what they are.
@@ -92,6 +96,10 @@ pub struct Sim {
     pub server: crate::server_state::ServerNote,
     /// The binary of the server the app started, for the message about another stream format.
     pub server_bin: Option<PathBuf>,
+    /// The sender ports when the run's source is an outside sender (spec 2vw2, part A).
+    pub sender: Option<SenderShown>,
+    /// What the sender sent, oldest first, at most [`RECEIVED_CAP`] rows.
+    pub received: VecDeque<ReceivedRow>,
 }
 
 impl Sim {
@@ -132,6 +140,8 @@ impl Sim {
             programmed: None,
             server: crate::server_state::ServerNote::Outside,
             server_bin: None,
+            sender: None,
+            received: VecDeque::new(),
         }
     }
 
@@ -153,7 +163,8 @@ impl Sim {
             // A live run waits in Setup and, once over, in Ended: the job can change then. A server that does not say
             // where the run stands is taken to be running.
             (Connection::Connected, Some(_))
-                if matches!(self.live, Some(LiveState::Setup | LiveState::Ended)) =>
+                if matches!(self.live, Some(LiveState::Setup))
+                    || (self.live == Some(LiveState::Ended) && self.sender.is_none()) =>
             {
                 Ok(())
             }
@@ -188,18 +199,27 @@ impl Sim {
         self.job_editable().is_ok()
     }
 
-    /// A live run in Setup or Ended can be started.
+    /// A live run in Setup or Ended can be started; the controller of the sender source is on in Setup, so only Ended.
     #[must_use]
     pub fn startable(&self) -> bool {
         self.supports(Control::Start)
-            && matches!(self.live, Some(LiveState::Setup | LiveState::Ended))
+            && match self.sender {
+                Some(_) => self.live == Some(LiveState::Ended),
+                None => matches!(self.live, Some(LiveState::Setup | LiveState::Ended)),
+            }
     }
 
-    /// A live run that runs can be stopped.
+    /// A live run that runs can be stopped; the sender source's controller can be turned off in Setup too.
     #[must_use]
     pub fn stoppable(&self) -> bool {
         self.supports(Control::Stop)
-            && matches!(self.live, Some(LiveState::Running | LiveState::Held))
+            && match self.sender {
+                Some(_) => matches!(
+                    self.live,
+                    Some(LiveState::Setup | LiveState::Running | LiveState::Held)
+                ),
+                None => matches!(self.live, Some(LiveState::Running | LiveState::Held)),
+            }
     }
 
     fn warn(&mut self, at: Ns, text: String) {
@@ -268,6 +288,7 @@ impl Sim {
             program,
             job,
             live,
+            sender,
             ..
         } = message
         else {
@@ -297,6 +318,13 @@ impl Sim {
         self.program.clear();
         self.line = 0;
         self.line_seen = false;
+        self.received.clear();
+        self.sender = sender.map(|info| SenderShown {
+            tcp: info.tcp,
+            pty: info.pty,
+            network: info.network,
+            connected: info.connected,
+        });
         for warning in warnings {
             self.warn(Ns(0), warning.text);
         }
@@ -339,6 +367,8 @@ impl Sim {
                 self.hold = None;
                 // The `Line` that follows the `Reset` says where the run is.
                 self.line = 0;
+                // A power-on of the sender source (or a late join) starts the Received log over.
+                self.received.clear();
             }
             ServerMessage::OutOfTravel { .. } => self.out_of_travel = true,
             ServerMessage::State {
@@ -361,6 +391,34 @@ impl Sim {
                 self.hold = None;
             }
             // `message` passes only the messages above.
+            _ => {}
+        }
+    }
+
+    /// Folds the messages of the sender source: who is connected, the lines it sent, the answers to them.
+    fn sender_message(&mut self, message: ServerMessage) {
+        match message {
+            ServerMessage::Sender { connected } => {
+                if let Some(sender) = &mut self.sender {
+                    sender.connected = connected;
+                }
+            }
+            ServerMessage::SenderLine { n, text } => {
+                self.received.push_back(ReceivedRow {
+                    n,
+                    text,
+                    answer: None,
+                });
+                while self.received.len() > RECEIVED_CAP {
+                    self.received.pop_front();
+                }
+            }
+            ServerMessage::SenderAnswer { n, answer } => {
+                if let Some(row) = self.received.iter_mut().rev().find(|row| row.n == n) {
+                    row.answer = Some(answer);
+                }
+            }
+            // `equipment` passes only the messages above.
             _ => {}
         }
     }
@@ -409,6 +467,9 @@ impl Sim {
                 });
             }
             ServerMessage::Probe { triggered, .. } => self.probe = triggered,
+            sender @ (ServerMessage::Sender { .. }
+            | ServerMessage::SenderLine { .. }
+            | ServerMessage::SenderAnswer { .. }) => self.sender_message(sender),
             ServerMessage::LiveState { state, .. } => {
                 self.live = Some(state);
                 if state != LiveState::Held {

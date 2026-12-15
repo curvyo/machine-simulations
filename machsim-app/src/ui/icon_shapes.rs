@@ -37,6 +37,10 @@ pub enum Icon {
     ChevronRight,
     /// A chevron pointing down: an open section.
     ChevronDown,
+    /// Two sheets: copy to the clipboard.
+    Copy,
+    /// A triangle with an exclamation mark: a warning.
+    Warning,
 }
 
 /// The points of the open circle of the replay icon, in unit coordinates.
@@ -101,6 +105,21 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, icon: Icon, colour: Colo
             marks(&pen, icon);
         }
         Icon::Trail | Icon::Stock | Icon::Frame | Icon::Iso | Icon::Readout => view(&pen, icon),
+        Icon::Copy => {
+            pen.line(&[(0.1, 0.7), (0.1, 0.1), (0.6, 0.1)]);
+            pen.painter.rect_stroke(
+                egui::Rect::from_min_max(pen.at(0.3, 0.3), pen.at(0.9, 0.9)),
+                1.0,
+                egui::Stroke::new(1.5, pen.colour),
+                egui::StrokeKind::Inside,
+            );
+        }
+        Icon::Warning => {
+            pen.line(&[(0.5, 0.1), (0.95, 0.88), (0.05, 0.88), (0.5, 0.1)]);
+            pen.line(&[(0.5, 0.38), (0.5, 0.62)]);
+            pen.painter
+                .circle_filled(pen.at(0.5, 0.76), 1.0, pen.colour);
+        }
     }
 }
 

@@ -102,6 +102,8 @@ pub enum Intent {
     Stop,
     /// Go on after a hold with this tool (`None`: the one the hold suggests; spec hzak, part C).
     Continue(Option<u32>),
+    /// Say which tool is mounted at a hold of the sender source (spec 2vw2, part A).
+    Mount(u32),
     /// Open or close the list of the tool picker (`C`).
     ToggleToolPicker,
     /// Show or hide the Server log drawer (`Shift+L`; `L` is the Tools tab).
@@ -189,6 +191,11 @@ pub fn messages(sim: &Sim, intent: Intent) -> Vec<ClientMessage> {
     match intent {
         // Space starts a live run in Setup or Ended; a live run has no clock to play or pause.
         Intent::Start | Intent::PlayPause if sim.startable() => vec![ClientMessage::Start],
+        // At a hold of the sender source cycle start belongs to the sender: Space does nothing, Mount says the tool.
+        Intent::Mount(tool) if sim.hold.is_some() && supports(Control::Mount) => {
+            vec![ClientMessage::Mount { tool }]
+        }
+        Intent::PlayPause | Intent::Continue(_) if sim.sender.is_some() => Vec::new(),
         // At a hold Space goes on with what the hold suggests.
         Intent::PlayPause if sim.hold.is_some() => vec![ClientMessage::Continue { tool: None }],
         Intent::Continue(tool) if sim.hold.is_some() => vec![ClientMessage::Continue { tool }],

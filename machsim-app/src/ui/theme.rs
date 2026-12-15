@@ -114,6 +114,8 @@ pub const TAB_HOVER_INSET: f32 = 2.0;
 pub const GROUP_HAIRLINE: f32 = ICON_BUTTON - 8.0;
 /// Minimum width of the Continue button.
 pub const CONTINUE_WIDTH: f32 = 96.0;
+/// The side of the dot of the Connect strip's indicator.
+pub const DOT: f32 = 8.0;
 /// Width of the bar that marks the current row of a list.
 pub const MARKER_BAR: f32 = 2.0;
 /// Where the value chip of a stock handle sits from its anchor (right, up).

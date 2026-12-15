@@ -29,3 +29,29 @@ What to know: a request waits up to one second for the sender to have no line ou
 whole program at once (no `ok` handshake) gets `firmware.settings.stale: true` while the machine runs; `$$`, `$#` and `$G`
 are read only in `Idle` and `Alarm`. `time_ns` is the time of the last step. Scenarios, `--dump` and `--control` are for
 `--controller grblhal` only.
+
+## Watching the sender in the app
+
+Spec [2vw2](../../specs/2vw2-sender-mode-and-server-file/specification.md), issue 75, part A. `machsim-server` lets a sender
+in as `machsim-ctl run` does, and shows what the sender makes the machine do:
+
+```text
+machsim-server --live --machine probe-router --job probe-demo --tcp 127.0.0.1:5000
+tcp 127.0.0.1:5000
+machsim-app          # second terminal: the Connect strip, the Received log, the tool, the cut
+```
+
+- The server prints `tcp <addr>` (and `pty <path>` with `--pty`) after the firmware has answered its setup lines, so a test
+  can read the address and connect at once. A taken port is `the sender port 127.0.0.1:5000 is taken` (exit 1); a flag that
+  cannot go with another one is exit 2 and names it.
+- Everything the sender sends is logged in the app (`SenderLine` in the stream), numbered from 1 per power-on; `?` and the
+  broker's own status requests are not. A line answered with something other than `ok` shows its answer (`error:22`).
+- The server never presses cycle start for you. A tool change (`M6` with a manual changer), `M0`, `M1` and the sender's `!`
+  are told to the app as a hold, found from the firmware's status; the hold ends when your sender sends `~`. If the sender never
+  asks for the status itself, the server asks every 500 ms without the sender seeing the reply. In the app, **Mounted tool**
+  says which tool was put in (the run then cuts with it, as with `Continue` in a program run); nothing is sent to the firmware.
+- `Stop` in the app is a soft reset and the controller off: TCP senders are disconnected and a new one reads
+  `[MSG:machsim: the controller is off; press Start in the app]`. `Start` brings it back on the same address (a pty keeps its
+  path), with a fresh stock.
+- A sender that leaves while the machine still moves does not end the run; the next one is let in and the log goes on.
+- Non-loopback addresses need `--open-to-network` (also for `machsim-ctl run --tcp`); the server prints the warning once.

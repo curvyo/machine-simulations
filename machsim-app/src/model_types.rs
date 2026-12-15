@@ -2,7 +2,8 @@
 
 use machsim_core::probe::Probes;
 use machsim_core::stream::{
-    Available, ChangerInfo, ConfigNames, Control, HoldReason, MaterialInfo, Source, ToolInfo,
+    Available, ChangerInfo, ConfigNames, Control, HoldReason, MaterialInfo, SenderPeer, Source,
+    ToolInfo,
 };
 use machsim_core::{Ns, ToolNumber};
 
@@ -88,4 +89,28 @@ pub struct WarningShown {
     pub at: Ns,
     /// The text.
     pub text: String,
+}
+
+/// Where an outside sender connects to, and whether one does (spec 2vw2, part A): `Hello.sender` and the `Sender` messages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SenderShown {
+    /// The bound TCP address.
+    pub tcp: Option<String>,
+    /// The pty device.
+    pub pty: Option<String>,
+    /// The TCP port is open to the network.
+    pub network: bool,
+    /// Who is connected.
+    pub connected: Option<SenderPeer>,
+}
+
+/// One row of the Received log: a line (or realtime byte) the sender sent and the answer, if it was not `ok`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReceivedRow {
+    /// Its number per power-on.
+    pub n: u32,
+    /// The line as received.
+    pub text: String,
+    /// The firmware's answer when it was not `ok`.
+    pub answer: Option<String>,
 }

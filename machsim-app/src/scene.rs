@@ -166,6 +166,7 @@ impl Plugin for ScenePlugin {
             .init_resource::<JobIntents>()
             .init_resource::<JobUi>()
             .init_resource::<crate::tool_pick::ToolPicker>()
+            .init_resource::<crate::ui::strip::StripState>()
             .insert_resource(PanelShown(true))
             .insert_resource(LeftColumn::default())
             .insert_resource(ViewAspect(16.0 / 10.0))

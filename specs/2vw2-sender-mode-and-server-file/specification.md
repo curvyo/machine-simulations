@@ -1,6 +1,6 @@
 # Sender mode in the server: an outside sender drives the firmware the app shows; the server's setup from one file
 
-Status: Ready (2026-12-15); Frage mea6 open with default A; part B is built inside spec s9ke part B
+Status: In progress (part A); Frage mea6 open with default A; part B is built inside spec s9ke part B
 Priority: Must
 Origin: Customer (issue #75, "needed now to test laser cutters and CNC machines with the connector and Curvyo"). Proposals:
 the controller is on as soon as the setup is opened, a job change before the first sender byte restarts the firmware, the
