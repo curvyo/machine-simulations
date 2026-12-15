@@ -9,6 +9,7 @@
     clippy::cast_precision_loss
 )]
 
+mod acceptance_2vw2;
 mod acceptance_b9zd;
 mod acceptance_ed3f;
 mod acceptance_hzak;
@@ -32,6 +33,8 @@ mod sender_2vw2;
 mod sender_2vw2_nightly;
 mod stock_m585;
 mod support;
+mod tester_2vw2_edges;
+mod tester_2vw2_support;
 mod tester_8s5x;
 mod tester_95sn_b;
 mod tester_hzak;
