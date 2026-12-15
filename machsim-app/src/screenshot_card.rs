@@ -53,7 +53,8 @@ pub fn drive(
     mut exit: MessageWriter<AppExit>,
 ) {
     let Some(at) = shot.keys_at else {
-        if server_state::card(&sim).is_some() {
+        // The Starting card passes by; the pictures are of the cards that stay until someone acts.
+        if server_state::card(&sim).is_some_and(|card| card != server_state::Card::Starting) {
             shot.keys_at = Some(Instant::now());
             let keys = shot.keys.clone();
             intents.0.extend(keys);

@@ -146,7 +146,7 @@ pub fn run(config: AppConfig) -> AppExit {
         auto_create_primary_context: false,
         ..default()
     })
-    .insert_resource(Sim::new(socket))
+    .insert_resource(initial_sim(socket, host.as_ref()))
     .insert_resource(server_plugin::LinkTarget(std::sync::Arc::clone(
         &link.target,
     )))
@@ -182,6 +182,18 @@ pub fn run(config: AppConfig) -> AppExit {
         server_plugin::ServerHost(host).lock().shutdown();
     }
     exit
+}
+
+/// The state before the first frame: what the host already knows, so that no card flashes for a server that is starting.
+fn initial_sim(socket: PathBuf, host: Option<&std::sync::Arc<Mutex<server_host::Host>>>) -> Sim {
+    let mut sim = Sim::new(socket);
+    if let Some(host) = host {
+        let host = server_plugin::ServerHost(std::sync::Arc::clone(host));
+        let host = host.lock();
+        sim.server = host.note.clone();
+        sim.server_bin = Some(host.bin().to_path_buf());
+    }
+    sim
 }
 
 /// Starts the server of `--serve` (and prepares the one of the No server card); the host, the socket the link looks at

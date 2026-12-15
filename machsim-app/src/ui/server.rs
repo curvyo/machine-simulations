@@ -8,12 +8,8 @@ use crate::model::Sim;
 use crate::server_host::Host;
 use crate::server_state::{self, Card};
 
-/// Width of a card in points.
-pub const CARD_WIDTH: f32 = 400.0;
 /// Lines the drawer shows without scrolling.
 pub const DRAWER_LINES: f32 = 12.0;
-/// The drawer's text in points.
-const LOG_TEXT: f32 = 12.0;
 /// The line the drawer shows for a server the app did not start.
 pub const OUTSIDE: &str = "Server started outside the app";
 
@@ -86,7 +82,7 @@ fn dim(ctx: &egui::Context, free: egui::Rect) {
     ctx.layer_painter(layer).rect_filled(
         free,
         0.0,
-        egui::Color32::from_rgba_unmultiplied(0, 0, 0, 153),
+        theme::rgb_alpha([0, 0, 0], theme::MARKER_ALPHA),
     );
 }
 
@@ -100,12 +96,14 @@ fn card_at(
     let words = text(card, socket);
     egui::Area::new("server-card".into())
         .order(egui::Order::Foreground)
-        .fixed_pos(free.center() - egui::vec2(CARD_WIDTH / 2.0, 70.0))
+        .fixed_pos(
+            free.center() - egui::vec2(theme::SERVER_CARD_WIDTH / 2.0, theme::SERVER_CARD_LIFT),
+        )
         .show(ctx, |ui| {
             theme::card_frame()
                 .inner_margin(egui::Margin::same(theme::MARGIN_M))
                 .show(ui, |ui| {
-                    ui.set_width(CARD_WIDTH);
+                    ui.set_width(theme::SERVER_CARD_WIDTH);
                     ui.label(theme::section(words.title));
                     ui.add_space(theme::SPACE_XS);
                     ui.add(egui::Label::new(words.detail.clone()).wrap());
@@ -141,7 +139,10 @@ fn buttons(ui: &mut egui::Ui, names: &[&'static str], ask: &mut impl FnMut(Inten
         }
         if names.len() > 1 {
             ui.add_space(theme::SPACE_M);
-            let log = ui.add(egui::Button::new("Show log").min_size(egui::vec2(0.0, theme::ROW)));
+            let log = ui.add(
+                egui::Button::new("Show log")
+                    .min_size(egui::vec2(theme::CONTINUE_WIDTH, theme::ROW)),
+            );
             ui.label(theme::small("Shift+L"));
             if log.clicked() {
                 ask(Intent::ToggleLog);
@@ -162,7 +163,7 @@ fn log_drawer(ctx: &egui::Context, host: Option<&Host>, free: egui::Rect) -> egu
             ))
             .max_rect(free),
     );
-    let line = LOG_TEXT + 3.0;
+    let line = theme::LOG_TEXT + 3.0;
     let panel = egui::Panel::bottom("server-log")
         .resizable(true)
         .default_size(line * DRAWER_LINES + 50.0)
@@ -205,7 +206,7 @@ fn drawer_content(ui: &mut egui::Ui, host: Option<&Host>) {
         },
     );
     ui.add(
-        egui::Label::new(egui::RichText::new(path).size(LOG_TEXT).monospace())
+        egui::Label::new(theme::log_line(path))
             .selectable(true)
             .wrap(),
     );
@@ -216,8 +217,7 @@ fn drawer_content(ui: &mut egui::Ui, host: Option<&Host>) {
         .show(ui, |ui| {
             for line in host.tail.lines() {
                 ui.add(
-                    egui::Label::new(egui::RichText::new(line).size(LOG_TEXT).monospace())
-                        .wrap_mode(egui::TextWrapMode::Extend),
+                    egui::Label::new(theme::log_line(line)).wrap_mode(egui::TextWrapMode::Extend),
                 );
             }
         });

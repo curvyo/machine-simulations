@@ -64,6 +64,8 @@ fn serve_intents(
     let mine = |intent: &Intent| matches!(intent, Intent::ToggleLog | Intent::ServerPrimary);
     let asked: Vec<Intent> = intents.0.iter().copied().filter(mine).collect();
     intents.0.retain(|intent| !mine(intent));
+    // The note first: a key that came with the very first frame must see what the host is.
+    sync(host.as_deref(), &mut sim);
     for intent in asked {
         match intent {
             Intent::ToggleLog => drawer.shown = !drawer.shown,
@@ -71,6 +73,10 @@ fn serve_intents(
             _ => {}
         }
     }
+}
+
+/// Lets the host take its output and notice its end, and copies what it knows into `Sim`.
+fn sync(host: Option<&ServerHost>, sim: &mut Sim) {
     let Some(host) = host else { return };
     let mut host = host.lock();
     host.poll(sim.connection == Connection::Connected);
