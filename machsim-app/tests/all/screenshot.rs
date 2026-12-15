@@ -674,10 +674,20 @@ fn s2vw2_c24_the_connect_strip_waits_for_a_sender_with_its_address() {
 #[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
 fn s2vw2_c24_a_sender_that_runs_a_job_fills_the_received_log_and_moves_the_tool() {
     let script: SenderScript = Box::new(|address| {
+        // The last line is refused (`G999`); the firmware goes on with what it has buffered.
         drip(
             &address,
-            &["G21", "G90", "G1 X5", "G0 Z5", "G0 X20 Y20", "G1 Z-1 F600"],
-            &["G1 X80 F600", "G1 Y60 F600", "G1 X20 F600", "G1 Y20 F600"],
+            &[
+                "G21",
+                "G90",
+                "G0 Z5",
+                "G0 X20 Y20",
+                "G1 Z-1 F600",
+                "G1 X120 F600",
+                "G1 Y70 F600",
+                "G999",
+            ],
+            &[],
         );
     });
     let picture = shoot_sender(
@@ -692,7 +702,7 @@ fn s2vw2_c24_a_sender_that_runs_a_job_fills_the_received_log_and_moves_the_tool(
             "--open-to-network",
         ],
         Some(script),
-        &["--screenshot-key", "g", "--screenshot-job", "wait:8"],
+        &["--screenshot-key", "g", "--screenshot-job", "wait:9"],
     );
     assert!(picture.metadata().unwrap().len() > 1000);
 }
