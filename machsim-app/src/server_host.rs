@@ -106,13 +106,13 @@ impl Host {
 
     /// Starts the child (nothing when its binary is missing). A start that fails is a stopped server with the reason.
     pub fn start(&mut self) {
+        self.tail.clear();
+        // A start that fails has no log; the one of the child before is not its.
+        self.log_path = None;
         if let Err(text) = server_child::check_binary(&self.spec.bin) {
             self.note = ServerNote::Missing(text);
             return;
         }
-        self.tail.clear();
-        // A start that fails has no log; the one of the child before is not its.
-        self.log_path = None;
         let made = if self.dir_ready {
             Ok(())
         } else {

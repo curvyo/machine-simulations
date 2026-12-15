@@ -445,7 +445,7 @@ fn c10_exited_server_is_not_restarted_by_itself_and_enter_restarts_it() {
 }
 
 /// Criterion 11: a server whose `Hello` has another `format_version` is reported with the server binary's path. The
-/// message is in the window; the test checks that the app keeps running and does not connect.
+/// message is in the window and on stderr; the test checks stderr and that the app keeps running without connecting.
 #[test]
 #[ignore = "needs a display: run with xvfb-run --run-ignored only"]
 fn c11_hello_of_another_format_names_the_server_binary() {

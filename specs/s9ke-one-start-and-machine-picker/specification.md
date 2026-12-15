@@ -1,6 +1,6 @@
 # One start and the machine picker: the app starts its own server, the setup is chosen in the app
 
-Status: In progress (part A, issue #69, branch issue-69a-one-start); was Ready (2026-12-14); Fragen 0ewc, z7h6 and 8v8j open with defaults; part B needs hzak part D (theme tokens) and, for catalog machines, spec 95sn parts A and B (issue #70)
+Status: Part A Done (PR #76); parts B and C open; Fragen 0ewc, z7h6 and 8v8j open with defaults; part B needs hzak part D (theme tokens) and, for catalog machines, spec 95sn parts A and B (issue #70)
 Priority: Must
 Origin: Customer (issue #69, 2026-12-15). Proposals: the idle server and the `Open` message, the private socket, the stdin
 lifeline, the log files, the `programs/` folder, the recent setups file, the provenance tags, the layout of the start screen
@@ -183,10 +183,10 @@ Part A: one command
     server (Enter) and Show log (`L`); Restart starts a child with the same flags, and the app connects to it.
 11. Given an owned server whose `Hello` has another `format_version`, then the message of b9zd criterion 25 names the
     server binary's path in addition.
-12. Given the workspace, then `machsim-app` still depends on `bevy`, `bevy_egui` and `machsim-core` only (`cargo tree -p
-    machsim-app --depth 1 -e normal`); process, pipe and file code use `std`.
-    (2026-12-15, implementer, Proposal, customer to confirm: also `signal-hook`, for SIGTERM; reasons in the lead
-    proposals of [adrs.md](adrs.md). Reject the dependency and Scope "Shutdown" covers SIGINT only.)
+12. Given the workspace, then `machsim-app` still depends on `bevy`, `bevy_egui`, `machsim-core` and `signal-hook` only
+    (`cargo tree -p machsim-app --depth 1 -e normal`); process, pipe and file code use `std`.
+    (2026-12-15, lead, Proposal: `signal-hook` added for SIGTERM, MIT OR Apache-2.0, already in the tree through
+    `machsim-server`; reasons in the lead proposals of [adrs.md](adrs.md).)
 
 Part B: the start screen
 
