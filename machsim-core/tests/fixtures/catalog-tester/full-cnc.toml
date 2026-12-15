@@ -1,0 +1,36 @@
+schema = 1
+id     = "full-cnc"
+name   = "Full CNC 600"
+vendor = "Full Maker"
+
+[[sources]]
+id    = "manual"
+title = "Full manual"
+url   = "https://example.com/full.pdf"
+
+[[sources]]
+id    = "spec"
+title = "Full spec sheet"
+url   = "https://example.com/spec"
+
+[machine]
+kind       = { v = "cnc", src = "manual", at = "p. 1" }
+controller = { v = "grblhal", src = "spec", at = "p. 2" }
+work_area  = { v = [600, 400], src = "manual", at = "p. 3" }
+max_speed  = { v = 12000, src = "manual", at = "p. 4" }
+homing     = { v = true, src = "spec", at = "p. 5" }
+
+[cnc]
+z_travel    = { v = 90, src = "manual", at = "p. 6" }
+spindle_rpm = { v = [6000, 24000], src = "manual", at = "p. 7" }
+
+[connection]
+transport = { v = "usb-serial", src = "spec", at = "p. 8" }
+baud      = { v = 115200, src = "spec", at = "p. 8" }
+
+[tool_change]
+scenario = { v = "sensor", src = "manual", at = "p. 9" }
+sensor   = { v = [-5, -170, -60], src = "manual", at = "p. 9" }
+
+[settings]
+"$110" = { v = 9000, src = "manual", at = "p. 10" }

@@ -1,0 +1,26 @@
+schema = 1
+id     = "full-laser"
+name   = "Full Laser 10 W"
+vendor = "Full Maker"
+
+[[sources]]
+id    = "manual"
+title = "Full laser manual"
+url   = "https://example.com/laser.pdf"
+
+[machine]
+kind       = { v = "laser", src = "manual", at = "p. 1" }
+controller = { v = "grbl", src = "manual", at = "p. 2" }
+work_area  = { v = [400, 400], src = "manual", at = "p. 3" }
+max_speed  = { v = 10000, src = "manual", at = "p. 4" }
+homing     = { v = false, src = "manual", at = "p. 5" }
+
+[laser]
+optical_power_w = { v = 10, src = "manual", at = "p. 6" }
+wavelength_nm   = { v = 455, src = "manual", at = "p. 6" }
+s_max           = { v = 1000, src = "manual", at = "p. 7" }
+air_assist      = { v = true, src = "manual", at = "p. 8" }
+
+[connection]
+transport = { v = "usb-serial", src = "manual", at = "p. 9" }
+baud      = { v = 115200, src = "manual", at = "p. 9" }
