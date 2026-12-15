@@ -12,6 +12,7 @@
 )]
 
 pub mod camera;
+pub mod cli;
 pub mod controls;
 pub mod cutter;
 pub mod framing;
@@ -32,7 +33,13 @@ pub mod readout;
 pub mod scene;
 mod scene_input;
 pub mod screenshot;
+mod screenshot_card;
 mod screenshot_steps;
+pub mod server_child;
+pub mod server_host;
+pub mod server_log;
+pub mod server_plugin;
+pub mod server_state;
 pub mod setup_panel;
 pub mod stock;
 pub mod stock_draw;
@@ -62,10 +69,34 @@ const RETRY: Duration = Duration::from_secs(1);
 #[derive(Resource)]
 struct LinkGuard(#[allow(dead_code)] net::Guard);
 
+/// Whether and how the app starts a server of its own (spec s9ke).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerMode {
+    /// `--socket`: a server the user names; the app only waits for it.
+    Attach,
+    /// No flag: the default socket is watched, and the No server card offers to start a server.
+    Offer {
+        /// `--server-bin`.
+        server_bin: Option<PathBuf>,
+    },
+    /// `--serve`: the app starts the server at once, with these flags.
+    Serve {
+        /// What follows `--`, passed to the server unchanged.
+        flags: Vec<String>,
+        /// `--server-bin`.
+        server_bin: Option<PathBuf>,
+    },
+}
+
 /// What `machsim-app` was asked to do.
+#[derive(Debug)]
 pub struct AppConfig {
-    /// The server's socket.
+    /// The server's socket (for an owned server: replaced by its private socket).
     pub socket: PathBuf,
+    /// Whether the app starts a server.
+    pub server: ServerMode,
+    /// Take the picture of the card that is shown (No server, Server stopped) instead of playing a run.
+    pub screenshot_card: bool,
     /// Play the run to its end, save a picture here and exit.
     pub screenshot: Option<PathBuf>,
     /// Take the picture at this simulated time instead of at the end.
@@ -95,9 +126,10 @@ pub fn default_socket() -> PathBuf {
 
 /// Opens the window and runs until it is closed (or the screenshot is taken).
 pub fn run(config: AppConfig) -> AppExit {
+    let (host, socket, retry) = start_server(&config);
     let link = net::spawn(net::NetConfig {
-        socket: config.socket.clone(),
-        retry: RETRY,
+        socket: socket.clone(),
+        retry,
     });
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -114,13 +146,29 @@ pub fn run(config: AppConfig) -> AppExit {
         auto_create_primary_context: false,
         ..default()
     })
-    .insert_resource(Sim::new(config.socket))
+    .insert_resource(Sim::new(socket))
+    .insert_resource(server_plugin::LinkTarget(std::sync::Arc::clone(
+        &link.target,
+    )))
     .insert_resource(Inbox(Mutex::new(link.events)))
     .insert_resource(Outbox(link.controls))
     .insert_resource(LinkGuard(link.guard))
-    .add_plugins((ScenePlugin, visuals::VisualsPlugin))
+    .add_plugins((
+        ScenePlugin,
+        visuals::VisualsPlugin,
+        server_plugin::ServerPlugin,
+    ))
     .add_systems(EguiPrimaryContextPass, ui::draw);
-    if let Some(path) = config.screenshot {
+    if let Some(host) = &host {
+        app.insert_resource(server_plugin::ServerHost(std::sync::Arc::clone(host)));
+    }
+    if let (Some(path), true) = (&config.screenshot, config.screenshot_card) {
+        app.insert_resource(screenshot_card::CardShot::new(
+            path.clone(),
+            config.screenshot_keys.clone(),
+        ))
+        .add_systems(Update, screenshot_card::drive);
+    } else if let Some(path) = config.screenshot {
         let mut job = screenshot::ScreenshotJob::new(path, config.screenshot_at);
         job.keys = config.screenshot_keys;
         job.steps = config.screenshot_steps;
@@ -128,5 +176,52 @@ pub fn run(config: AppConfig) -> AppExit {
         app.insert_resource(job)
             .add_systems(Update, screenshot::drive);
     }
-    app.run()
+    let exit = app.run();
+    // The window is closed: the server the app started stops now, not when the process memory goes.
+    if let Some(host) = host {
+        server_plugin::ServerHost(host).lock().shutdown();
+    }
+    exit
+}
+
+/// Starts the server of `--serve` (and prepares the one of the No server card); the host, the socket the link looks at
+/// and how often it looks.
+fn start_server(
+    config: &AppConfig,
+) -> (
+    Option<std::sync::Arc<Mutex<server_host::Host>>>,
+    PathBuf,
+    Duration,
+) {
+    let (flags, server_bin, now) = match &config.server {
+        ServerMode::Attach => return (None, config.socket.clone(), RETRY),
+        ServerMode::Offer { server_bin } => (Vec::new(), server_bin, false),
+        ServerMode::Serve { flags, server_bin } => (flags.clone(), server_bin, true),
+    };
+    server_child::remove_stale(
+        &[
+            std::env::var_os("XDG_RUNTIME_DIR").map_or_else(PathBuf::new, PathBuf::from),
+            PathBuf::from("/tmp"),
+        ],
+        server_child::current_uid(),
+        server_child::pid_alive,
+    );
+    let mut host = server_host::Host::new(server_host::Spec::for_this_process(
+        flags,
+        server_bin.as_deref(),
+    ));
+    if !now {
+        return (
+            Some(std::sync::Arc::new(Mutex::new(host))),
+            config.socket.clone(),
+            RETRY,
+        );
+    }
+    host.start();
+    let socket = host.socket();
+    (
+        Some(std::sync::Arc::new(Mutex::new(host))),
+        socket,
+        server_plugin::OWNED_RETRY,
+    )
 }

@@ -88,6 +88,10 @@ pub struct Sim {
     pub hold: Option<HoldShown>,
     /// The tool the program asked for, while another one is mounted instead.
     pub programmed: Option<u32>,
+    /// The server the app started, if any (spec s9ke part A).
+    pub server: crate::server_state::ServerNote,
+    /// The binary of the server the app started, for the message about another stream format.
+    pub server_bin: Option<PathBuf>,
 }
 
 impl Sim {
@@ -126,6 +130,8 @@ impl Sim {
             live: None,
             hold: None,
             programmed: None,
+            server: crate::server_state::ServerNote::Outside,
+            server_bin: None,
         }
     }
 

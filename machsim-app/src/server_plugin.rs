@@ -1,0 +1,107 @@
+//! Connects the server the app started to Bevy: the keys, the link's socket, the note the panels read, the log drawer.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use bevy::prelude::*;
+
+use crate::controls::{Intent, Intents};
+use crate::model::{Connection, Sim};
+use crate::net::Target;
+use crate::scene::apply_intents;
+use crate::server_host::Host;
+use crate::server_state::{self, Card};
+
+/// How often the link looks for a server the app started: it is expected within a moment.
+pub const OWNED_RETRY: Duration = Duration::from_millis(50);
+
+/// The server the app starts or has started, shared with `run` so that it is stopped after the window closed.
+#[derive(Resource, Clone)]
+pub struct ServerHost(pub Arc<Mutex<Host>>);
+
+impl ServerHost {
+    /// The host, also when a panic poisoned the lock.
+    pub fn lock(&self) -> MutexGuard<'_, Host> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// The link's target, so that Start server can point the link at the new socket.
+#[derive(Resource, Clone)]
+pub struct LinkTarget(pub Target);
+
+/// The Server log drawer.
+#[derive(Resource, Default, Debug)]
+pub struct LogDrawer {
+    /// The drawer is open.
+    pub shown: bool,
+}
+
+/// Adds the systems that run the owned server.
+pub struct ServerPlugin;
+
+impl Plugin for ServerPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<LogDrawer>().add_systems(
+            Update,
+            serve_intents
+                .before(apply_intents)
+                .after(crate::scene_input::keys_to_intents),
+        );
+    }
+}
+
+/// Handles `Shift+L` and `Enter`, keeps the host going and tells the panels what it knows.
+fn serve_intents(
+    host: Option<Res<ServerHost>>,
+    target: Option<Res<LinkTarget>>,
+    mut sim: ResMut<Sim>,
+    mut intents: ResMut<Intents>,
+    mut drawer: ResMut<LogDrawer>,
+) {
+    let mine = |intent: &Intent| matches!(intent, Intent::ToggleLog | Intent::ServerPrimary);
+    let asked: Vec<Intent> = intents.0.iter().copied().filter(mine).collect();
+    intents.0.retain(|intent| !mine(intent));
+    for intent in asked {
+        match intent {
+            Intent::ToggleLog => drawer.shown = !drawer.shown,
+            Intent::ServerPrimary => primary(host.as_deref(), target.as_deref(), &mut sim),
+            _ => {}
+        }
+    }
+    let Some(host) = host else { return };
+    let mut host = host.lock();
+    host.poll(sim.connection == Connection::Connected);
+    if sim.server != host.note {
+        sim.server = host.note.clone();
+    }
+    if sim.server_bin.as_deref() != Some(host.bin()) {
+        sim.server_bin = Some(host.bin().to_path_buf());
+    }
+}
+
+/// Start server on the No server card, Restart server on the Server stopped card.
+fn primary(host: Option<&ServerHost>, target: Option<&LinkTarget>, sim: &mut Sim) {
+    let (Some(host), Some(card)) = (host, server_state::card(sim)) else {
+        return;
+    };
+    let mut host = host.lock();
+    match card {
+        Card::NoServer { can_start: true } => host.start(),
+        Card::Stopped { .. } => host.restart(),
+        Card::NoServer { can_start: false } | Card::Starting => return,
+    }
+    let socket = host.socket();
+    sim.server = host.note.clone();
+    sim.socket.clone_from(&socket);
+    if let Some(target) = target {
+        let mut config = target
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        config.socket = socket;
+        config.retry = OWNED_RETRY;
+    }
+}

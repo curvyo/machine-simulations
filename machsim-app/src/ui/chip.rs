@@ -6,6 +6,7 @@ use super::theme;
 
 use crate::model::Sim;
 use crate::readout;
+use crate::server_state;
 
 /// Draws the status chip, right of the left column (Setup, G-code) that is `left_width` points wide, so that the chip
 /// never covers a heading.
@@ -15,9 +16,14 @@ pub(super) fn show(ctx: &egui::Context, sim: &Sim, left_width: f32) {
         .fixed_pos(egui::pos2(chip_x, theme::SPACE_M))
         .show(ctx, |ui| {
             theme::card_frame().show(ui, |ui| {
-                ui.add(
-                    egui::Label::new(readout::status(sim)).wrap_mode(egui::TextWrapMode::Extend),
-                );
+                let text = readout::status(sim);
+                let failed = server_state::chip(sim).is_some_and(|(_, error)| error);
+                let text = if failed {
+                    theme::coloured(text, theme::ERROR)
+                } else {
+                    egui::RichText::new(text)
+                };
+                ui.add(egui::Label::new(text).wrap_mode(egui::TextWrapMode::Extend));
                 if let Some(error) = &sim.error {
                     ui.label(theme::coloured(error, theme::ERROR));
                 }

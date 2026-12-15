@@ -116,6 +116,8 @@ sit under AltGr on a German keyboard and still work, but are not the shown ones)
 | `P` `L` `G` | the Job, Tools and G-code tab (again: hide the column) |
 | `C` | the tool in the spindle |
 | `R` | reload the files |
+| `Shift+L` | the Server log drawer (when the app started the server) |
+| `Enter` | Start server or Restart server on the card that is shown |
 | `Ctrl+S`, `Ctrl+Shift+S`, `Ctrl+Z`, `Ctrl+Shift+Z` | save, save as, undo, redo |
 
 ## Interaction conventions

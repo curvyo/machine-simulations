@@ -79,6 +79,14 @@ impl ScreenshotJob {
         })
     }
 
+    pub(crate) fn requested(&self) -> Option<u32> {
+        self.requested
+    }
+
+    pub(crate) fn set_requested(&mut self, requested: Option<u32>) {
+        self.requested = requested;
+    }
+
     /// A job that writes `path` at the end of the run, or at `at`.
     #[must_use]
     pub fn new(path: PathBuf, at: Option<Ns>) -> Self {
@@ -418,7 +426,11 @@ fn start_run(at: Option<Ns>, sim: &Sim, outbox: &Outbox) {
 }
 
 /// Asks for the picture once, then ends the app with success when the file is written.
-fn picture(job: &mut ScreenshotJob, commands: &mut Commands, exit: &mut MessageWriter<AppExit>) {
+pub(crate) fn picture(
+    job: &mut ScreenshotJob,
+    commands: &mut Commands,
+    exit: &mut MessageWriter<AppExit>,
+) {
     match job.requested {
         None => {
             commands
@@ -446,6 +458,8 @@ fn picture(job: &mut ScreenshotJob, commands: &mut Commands, exit: &mut MessageW
 #[must_use]
 pub fn key_named(name: &str) -> Option<Intent> {
     let key = match name.to_ascii_lowercase().as_str() {
+        "log" => return Some(Intent::ToggleLog),
+        "enter" => return Some(Intent::ServerPrimary),
         "f" => KeyCode::KeyF,
         "t" => KeyCode::KeyT,
         "s" => KeyCode::KeyS,
