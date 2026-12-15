@@ -51,9 +51,16 @@ pub struct Srv {
 
 /// Starts `machsim-server --live <args>` on the stand-in in the scratch folder `name` (at most 27 bytes).
 pub fn start(name: &str, args: &[&str]) -> Srv {
+    start_with(name, args, |_, _| stand_in())
+}
+
+/// [`start`] with a say in the copy of `config/` and in the firmware: `prepare` gets the scratch folder and the config
+/// folder, may change the files, and returns the firmware to start.
+pub fn start_with(name: &str, args: &[&str], prepare: impl FnOnce(&Path, &Path) -> PathBuf) -> Srv {
     let dir = scratch(name);
     let config = dir.join("config");
     copy_config(&config);
+    let firmware = prepare(&dir, &config);
     let socket = dir.join("s.sock");
     let mut child = Command::new(server_bin())
         .arg("--live")
@@ -61,7 +68,7 @@ pub fn start(name: &str, args: &[&str]) -> Srv {
         .arg("--config")
         .arg(&config)
         .arg("--firmware")
-        .arg(stand_in())
+        .arg(&firmware)
         .arg("--socket")
         .arg(&socket)
         .env("STAND_IN_STRICT_FEED", "1")
@@ -528,4 +535,18 @@ pub fn hobby_args(tcp: &str) -> Vec<&str> {
         "--tcp",
         tcp,
     ]
+}
+
+/// Gives the changer of `probe-router` in the config copy `config` the 2 s a person takes for a change. The shipped machine
+/// has `change_time_s = 0`, and a change without a wait sends `Tool` and no `ToolChange` (ed3f criterion 1; the lead note
+/// of hzak criterion 36 and of spec 2vw2's adrs.md), so a test that expects a `ToolChange` needs this copy.
+pub fn two_second_changer(config: &Path) {
+    let file = config.join("machines").join("probe-router.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("change_time_s = 0"));
+    std::fs::write(
+        &file,
+        text.replace("change_time_s = 0", "change_time_s = 2"),
+    )
+    .unwrap();
 }

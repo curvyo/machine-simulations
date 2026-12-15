@@ -68,3 +68,20 @@ No new ADR file: no new crate, platform, licence, simulation model or firmware r
 - **Network.** The loopback rule is checked in one place (`listen_address` plus `Ports::bind`) for the CLI, the scenario and
   `Open`; the warning text is one constant there. The stream socket stays a Unix socket (s9ke: paths from the client are the
   user's own); a network-reachable sender port does not make the stream reachable.
+- **Lead note 2026-12-15 (Proposal): `ToolChange` in criteria 9 and 11.** Criterion 9 says the client gets "the `ToolChange`
+  and `Tool` messages of hzak criterion 35", and criterion 11 says `Mount { tool: 2 }` at an `M0` "gives a `ToolChange` to 2".
+  Both apply when the changer takes time (`change_time_s` above 0), as the lead note of hzak criterion 36 and ed3f criterion 1
+  say: the shipped `hobby-router` and `probe-router` have 0 and send only `Tool` (a change without a wait has no
+  `ToolChange`). The tests use a copy of `probe-router` with 2 s (`two_second_changer` in
+  `machsim-server/tests/all/tester_2vw2_support.rs`); with it the sender source sends both.
+- **Lead note 2026-12-15 (Proposal): power belongs to the app.** A Ctrl-F (0x06) from a sender is dropped by the broker with
+  the sender source (the firmware keeps running); `machsim-ctl run` still ends a run with it. A sender that wants the
+  controller off uses the app's Stop.
+- **Lead note 2026-12-15 (Proposal): a refused setup change.** When the firmware rejects a line of the new setup in `setup`
+  (`SetJob`, `Configure`, `Reload`, `NewJob`), the old setup is restored and the controller is on again with it; the client
+  gets `Hello` of the old setup, the fresh grid, then `Error config` naming the line. Nothing is left off.
+- **Lead note 2026-12-15 (Proposal): the sender port while the firmware starts.** A TCP sender that connects while a firmware
+  starts (server start, `Start`, a job change) waits for it and gets the firmware's own first reply; it is told "the controller
+  is off" only when no firmware starts. At most 32 TCP senders are kept; a newer one takes the place of the oldest that has
+  written nothing, and a sender that cannot be written to for 5 s is disconnected.
+

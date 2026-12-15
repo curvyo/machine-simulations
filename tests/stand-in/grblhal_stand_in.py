@@ -247,7 +247,7 @@ while True:
         client = None
         inbuf = b""
         continue
-    if idle and any(b not in b"?~!\x87" for b in data):
+    if idle and any(b not in b"?~!\x80\x87" for b in data):
         # The simulator's clock ran ahead while it waited for this line.
         tick += int((time.monotonic() - idle_since) * HZ * RUN_AHEAD)
         idle_since = time.monotonic()
@@ -263,7 +263,7 @@ while True:
         elif byte == 0x06:
             events.close()
             sys.exit(0)
-        elif byte in (ord("?"), 0x87):  # 0x87: the status report with every field (grblHAL)
+        elif byte in (ord("?"), 0x80, 0x87):  # grblHAL's own status request is 0x80; 0x87 asks for every field
             client.sendall(status(byte == 0x87).encode())
         elif byte == ord("!"):
             if state == "Idle":

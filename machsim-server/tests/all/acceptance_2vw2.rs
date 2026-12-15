@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 use machsim_core::stream::{ClientMessage, decode_client, decode_server, encode_server};
 use serde_json::{Value, json};
 
+use super::support::stand_in;
 use super::tester_2vw2_support::{
     Stream, Tx, firmware_processes, first_raw_line, free_port, hobby_args, of_type, probe_args,
-    run_server, start,
+    run_server, start, start_with, two_second_changer,
 };
 
 /// The sender port of the Hello, as the strip shows it.
@@ -529,7 +530,11 @@ fn c07_the_log_numbers_each_line_and_reports_only_the_answers_that_are_not_ok() 
 #[test]
 fn c09_tool_change_holds_at_the_sender_and_the_stand_in_gets_no_tilde() {
     let tcp = "127.0.0.1:0";
-    let srv = start("a2vw2-c09", &probe_args(tcp));
+    // `ToolChange` is the wait of a changer that takes time (hzak criterion 36's lead note): the copy gives it 2 s.
+    let srv = start_with("a2vw2-c09", &probe_args(tcp), |_, config| {
+        two_second_changer(config);
+        stand_in()
+    });
     let addr = srv.tcp_line();
     let mut client = srv.stream();
     client.hello();
@@ -727,7 +732,11 @@ fn c11_feed_hold_without_m0_has_no_line() {
 
 #[test]
 fn c11_mount_at_m0_gives_a_tool_change_to_2_with_programmed_null() {
-    let srv = start("a2vw2-c11c", &probe_args("127.0.0.1:0"));
+    // `ToolChange` is the wait of a changer that takes time (hzak criterion 36's lead note): the copy gives it 2 s.
+    let srv = start_with("a2vw2-c11c", &probe_args("127.0.0.1:0"), |_, config| {
+        two_second_changer(config);
+        stand_in()
+    });
     let addr = srv.tcp_line();
     let mut client = srv.stream();
     client.hello();
