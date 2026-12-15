@@ -3,7 +3,10 @@
 mod args;
 mod change;
 mod conn;
+mod controllers;
 mod files;
+mod host;
+mod idle;
 mod jobs;
 mod live;
 mod live_answer;
@@ -13,6 +16,7 @@ mod live_sender;
 mod live_session;
 mod live_source;
 mod live_tail;
+mod open;
 mod session;
 mod setup;
 mod setup_db;
@@ -35,6 +39,8 @@ use crate::args::{Args, Input};
 use crate::conn::Conn;
 use crate::live::Launch;
 use crate::live_source::LiveSource;
+use crate::host::{Host, Outcome, Source};
+use crate::idle::Idle;
 use crate::session::Recorded;
 use crate::setup::Setup;
 
@@ -43,14 +49,6 @@ const ACCEPT_POLL: Duration = Duration::from_millis(20);
 const FAILURE_GRACE: Duration = Duration::from_secs(3);
 /// How long the end of the server waits for its sessions to notice the stop.
 const SESSION_GRACE: Duration = Duration::from_secs(2);
-
-/// Where clients get their messages from.
-enum Source {
-    /// The recorded events and the configuration they play with now.
-    Recorded(Box<Recorded>),
-    /// The live run: its job, and the run once it is started.
-    Live(Box<LiveSource>),
-}
 
 fn main() -> ExitCode {
     if std::env::args().skip(1).any(|a| a == "--help" || a == "-h") {
@@ -148,32 +146,50 @@ fn execute(args: &Args) -> Result<()> {
             )?;
             (bound, Source::Live(Box::new(live)))
         }
+        Input::Idle => {
+            let idle = Idle::new(args.request.clone()).map_err(anyhow::Error::msg)?;
+            (socket::bind(&path)?, Source::Idle(Box::new(idle)))
+        }
     };
+    let host = Arc::new(Host::new(
+        source,
+        args.input == Input::Idle,
+        args.request.firmware.clone(),
+    ));
     let busy = Arc::new(AtomicBool::new(false));
-    let source = Arc::new(source);
     let mut failed_at: Option<Instant> = None;
     let mut served = false;
     while !stop.load(Ordering::Relaxed) {
         match bound.listener.accept() {
-            Ok((stream, _)) => accept(stream, &busy, &source, &stop),
+            Ok((stream, _)) => accept(stream, &busy, &host, &stop),
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(ACCEPT_POLL);
             }
             Err(error) => return Err(error).context("accept a client"),
         }
+        let source = host.source();
         if let Source::Live(live) = &*source
             && let Some(text) = live.failed()
         {
+            if host.idle_started {
+                // No client reads the failure: the server is idle again (a client that does gets the `Error` first).
+                if !busy.load(Ordering::Relaxed) {
+                    eprintln!("machsim-server: {text}");
+                    host.drop_to_idle();
+                }
+                continue;
+            }
             // A client gets the `Error` first (one that connects within the grace period too), then the server ends.
             let since = *failed_at.get_or_insert_with(Instant::now);
             served |= busy.load(Ordering::Relaxed);
             if since.elapsed() > FAILURE_GRACE || (served && !busy.load(Ordering::Relaxed)) {
-                release(source);
+                drop(source);
+                release(host);
                 anyhow::bail!("{text}");
             }
         }
     }
-    release(source);
+    release(host);
     Ok(())
 }
 
@@ -207,20 +223,19 @@ fn start_sender(
 
 /// Waits briefly for the sessions to end (they watch `stop`) and stops the live source's firmware before the process
 /// exits, whether or not a session still holds the source.
-fn release(source: Arc<Source>) {
+fn release(host: Arc<Host>) {
     let end = Instant::now() + SESSION_GRACE;
-    while Arc::strong_count(&source) > 1 && Instant::now() < end {
+    let source = host.source();
+    // `source` and the host's own reference are the two that stay.
+    while Arc::strong_count(&source) > 2 && Instant::now() < end {
         thread::sleep(ACCEPT_POLL);
     }
-    if let Source::Live(live) = &*source {
-        // A session that is stuck (a client that does not read) still holds the source: the firmware is stopped anyway.
-        live.shutdown();
-    }
-    drop(source);
+    // A session that is stuck (a client that does not read) still holds the source: the firmware is stopped anyway.
+    source.shutdown();
 }
 
 /// The events of a recorded file, and the program it embeds.
-fn load(path: &Path) -> Result<EventFile> {
+pub(crate) fn load(path: &Path) -> Result<EventFile> {
     let file = std::fs::File::open(path)
         .with_context(|| format!("cannot read the event file {}", path.display()))?;
     let mut text = String::new();
@@ -244,29 +259,34 @@ fn load(path: &Path) -> Result<EventFile> {
 }
 
 /// Starts a session thread, or tells a second client that the server is busy.
-fn accept(
-    stream: UnixStream,
-    busy: &Arc<AtomicBool>,
-    source: &Arc<Source>,
-    stop: &Arc<AtomicBool>,
-) {
+fn accept(stream: UnixStream, busy: &Arc<AtomicBool>, host: &Arc<Host>, stop: &Arc<AtomicBool>) {
     if busy.swap(true, Ordering::AcqRel) {
         reject(stream);
         return;
     }
-    let (busy, source, stop) = (Arc::clone(busy), Arc::clone(source), Arc::clone(stop));
+    let (busy, host, stop) = (Arc::clone(busy), Arc::clone(host), Arc::clone(stop));
     thread::spawn(move || {
         // A client that leaves or cannot be written to ends its session, never the server.
-        drop(serve(stream, &source, &stop));
+        drop(serve(stream, &host, &stop));
         busy.store(false, Ordering::Release);
     });
 }
 
-fn serve(stream: UnixStream, source: &Source, stop: &AtomicBool) -> std::io::Result<()> {
-    let conn = Conn::new(stream)?;
-    match source {
-        Source::Recorded(recorded) => session::recorded(conn, recorded, stop),
-        Source::Live(live) => live_session::live(conn, live, stop),
+/// One client: its session on the source now, and again on the next one each time `Open` replaces the source.
+fn serve(stream: UnixStream, host: &Host, stop: &AtomicBool) -> std::io::Result<()> {
+    let mut conn = Conn::new(stream)?;
+    let mut first = true;
+    loop {
+        let source = host.source();
+        let outcome = match &*source {
+            Source::Recorded(recorded) => session::recorded(&mut conn, recorded, stop, host, first),
+            Source::Live(live) => live_session::live(&mut conn, live, stop, host, first),
+            Source::Idle(idle) => idle::session(&mut conn, idle, stop, host, first),
+        }?;
+        first = false;
+        if outcome == Outcome::Done {
+            return Ok(());
+        }
     }
 }
 

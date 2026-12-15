@@ -42,6 +42,8 @@ pub enum Run<'a> {
         events: &'a [FirmwareEvent],
         program: Option<&'a Program>,
     },
+    /// The idle server: no run, so nothing restarts; the client gets the new `Hello`.
+    Idle,
     /// A live run in Setup or Ended: the stock is fresh and nothing plays.
     Live {
         program: Option<&'a Program>,
@@ -54,6 +56,7 @@ impl Run<'_> {
     fn playback(&self, setup: &Setup) -> Result<Playback, String> {
         match self {
             Run::Recorded { events, program } => setup.recorded(events, *program),
+            Run::Idle => Ok(setup.idle()),
             Run::Live {
                 program,
                 holds,
@@ -84,6 +87,7 @@ impl Run<'_> {
                 drop(fresh.handle(&ClientMessage::Speed { factor: speed }));
                 fresh.handle(&ClientMessage::Seek { at_ns: 0 })
             }
+            Run::Idle => Vec::new(),
             Run::Live { .. } => fresh.setup_messages(),
         }
     }
@@ -325,7 +329,7 @@ fn only_confirm_differs(old: &JobValues, new: &JobValues) -> bool {
 /// A new machine, tool library or material changes a job that is read from its file in the same way as an edited
 /// one: the job's values are taken from the file first, then the ones the choice makes void are dropped (another
 /// machine has other pads, another material another blank).
-fn choose(
+pub(crate) fn choose(
     request: &mut Request,
     [machine, tools, material]: [&Option<String>; 3],
     job: Option<&str>,

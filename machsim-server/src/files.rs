@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use machsim_core::config::{JobFile, parse_job};
-use machsim_core::stream::Available;
+use machsim_core::stream::{Available, Programs};
 
 /// The four kinds of file, their folder and the flag that names one.
 #[derive(Clone, Copy)]
@@ -96,3 +96,17 @@ pub fn available(dir: &Path) -> Available {
         jobs: stems(&dir.join(Kind::Job.folder())),
     }
 }
+
+/// The files of `<dir>/programs/` (not those of subfolders), sorted into G-code and recordings; none for a missing folder.
+pub fn programs(dir: &Path) -> Programs {
+    let names = std::fs::read_dir(dir.join(PROGRAMS))
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().is_file())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned());
+    Programs::of_names(names)
+}
+
+/// The folder of the programs and recordings inside the configuration folder.
+pub const PROGRAMS: &str = "programs";

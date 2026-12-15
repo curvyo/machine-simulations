@@ -325,11 +325,10 @@ fn c15_start_sends_the_twelve_lines_first_then_the_hzak_setup_then_the_program()
 }
 
 #[test]
-fn c18_a_laser_an_unknown_id_and_another_controller_start_nothing() {
+fn c18_a_laser_and_an_unknown_id_start_nothing() {
     let (_, config) = config_copy("95sn-c18");
-    let gcode = fixture("grblhal-3axis.nc");
     let events = fixture("3axis-lines.events.txt.gz");
-    let cases: [(Vec<&str>, &str); 3] = [
+    let cases: [(Vec<&str>, &str); 2] = [
         (
             vec![
                 "--events",
@@ -348,18 +347,6 @@ fn c18_a_laser_an_unknown_id_and_another_controller_start_nothing() {
             ],
             UNKNOWN,
         ),
-        (
-            vec![
-                "--live",
-                "--gcode",
-                gcode.to_str().unwrap(),
-                "--controller",
-                "linuxcnc",
-                "--machine",
-                "db:sienci-altmill-4x8",
-            ],
-            "db:sienci-altmill-4x8 runs on grblhal (controller grblhal), not linuxcnc",
-        ),
     ];
     for (index, (args, text)) in cases.into_iter().enumerate() {
         let dir = scratch(&format!("95sn-c18-{index}"));
@@ -369,6 +356,6 @@ fn c18_a_laser_an_unknown_id_and_another_controller_start_nothing() {
         let (status, stderr) = server.wait(30);
         assert!(!status.success(), "{args:?}");
         assert!(stderr.contains(text), "{stderr}");
-        assert!(!dir.join("s.sock").exists() || index == 2, "{args:?}");
+        assert!(!dir.join("s.sock").exists(), "{args:?}");
     }
 }
