@@ -78,9 +78,12 @@ pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> Ser
     ServerMessage::Hello {
         machine_facts: None,
         sender: None,
+        run: None,
+        controllers: Vec::new(),
+        programs: machsim_core::stream::Programs::default(),
         job: machsim_core::job::JobInfo::default(),
         live: None,
-        format_version: 8,
+        format_version: 9,
         source,
         machine: MachineInfo {
             name: "generic-3axis".to_owned(),
@@ -162,6 +165,9 @@ pub fn stock_hello(
     ServerMessage::Hello {
         machine_facts: None,
         sender: None,
+        run: None,
+        controllers: Vec::new(),
+        programs: machsim_core::stream::Programs::default(),
         job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,

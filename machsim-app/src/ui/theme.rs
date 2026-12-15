@@ -307,6 +307,19 @@ pub const SERVER_CARD_WIDTH: f32 = 400.0;
 /// How far above the centre of the view a card sits, in points.
 pub const SERVER_CARD_LIFT: f32 = 70.0;
 
+/// The start screen's sheet (spec s9ke part B): its size at 1280 x 800, and the columns.
+pub const SHEET: egui::Vec2 = egui::vec2(1200.0, 680.0);
+/// The Recent column.
+pub const RECENT_WIDTH: f32 = 240.0;
+/// The Setup column.
+pub const SETUP_WIDTH: f32 = 400.0;
+/// A row of the Recent column: the name and two wrapped lines.
+pub const RECENT_ROW: f32 = 54.0;
+/// The room the sheet leaves above itself for the chip.
+pub const SHEET_TOP: f32 = 56.0;
+/// The footer of the sheet: error line, summary, Open.
+pub const FOOTER: f32 = 56.0;
+
 /// Text size of the Server log drawer in points.
 pub const LOG_TEXT: f32 = 12.0;
 

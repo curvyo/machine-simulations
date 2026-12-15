@@ -100,6 +100,8 @@ pub struct Sim {
     pub sender: Option<SenderShown>,
     /// What the sender sent, oldest first, at most [`RECEIVED_CAP`] rows.
     pub received: VecDeque<ReceivedRow>,
+    /// What the start screen reads: the catalog, the controllers, the programs, how the run was opened (spec s9ke part B).
+    pub start: crate::start_data::StartData,
 }
 
 impl Sim {
@@ -142,6 +144,7 @@ impl Sim {
             server_bin: None,
             sender: None,
             received: VecDeque::new(),
+            start: crate::start_data::StartData::default(),
         }
     }
 
@@ -258,6 +261,9 @@ impl Sim {
     }
 
     fn message(&mut self, message: ServerMessage, trail: &mut Trail) {
+        if self.start.message(&message) {
+            return;
+        }
         match message {
             hello @ ServerMessage::Hello { .. } => self.hello(hello, trail),
             // The stock is folded by `stock::StockView`.
@@ -289,6 +295,9 @@ impl Sim {
             job,
             live,
             sender,
+            run,
+            controllers,
+            programs,
             ..
         } = message
         else {
@@ -296,6 +305,7 @@ impl Sim {
             return;
         };
         trail.clear();
+        self.start.hello(run, controllers, programs);
         self.hello_serial += 1;
         self.playing = false;
         self.ended = false;

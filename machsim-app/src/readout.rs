@@ -108,10 +108,12 @@ pub fn status(sim: &Sim) -> String {
         }
         Connection::Connected => match &sim.info {
             Some(info) if info.source == Source::Live && sim.live.is_some() => live_status(sim),
+            Some(info) if info.source == Source::None => "No setup".to_owned(),
             Some(info) => {
                 let source = match info.source {
                     Source::Recorded => "Recorded",
                     Source::Live => "Live",
+                    Source::None => "No setup",
                 };
                 // The job's name says more than the machine's; a run without a job is named by its machine.
                 let what = match sim.job.name {
@@ -146,8 +148,8 @@ fn live_status(sim: &Sim) -> String {
 }
 
 /// The chip of the sender source (spec 2vw2): `Live · Waiting for a sender · <machine> · <address>`, `Sender connected`,
-/// `Held` or `Off`; the address is the TCP address, or `pty` for a run without one. The stream does not name the controller
-/// (that is `Hello.run` of the start screen, spec s9ke part B), so the chip leaves it out.
+/// `Held` or `Off`; the address is the TCP address, or `pty` for a run without one. The controller (`Hello.run`, spec s9ke part B)
+/// stands after the machine when the server names it: `Live · Waiting for a sender · hobby-router · grblHAL · 127.0.0.1:41234`.
 fn sender_status(sim: &Sim, sender: &crate::model::SenderShown, machine: &str) -> String {
     let state = match sim.live {
         Some(LiveState::Ended) => "Off",
@@ -156,7 +158,13 @@ fn sender_status(sim: &Sim, sender: &crate::model::SenderShown, machine: &str) -
         _ => "Waiting for a sender",
     };
     let address = sender.tcp.as_deref().unwrap_or("pty");
-    format!("Live \u{b7} {state} \u{b7} {machine} \u{b7} {address}")
+    let controller = sim
+        .start
+        .run
+        .as_ref()
+        .and_then(|run| run.controller)
+        .map_or_else(String::new, |id| format!(" \u{b7} {}", id.label()));
+    format!("Live \u{b7} {state} \u{b7} {machine}{controller} \u{b7} {address}")
 }
 
 /// The transport's first button of a live run: its label and whether it can be pressed; `None` for a source without

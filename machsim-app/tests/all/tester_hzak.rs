@@ -31,6 +31,9 @@ fn live_hello(state: LiveState) -> ServerMessage {
     ServerMessage::Hello {
         machine_facts: None,
         sender: None,
+        run: None,
+        controllers: Vec::new(),
+        programs: machsim_core::stream::Programs::default(),
         job,
         live: Some(state),
         format_version,

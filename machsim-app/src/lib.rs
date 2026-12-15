@@ -12,6 +12,7 @@
 )]
 
 pub mod camera;
+pub mod clock;
 pub mod cli;
 pub mod controls;
 pub mod cutter;
@@ -30,11 +31,13 @@ pub mod pad_pick;
 pub mod pads;
 pub mod rack;
 pub mod readout;
+pub mod recent_file;
 pub mod received_panel;
 pub mod scene;
 mod scene_input;
 pub mod screenshot;
 mod screenshot_card;
+pub mod screenshot_start;
 mod screenshot_steps;
 pub mod server_child;
 pub mod server_host;
@@ -42,6 +45,11 @@ pub mod server_log;
 pub mod server_plugin;
 pub mod server_state;
 pub mod setup_panel;
+pub mod start_data;
+pub mod start_machines;
+pub mod start_open;
+pub mod start_plugin;
+pub mod start_screen;
 pub mod stock;
 pub mod stock_draw;
 pub mod stock_edit;
@@ -98,6 +106,8 @@ pub struct AppConfig {
     pub server: ServerMode,
     /// Take the picture of the card that is shown (No server, Server stopped) instead of playing a run.
     pub screenshot_card: bool,
+    /// The steps of `--screenshot-start`: what a person does on the start screen before the picture.
+    pub screenshot_start: Option<Vec<screenshot_start::StartStep>>,
     /// Play the run to its end, save a picture here and exit.
     pub screenshot: Option<PathBuf>,
     /// Take the picture at this simulated time instead of at the end.
@@ -157,16 +167,21 @@ pub fn run(config: AppConfig) -> AppExit {
     .insert_resource(Inbox(Mutex::new(link.events)))
     .insert_resource(Outbox(link.controls))
     .insert_resource(LinkGuard(link.guard))
+    .insert_resource(start_plugin::RecentPath(recent_file::default_path()))
     .add_plugins((
         ScenePlugin,
         visuals::VisualsPlugin,
         server_plugin::ServerPlugin,
+        start_plugin::StartPlugin,
     ))
     .add_systems(EguiPrimaryContextPass, ui::draw);
     if let Some(host) = &host {
         app.insert_resource(server_plugin::ServerHost(std::sync::Arc::clone(host)));
     }
-    if let (Some(path), true) = (&config.screenshot, config.screenshot_card) {
+    if let (Some(path), Some(steps)) = (&config.screenshot, config.screenshot_start.clone()) {
+        app.insert_resource(screenshot_start::StartShot::new(path.clone(), steps))
+            .add_systems(Update, screenshot_start::drive.before(server_plugin::serve_intents));
+    } else if let (Some(path), true) = (&config.screenshot, config.screenshot_card) {
         app.insert_resource(screenshot_card::CardShot::new(
             path.clone(),
             config.screenshot_keys.clone(),

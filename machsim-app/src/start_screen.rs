@@ -1,0 +1,274 @@
+//! The state of the start screen and what choosing does to it (spec s9ke part B): the selected machine, the controller,
+//! what plays, the sender fields, the recent setups, and the answer of the last `Open`.
+//!
+//! Pure: no egui, no Bevy systems. The panel draws this state; the plugin sends the `Open` it makes.
+
+use bevy::prelude::Resource;
+use machsim_core::open::OpenField;
+use machsim_core::recent::RecentSetup;
+use machsim_core::stream::{ControllerId, Pace, RunInfo};
+
+use crate::model::Sim;
+use crate::start_machines::{Filters, Row, rows, visible};
+
+/// What the controller section has chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// A live run on this controller.
+    Controller(ControllerId),
+    /// A recorded run.
+    Recording,
+}
+
+/// What plays on a controller.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Play {
+    /// Nothing chosen yet.
+    #[default]
+    Nothing,
+    /// "Nothing: a sender connects".
+    Sender,
+    /// A file of `programs/` (or of the recordings).
+    File(String),
+}
+
+/// The answer of a refused `Open`: the text and the field it names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    /// The server's text.
+    pub text: String,
+    /// The part of the screen that gets the error border.
+    pub field: Option<OpenField>,
+}
+
+/// The start screen.
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct StartScreen {
+    /// The screen is shown.
+    pub shown: bool,
+    /// The search text.
+    pub search: String,
+    /// The filters of the machine list.
+    pub filters: Filters,
+    /// The machine chosen: a file stem or `db:<id>`.
+    pub machine: Option<String>,
+    /// The controller, or Recording.
+    pub choice: Option<Choice>,
+    /// Real time or fast; only grblHAL lets the customer choose.
+    pub pace: Pace,
+    /// What plays.
+    pub play: Play,
+    /// The Path field: an absolute path of a program or a recording.
+    pub path: String,
+    /// The sender's TCP address as typed; empty is `127.0.0.1` with a free port.
+    pub tcp: String,
+    /// A pty as well.
+    pub pty: bool,
+    /// The sender port may be reachable from the network.
+    pub network: bool,
+    /// The recent setups, newest first.
+    pub recent: Vec<RecentSetup>,
+    /// The recent setup that is selected.
+    pub recent_row: Option<usize>,
+    /// Enter opens the selected recent setup (the recent list has the focus).
+    pub recent_focus: bool,
+    /// An `Open` was sent and has not been answered.
+    pub opening: bool,
+    /// The last refusal, until the next change.
+    pub refused: Option<Refused>,
+    /// The setup the last `Open` asked for, remembered when it succeeds.
+    pub pending: Option<RecentSetup>,
+    /// The screen was shown for the server's idle state and not yet prepared (selection, focus).
+    pub fresh: bool,
+}
+
+impl Default for StartScreen {
+    fn default() -> StartScreen {
+        StartScreen {
+            shown: false,
+            search: String::new(),
+            filters: Filters::default(),
+            machine: None,
+            choice: None,
+            pace: Pace::RealTime,
+            play: Play::Nothing,
+            path: String::new(),
+            tcp: String::new(),
+            pty: false,
+            network: false,
+            recent: Vec::new(),
+            recent_row: None,
+            recent_focus: false,
+            opening: false,
+            refused: None,
+            pending: None,
+            fresh: false,
+        }
+    }
+}
+
+impl StartScreen {
+    /// A change of any choice takes the error away.
+    fn changed(&mut self) {
+        self.refused = None;
+        self.recent_focus = false;
+    }
+
+    /// The search text changed.
+    pub fn set_search(&mut self, text: String) {
+        self.search = text;
+        self.changed();
+    }
+
+    /// Empties the search and the filters (the Clear filters button).
+    pub fn clear_filters(&mut self) {
+        self.search.clear();
+        self.filters = Filters::default();
+    }
+
+    /// Chooses the machine of row `id`; the controller keeps its choice, the machine's own is preselected when none is.
+    pub fn select_machine(&mut self, id: &str, sim: &Sim) {
+        self.changed();
+        self.machine = Some(id.to_owned());
+        if self.choice.is_none() {
+            self.choice = self.preferred_controller(sim);
+        }
+        self.keep_play_valid(sim);
+    }
+
+    /// The row of the selected machine, if the lists have it.
+    #[must_use]
+    pub fn selected_row(&self, sim: &Sim) -> Option<Row> {
+        let id = self.machine.as_deref()?;
+        rows(sim).into_iter().find(|row| row.id == id)
+    }
+
+    /// The controller to preselect for the selected machine: grblHAL for a GRBL or grblHAL entry (when built), none for a file.
+    #[must_use]
+    pub fn preferred_controller(&self, sim: &Sim) -> Option<Choice> {
+        let row = self.selected_row(sim)?;
+        row.controller?;
+        let built = sim
+            .start
+            .controllers
+            .iter()
+            .any(|info| info.name == ControllerId::Grblhal && info.available);
+        built.then_some(Choice::Controller(ControllerId::Grblhal))
+    }
+
+    /// Chooses a controller or Recording; what played before stays when it still fits.
+    pub fn choose(&mut self, choice: Choice, sim: &Sim) {
+        self.changed();
+        self.choice = Some(choice);
+        self.keep_play_valid(sim);
+    }
+
+    /// Chooses the pace of a grblHAL run.
+    pub fn set_pace(&mut self, pace: Pace) {
+        self.changed();
+        self.pace = pace;
+    }
+
+    /// Chooses a file of the list; the Path field is emptied.
+    pub fn choose_file(&mut self, name: &str) {
+        self.changed();
+        self.play = Play::File(name.to_owned());
+        self.path.clear();
+    }
+
+    /// Chooses "Nothing: a sender connects".
+    pub fn choose_sender(&mut self) {
+        self.changed();
+        self.play = Play::Sender;
+        self.path.clear();
+    }
+
+    /// Types in the Path field; the list row is deselected.
+    pub fn set_path(&mut self, text: String) {
+        self.changed();
+        if !text.is_empty() {
+            self.play = Play::Nothing;
+        }
+        self.path = text;
+    }
+
+    /// Keeps the chosen file only while the list for the chosen kind has it, and a sender only for a controller that has one.
+    fn keep_play_valid(&mut self, sim: &Sim) {
+        let programs = &sim.start.programs;
+        self.play = match (&self.play, self.choice) {
+            (Play::File(name), Some(Choice::Controller(_))) if programs.gcode.contains(name) => {
+                self.play.clone()
+            }
+            (Play::File(name), Some(Choice::Recording)) if programs.recordings.contains(name) => {
+                self.play.clone()
+            }
+            (Play::Sender, Some(Choice::Controller(id))) if id.sender() => Play::Sender,
+            _ => Play::Nothing,
+        };
+    }
+
+    /// Selects `index` of the recent setups.
+    pub fn select_recent(&mut self, index: usize) {
+        self.refused = None;
+        self.recent_row = Some(index).filter(|index| *index < self.recent.len());
+        self.recent_focus = self.recent_row.is_some();
+    }
+
+    /// Prepares the screen when it opens for an idle server: the first recent setup is selected and has the focus, so that
+    /// Enter reopens yesterday's setup.
+    pub fn prepare(&mut self) {
+        if self.fresh {
+            return;
+        }
+        self.fresh = true;
+        self.refused = None;
+        self.opening = false;
+        self.select_recent(0);
+    }
+
+    /// The screen is closed; the next opening prepares it again.
+    pub fn close(&mut self) {
+        self.shown = false;
+        self.fresh = false;
+        self.opening = false;
+    }
+
+    /// Fills the choices from how the current run was opened (the screen opened over a run).
+    pub fn prefill(&mut self, run: &RunInfo, machine: Option<&str>, sim: &Sim) {
+        self.refused = None;
+        self.machine = machine.map(str::to_owned);
+        self.choice = Some(match run.controller {
+            Some(id) => Choice::Controller(id),
+            None => Choice::Recording,
+        });
+        self.pace = run.pace;
+        self.path.clear();
+        self.play = match (&run.program, &run.recording, &run.sender) {
+            (_, _, Some(sender)) => {
+                self.tcp = sender.tcp.clone().unwrap_or_default();
+                self.pty = sender.pty;
+                self.network = sender.open_to_network;
+                Play::Sender
+            }
+            (Some(name), _, _) | (_, Some(name), _) => Play::File(name.clone()),
+            _ => Play::Nothing,
+        };
+        if let Play::File(name) = &self.play {
+            let listed = sim.start.programs.gcode.contains(name) || sim.start.programs.recordings.contains(name);
+            if !listed {
+                self.path.clone_from(name);
+                self.play = Play::Nothing;
+            }
+        }
+    }
+
+    /// The machines in the list now (after the search and the filters).
+    #[must_use]
+    pub fn visible_rows(&self, sim: &Sim) -> Vec<Row> {
+        let all = rows(sim);
+        visible(&all, &self.search, &self.filters)
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+}

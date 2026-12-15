@@ -5,6 +5,7 @@ mod chip;
 pub mod gcode;
 mod hold;
 mod icon_shapes;
+mod machine_column;
 pub mod icons;
 pub mod job;
 mod pad_overlay;
@@ -14,6 +15,8 @@ mod readout_panel;
 pub mod received;
 pub mod server;
 mod setup;
+mod setup_column;
+pub mod start;
 mod stock_overlay;
 pub mod strip;
 pub mod theme;
@@ -79,9 +82,10 @@ pub fn draw(
     mut intents: ResMut<Intents>,
     mut hover: ResMut<UiHover>,
     mut view: ResMut<ViewRect>,
-    (host, drawer): (
+    (host, drawer, mut start): (
         Option<Res<crate::server_plugin::ServerHost>>,
         Res<crate::server_plugin::LogDrawer>,
+        ResMut<crate::start_screen::StartScreen>,
     ),
 ) -> Result {
     let ctx = &contexts.ctx_mut()?.clone();
@@ -113,6 +117,7 @@ pub fn draw(
     let guard = host.as_ref().map(|host| host.lock());
     let free = server::show(ctx, &sim, guard.as_deref(), drawer.shown, free, &mut ask);
     drop(guard);
+    let sheet = start::show(ctx, &sim, &mut start, &mut ask);
 
     stock_overlay::paint(ctx, &sim, &edit, &camera, free);
     pad_overlay::paint(ctx, &sim, &pads, &camera, free);
@@ -130,6 +135,10 @@ pub fn draw(
     }
     pad_overlay::cursor(ctx, &sim, &pads, &camera, free, hover.pointer);
     hover.keyboard = ctx.egui_wants_keyboard_input();
+    if let (Some(sheet), Some(pointer)) = (sheet, ctx.pointer_hover_pos()) {
+        // The sheet covers the 3D view: a press on it never reaches the camera.
+        hover.pointer |= sheet.contains(pointer);
+    }
     Ok(())
 }
 

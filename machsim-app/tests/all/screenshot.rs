@@ -757,3 +757,126 @@ fn s2vw2_c24_the_controller_is_off_after_stop() {
     );
     assert!(picture.metadata().unwrap().len() > 1000);
 }
+
+// ---- the start screen (spec s9ke part B criterion 36, spec 2vw2 part B, spec 95sn part C) -----------------------------------
+
+/// Runs `machsim-app --serve` (an idle server of its own, on the stand-in when the grblHAL simulator is not built) with the
+/// start-screen `steps`, a recent file in a scratch `XDG_STATE_HOME`, and returns the picture. The steps are what a person does.
+fn shoot_start(name: &str, steps: &[&str], recent: Option<&str>) -> std::path::PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::create_dir_all(dir.join("state/machsim")).unwrap();
+    if let Some(text) = recent {
+        std::fs::write(dir.join("state/machsim/recent.toml"), text).unwrap();
+    }
+    let picture = dir.join("out.png");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_machsim-app"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", dir.join("state"))
+        .arg("--serve")
+        .arg("--server-bin")
+        .arg(root.join("target/debug/machsim-server"))
+        .arg("--screenshot-start")
+        .arg(&picture);
+    for step in steps {
+        command.arg("--start-step").arg(step);
+    }
+    command.arg("--").args(stand_in_when_no_firmware(&root));
+    let mut app = crate::reap::Reaped(command.spawn().unwrap());
+    let end = Instant::now() + Duration::from_secs(300);
+    let status = loop {
+        if let Some(status) = app.0.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= end {
+            crate::reap::kill_tree(&mut app.0);
+            break app.0.wait().unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert!(status.success(), "{status}");
+    keep(&picture, name);
+    assert!(picture.metadata().unwrap().len() > 1000, "{name}: an empty picture");
+    picture
+}
+
+const RECENT: &str = "[[setup]]\nmachine = \"probe-router\"\ncontroller = \"grblhal\"\nprogram = \"plate-at-job.nc\"\njob = \"probe-demo\"\npace = \"real_time\"\nat = 1765814400\n\n[[setup]]\nmachine = \"atc-router\"\nrecording = \"3axis-lines.events.txt.gz\"\npace = \"real_time\"\nat = 1765720000\n";
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s9ke_c36_the_start_screen_with_the_catalog_filtered_to_cnc_and_a_catalog_machine_chosen() {
+    shoot_start(
+        "start-cnc",
+        &["kind:cnc", "machine:db:sienci-longmill-mk2-30x30", "file:plate-at-job.nc"],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s9ke_c36_the_picker_with_a_search_typed_and_the_laser_entries_disabled() {
+    shoot_start("start-search", &["search:sienci", "kind:cnc"], None);
+    shoot_start("start-laser", &["kind:laser", "machine:db:creality-falcon2-22w"], None);
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s9ke_c36_a_recent_setup_fills_the_form_of_a_config_machine_with_its_job() {
+    shoot_start("start-recent", &["wait:1"], Some(RECENT));
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s2vw2_c28_nothing_a_sender_connects_shows_the_address_fields_and_the_network_warning() {
+    shoot_start(
+        "start-sender",
+        &["machine:probe-router", "controller:grblhal", "sender", "tcp:0.0.0.0:5000", "pty", "network"],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s2vw2_c29_open_in_sender_mode_shows_the_connect_strip_waiting_for_a_sender() {
+    shoot_start(
+        "start-sender-open",
+        &["machine:probe-router", "controller:grblhal", "sender", "open", "wait-run", "wait:3"],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s9ke_c33_open_with_a_program_starts_the_run() {
+    shoot_start(
+        "start-program",
+        &[
+            "machine:probe-router",
+            "controller:grblhal",
+            "file:plate-at-job.nc",
+            "open",
+            "wait-run",
+            "start",
+            "wait:5",
+        ],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s9ke_c33_an_open_the_server_refuses_shows_its_text_above_the_button() {
+    shoot_start(
+        "start-refused",
+        &[
+            "machine:hobby-router",
+            "controller:grblhal",
+            "path:/nonexistent/x.nc",
+            "open",
+            "wait-refusal",
+        ],
+        None,
+    );
+}

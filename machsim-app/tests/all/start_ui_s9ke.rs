@@ -1,0 +1,357 @@
+//! Spec s9ke part B criteria 33, 35 and 36, the UI half: the start screen in a headless egui window at 1280 x 800 (nothing
+//! clipped, nothing overlapping, the footer's error line, the Tab order, the keys of the lists).
+
+use std::path::PathBuf;
+
+use bevy_egui::egui::{self, Event, Key, Modifiers, Pos2, RawInput, Rect, Shape, vec2};
+use machsim_app::controls::Intent;
+use machsim_app::model::{Sim, Trail};
+use machsim_app::net::NetEvent;
+use machsim_app::start_screen::{Choice, StartScreen};
+use machsim_app::ui::{start, theme};
+use machsim_core::recent::RecentSetup;
+use machsim_core::stream::{ControllerId, ControllerInfo, Pace, Programs, ServerMessage, Source};
+
+use crate::support::hello;
+
+struct Text {
+    words: String,
+    rect: Rect,
+    clip: Rect,
+    elided: bool,
+}
+
+fn texts(output: &egui::FullOutput) -> Vec<Text> {
+    fn walk(shape: &Shape, clip: Rect, out: &mut Vec<Text>) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, clip, out)),
+            Shape::Text(text) => out.push(Text {
+                words: text.galley.text().to_owned(),
+                rect: text.galley.rect.translate(text.pos.to_vec2()),
+                clip,
+                elided: text.galley.elided,
+            }),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &output.shapes {
+        walk(&clipped.shape, clipped.clip_rect, &mut out);
+    }
+    out
+}
+
+fn sim_with(controllers_built: &[ControllerId]) -> Sim {
+    let mut message = hello(Source::None, None, &[]);
+    if let ServerMessage::Hello {
+        available,
+        controllers,
+        programs,
+        ..
+    } = &mut message
+    {
+        available.machines = ["atc-router", "hobby-router", "probe-router"].map(String::from).to_vec();
+        *controllers = ControllerId::ALL
+            .into_iter()
+            .map(|id| {
+                ControllerInfo::of(
+                    id,
+                    if controllers_built.contains(&id) {
+                        Ok(())
+                    } else {
+                        Err(format!("{} not found at /x/{0}; build it with scripts/build_{0}.sh", id.name()))
+                    },
+                )
+            })
+            .collect();
+        *programs = Programs {
+            gcode: ["grblhal-3axis.nc", "m0-change.nc", "plate-at-job.nc"].map(String::from).to_vec(),
+            recordings: ["3axis-fast-a.events.txt.gz", "3axis-lines.events.txt.gz"].map(String::from).to_vec(),
+        };
+    }
+    let mut sim = Sim::new(PathBuf::from("/run/test/machsim.sock"));
+    let mut trail = Trail::default();
+    sim.apply(NetEvent::Connected, &mut trail);
+    sim.apply(NetEvent::Message(message), &mut trail);
+    let machsim_core::catalog::Catalog { .. } = machsim_core::catalog::Catalog::load().unwrap();
+    let ServerMessage::Catalog { snapshot, entries } = machsim_core::catalog::Catalog::load().unwrap().message().unwrap()
+    else {
+        panic!()
+    };
+    let wanted = ["db:sienci-longmill-mk2-30x30", "db:sienci-altmill-4x8", "db:creality-falcon2-22w"];
+    sim.apply(
+        NetEvent::Message(ServerMessage::Catalog {
+            snapshot,
+            entries: entries.into_iter().filter(|e| wanted.contains(&e.id.as_str())).collect(),
+        }),
+        &mut trail,
+    );
+    sim
+}
+
+/// Runs `frames` frames of the screen; `events` is given to the first of them. Returns the texts of the last, what was
+/// asked and the sheet's rectangle.
+fn run(
+    ctx: &egui::Context,
+    sim: &Sim,
+    screen: &mut StartScreen,
+    events: Vec<Event>,
+    size: (f32, f32),
+    frames: u32,
+) -> (Vec<Text>, Vec<Intent>, Option<Rect>) {
+    let mut result = (Vec::new(), Vec::new(), None);
+    for frame in 0..frames {
+        let mut input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(size.0, size.1))),
+            ..RawInput::default()
+        };
+        input.time = Some(f64::from(frame) * 0.1);
+        if frame == 0 {
+            input.events = events.clone();
+        }
+        let mut asked = Vec::new();
+        let mut sheet = None;
+        let output = ctx.run_ui(input, |ui| {
+            sheet = start::show(ui.ctx(), sim, screen, &mut |intent| asked.push(intent));
+        });
+        result = (texts(&output), asked, sheet);
+        output.drop_without_applying_deltas();
+    }
+    result
+}
+
+fn context() -> egui::Context {
+    let ctx = egui::Context::default();
+    theme::apply(&ctx);
+    ctx
+}
+
+fn key(key: Key, modifiers: Modifiers) -> Vec<Event> {
+    vec![
+        Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers,
+        },
+        Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: false,
+            repeat: false,
+            modifiers,
+        },
+    ]
+}
+
+fn words(texts: &[Text]) -> Vec<&str> {
+    texts.iter().map(|t| t.words.as_str()).collect()
+}
+
+/// Nothing is cut by its clip, outside the window or on another text, except a machine name shortened with an ellipsis.
+fn assert_fits(name: &str, texts: &[Text], size: (f32, f32)) {
+    let window = Rect::from_min_size(Pos2::ZERO, vec2(size.0, size.1));
+    let shown: Vec<&Text> = texts.iter().filter(|t| !t.words.trim().is_empty()).collect();
+    for text in &shown {
+        let visible = text.clip.intersect(text.rect).is_positive();
+        if text.elided {
+            assert!(
+                text.words.contains("LongBoard") || text.words.contains("Sienci") || text.words.contains("Falcon"),
+                "{name}: elided {:?}",
+                text.words
+            );
+        }
+        assert!(
+            !visible || text.clip.expand(0.6).contains_rect(text.rect) || text.elided,
+            "{name}: cut {:?} {:?} in {:?}",
+            text.words,
+            text.rect,
+            text.clip
+        );
+        assert!(window.expand(0.6).contains_rect(text.rect) || !visible, "{name}: outside {:?}", text.words);
+    }
+    let seen = |text: &Text| text.rect.intersect(text.clip).shrink(1.0);
+    for (index, a) in shown.iter().enumerate() {
+        for b in &shown[index + 1..] {
+            assert!(
+                !seen(a).intersect(seen(b)).is_positive(),
+                "{name}: {:?} {:?} overlaps {:?} {:?}",
+                a.words,
+                seen(a),
+                b.words,
+                seen(b)
+            );
+        }
+    }
+}
+
+fn recent(machine: &str, program: &str, at: i64) -> RecentSetup {
+    RecentSetup {
+        machine: machine.to_owned(),
+        controller: Some(ControllerId::Grblhal),
+        program: Some(program.to_owned()),
+        recording: None,
+        sender: None,
+        job: None,
+        pace: Pace::RealTime,
+        at,
+    }
+}
+
+#[test]
+fn c36_the_screen_at_1280_by_800_has_the_three_columns_and_nothing_is_clipped() {
+    let sim = sim_with(&[ControllerId::Grblhal]);
+    let mut screen = StartScreen::default();
+    screen.shown = true;
+    screen.recent = vec![recent("hobby-router", "plate-at-job.nc", 1_765_800_000)];
+    screen.filters.kind = machsim_app::start_machines::KindFilter::Cnc;
+    screen.select_machine("db:sienci-longmill-mk2-30x30", &sim);
+    screen.choose_file("plate-at-job.nc");
+    let (shown, _, sheet) = run(&context(), &sim, &mut screen, Vec::new(), (1280.0, 800.0), 4);
+    let sheet = sheet.unwrap();
+    assert_eq!(sheet.size(), vec2(1200.0, 680.0));
+    assert!((sheet.center().x - 640.0).abs() < 1.0 && sheet.min.y >= 56.0, "{sheet:?}");
+    let all = words(&shown);
+    for needed in [
+        "OPEN A SETUP", "RECENT", "MACHINE", "5 of 6 machines", "Search", "Open", "Enter", "CONTROLLER", "PLAY",
+        "grblHAL (for GRBL)", "machine's", "Nothing: a sender connects", "plate-at-job.nc", "Recording",
+        "Sienci LongMill MK2 30x30 (LongBoard) \u{b7} grblHAL \u{b7} plate-at-job.nc",
+    ] {
+        assert!(all.iter().any(|w| w.eq_ignore_ascii_case(needed) || *w == needed), "{needed}: {all:?}");
+    }
+    assert_fits("start screen", &shown, (1280.0, 800.0));
+    // The catalog's laser is not in the CNC list; the AltMill and the three files are.
+    assert!(all.iter().any(|w| w.contains("AltMill")), "{all:?}");
+    assert!(!all.iter().any(|w| w.contains("Falcon")), "{all:?}");
+}
+
+#[test]
+fn c36_the_sender_fields_and_the_network_warning_fit() {
+    let sim = sim_with(&ControllerId::ALL);
+    let mut screen = StartScreen::default();
+    screen.shown = true;
+    screen.select_machine("hobby-router", &sim);
+    screen.choose(Choice::Controller(ControllerId::Grblhal), &sim);
+    screen.choose_sender();
+    screen.tcp = "0.0.0.0:5000".to_owned();
+    screen.network = true;
+    let (shown, _, _) = run(&context(), &sim, &mut screen, Vec::new(), (1280.0, 800.0), 4);
+    let all = words(&shown);
+    for needed in ["SENDER PORT", "TCP", "Serial device (pty)", "Reachable from the network"] {
+        assert!(all.iter().any(|w| w.eq_ignore_ascii_case(needed)), "{needed}: {all:?}");
+    }
+    assert!(all.iter().any(|w| w.starts_with("The sender port 0.0.0.0:5000 is open to the network")), "{all:?}");
+    assert_fits("sender fields", &shown, (1280.0, 800.0));
+    // Without the box the field says why Open is disabled.
+    screen.network = false;
+    let (shown, _, _) = run(&context(), &sim, &mut screen, Vec::new(), (1280.0, 800.0), 4);
+    assert!(words(&shown).contains(&"not a loopback address: tick Reachable from the network"));
+    assert!(!screen.can_open(&sim));
+}
+
+#[test]
+fn c33_the_error_of_a_refused_open_shows_above_the_button() {
+    let sim = sim_with(&[ControllerId::Grblhal]);
+    let mut screen = StartScreen::default();
+    screen.shown = true;
+    screen.select_machine("hobby-router", &sim);
+    screen.choose_file("m0-change.nc");
+    screen.refuse("program: there is no file /x/m0-change.nc");
+    let (shown, _, _) = run(&context(), &sim, &mut screen, Vec::new(), (1280.0, 800.0), 4);
+    assert!(words(&shown).contains(&"program: there is no file /x/m0-change.nc"), "{:?}", words(&shown));
+    assert_fits("refused", &shown, (1280.0, 800.0));
+    screen.opening = true;
+    let (shown, _, _) = run(&context(), &sim, &mut screen, Vec::new(), (1280.0, 800.0), 4);
+    assert!(words(&shown).contains(&"Opening"), "{:?}", words(&shown));
+}
+
+#[test]
+fn c35_tab_visits_recent_search_the_machine_list_controller_play_path_and_open_in_order() {
+    let sim = sim_with(&ControllerId::ALL);
+    let mut screen = StartScreen::default();
+    screen.shown = true;
+    screen.recent = vec![recent("hobby-router", "plate-at-job.nc", 1)];
+    screen.select_machine("hobby-router", &sim);
+    screen.choose(Choice::Controller(ControllerId::Grblhal), &sim);
+    screen.choose_sender();
+    let ctx = context();
+    run(&ctx, &sim, &mut screen, Vec::new(), (1280.0, 800.0), 3);
+    let mut visited: Vec<&str> = Vec::new();
+    for _ in 0..60 {
+        run(&ctx, &sim, &mut screen, key(Key::Tab, Modifiers::NONE), (1280.0, 800.0), 1);
+        let focused = ctx.memory(|memory| memory.focused());
+        if let Some(name) = machsim_app::start_plugin::TAB_ORDER
+            .iter()
+            .find(|name| Some(start::id(name)) == focused)
+            && visited.last() != Some(name)
+        {
+            visited.push(name);
+        }
+    }
+    let wanted: Vec<&str> = machsim_app::start_plugin::TAB_ORDER
+        .iter()
+        .copied()
+        .filter(|name| *name != "start-filters")
+        .collect();
+    // The order of a first round is the documented one (the filters between Search and the list are widgets of egui).
+    assert!(visited.len() >= wanted.len(), "{visited:?}");
+    assert_eq!(&visited[..wanted.len()], &wanted[..], "{visited:?}");
+}
+
+#[test]
+fn c35_up_and_down_move_in_the_focused_list_and_slash_focuses_the_search() {
+    let sim = sim_with(&[ControllerId::Grblhal]);
+    let mut screen = StartScreen::default();
+    screen.shown = true;
+    screen.select_machine("atc-router", &sim);
+    let ctx = context();
+    run(&ctx, &sim, &mut screen, Vec::new(), (1280.0, 800.0), 3);
+    ctx.memory_mut(|memory| memory.request_focus(start::id("start-machines")));
+    run(&ctx, &sim, &mut screen, Vec::new(), (1280.0, 800.0), 2);
+    run(&ctx, &sim, &mut screen, key(Key::ArrowDown, Modifiers::NONE), (1280.0, 800.0), 1);
+    assert_eq!(screen.machine.as_deref(), Some("hobby-router"));
+    run(&ctx, &sim, &mut screen, key(Key::ArrowUp, Modifiers::NONE), (1280.0, 800.0), 1);
+    assert_eq!(screen.machine.as_deref(), Some("atc-router"));
+    // Down past the files skips the laser row that cannot run.
+    for _ in 0..4 {
+        run(&ctx, &sim, &mut screen, key(Key::ArrowDown, Modifiers::NONE), (1280.0, 800.0), 1);
+    }
+    assert!(screen.selected_row(&sim).is_some_and(|row| row.runnable));
+    // A letter typed in the list goes to the search.
+    run(&ctx, &sim, &mut screen, vec![Event::Text("l".to_owned())], (1280.0, 800.0), 2);
+    assert_eq!(screen.search, "l");
+    assert_eq!(ctx.memory(|memory| memory.focused()), Some(start::id("start-search")));
+    // `/` from the list focuses the search without typing a slash.
+    ctx.memory_mut(|memory| memory.request_focus(start::id("start-machines")));
+    run(&ctx, &sim, &mut screen, Vec::new(), (1280.0, 800.0), 2);
+    run(&ctx, &sim, &mut screen, vec![Event::Text("/".to_owned())], (1280.0, 800.0), 2);
+    assert_eq!(screen.search, "l");
+    assert_eq!(ctx.memory(|memory| memory.focused()), Some(start::id("start-search")));
+}
+
+#[test]
+fn c35_escape_empties_the_search_and_enter_asks_to_open() {
+    let sim = sim_with(&[ControllerId::Grblhal]);
+    let mut screen = StartScreen::default();
+    screen.shown = true;
+    screen.set_search("sienci".to_owned());
+    screen.select_machine("hobby-router", &sim);
+    screen.choose_file("m0-change.nc");
+    let ctx = context();
+    run(&ctx, &sim, &mut screen, Vec::new(), (1280.0, 800.0), 3);
+    run(&ctx, &sim, &mut screen, key(Key::Escape, Modifiers::NONE), (1280.0, 800.0), 1);
+    assert!(screen.search.is_empty() && screen.shown, "no run: Esc only empties the search");
+    run(&ctx, &sim, &mut screen, key(Key::Escape, Modifiers::NONE), (1280.0, 800.0), 1);
+    assert!(screen.shown, "no run to go back to");
+    let (_, asked, _) = run(&ctx, &sim, &mut screen, key(Key::Enter, Modifiers::NONE), (1280.0, 800.0), 1);
+    assert_eq!(asked, [Intent::OpenSetup]);
+    // A recent setup that has the focus is the one Enter opens.
+    screen.recent = vec![recent("hobby-router", "plate-at-job.nc", 1)];
+    screen.select_recent(0);
+    run(&ctx, &sim, &mut screen, Vec::new(), (1280.0, 800.0), 3);
+    ctx.memory_mut(|memory| memory.request_focus(start::id("start-recent")));
+    run(&ctx, &sim, &mut screen, Vec::new(), (1280.0, 800.0), 2);
+    let (_, asked, _) = run(&ctx, &sim, &mut screen, key(Key::Enter, Modifiers::NONE), (1280.0, 800.0), 1);
+    assert_eq!(asked, [Intent::OpenRecent(0)]);
+}

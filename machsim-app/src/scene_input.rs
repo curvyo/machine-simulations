@@ -4,7 +4,7 @@ use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseSc
 use bevy::prelude::*;
 
 use crate::camera::{Drag, DragState, OrbitCamera};
-use crate::controls::{Intents, key_intent};
+use crate::controls::{Intent, Intents, key_intent};
 use crate::framing::Framing;
 use crate::pad_edit::PadEdit;
 use crate::scene::{PIXELS_PER_LINE, UiHover};
@@ -16,14 +16,20 @@ pub(crate) fn keys_to_intents(
     edit: Res<StockEdit>,
     sim: Res<crate::model::Sim>,
     picker: Res<crate::tool_pick::ToolPicker>,
+    start: Res<crate::start_screen::StartScreen>,
     mut intents: ResMut<Intents>,
 ) {
     // Ctrl keys belong to the Job panel (undo, save); the arrows nudge the selected stock instead of seeking.
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    if ctrl && keys.just_pressed(KeyCode::KeyO) {
+        intents.0.push(Intent::ToggleStart);
+    }
     if hover.keyboard || ctrl {
         return;
     }
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    // While the start screen or a card is shown no view key acts: Enter belongs to it, `Shift+L` shows the log.
+    let covered = start.shown || crate::server_state::card(&sim).is_some();
     intents.0.extend(
         keys.get_just_pressed()
             // At a hold and with the tool list open the digit keys choose a tool, not a view.
@@ -38,7 +44,10 @@ pub(crate) fn keys_to_intents(
                             | KeyCode::ArrowDown
                     ))
             })
-            .filter_map(|key| key_intent(*key, shift)),
+            .filter_map(|key| key_intent(*key, shift))
+            .filter(|intent| {
+                !covered || matches!(intent, Intent::ServerPrimary | Intent::ToggleLog)
+            }),
     );
 }
 
