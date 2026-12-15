@@ -107,3 +107,31 @@ fn c03_ctl_with_the_switch_announces_the_address_and_warns_once() {
     }
     drop(child.wait());
 }
+
+/// Review finding: `--controller linuxcnc` takes the port of `--tcp` only (linuxcncrsh is patched to listen on 127.0.0.1), so
+/// an address it cannot honour and `--open-to-network` are refused instead of silently dropped.
+#[test]
+fn c03_ctl_with_linuxcnc_refuses_an_address_and_the_network_switch_it_cannot_honour() {
+    let dir = scratch("linuxcnc");
+    for (extra, named) in [
+        (
+            vec!["--tcp", "0.0.0.0:5000", "--open-to-network"],
+            "--open-to-network",
+        ),
+        (vec!["--tcp", "[::1]:5000"], "--tcp [::1]:5000"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_machsim-ctl"))
+            .arg("run")
+            .args(["--controller", "linuxcnc"])
+            .args(&extra)
+            .arg("--events")
+            .arg(dir.join("out.txt"))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{extra:?}: {stderr}");
+        assert!(stderr.contains(named), "{extra:?}: {stderr}");
+        assert!(stderr.contains("127.0.0.1 only"), "{extra:?}: {stderr}");
+    }
+}

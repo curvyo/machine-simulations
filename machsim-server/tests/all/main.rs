@@ -29,6 +29,7 @@ mod process;
 mod reap;
 mod recorded;
 mod rejection_95sn;
+mod review_2vw2;
 mod sender_2vw2;
 mod sender_2vw2_nightly;
 mod stock_m585;

@@ -9,7 +9,7 @@ use machsim_core::stream::{ClientMessage, ServerMessage};
 use crate::support::{Server, fixture, scratch, stand_in};
 
 /// A firmware that forwards to the stand-in and answers `error:3` to `$122=200.000`.
-fn rejecting_firmware(dir: &Path) -> PathBuf {
+pub(crate) fn rejecting_firmware(dir: &Path) -> PathBuf {
     let script = dir.join("rejecting_firmware.py");
     let text = r#"#!/usr/bin/env python3
 import os, socket, subprocess, sys, time

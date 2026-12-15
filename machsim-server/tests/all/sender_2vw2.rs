@@ -640,7 +640,9 @@ fn c15_a_sender_that_leaves_while_the_machine_moves_does_not_end_the_run() {
         out.iter()
             .any(|m| matches!(m, ServerMessage::Position { .. }))
     );
-    // Nothing ends: no `Ended`, no `Error`, no state other than running, while the machine is still in `Run`.
+    // Nothing ends: no `Ended`, no `Error`, no state other than running, while the machine is still in `Run`. The
+    // `LiveState running` that the sender's first line causes comes in the same batch as that line and may follow the
+    // `Sender { connected: null }` this test read up to (the flake of the first full run): it is allowed here.
     let end = Instant::now() + Duration::from_secs(1);
     while Instant::now() < end {
         if let Some(message) = client.read_within(Duration::from_millis(100)) {
@@ -649,7 +651,10 @@ fn c15_a_sender_that_leaves_while_the_machine_moves_does_not_end_the_run() {
                     message,
                     ServerMessage::Ended { .. }
                         | ServerMessage::Error { .. }
-                        | ServerMessage::LiveState { .. }
+                        | ServerMessage::LiveState {
+                            state: LiveState::Setup | LiveState::Held | LiveState::Ended,
+                            ..
+                        }
                 ),
                 "{message:?}"
             );
