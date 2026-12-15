@@ -525,6 +525,9 @@ fn c12_app_has_only_bevy_bevy_egui_machsim_core_and_signal_hook_as_normal_depend
             "-e",
             "normal",
             "--offline",
+            // CI sets CARGO_TERM_COLOR=always; the prefixes below are matched as plain text.
+            "--color",
+            "never",
         ])
         .current_dir(repo_root())
         .stdin(Stdio::null())
