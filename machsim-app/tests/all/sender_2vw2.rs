@@ -152,27 +152,31 @@ fn c20_each_copy_button_puts_exactly_its_address_on_the_clipboard() {
     let mut window = Window::new(1280.0, 800.0);
     window.draw(h.sim());
     let mut copied = Vec::new();
-    // The buttons are small: find them by pressing along the strip's line.
-    let y = 90.0;
-    let mut x = 300.0;
-    while x < 1100.0 && copied.len() < 2 {
-        let at = egui::pos2(x, y);
-        window.events.push(egui::Event::PointerMoved(at));
-        for pressed in [true, false] {
-            window.events.push(egui::Event::PointerButton {
-                pos: at,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            });
+    // The buttons are small: find them by pressing along the strip's line (under the chip, 32 points high).
+    'rows: for y in [60.0, 68.0] {
+        let mut x = 300.0;
+        while x < 1100.0 {
+            let at = egui::pos2(x, y);
+            window.events.push(egui::Event::PointerMoved(at));
+            for pressed in [true, false] {
+                window.events.push(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            window.draw(h.sim());
+            if let Some((text, _)) = window.strip.copied.take()
+                && !copied.contains(&text)
+            {
+                copied.push(text);
+            }
+            if copied.len() == 2 {
+                break 'rows;
+            }
+            x += 4.0;
         }
-        window.draw(h.sim());
-        if let Some((text, _)) = window.strip.copied.take()
-            && !copied.contains(&text)
-        {
-            copied.push(text);
-        }
-        x += 4.0;
     }
     copied.sort();
     assert_eq!(copied, ["/dev/pts/7", ADDRESS]);
