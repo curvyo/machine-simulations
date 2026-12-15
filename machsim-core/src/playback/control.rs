@@ -104,7 +104,10 @@ impl Playback {
                 ErrorCode::Unsupported,
                 "the configuration and the job are changed by the server, not by the playback",
             ),
-            ClientMessage::Start | ClientMessage::Stop | ClientMessage::Continue { .. } => {
+            ClientMessage::Start
+            | ClientMessage::Stop
+            | ClientMessage::Continue { .. }
+            | ClientMessage::Mount { .. } => {
                 Playback::error(
                     ErrorCode::Unsupported,
                     "this run cannot be started or stopped",

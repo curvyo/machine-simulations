@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Available, ChangerInfo, ConfigNames, Control, ErrorCode, MachineInfo, MaterialInfo,
-    ProgramInfo, Source, SpeedFactor, StockInfo, ToolInfo, WarningCode, WarningLine,
+    ProgramInfo, SenderInfo, SenderPeer, Source, SpeedFactor, StockInfo, ToolInfo, WarningCode, WarningLine,
 };
 use super::{HoldReason, LiveState};
 use crate::catalog::{CatalogEntry, MachineFacts, SnapshotInfo};
@@ -62,6 +62,9 @@ pub enum ServerMessage {
         /// or the built-in machine (spec 95sn).
         #[serde(default)]
         machine_facts: Option<MachineFacts>,
+        /// The ports an outside sender connects to; absent unless the run's source is a sender (spec 2vw2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender: Option<SenderInfo>,
     },
     /// The machines of the machine database, once per connection right after `Hello` and its `Program` lines
     /// (spec 95sn).
@@ -231,6 +234,25 @@ pub enum ServerMessage {
         suggested: Option<ToolNumber>,
         /// The program line of the `M6` or `M0`, if the server sent it.
         line: Option<u32>,
+    },
+    /// The sender connected or left (spec 2vw2, part A).
+    Sender {
+        /// Who is connected now; `null` when nobody is.
+        connected: Option<SenderPeer>,
+    },
+    /// A line the sender sent, or a realtime byte (`~`, `!`, `0x18`, `0xNN`).
+    SenderLine {
+        /// The 1-based number, counted per power-on across reconnects.
+        n: u32,
+        /// The line as received, or the realtime byte's text.
+        text: String,
+    },
+    /// The firmware answered line `n` with something other than `ok`.
+    SenderAnswer {
+        /// The number of the line.
+        n: u32,
+        /// The answer, for example `error:22`.
+        answer: String,
     },
     /// Something was refused or failed.
     Error {

@@ -24,4 +24,6 @@ pub enum HoldReason {
     ToolChange,
     /// A program pause (`M0`).
     ProgramPause,
+    /// The outside sender pressed `!` (spec 2vw2, part A).
+    FeedHold,
 }

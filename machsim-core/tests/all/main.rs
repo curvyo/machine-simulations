@@ -52,6 +52,7 @@ mod stream;
 mod stream_95sn;
 mod stream_ed3f;
 mod stream_hzak;
+mod stream_2vw2;
 mod stream_n030;
 mod support;
 mod tester_8s5x;

@@ -21,4 +21,6 @@ pub enum Control {
     Stop,
     /// Go on after a hold (spec hzak, part C).
     Continue,
+    /// Say which tool is mounted at a hold of the sender source (spec 2vw2, part A).
+    Mount,
 }

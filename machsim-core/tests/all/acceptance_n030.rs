@@ -475,6 +475,7 @@ fn hello(format_version: u32) -> machsim_core::stream::ServerMessage {
     };
     ServerMessage::Hello {
         machine_facts: None,
+        sender: None,
         job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,
