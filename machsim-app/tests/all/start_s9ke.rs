@@ -1129,3 +1129,88 @@ fn s2vw2_c23_the_chip_of_a_sender_run_names_the_controller_after_the_machine() {
         "Live \u{b7} Waiting for a sender \u{b7} generic-3axis \u{b7} grblHAL \u{b7} 127.0.0.1:41234"
     );
 }
+
+// ---- 25 and 33: the real server --------------------------------------------------------------------------------------------
+
+/// Spec s9ke criteria 25 and 33 with the real `machsim-server`: Start server gives an idle server, the start screen follows,
+/// Open tells it by a message and its `Hello` carries the run; a recorded run needs no firmware.
+#[test]
+fn c25_start_server_gives_an_idle_server_the_screen_follows_and_open_replaces_the_run() {
+    use machsim_app::net::{NetConfig, spawn};
+    use machsim_app::scene::{Inbox, Outbox, ScenePlugin};
+    use machsim_app::server_host::{Host, Spec};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    use crate::tester_s9ke_support::{default_server_bin, repo_root, scratch};
+
+    let dir = scratch("c25e");
+    let mut host = Host::new(Spec {
+        bin: default_server_bin(),
+        flags: vec![
+            "--config".to_owned(),
+            repo_root().join("config").display().to_string(),
+        ],
+        dir: dir.join("app"),
+        log_dir: dir.join("logs"),
+        ready_within: Duration::from_secs(15),
+    });
+    host.start();
+    let link = spawn(NetConfig {
+        socket: host.socket(),
+        retry: Duration::from_millis(50),
+    });
+    let mut app = bevy::prelude::App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::transform::TransformPlugin,
+    ))
+    .insert_resource(Sim::new(host.socket()))
+    .insert_resource(Inbox(Mutex::new(link.events)))
+    .insert_resource(Outbox(link.controls))
+    .add_plugins((ScenePlugin, StartPlugin))
+    .insert_resource(RecentPath(None));
+    let wait = |app: &mut bevy::prelude::App, done: &dyn Fn(&bevy::prelude::App) -> bool| {
+        let end = Instant::now() + Duration::from_secs(30);
+        while !done(app) {
+            assert!(Instant::now() < end, "the server did not answer in time");
+            app.update();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait(&mut app, &|app| {
+        app.world().resource::<StartScreen>().shown
+            && app.world().resource::<Sim>().start.catalog.is_some()
+    });
+    let sim = app.world().resource::<Sim>();
+    assert_eq!(sim.info.as_ref().unwrap().source, Source::None);
+    assert_eq!(sim.start.controllers.len(), 4);
+    assert_eq!(
+        sim.start.programs.recordings,
+        ["3axis-fast-a.events.txt.gz", "3axis-lines.events.txt.gz"]
+    );
+    app.world_mut()
+        .resource_scope(|world, mut screen: bevy::prelude::Mut<StartScreen>| {
+            let sim = world.resource::<Sim>();
+            screen.select_machine("atc-router", sim);
+            screen.choose(Choice::Recording, sim);
+            screen.choose_file("3axis-lines.events.txt.gz");
+        });
+    app.world_mut()
+        .resource_mut::<Intents>()
+        .0
+        .push(Intent::OpenSetup);
+    wait(&mut app, &|app| {
+        let sim = app.world().resource::<Sim>();
+        sim.start.run.is_some() && !app.world().resource::<StartScreen>().shown
+    });
+    let sim = app.world().resource::<Sim>();
+    let run = sim.start.run.clone().unwrap();
+    assert_eq!(run.recording.as_deref(), Some("3axis-lines.events.txt.gz"));
+    assert_eq!(
+        sim.info.as_ref().unwrap().config.machine.as_deref(),
+        Some("atc-router")
+    );
+    assert_eq!(sim.info.as_ref().unwrap().source, Source::Recorded);
+    host.shutdown();
+}
