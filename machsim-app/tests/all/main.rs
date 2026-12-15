@@ -13,6 +13,7 @@
 )]
 
 mod acceptance_b9zd;
+mod acceptance_s9ke;
 mod camera;
 mod connection;
 mod controls;
@@ -36,6 +37,8 @@ mod support;
 mod tester_8s5x;
 mod tester_hzak;
 mod tester_hzak_d;
+mod tester_s9ke;
+mod tester_s9ke_support;
 mod tool_change_hzak;
 mod view_issue21;
 mod visual_hzak;
