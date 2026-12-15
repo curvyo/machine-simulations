@@ -225,6 +225,8 @@ impl Live {
         let log = Arc::new(Mutex::new(Log::default()));
         lock(&log).sender.mounts = mounts;
         let rejection_plan = plan.clone();
+        // A sender that connects while the firmware starts waits for it; the worker lets it in, or tells it off.
+        ports.starting();
         let worker = {
             let (log, stop) = (Arc::clone(&log), Arc::clone(&stop));
             thread::spawn(move || {

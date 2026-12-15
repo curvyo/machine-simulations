@@ -219,6 +219,16 @@ impl LiveSource {
             .and_then(|update| update.failed)
     }
 
+    /// Powers the controller off for good, whatever else still holds the source: a session that is stuck writing to a
+    /// client that does not read must not keep the firmware alive when the server ends.
+    pub fn shutdown(&self) {
+        let run = self.inner().run.take();
+        drop(run);
+        if let Some(ports) = &self.ports {
+            ports.detach();
+        }
+    }
+
     /// Starts a run from the job as it is now: the rule file and the setup lines are made from it. Returns the
     /// playback of the new run, with a fresh stock.
     ///
@@ -350,20 +360,46 @@ impl LiveSource {
             holds: self.launch.controller == Controller::Grblhal,
             sender: self.sender_info(None),
         };
+        let before = self
+            .is_sender()
+            .then(|| (inner.current.clone(), playback.clone()));
         let mut out = change::change(&mut inner.current, &run, message, playback);
         if matches!(out.first(), Some(ServerMessage::Hello { .. })) {
-            if self.is_sender() {
+            if let Some(before) = before {
                 // The setup changed while the controller waits for a sender: power cycle with the new setup lines.
                 if let Err(text) = self.power_on(&mut inner) {
-                    out.push(ServerMessage::Error {
-                        code: ErrorCode::Config,
-                        text,
-                    });
+                    out = self.undo_change(&mut inner, before, playback, text);
                 }
             } else {
                 inner.run = None;
             }
         }
+        out
+    }
+
+    /// The new setup's power cycle failed (the firmware rejected a line): the old setup is back, the controller runs with it
+    /// again and the client starts over with the old job, followed by the error. Were the old setup refused as well, the
+    /// controller stays off and only the errors are sent (`Start` tries again).
+    fn undo_change(
+        &self,
+        inner: &mut Inner,
+        (current, old): (Current, Playback),
+        playback: &mut Playback,
+        text: String,
+    ) -> Vec<ServerMessage> {
+        inner.current = current;
+        *playback = old;
+        let error = |text| ServerMessage::Error {
+            code: ErrorCode::Config,
+            text,
+        };
+        if let Err(again) = self.power_on(inner) {
+            return vec![error(text), error(again)];
+        }
+        let mut out = vec![playback.hello()];
+        out.extend(playback.program_messages());
+        out.extend(playback.setup_messages());
+        out.push(error(text));
         out
     }
 }

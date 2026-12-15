@@ -29,6 +29,7 @@ pub fn bad_message(text: String) -> ServerMessage {
 }
 
 /// The configuration and playback a new client starts with.
+#[derive(Clone)]
 pub struct Current {
     pub request: Request,
     pub playback: Playback,

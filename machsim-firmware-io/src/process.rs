@@ -233,6 +233,12 @@ impl Simulator {
         self.broker.shutdown_sent()
     }
 
+    /// A Ctrl-F from a sender is dropped instead of shutting the firmware down: with the sender source the power belongs
+    /// to the app (spec 2vw2). This process's own [`Simulator::stop`] still shuts it down.
+    pub fn refuse_shutdown_from_senders(&self) {
+        self.broker.shared().refuse_shutdown_from_senders();
+    }
+
     /// A sender is connected and has written something.
     #[must_use]
     pub fn has_sender(&self) -> bool {

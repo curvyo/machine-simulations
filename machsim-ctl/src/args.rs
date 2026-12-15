@@ -213,6 +213,19 @@ fn check(run: &Run, have_events: bool, speed_given: bool) -> Result<(), String> 
                     .to_owned(),
             );
         }
+        if run.open_to_network {
+            return Err(
+                "--open-to-network cannot be used with --controller linuxcnc: linuxcncrsh listens on 127.0.0.1 only"
+                    .to_owned(),
+            );
+        }
+        if let Some(address) = run.tcp
+            && address.ip() != std::net::Ipv4Addr::LOCALHOST
+        {
+            return Err(format!(
+                "--tcp {address} cannot be used with --controller linuxcnc: linuxcncrsh listens on 127.0.0.1 only; give a port or 127.0.0.1:<port>"
+            ));
+        }
         if speed_given && (run.speed - 1.0).abs() > f64::EPSILON {
             return Err(
                 "--speed must be 1 with --controller linuxcnc: LinuxCNC runs in real time only"

@@ -196,6 +196,8 @@ fn start_sender(
             machsim_firmware_io::network_warning(&address.to_string())
         );
     }
+    // The first firmware starts now: a sender that connects to the bound port meanwhile waits for it.
+    ports.starting();
     let live = LiveSource::new_sender(launch, request, setup, Arc::new(ports))?;
     if let Some(ports) = live.ports() {
         ports.announce(&mut std::io::stdout())?;
@@ -203,12 +205,16 @@ fn start_sender(
     Ok(live)
 }
 
-/// Waits briefly for the sessions to end (they watch `stop`) and drops the source, so that a live source stops its
-/// firmware before the process exits instead of leaving it running.
+/// Waits briefly for the sessions to end (they watch `stop`) and stops the live source's firmware before the process
+/// exits, whether or not a session still holds the source.
 fn release(source: Arc<Source>) {
     let end = Instant::now() + SESSION_GRACE;
     while Arc::strong_count(&source) > 1 && Instant::now() < end {
         thread::sleep(ACCEPT_POLL);
+    }
+    if let Source::Live(live) = &*source {
+        // A session that is stuck (a client that does not read) still holds the source: the firmware is stopped anyway.
+        live.shutdown();
     }
     drop(source);
 }
