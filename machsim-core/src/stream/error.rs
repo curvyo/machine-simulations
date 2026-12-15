@@ -26,4 +26,6 @@ pub enum ErrorCode {
     Running,
     /// `Continue` came while nothing was held (spec hzak, part C).
     NotHeld,
+    /// `Open` was refused; nothing changed (spec s9ke part B).
+    Open,
 }

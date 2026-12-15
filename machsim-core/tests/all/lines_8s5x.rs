@@ -235,11 +235,11 @@ fn c7_the_format_5_messages_round_trip_one_line_each() {
     assert!(decode_client(1, r#"{"t":"SeekLine"}"#).is_err());
 
     let hello = encode_server(&playback().hello());
-    assert!(hello.contains(r#""format_version":8"#), "{hello}");
+    assert!(hello.contains(r#""format_version":9"#), "{hello}");
     assert!(hello.contains(r#""program":{"lines":4}"#), "{hello}");
     for found in 1..=4 {
         let old = hello.replace(
-            r#""format_version":8"#,
+            r#""format_version":9"#,
             &format!(r#""format_version":{found}"#),
         );
         let error = decode_server(3, &old).unwrap_err();

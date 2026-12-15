@@ -1,6 +1,6 @@
 //! The state stream's message types, re-exported from one module per group.
 //!
-//! Spec b9zd; `format_version` 2 adds the stock, spec m585; 3 the configuration and the tool changer, spec ed3f; 4 the probes, the gauge lengths and `Probe`, spec n030; 5 the program, `Line` and `SeekLine`, spec 8s5x; 6 the job, `SetJob`, `SaveJob`, `NewJob`, the live state and the holds, spec hzak; 7 `Catalog` and `Hello.machine_facts`, spec 95sn; 8 `Hello.sender`, `Sender`, `SenderLine`, `SenderAnswer`, `Mount` and the `feed_hold` reason, spec 2vw2 (the number is the next free one when part A merges, `specs/README.md`).
+//! Spec b9zd; `format_version` 2 adds the stock, spec m585; 3 the configuration and the tool changer, spec ed3f; 4 the probes, the gauge lengths and `Probe`, spec n030; 5 the program, `Line` and `SeekLine`, spec 8s5x; 6 the job, `SetJob`, `SaveJob`, `NewJob`, the live state and the holds, spec hzak; 7 `Catalog` and `Hello.machine_facts`, spec 95sn; 8 `Hello.sender`, `Sender`, `SenderLine`, `SenderAnswer`, `Mount` and the `feed_hold` reason, spec 2vw2 ; 9 `Source::None`, `Hello.run`, `Hello.controllers`, `Hello.programs` and `Open`, spec s9ke part B (the number is the next free one at merge, `specs/README.md`).
 //!
 //! One JSON object per line, every object has `"t"` (its type). Pure functions: bytes and sockets
 //! belong to the callers.
@@ -13,6 +13,7 @@ mod error;
 mod live;
 mod machine;
 mod program;
+mod run;
 mod sender;
 mod server;
 mod source;
@@ -33,6 +34,7 @@ pub use error::ErrorCode;
 pub use live::{HoldReason, LiveState};
 pub use machine::{AxisTravel, MachineInfo, StockInfo};
 pub use program::{PROGRAM_CHUNK, ProgramInfo};
+pub use run::{ControllerId, ControllerInfo, Pace, PaceKind, Programs, RunInfo, SenderRequest};
 pub use sender::{SenderInfo, SenderPeer, SenderVia};
 pub use server::ServerMessage;
 pub use source::Source;
@@ -41,4 +43,4 @@ pub use tool::{ToolInfo, ToolShape};
 pub use warning::{WarningCode, WarningLine};
 
 /// The stream format this build speaks; any change of encoding or field raises it.
-pub const FORMAT_VERSION: u32 = 8;
+pub const FORMAT_VERSION: u32 = 9;

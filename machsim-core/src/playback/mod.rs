@@ -69,6 +69,12 @@ pub struct HelloConfig {
     pub job: JobInfo,
     /// The facts of a machine from the machine database (spec 95sn).
     pub machine_facts: Option<MachineFacts>,
+    /// What the run was opened with (spec s9ke part B).
+    pub run: Option<crate::stream::RunInfo>,
+    /// The controllers and whether each is built.
+    pub controllers: Vec<crate::stream::ControllerInfo>,
+    /// The files of `programs/`.
+    pub programs: crate::stream::Programs,
 }
 
 /// A run being played to one client, or a live run being followed.
@@ -123,6 +129,8 @@ pub struct Playback {
     live_holds: bool,
     /// The ports of the sender source, as `Hello` tells them (spec 2vw2, part A).
     sender: Option<crate::stream::SenderInfo>,
+    /// A server that waits for `Open`: `Hello.source` is `none`, no controls (spec s9ke part B).
+    idle: bool,
 }
 
 fn check(machine: &Machine, events: &[FirmwareEvent]) -> Result<(), ApplyError> {
@@ -153,6 +161,14 @@ impl Playback {
     #[must_use]
     pub fn live(machine: Machine) -> Playback {
         Playback::new(machine, Vec::new(), true)
+    }
+
+    /// The playback of a server that has no run yet: `Hello` says source `none` and offers no control.
+    #[must_use]
+    pub fn idle(machine: Machine) -> Playback {
+        let mut playback = Playback::new(machine, Vec::new(), false);
+        playback.idle = true;
+        playback
     }
 
     fn new(machine: Machine, events: Vec<FirmwareEvent>, live: bool) -> Playback {
@@ -187,6 +203,7 @@ impl Playback {
             holds: hold::Holds::default(),
             live_holds: false,
             sender: None,
+            idle: false,
         }
     }
 
@@ -326,13 +343,15 @@ impl Playback {
     pub fn hello(&self) -> ServerMessage {
         ServerMessage::Hello {
             format_version: FORMAT_VERSION,
-            source: if self.live {
+            source: if self.idle {
+                Source::None
+            } else if self.live {
                 Source::Live
             } else {
                 Source::Recorded
             },
             machine: MachineInfo::from(&self.machine),
-            duration_ns: (!self.live).then(|| self.duration()),
+            duration_ns: (!self.live && !self.idle).then(|| self.duration()),
             controls: self.controls(),
             stock: self.stock().map(StockInfo::from),
             tools: self
@@ -356,6 +375,9 @@ impl Playback {
             live: self.live.then_some(self.live_state),
             machine_facts: self.config.machine_facts.clone(),
             sender: self.sender.clone(),
+            run: self.config.run.clone(),
+            controllers: self.config.controllers.clone(),
+            programs: self.config.programs.clone(),
         }
     }
 

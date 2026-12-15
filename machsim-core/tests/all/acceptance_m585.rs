@@ -1209,6 +1209,9 @@ fn hello(format_version: u32, stock: Option<StockInfo>) -> ServerMessage {
     ServerMessage::Hello {
         machine_facts: None,
         sender: None,
+        run: None,
+        controllers: Vec::new(),
+        programs: machsim_core::stream::Programs::default(),
         job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,
