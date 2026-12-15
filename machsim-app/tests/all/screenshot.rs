@@ -597,6 +597,19 @@ fn drip(address: &str, lines: &[&str], repeat: &[&str]) {
     std::thread::sleep(Duration::from_secs(120));
 }
 
+/// The `--firmware` flag for the stand-in when the grblHAL simulator is not built (the CI runner), or when
+/// `MACHSIM_SHOTS_STAND_IN` is set; nothing otherwise, so a built checkout shows the real firmware.
+fn stand_in_when_no_firmware(root: &Path) -> Vec<String> {
+    let built = root
+        .join("firmware/grblhal-sim/build/grblHAL_sim")
+        .is_file();
+    if built && std::env::var_os("MACHSIM_SHOTS_STAND_IN").is_none() {
+        return Vec::new();
+    }
+    let stand_in = root.join("tests/stand-in/grblhal_stand_in.py");
+    vec!["--firmware".to_owned(), stand_in.display().to_string()]
+}
+
 /// Starts `machsim-server` as the sender source with `server_args`, runs `script` with the address it prints, and takes the
 /// picture with `app_args`. Returns the picture's path.
 fn shoot_sender(
@@ -615,6 +628,7 @@ fn shoot_sender(
             .current_dir(&root)
             .args(["--live", "--config", "config", "--machine", "probe-router"])
             .args(server_args)
+            .args(stand_in_when_no_firmware(&root))
             .arg("--socket")
             .arg(&socket)
             .stdout(Stdio::piped())
