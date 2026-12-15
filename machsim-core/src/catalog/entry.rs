@@ -1,6 +1,7 @@
 //! One entry of the machine database as schema 1 states it: every value with the source and place it comes from.
 
 use super::wire::{ControllerKind, Kind};
+use crate::{FeedRate, Mm};
 
 /// A document an entry's values come from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,8 +42,8 @@ pub struct LaserValues {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CncValues {
     /// Z travel in mm, above 0.
-    pub z_travel: Option<Sourced<f64>>,
-    /// Spindle speed range in rpm.
+    pub z_travel: Option<Sourced<Mm>>,
+    /// Spindle speed range in rpm; fractions are allowed, so not [`crate::Rpm`], which counts whole revolutions.
     pub spindle_rpm: Option<Sourced<[f64; 2]>>,
 }
 
@@ -61,7 +62,7 @@ pub struct ToolChangeValues {
     /// `manual`, `sensor`, `plate` or `changer`.
     pub scenario: Option<Sourced<String>>,
     /// X, Y, Z of the length sensor in the vendor's machine coordinates.
-    pub sensor: Option<Sourced<[f64; 3]>>,
+    pub sensor: Option<Sourced<[Mm; 3]>>,
 }
 
 /// A machine of the database, read and checked.
@@ -80,9 +81,9 @@ pub struct Entry {
     /// The controller family.
     pub controller: Sourced<ControllerKind>,
     /// X and Y of the work area in mm.
-    pub work_area: Sourced<[f64; 2]>,
+    pub work_area: Sourced<[Mm; 2]>,
     /// The fastest travel the vendor states, mm/min.
-    pub max_speed: Option<Sourced<f64>>,
+    pub max_speed: Option<Sourced<FeedRate>>,
     /// Limit switches fitted.
     pub homing: Option<Sourced<bool>>,
     /// `[laser]`, for a laser only.

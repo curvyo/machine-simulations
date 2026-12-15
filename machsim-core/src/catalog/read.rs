@@ -12,6 +12,7 @@ use super::entry::{
 use super::values::{above_zero, find, number, numbers, one_of, text, truth};
 use super::wire::{ControllerKind, Kind};
 use crate::config::{ConfigError, Source};
+use crate::{FeedRate, Mm};
 
 type Key<'i> = Spanned<Cow<'i, str>>;
 type Val<'i> = Spanned<DeValue<'i>>;
@@ -79,11 +80,12 @@ impl Reader<'_> {
         let name = self.required_text(root, "name");
         let vendor = self.required_text(root, "vendor");
         self.sources(root);
-        let machine = self.machine(root)?;
-        let (kind, controller, work_area, max_speed, homing) = machine;
-        let (laser, cnc, tool_change) = self.tables(root, kind.value);
+        // Every table is read even when `[machine]` is wrong: the problem first in the file is the one reported.
+        let machine = self.machine(root);
+        let (laser, cnc, tool_change) = self.tables(root, machine.as_ref().map(|m| m.0.value));
         let connection = self.connection(root);
         let settings = self.settings(root);
+        let (kind, controller, work_area, max_speed, homing) = machine?;
         Some(Entry {
             id: stem.to_owned(),
             name: name?,
@@ -324,8 +326,8 @@ impl Reader<'_> {
     ) -> Option<(
         Sourced<Kind>,
         Sourced<ControllerKind>,
-        Sourced<[f64; 2]>,
-        Option<Sourced<f64>>,
+        Sourced<[Mm; 2]>,
+        Option<Sourced<FeedRate>>,
         Option<Sourced<bool>>,
     )> {
         let allowed = ["kind", "controller", "work_area", "max_speed", "homing"];
@@ -345,27 +347,34 @@ impl Reader<'_> {
         let kind = required(self, "kind");
         let controller = required(self, "controller");
         let work_area = required(self, "work_area");
-        let kind = self.sourced("machine.kind", kind?, |v| {
-            Ok(if one_of(v, &["laser", "cnc"])? == "laser" {
-                Kind::Laser
-            } else {
-                Kind::Cnc
+        let kind = kind.and_then(|found| {
+            self.sourced("machine.kind", found, |v| {
+                Ok(if one_of(v, &["laser", "cnc"])? == "laser" {
+                    Kind::Laser
+                } else {
+                    Kind::Cnc
+                })
             })
         });
-        let controller = self.sourced("machine.controller", controller?, |v| {
-            Ok(if one_of(v, &["grbl", "grblhal"])? == "grbl" {
-                ControllerKind::Grbl
-            } else {
-                ControllerKind::Grblhal
+        let controller = controller.and_then(|found| {
+            self.sourced("machine.controller", found, |v| {
+                Ok(if one_of(v, &["grbl", "grblhal"])? == "grbl" {
+                    ControllerKind::Grbl
+                } else {
+                    ControllerKind::Grblhal
+                })
             })
         });
-        let work_area = self.sourced("machine.work_area", work_area?, |v| {
-            numbers::<2>(v)
-                .filter(|pair| pair.iter().all(|n| *n > 0.0))
-                .ok_or_else(|| "must be [x, y], two numbers above 0".to_owned())
+        let work_area = work_area.and_then(|found| {
+            self.sourced("machine.work_area", found, |v| {
+                numbers::<2>(v)
+                    .filter(|pair| pair.iter().all(|n| *n > 0.0))
+                    .map(|pair| pair.map(Mm))
+                    .ok_or_else(|| "must be [x, y], two numbers above 0".to_owned())
+            })
         });
         let max_speed = self.optional((table, "max_speed"), "machine", |v| {
-            above_zero(v, "a number")
+            above_zero(v, "a number").map(FeedRate)
         });
         let homing = self.optional((table, "homing"), "machine", truth);
         Some((kind?, controller?, work_area?, max_speed, homing))
@@ -375,7 +384,7 @@ impl Reader<'_> {
     fn tables(
         &mut self,
         root: &DeTable<'_>,
-        kind: Kind,
+        kind: Option<Kind>,
     ) -> (
         Option<LaserValues>,
         Option<CncValues>,
@@ -393,7 +402,9 @@ impl Reader<'_> {
             (cnc.map(|(key, _)| key), Kind::Cnc, "cnc"),
             (change.map(|(key, _)| key), Kind::Cnc, "tool_change"),
         ] {
-            if let (Some(key), true) = (found, kind != wanted) {
+            if let (Some(key), Some(kind)) = (found, kind)
+                && kind != wanted
+            {
                 self.fail(
                     &key.span(),
                     format!("`[{what}]` is only for kind = \"{}\"", wanted.name()),
@@ -401,7 +412,7 @@ impl Reader<'_> {
             }
         }
         let laser = laser
-            .filter(|_| kind == Kind::Laser)
+            .filter(|_| kind == Some(Kind::Laser))
             .map(|(_, t)| LaserValues {
                 optical_power_w: self.optional((t, "optical_power_w"), "laser", |v| {
                     above_zero(v, "a number")
@@ -411,22 +422,28 @@ impl Reader<'_> {
                 s_max: self.optional((t, "s_max"), "laser", |v| above_zero(v, "a number")),
                 air_assist: self.optional((t, "air_assist"), "laser", truth),
             });
-        let cnc = cnc.filter(|_| kind == Kind::Cnc).map(|(_, t)| CncValues {
-            z_travel: self.optional((t, "z_travel"), "cnc", |v| above_zero(v, "a number")),
-            spindle_rpm: self.optional((t, "spindle_rpm"), "cnc", |v| {
-                numbers::<2>(v)
-                    .filter(|r| r[0] >= 0.0 && r[0] <= r[1])
-                    .ok_or_else(|| "must be [min, max], two numbers with min <= max".to_owned())
-            }),
-        });
+        let cnc = cnc
+            .filter(|_| kind == Some(Kind::Cnc))
+            .map(|(_, t)| CncValues {
+                z_travel: self.optional((t, "z_travel"), "cnc", |v| {
+                    above_zero(v, "a number").map(Mm)
+                }),
+                spindle_rpm: self.optional((t, "spindle_rpm"), "cnc", |v| {
+                    numbers::<2>(v)
+                        .filter(|r| r[0] >= 0.0 && r[0] <= r[1])
+                        .ok_or_else(|| "must be [min, max], two numbers with min <= max".to_owned())
+                }),
+            });
         let change = change
-            .filter(|_| kind == Kind::Cnc)
+            .filter(|_| kind == Some(Kind::Cnc))
             .map(|(_, t)| ToolChangeValues {
                 scenario: self.optional((t, "scenario"), "tool_change", |v| {
                     one_of(v, &["manual", "sensor", "plate", "changer"])
                 }),
                 sensor: self.optional((t, "sensor"), "tool_change", |v| {
-                    numbers::<3>(v).ok_or_else(|| "must be [x, y, z], three numbers".to_owned())
+                    numbers::<3>(v)
+                        .map(|xyz| xyz.map(Mm))
+                        .ok_or_else(|| "must be [x, y, z], three numbers".to_owned())
                 }),
             });
         (laser, cnc, change)
