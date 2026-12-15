@@ -25,13 +25,25 @@ pub struct Sourced<T> {
     pub at: String,
 }
 
+/// An optical power in watts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
+pub struct Watts(pub f64);
+
+/// A wavelength in nanometres.
+#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
+pub struct Nanometres(pub f64);
+
+/// A spindle speed in revolutions per minute; fractions are allowed, so not [`crate::Rpm`], which counts whole ones.
+#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
+pub struct SpindleRpm(pub f64);
+
 /// The `[laser]` table.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LaserValues {
     /// Optical power in watts.
-    pub optical_power_w: Option<Sourced<f64>>,
+    pub optical_power_w: Option<Sourced<Watts>>,
     /// Wavelength in nanometres.
-    pub wavelength_nm: Option<Sourced<f64>>,
+    pub wavelength_nm: Option<Sourced<Nanometres>>,
     /// `$30`: the S value of full power.
     pub s_max: Option<Sourced<f64>>,
     /// Air assist fitted.
@@ -43,8 +55,8 @@ pub struct LaserValues {
 pub struct CncValues {
     /// Z travel in mm, above 0.
     pub z_travel: Option<Sourced<Mm>>,
-    /// Spindle speed range in rpm; fractions are allowed, so not [`crate::Rpm`], which counts whole revolutions.
-    pub spindle_rpm: Option<Sourced<[f64; 2]>>,
+    /// Spindle speed range in rpm.
+    pub spindle_rpm: Option<Sourced<[SpindleRpm; 2]>>,
 }
 
 /// The `[connection]` table: a hint, never a setting.

@@ -16,6 +16,7 @@ and `git` only. `scripts/check_catalog.py` imports `snapshot_files`, `render_sou
 
 import argparse
 import hashlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -105,16 +106,14 @@ def pinned_commit(root: Path) -> str | None:
 
 
 def refuse_branch(argument: str, clone: Path) -> None:
-    """A branch moves; the snapshot is pinned to a commit, a tag or `HEAD` of what was cloned."""
-    branch = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{argument}"],
-        cwd=clone, capture_output=True, text=True, check=False,
-    ).returncode == 0
-    tag = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{argument}"],
-        cwd=clone, capture_output=True, text=True, check=False,
-    ).returncode == 0
-    if branch and not tag and argument != "HEAD":
+    """A branch moves; the snapshot is pinned to a tag or a full commit sha, never to any spelling of a branch or `HEAD`."""
+    def run(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", *args], cwd=clone, capture_output=True, text=True, check=False)
+
+    if re.fullmatch(r"[0-9a-f]{40}", argument) or run("rev-parse", "--verify", "--quiet", f"refs/tags/{argument}").returncode == 0:
+        return
+    full = run("rev-parse", "--symbolic-full-name", argument).stdout.split()
+    if any(name == "HEAD" or name.startswith(("refs/heads/", "refs/remotes/")) for name in full):
         sys.exit(f"sync_machine_database: `{argument}` is a branch; name a commit or a tag so the pin stays reproducible")
 
 
