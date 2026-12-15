@@ -64,6 +64,25 @@ pub struct Plan {
     pub probe_rules: Option<String>,
     /// A manual tool change waits for the customer (the job's `confirm` on a manual changer); an `M0` always does.
     pub tool_changes: bool,
+    /// The database machine whose lines open `setup`: its `db:<id>` name and how many lines are its own.
+    pub db: Option<(String, usize)>,
+}
+
+impl Plan {
+    /// A firmware rejection of one of the database machine's own lines, worded as `machsim-ctl run` words it (spec 95sn);
+    /// any other error stays as it is.
+    fn named_rejection(&self, error: &anyhow::Error) -> String {
+        if let Some(machsim_firmware_io::Error::SetupRejected { line, reply }) =
+            error.downcast_ref()
+            && let Some((name, own)) = &self.db
+            && let Some((db_lines, job_lines)) = self.setup.split_at_checked(*own)
+            && db_lines.contains(line)
+            && !job_lines.contains(line)
+        {
+            return format!("{name}: the firmware rejected `{line}`: {reply}");
+        }
+        format!("{error:#}")
+    }
 }
 
 /// Why a controller cannot take the rule file of a machine with a tool setter or a touch plate.
@@ -135,6 +154,7 @@ impl Live {
         let (gcode, program) = (gcode.to_path_buf(), program.to_owned());
         let stop = Arc::new(AtomicBool::new(false));
         let log = Arc::new(Mutex::new(Log::default()));
+        let rejection_plan = plan.clone();
         let gate = Arc::new(HoldGate::new(plan.tool_changes));
         // The firmware starts on its own thread: a failure to start is an `Error` for the clients, like an early exit.
         let worker = {
@@ -157,7 +177,9 @@ impl Live {
                     }
                 };
                 if let Err(error) = outcome {
-                    lock(&log).failed.get_or_insert(format!("{error:#}"));
+                    lock(&log)
+                        .failed
+                        .get_or_insert(rejection_plan.named_rejection(&error));
                 }
             })
         };
@@ -452,6 +474,7 @@ mod tests {
             setup: Vec::new(),
             probe_rules: Some("machsim-probe 1\n".to_owned()),
             tool_changes: false,
+            db: None,
         };
         let error = Live::start(&launch, Path::new("/nonexistent.nc"), "", plan, 0)
             .err()

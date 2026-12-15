@@ -6,7 +6,8 @@
 use std::path::PathBuf;
 
 use crate::files::{Kind, available, read};
-use machsim_core::catalog::{Catalog, ControllerKind, MachineFacts, db_id};
+use crate::setup_db::{DbMachine, db_machine};
+use machsim_core::catalog::{MachineFacts, db_id};
 use machsim_core::changer::Changer;
 use machsim_core::config::{
     ConfigError, JobFile, MachineConfig, Material, Pad, parse_job, parse_machine, parse_material,
@@ -42,17 +43,6 @@ pub struct Request {
     pub job: Option<JobValues>,
     /// The values of the named job as they are on disk, to tell whether the edited ones are unsaved.
     pub saved: Option<JobValues>,
-}
-
-/// A machine from the machine database as the run needs it (spec 95sn).
-#[derive(Clone, Debug)]
-pub struct DbMachine {
-    /// `db:<id>`.
-    pub name: String,
-    /// The controller the database names.
-    pub controller: ControllerKind,
-    /// The lines grblHAL gets before every other setup line.
-    pub lines: Vec<String>,
 }
 
 /// Everything a playback needs from the configuration.
@@ -399,29 +389,10 @@ fn machine_of(
             None,
         )),
         Some(name) if db_id(name).is_some() => {
-            let id = db_id(name).unwrap_or_default();
-            let mapped = Catalog::load()
-                .map_err(|error| error.to_string())
-                .and_then(|catalog| catalog.resolve(id).map_err(|error| error.to_string()))
-                .map_err(|message| {
-                    blame(request, Kind::Machine, job, |keys| keys.machine, message)
-                })?;
-            let facts = (
-                mapped.machine_facts(),
-                DbMachine {
-                    name: name.clone(),
-                    controller: mapped.controller,
-                    lines: mapped.setup_lines(),
-                },
-            );
-            // A database machine has no setter and no plate, so there is no file the pads or slots could be named from.
-            Ok((
-                mapped.config.machine,
-                mapped.config.changer,
-                None,
-                None,
-                Some(facts),
-            ))
+            let (machine, changer, facts, db) = db_machine(name, |message| {
+                blame(request, Kind::Machine, job, |keys| keys.machine, message)
+            })?;
+            Ok((machine, changer, None, None, Some((facts, db))))
         }
         Some(name) => {
             let (file, text) = named(request, Kind::Machine, name, job, |keys| keys.machine)?;
