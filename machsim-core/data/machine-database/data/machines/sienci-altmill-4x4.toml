@@ -1,0 +1,18 @@
+schema = 1
+id     = "sienci-altmill-4x4"
+name   = "Sienci AltMill 4x4"
+vendor = "Sienci Labs"
+
+[[sources]]
+id    = "specs"
+title = "4×4 & 2×4 Specifications, AltMill, Sienci Resources"
+url   = "https://resources.sienci.com/view/am-about-your-altmill/"
+
+[machine]
+kind       = { v = "cnc", src = "specs", at = "Machine Dimensions and Cutting Areas (AltMill)" }
+controller = { v = "grblhal", src = "specs", at = "Requirements & Specs: Electronics (SLB-Ext controller running grblHAL firmware)" }
+work_area  = { v = [1265, 1251], src = "specs", at = "Machine Dimensions and Cutting Areas: 4x4 Cutting Area 1265 x 1251 x 174 mm" }
+max_speed  = { v = 15000, src = "specs", at = "Requirements & Specs: Max cutting speed 15000 mm/min in X and Y" }
+
+[cnc]
+z_travel = { v = 174, src = "specs", at = "Machine Dimensions and Cutting Areas: 4x4 Cutting Area 1265 x 1251 x 174 mm" }

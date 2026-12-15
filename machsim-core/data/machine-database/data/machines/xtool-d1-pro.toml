@@ -1,0 +1,21 @@
+schema = 1
+id     = "xtool-d1-pro"
+name   = "xTool D1 Pro"
+vendor = "xTool"
+
+[[sources]]
+id    = "lightburn"
+title = "xTool D1 Pro LightBurn device profile (xTool-D1ProV3.lbdev), xTool, linked from support.xtool.com/article/330"
+url   = "https://xtool.zendesk.com/hc/article_attachments/7316804567447/xTool-D1ProV3.lbdev"
+
+[machine]
+kind       = { v = "laser", src = "lightburn", at = "xTool-D1ProV3.lbdev: device 'xTool D1 Pro': a LightBurn device is a laser" }
+controller = { v = "grbl", src = "lightburn", at = "xTool-D1ProV3.lbdev: device 'xTool D1 Pro', Name" }
+work_area  = { v = [430, 400], src = "lightburn", at = "xTool-D1ProV3.lbdev: device 'xTool D1 Pro', Width, Height" }
+
+[laser]
+s_max = { v = 1000, src = "lightburn", at = "xTool-D1ProV3.lbdev: device 'xTool D1 Pro', Settings.S_Scale" }
+
+[connection]
+transport = { v = "usb-serial", src = "lightburn", at = "xTool-D1ProV3.lbdev: device 'xTool D1 Pro', Type" }
+baud      = { v = 230400, src = "lightburn", at = "xTool-D1ProV3.lbdev: device 'xTool D1 Pro', Settings.BaudRate" }

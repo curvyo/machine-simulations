@@ -1,0 +1,108 @@
+# Written by scripts/sync_machine_database.py; nothing in this folder is edited by hand.
+repository = "https://github.com/curvyo/machine-database"
+commit = "a8e705bb07ca36c5ee27db0b011db4afbdaf98e9"
+commit_date = "2026-12-14T18:36:20+01:00"
+
+[[file]]
+path = "LICENSE"
+sha256 = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+
+[[file]]
+path = "SCHEMA.md"
+sha256 = "72eafca736687e16b76cc0c668f5fbb9d9fda0ae038015a196ebfb3931cc5775"
+
+[[file]]
+path = "data/machines/atomstack-a5-pro.toml"
+sha256 = "a44ce3ae4020a659c2b0753f0eefc1da1bc328ce39718f7da8df6e1e202cb156"
+
+[[file]]
+path = "data/machines/creality-falcon2-12w.toml"
+sha256 = "84b4895ef540cf25ed50465ca2fd3afb5c5fe75e1d3e738924ed22d68c0b37ba"
+
+[[file]]
+path = "data/machines/creality-falcon2-22w.toml"
+sha256 = "2863a1058404e78f48a3232bd2729fec2bf9dbceba5c752b24d0d7a47f11d7e2"
+
+[[file]]
+path = "data/machines/creality-falcon2-40w.toml"
+sha256 = "a3cabf177e6186e64d0a7094f384c43501e53a10833024dab815cf80d24db02b"
+
+[[file]]
+path = "data/machines/foxalien-4040-xe.toml"
+sha256 = "0f994af391aa81dc6ca5d4e5d2c7f38feff5ee1cb9779190c67d0e3674f68231"
+
+[[file]]
+path = "data/machines/foxalien-masuter-pro.toml"
+sha256 = "433409b5bb77f0cf775aade6b4d0aaac2c62c399dd6bf29a729a688d6f104478"
+
+[[file]]
+path = "data/machines/neje-master-2s-max.toml"
+sha256 = "aa508fd16e666ec6f201c68df5c0589865b93614b58ed45d278b366add6461b1"
+
+[[file]]
+path = "data/machines/ortur-laser-master-3.toml"
+sha256 = "ec4d6e7dfa65a8869b42a2bc63e74eda6c94c836071c1cb37ade938433b371b1"
+
+[[file]]
+path = "data/machines/sainsmart-genmitsu-3018-prover-v2.toml"
+sha256 = "5ce8b2a79bcfa705b83cc143dffa87b647294459b0f75a021f04eb509d453155"
+
+[[file]]
+path = "data/machines/sainsmart-genmitsu-3020-pro-max-v2.toml"
+sha256 = "ef4270eb9f28755721546f838712622d2262597a2baf1952cf175b5ab1a5dda6"
+
+[[file]]
+path = "data/machines/sainsmart-genmitsu-3020-pro-max.toml"
+sha256 = "ab950aaefb54591263f430e97a65bc87283ca93bee4e3a0fb58f6c0f4ea50757"
+
+[[file]]
+path = "data/machines/sainsmart-genmitsu-4040-pro.toml"
+sha256 = "ab79c3222edb6f293f782acdeca5245dcd665a09e6ebc16976fab82f76ff378f"
+
+[[file]]
+path = "data/machines/sainsmart-genmitsu-proverxl-4030-v2.toml"
+sha256 = "85b7bc79443ac61be2fc33a6689cc80ae5331c7e69a9646330ca6b996aacd4f0"
+
+[[file]]
+path = "data/machines/sainsmart-genmitsu-proverxl-4030.toml"
+sha256 = "c6171d86d5465aa9f05b77f4ec64809cb6f43b9b8591f1cd89a4788deb8c7b07"
+
+[[file]]
+path = "data/machines/sculpfun-s10.toml"
+sha256 = "1b3b03bf0cdc0012f470cb1f15591bd7d853c5b1edb73f5a21ef94e61f7b62b7"
+
+[[file]]
+path = "data/machines/sienci-altmill-2x4.toml"
+sha256 = "89b460941318d4e4ef15a770050a4ae8e5e5aa3cf7d6031af53cb3501b33f2e4"
+
+[[file]]
+path = "data/machines/sienci-altmill-4x4.toml"
+sha256 = "2c56b847ab1a62a8f41e3268401b088dfbb0fc1d5464259cd3758b9e928662a9"
+
+[[file]]
+path = "data/machines/sienci-altmill-4x8.toml"
+sha256 = "625e1c6e0ebfe24fbaf31cd46e6cbce864bc3e7e6a503e5e3957157d63915893"
+
+[[file]]
+path = "data/machines/sienci-longmill-mk2-12x30.toml"
+sha256 = "be44bfcc15f16ed287be8b81aaf50b540937314d26f38db4b3c51b821eae0664"
+
+[[file]]
+path = "data/machines/sienci-longmill-mk2-30x30.toml"
+sha256 = "49df5946fedf50616225726f089f7a935f6dcb20207ecff2859a3ceff07d8651"
+
+[[file]]
+path = "data/machines/sienci-longmill-mk2-48x30.toml"
+sha256 = "55ba1171f2f300dec393831fe8c801386fc260699f56d93af9586be539c9eba0"
+
+[[file]]
+path = "data/machines/twotrees-tts-55-pro.toml"
+sha256 = "36325d35592751a0874c85e6049b574ce06a733e33d3cc14910b746f40464e42"
+
+[[file]]
+path = "data/machines/xtool-d1-pro.toml"
+sha256 = "64d9acf92bcae4d37db9c1fcd6173735579277a27ddd78eba6fae16e6a773402"
+
+[[file]]
+path = "scripts/check.py"
+sha256 = "b5fecc77bd22731326dbb7ac7fd3a82b30c0f33838abdcf1cd24e9e4cee5f4ca"

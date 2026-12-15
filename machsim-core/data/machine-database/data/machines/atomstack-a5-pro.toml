@@ -1,0 +1,18 @@
+schema = 1
+id     = "atomstack-a5-pro"
+name   = "Atomstack A5 Pro"
+vendor = "Atomstack"
+
+[[sources]]
+id    = "manual"
+title = "ATOMSTACK A5 Pro Laser engraving machine manual (English), Shenzhen AtomStack Technologies"
+url   = "https://cdn.shopify.com/s/files/1/0694/3034/6014/files/A5_Series_User_Manual.pdf"
+
+[machine]
+kind       = { v = "laser", src = "manual", at = "PDF p. 6, section 2: AtomStack A5 PRO Engraver Introduction" }
+controller = { v = "grbl", src = "manual", at = "PDF p. 14, step 6b: laser mode in the GRBL configuration; PDF p. 24: LightBurn device GRBL" }
+work_area  = { v = [410, 400], src = "manual", at = "PDF p. 24, Picture 3.24: Click GRBL (410*400mm)" }
+
+[connection]
+transport = { v = "usb-serial", src = "manual", at = "PDF p. 10-11, section 4: connect with CH340 driver" }
+baud      = { v = 115200, src = "manual", at = "PDF p. 10, section 4 step D: baud rate 115200" }

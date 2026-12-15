@@ -1,0 +1,18 @@
+schema = 1
+id     = "sainsmart-genmitsu-4040-pro"
+name   = "SainSmart Genmitsu 4040-PRO"
+vendor = "SainSmart"
+
+[[sources]]
+id    = "manual"
+title = "Genmitsu 4040-PRO CNC Router Kit User Guide V3.0, Jul. 2026, SainSmart (linked from docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page)"
+url   = "https://genmitsu.s3.dualstack.us-east-1.amazonaws.com/101-60-4040PRO/Genmitsu_4040-PRO_User_Manual_V3.0_EN_DE_JP_202607.pdf"
+
+[machine]
+kind       = { v = "cnc", src = "manual", at = "Specifications (printed p. 03): Model Name 4040-PRO" }
+controller = { v = "grbl", src = "manual", at = "Specifications (printed p. 03): Control Board Compatibility, Grbl 1.1h" }
+work_area  = { v = [400, 400], src = "manual", at = "Specifications (printed p. 03): Work Area, 400 x 400 x 80mm" }
+max_speed  = { v = 2000, src = "manual", at = "Specifications (printed p. 03): Max Speed, 2000mm/min" }
+
+[cnc]
+z_travel = { v = 80, src = "manual", at = "Specifications (printed p. 03): Work Area, 400 x 400 x 80mm" }

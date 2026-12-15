@@ -1,0 +1,22 @@
+schema = 1
+id     = "creality-falcon2-22w"
+name   = "Creality Falcon2 22W"
+vendor = "Creality"
+
+[[sources]]
+id    = "manual"
+title = "Creality Falcon2 (12W/22W/40W) User Manual, Creality Wiki"
+url   = "https://wiki.creality.com/en/laser-engraver/falcon2/user-manual"
+
+[machine]
+kind       = { v = "laser", src = "manual", at = "Parameters: Laser Source" }
+controller = { v = "grbl", src = "manual", at = "Notes: GRBL configuration parameters" }
+work_area  = { v = [400, 415], src = "manual", at = "Parameters: Engraving Area" }
+
+[laser]
+optical_power_w = { v = 22, src = "manual", at = "Parameters: Optical Power" }
+wavelength_nm   = { v = 455, src = "manual", at = "Parameters: Laser Wavelength" }
+air_assist      = { v = true, src = "manual", at = "Parts List: Air Pump" }
+
+[connection]
+transport = { v = "usb-serial", src = "manual", at = "Software Installation & Use" }

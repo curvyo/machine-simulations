@@ -1,0 +1,32 @@
+schema = 1
+id     = "ortur-laser-master-3"
+name   = "Ortur Laser Master 3 (LU2-10A module)"
+vendor = "Ortur"
+
+[[sources]]
+id    = "support"
+title = "Support for Ortur Laser Master 3, Ortur support page"
+url   = "https://ortur.net/pages/support-olm3"
+
+[[sources]]
+id    = "manual"
+title = "Ortur Laser Master 3 User Manual EN (OLM3-User_Manua-EN-231125), Ortur"
+url   = "https://cdn.shopify.com/s/files/1/0503/4734/4056/files/OLM3-User_Manua-EN-231125.pdf?v=1711530573"
+
+[[sources]]
+id    = "own"
+title = "Own measurements (Curvyo maintainer's Ortur Laser Master 3)"
+
+[machine]
+kind       = { v = "laser", src = "support", at = "Support for Ortur Laser Master 3: Main Features" }
+controller = { v = "grbl", src = "own", at = "GRBL running on the maintainer's machine, checked 2026-12-14" }
+work_area  = { v = [400, 400], src = "support", at = "Specifications: Engraving Area (LU2-10A)" }
+max_speed  = { v = 20000, src = "support", at = "Specifications: Engraving Speed" }
+homing     = { v = true, src = "manual", at = "p. 17 (PDF p. 23), How to Use the Buttons: boot returns to homing" }
+
+[laser]
+s_max = { v = 1000, src = "support", at = "Specifications: Power Rate (S0-S1,000)" }
+
+[connection]
+transport = { v = "usb-serial", src = "support", at = "Main Features: USB" }
+baud      = { v = 115200, src = "support", at = "Specifications: Baud Rate (Default: 115200)" }

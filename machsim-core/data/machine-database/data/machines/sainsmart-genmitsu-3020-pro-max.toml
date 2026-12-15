@@ -1,0 +1,18 @@
+schema = 1
+id     = "sainsmart-genmitsu-3020-pro-max"
+name   = "SainSmart Genmitsu 3020-PRO MAX"
+vendor = "SainSmart"
+
+[[sources]]
+id    = "manual"
+title = "Genmitsu 3020-PRO MAX User Manual (EN+DE) V1.0, Dec. 2021, SainSmart (linked from docs.sainsmart.com/article/lp1p4u9wzb-genmitsu-3020-pro-max-resource-page)"
+url   = "https://genmitsu.s3.us-east-1.amazonaws.com/101-60-3020PROMAX/3020-PRO_MAX_User%20Manual%28EN%2BDE%29%20V1.0_2021.12.pdf"
+
+[machine]
+kind       = { v = "cnc", src = "manual", at = "Specifications table (PDF p. 5): 3020-PRO MAX CNC machine" }
+controller = { v = "grbl", src = "manual", at = "Specifications (PDF p. 5): Control Board Compatibility, GRBL 1.1f" }
+work_area  = { v = [300, 200], src = "manual", at = "Specifications (PDF p. 5): Work Area, 300 x 200 x 72mm" }
+homing     = { v = true, src = "manual", at = "Specifications (PDF p. 5): Limit Switches, Yes" }
+
+[cnc]
+z_travel = { v = 72, src = "manual", at = "Specifications (PDF p. 5): Work Area, 300 x 200 x 72mm" }

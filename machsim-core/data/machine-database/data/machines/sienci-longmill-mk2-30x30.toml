@@ -1,0 +1,33 @@
+schema = 1
+id     = "sienci-longmill-mk2-30x30"
+name   = "Sienci LongMill MK2 30x30 (LongBoard)"
+vendor = "Sienci Labs"
+
+[[sources]]
+id    = "specs"
+title = "LongMill MK2 Specifications, Sienci Resources"
+url   = "https://resources.sienci.com/view/lmk2-mk2-specs/"
+
+[[sources]]
+id    = "eeprom"
+title = "LongMill MK2 EEPROM Settings (original LongBoard), Sienci Resources"
+url   = "https://resources.sienci.com/view/lmk2-eeprom-settings/"
+
+[machine]
+kind       = { v = "cnc", src = "specs", at = "Anatomy and Machine Dimensions" }
+controller = { v = "grbl", src = "specs", at = "Requirements & Specs: Electronics (LongBoard, grbl v1.1h)" }
+work_area  = { v = [810, 855], src = "eeprom", at = "Default Settings: $130, $131 (30x30)" }
+max_speed  = { v = 4000, src = "specs", at = "Requirements & Specs: max cutting speed X and Y" }
+homing     = { v = false, src = "eeprom", at = "Default Settings: $22" }
+
+[cnc]
+z_travel    = { v = 120, src = "eeprom", at = "Default Settings: $132" }
+spindle_rpm = { v = [15000, 25000], src = "specs", at = "Router / spindle" }
+
+[settings]
+"$110" = { v = 4000, src = "eeprom", at = "Default Settings: $110" }
+"$111" = { v = 4000, src = "eeprom", at = "Default Settings: $111" }
+"$112" = { v = 3000, src = "eeprom", at = "Default Settings: $112" }
+"$130" = { v = 810, src = "eeprom", at = "Default Settings: $130 (30x30)" }
+"$131" = { v = 855, src = "eeprom", at = "Default Settings: $131 (30x30)" }
+"$132" = { v = 120, src = "eeprom", at = "Default Settings: $132" }
