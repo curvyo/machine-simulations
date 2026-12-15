@@ -16,9 +16,9 @@ use anyhow::{Context, Result, bail};
 use machsim_core::ClockRate;
 use machsim_core::dump::Reason;
 use machsim_firmware_io::{
-    Config, FluidNcConfig, G2CoreConfig, LinuxCnc, LinuxCncConfig, Simulator, locate,
+    Config, FluidNcConfig, G2CoreConfig, LinuxCnc, LinuxCncConfig, Ports, PortsConfig, Simulator, locate,
     locate_fluidnc, locate_g2core, locate_linuxcnc, number_lines, rebase_idle, run_g2core,
-    send_program, send_program_without_hold,
+    network_warning, send_program, send_program_without_hold,
 };
 
 use crate::args::{Command, Controller, Run};
@@ -106,7 +106,8 @@ fn execute(run: &Run) -> Result<()> {
     if run.dump.is_some() || run.control.is_some() {
         dumper.seed()?;
     }
-    let (address, _control) = open_front_ends(run, &simulator, &dumper)?;
+    let (ports, _control) = open_front_ends(run, &simulator, &dumper)?;
+    let address = ports.tcp();
 
     if let (Some(program), Some(address)) = (&program, address) {
         return send_and_stop(
@@ -136,25 +137,29 @@ fn execute(run: &Run) -> Result<()> {
     rebase(run, &events)
 }
 
-/// Lets senders in (TCP, pty) and opens the control socket, printing what was opened; the socket closes with the guard.
+/// Binds the sender ports (TCP, pty), lets them in to the simulator and opens the control socket, printing what was
+/// opened; the socket closes with the guard and the ports with their value.
 fn open_front_ends(
     run: &Run,
     simulator: &Simulator,
     dumper: &Arc<Dumper>,
-) -> Result<(Option<std::net::SocketAddr>, Option<Control>)> {
+) -> Result<(Ports, Option<Control>)> {
+    let ports = Ports::bind(&PortsConfig {
+        tcp: run.tcp,
+        pty: run.pty,
+    })?;
+    ports.attach(simulator);
     let mut out = std::io::stdout();
-    let (mut address, mut pty) = (None, None);
-    if let Some(port) = run.tcp {
-        let listening = simulator.listen_tcp(port)?;
-        writeln!(out, "tcp {listening}")?;
-        address = Some(listening);
+    if ports.network()
+        && let Some(address) = ports.tcp()
+    {
+        eprintln!("machsim-ctl: {}", network_warning(&address.to_string()));
     }
-    if run.pty {
-        let path = simulator.listen_pty()?;
-        writeln!(out, "pty {}", path.display())?;
-        pty = Some(path.display().to_string());
-    }
-    dumper.listening(address.map(|a| a.to_string()), pty);
+    ports.announce(&mut out)?;
+    dumper.listening(
+        ports.tcp().map(|a| a.to_string()),
+        ports.pty().map(|path| path.display().to_string()),
+    );
     let control = match &run.control {
         Some(path) => {
             let asked = Arc::clone(dumper);
@@ -165,7 +170,7 @@ fn open_front_ends(
         None => None,
     };
     out.flush()?;
-    Ok((address, control))
+    Ok((ports, control))
 }
 
 /// The answer to one command of the control socket: one JSON line.
@@ -327,7 +332,7 @@ fn execute_linuxcnc(run: &Run, events: &std::path::Path, signalled: &AtomicBool)
     let mut linuxcnc = LinuxCnc::start(&LinuxCncConfig {
         env_script: locate_linuxcnc(run.firmware.as_deref())?,
         events: events.to_path_buf(),
-        port: run.tcp.unwrap_or(0),
+        port: run.tcp.map_or(0, |address| address.port()),
     })?;
     let mut out = std::io::stdout();
     writeln!(out, "tcp 127.0.0.1:{}", linuxcnc.port())?;
