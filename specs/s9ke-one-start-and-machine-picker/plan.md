@@ -20,13 +20,21 @@ switching) are not touched. First commit on the branch fixes issue #74 (flaky `c
 ## Tasks
 
 - [x] T0 #74: c19 waits for the answer's last message instead of a fixed 800 ms (own commit, `Closes #74`).
-- [ ] T1 Server flag `--exit-on-stdin-eof`, test first (criterion 7).
-- [ ] T2 `cli.rs`: flags, conflicts, exit 2 with one line (criteria 2 flag, 4).
-- [ ] T3 `server_child.rs` and `server_log.rs`, tests with a fake server script (criteria 1, 2, 3, 8).
-- [ ] T4 `server_host.rs`, `server_state.rs`: Starting, Running, Stopped, Restart, shutdown (criteria 5, 10, 2 state).
-- [ ] T5 Process tests with the real server and the stand-in: window closed, SIGKILL of the app, two apps (criteria 1, 3, 5, 6).
-- [ ] T6 Bevy glue, chip, cards, drawer, keys (criteria 9, 10, 11); layout test, screenshots.
-- [ ] T7 Criterion 11 (the format message names the binary), criterion 12 (`cargo tree`), README, gate, ignored suite.
+- [x] T1 Server flag `--exit-on-stdin-eof`, test first (criterion 7).
+- [x] T2 `cli.rs`: flags, conflicts, exit 2 with one line (criteria 2 flag, 4).
+- [x] T3 `server_child.rs` and `server_log.rs`, tests with a fake server script (criteria 1, 2, 3, 8).
+- [x] T4 `server_host.rs`, `server_state.rs`: Starting, Running, Stopped, Restart, shutdown (criteria 5, 10, 2 state).
+- [x] T5 Process tests with the real server and the stand-in: window closed, SIGKILL of the app, two apps (criteria 1, 3, 5, 6).
+- [x] T6 Bevy glue, chip, cards, drawer, keys (criteria 9, 10, 11); layout test, screenshots.
+- [x] T7 Criterion 11 (the format message names the binary), criterion 12 (`cargo tree`), README, gate, ignored suite.
+
+## Verification
+
+- Tests: `machsim-app/tests/all/server_s9ke.rs` (criteria 1 to 6, 8 to 12; names carry the numbers), `server_ui_s9ke.rs`
+  (keys, buttons, the cards and the drawer in a headless 1280 x 800 window), `machsim-server/tests/all/lifeline_s9ke.rs`
+  (criterion 7). Criterion 12 is a test of `Cargo.toml`'s dependencies.
+- Pictures: `machsim-app --screenshot-card <png> [--screenshot-key enter|log]` waits for a card that stays (No server,
+  Server stopped), presses the keys and saves one picture; the pictures of the review were made with it.
 
 ## Deviations (Proposals)
 
@@ -37,3 +45,7 @@ switching) are not touched. First commit on the branch fixes issue #74 (flaky `c
   flags, which exits with its usage; the app shows that as the Server stopped card (log, Restart).
 - Log file times are UTC (no time zone database without a dependency).
 - The drawer is resizable by dragging its edge (6 to 30 lines); `Shift+L` and the card's Show log button open it.
+- Both outputs of the server go through one pipe, so the log keeps the order the server wrote them in.
+- Log lines are the server's stdout and stderr only; a healthy server writes none yet, so the drawer of a running server
+  shows only the path (the server does not print "listening" lines; adding them is a change of its output for part B).
+- The Server stopped card shows the whole last line (wrapped); the drawer has all lines.

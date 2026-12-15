@@ -276,6 +276,21 @@ pub fn card_frame() -> egui::Frame {
         .inner_margin(egui::Margin::same(MARGIN_S))
 }
 
+/// Width of the cards over the view (No server, Starting, Server stopped), in points.
+pub const SERVER_CARD_WIDTH: f32 = 400.0;
+
+/// How far above the centre of the view a card sits, in points.
+pub const SERVER_CARD_LIFT: f32 = 70.0;
+
+/// Text size of the Server log drawer in points.
+pub const LOG_TEXT: f32 = 12.0;
+
+/// A line of the Server log: monospace at [`LOG_TEXT`].
+#[must_use]
+pub fn log_line(text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text.into()).size(LOG_TEXT).monospace()
+}
+
 /// The 2 px ring of a control that has the keyboard focus.
 pub fn focus_ring(painter: &egui::Painter, rect: egui::Rect) {
     painter.rect_stroke(
