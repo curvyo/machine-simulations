@@ -190,3 +190,65 @@ fn c11_a_commit_whose_entries_check_py_refuses_changes_nothing() {
     );
     assert!(check(&root).status.success(), "the tree changed");
 }
+
+/// A database repository with the snapshot's own files as one commit, and a branch `main`.
+fn database(name: &str) -> PathBuf {
+    let database = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("95sn-{name}-db"));
+    drop(std::fs::remove_dir_all(&database));
+    let snapshot = repo().join("machsim-core/data/machine-database");
+    for folder in ["data", "scripts"] {
+        copy_dir(&snapshot.join(folder), &database.join(folder));
+    }
+    for file in ["LICENSE", "SCHEMA.md"] {
+        std::fs::copy(snapshot.join(file), database.join(file)).unwrap();
+    }
+    git(&database, &["init", "-q", "-b", "main"]);
+    git(&database, &["add", "."]);
+    git(&database, &["commit", "-q", "-m", "one"]);
+    database
+}
+
+fn sync(database: &Path, root: &Path, extra: &[&str]) -> (bool, String) {
+    let out = Command::new("python3")
+        .arg("-I")
+        .arg(repo().join("scripts/sync_machine_database.py"))
+        .args(extra)
+        .arg("--repository")
+        .arg(database)
+        .arg("--root")
+        .arg(root)
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.success(), text)
+}
+
+#[test]
+fn review_the_sync_refuses_a_branch_name() {
+    let database = database("branch");
+    let root = tree("branch");
+    let (ok, text) = sync(&database, &root, &["main"]);
+    assert!(!ok && text.contains("is a branch"), "{text}");
+}
+
+#[test]
+fn review_the_sync_refuses_a_commit_that_does_not_descend_from_the_pinned_one_unless_told() {
+    let database = database("history");
+    let root = tree("history");
+    // The database's one commit is unrelated to the pinned a8e705b, as after a rewritten history.
+    let (ok, text) = sync(&database, &root, &["HEAD"]);
+    assert!(!ok && text.contains("not an ancestor"), "{text}");
+    let (ok, text) = sync(&database, &root, &["HEAD", "--accept-history-change"]);
+    assert!(ok, "{text}");
+    assert!(
+        text.contains("is not https://github.com/curvyo/machine-database"),
+        "{text}"
+    );
+    // The snapshot now names a foreign repository: the CI check says so.
+    let shown = problems(&root);
+    assert!(shown.contains("repository must be"), "{shown}");
+}
