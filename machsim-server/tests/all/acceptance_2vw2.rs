@@ -530,11 +530,7 @@ fn c07_the_log_numbers_each_line_and_reports_only_the_answers_that_are_not_ok() 
 #[test]
 fn c09_tool_change_holds_at_the_sender_and_the_stand_in_gets_no_tilde() {
     let tcp = "127.0.0.1:0";
-    // `ToolChange` is the wait of a changer that takes time (hzak criterion 36's lead note): the copy gives it 2 s.
-    let srv = start_with("a2vw2-c09", &probe_args(tcp), |_, config| {
-        two_second_changer(config);
-        stand_in()
-    });
+    let srv = start("a2vw2-c09", &probe_args(tcp));
     let addr = srv.tcp_line();
     let mut client = srv.stream();
     client.hello();
@@ -580,10 +576,10 @@ fn c09_tool_change_holds_at_the_sender_and_the_stand_in_gets_no_tilde() {
     tx.bytes(b"~");
     status_until(&mut tx, "<Idle", Duration::from_secs(20));
     let after = client.collect(Duration::from_secs(4));
+    // probe-router has `change_time_s = 0`: a change without a wait sends `Tool` and no `ToolChange` (criterion 9).
     assert!(
-        after.iter().any(|v| v["t"] == "ToolChange" && v["to"] == 2),
-        "no ToolChange to 2 after the ~; got {:?}",
-        after.iter().map(|v| v["t"].to_string()).collect::<Vec<_>>()
+        !after.iter().any(|v| v["t"] == "ToolChange"),
+        "a change time of 0 must not send a ToolChange"
     );
     assert!(
         after.iter().any(|v| v["t"] == "Tool" && v["tool"] == 2),
@@ -595,6 +591,30 @@ fn c09_tool_change_holds_at_the_sender_and_the_stand_in_gets_no_tilde() {
             .any(|v| v["t"] == "LiveState" && v["state"] == "running"),
         "no LiveState running after the ~"
     );
+}
+
+#[test]
+fn c09_a_changer_that_takes_time_adds_the_tool_change_message() {
+    // `ToolChange` is the wait of a changer with `change_time_s` above 0: this copy of probe-router gives it 2 s.
+    let srv = start_with("a2vw2-c09b", &probe_args("127.0.0.1:0"), |_, config| {
+        two_second_changer(config);
+        stand_in()
+    });
+    let addr = srv.tcp_line();
+    let mut client = srv.stream();
+    client.hello();
+    let mut tx = Tx::connect(&addr);
+    tx.send("T2 M6");
+    assert_eq!(tx.reply(), ["ok"]);
+    assert!(client.of("Hold", Duration::from_secs(1)).is_some());
+    tx.bytes(b"~");
+    status_until(&mut tx, "<Idle", Duration::from_secs(20));
+    let after = client.collect(Duration::from_secs(4));
+    assert!(
+        after.iter().any(|v| v["t"] == "ToolChange" && v["to"] == 2),
+        "no ToolChange to 2 after the ~"
+    );
+    assert!(after.iter().any(|v| v["t"] == "Tool" && v["tool"] == 2));
 }
 
 // ---- criterion 10
@@ -731,8 +751,34 @@ fn c11_feed_hold_without_m0_has_no_line() {
 }
 
 #[test]
+fn c11_mount_at_m0_sets_tool_2_on_the_shipped_machine() {
+    let srv = start("a2vw2-c11d", &probe_args("127.0.0.1:0"));
+    let addr = srv.tcp_line();
+    let mut client = srv.stream();
+    client.hello();
+    let mut tx = Tx::connect(&addr);
+    tx.send("M0");
+    assert!(client.of("Hold", Duration::from_secs(5)).is_some());
+    client.send(&ClientMessage::Mount { tool: 2 });
+    assert!(
+        client.of("Error", Duration::from_secs(1)).is_none(),
+        "Mount 2 at M0 refused"
+    );
+    tx.bytes(b"~");
+    let reply = tx.reply();
+    assert_eq!(reply.last().map(String::as_str), Some("ok"), "{reply:?}");
+    let tool = client
+        .find(Duration::from_secs(10), |v| {
+            v["t"] == "Tool" && v["tool"] == 2
+        })
+        .expect("no Tool 2 after the mount at M0");
+    drop(tool);
+    drop(srv);
+}
+
+#[test]
 fn c11_mount_at_m0_gives_a_tool_change_to_2_with_programmed_null() {
-    // `ToolChange` is the wait of a changer that takes time (hzak criterion 36's lead note): the copy gives it 2 s.
+    // criterion 11 with a changer that takes time (`change_time_s` above 0): `ToolChange` is the wait of a changer that takes time (hzak criterion 36's lead note): the copy gives it 2 s.
     let srv = start_with("a2vw2-c11c", &probe_args("127.0.0.1:0"), |_, config| {
         two_second_changer(config);
         stand_in()
@@ -943,6 +989,39 @@ fn c16_sigterm_shuts_the_firmware_down_and_removes_the_socket() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(firmware_processes(), "", "the firmware outlived the server");
+}
+
+#[test]
+fn c16_sigterm_with_a_stream_client_that_stopped_reading() {
+    let mut srv = start("a2vw2-c16c", &hobby_args("127.0.0.1:0"));
+    let addr = srv.tcp_line();
+    let mut client = srv.stream();
+    client.hello();
+    // From here on the client never reads again; the sender's lines (one `SenderLine` each) fill the socket until the
+    // server's session blocks writing to it.
+    let mut tx = Tx::connect(&addr);
+    let filler = format!("({})", "x".repeat(200));
+    for _ in 0..60 {
+        for _ in 0..100 {
+            tx.send(&filler);
+        }
+        for _ in 0..100 {
+            assert_eq!(tx.reply(), ["ok"]);
+        }
+    }
+    let socket = srv.socket.clone();
+    srv.signal("TERM");
+    let status = srv
+        .exit_within(Duration::from_secs(6))
+        .expect("the server did not exit within 6 s of SIGTERM with a stuck client");
+    assert_eq!(status.code(), Some(0), "exit status {status:?}");
+    assert!(!socket.exists(), "the socket is still there");
+    let end = Instant::now() + Duration::from_secs(6);
+    while !firmware_processes().is_empty() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(firmware_processes(), "", "the firmware outlived the server");
+    drop(client);
 }
 
 #[test]

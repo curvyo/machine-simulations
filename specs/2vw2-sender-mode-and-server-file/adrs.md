@@ -68,12 +68,12 @@ No new ADR file: no new crate, platform, licence, simulation model or firmware r
 - **Network.** The loopback rule is checked in one place (`listen_address` plus `Ports::bind`) for the CLI, the scenario and
   `Open`; the warning text is one constant there. The stream socket stays a Unix socket (s9ke: paths from the client are the
   user's own); a network-reachable sender port does not make the stream reachable.
-- **Lead note 2026-12-15 (Proposal): `ToolChange` in criteria 9 and 11.** Criterion 9 says the client gets "the `ToolChange`
-  and `Tool` messages of hzak criterion 35", and criterion 11 says `Mount { tool: 2 }` at an `M0` "gives a `ToolChange` to 2".
-  Both apply when the changer takes time (`change_time_s` above 0), as the lead note of hzak criterion 36 and ed3f criterion 1
-  say: the shipped `hobby-router` and `probe-router` have 0 and send only `Tool` (a change without a wait has no
-  `ToolChange`). The tests use a copy of `probe-router` with 2 s (`two_second_changer` in
-  `machsim-server/tests/all/tester_2vw2_support.rs`); with it the sender source sends both.
+- **Lead note 2026-12-15 (Proposal): `ToolChange` in criteria 9 and 11.** The criteria named a `ToolChange` for the shipped
+  `probe-router`, whose `change_time_s` is 0. The playback emits `ToolChange` only when the change takes time (a change
+  without a wait is a `Tool` message; `machsim-core/src/playback/run.rs`), the same for the sender source as for
+  `--gcode`. The criteria are amended in `specification.md`: the shipped machine gives `Tool`, a changer with
+  `change_time_s` above 0 also `ToolChange`. The tests run both (`two_second_changer` is the copy with 2 s). No other
+  criterion changes; vetoable at the demo.
 - **Lead note 2026-12-15 (Proposal): power belongs to the app.** A Ctrl-F (0x06) from a sender is dropped by the broker with
   the sender source (the firmware keeps running); `machsim-ctl run` still ends a run with it. A sender that wants the
   controller off uses the app's Stop.

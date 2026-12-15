@@ -207,15 +207,17 @@ Part A: sender source in the server
 9. Given probe-router with job probe-demo (manual changer, `confirm` true) and a sender that sends `T2 M6` (stand-in reports
    `<Tool|...>`), then the client gets `Hold { reason: tool_change, to: 2, suggested: 2, line: <the SenderLine n of T2 M6> }`
    and `LiveState held` within 1 s, also when the sender never sends `?`; the stand-in receives no `~` for 3 s; after the
-   sender's `~` and the stand-in's `<Idle|...>`, `LiveState running` follows and the `ToolChange` and `Tool` messages of hzak
-   criterion 35.
+   sender's `~` and the stand-in's `<Idle|...>`, `LiveState running` follows and the `Tool` message of hzak criterion 35
+   (probe-router has `change_time_s = 0`: no `ToolChange`; with a changer of `change_time_s` above 0 the `ToolChange` comes too,
+   as in hzak criterion 36).
 10. Given that hold, when the client sends `Mount { tool: 3 }`, then the job gets the mount `program 2 -> tool 3` (dirty), the
     rule file is rewritten within 100 ms, no byte reaches the stand-in, and after the sender's `~` the cuts are those of tool 3
     (hzak criterion 33); `Continue {}` answers `Error unsupported` "cycle start belongs to the sender"; `Mount` without a hold
     answers `Error not_held`; `Mount { tool: 7 }` with a library without T7 answers `Error bad_message` and the hold stays.
 11. Given a sender line with `M0` and the stand-in's `<Hold:0|...>`, then `Hold { reason: program_pause, line: <n> }`; given
     the sender's `!` and `<Hold:0|...>` without an `M0` line before it, then `Hold { reason: feed_hold, line: null }`; both end
-    at the sender's `~`; `Mount { tool: 2 }` at the `M0` gives a `ToolChange` to 2 with `programmed` null (hzak criterion 36).
+    at the sender's `~`; `Mount { tool: 2 }` at the `M0` gives `Tool` 2, and with a changer of `change_time_s` above 0 a `ToolChange` to 2 with
+    `programmed` null (hzak criterion 36).
 12. Given probe-router, job probe-demo and a sender sending `tests/fixtures/plate-at-job.nc` (nightly, built grblHAL), then the
     sender receives the same `[PRB:...]` lines as `machsim-ctl run --gcode` with that job gives, and the client gets the same
     `Probe` messages as for `machsim-server --live --gcode` with it.
