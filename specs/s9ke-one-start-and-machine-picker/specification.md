@@ -185,6 +185,8 @@ Part A: one command
     server binary's path in addition.
 12. Given the workspace, then `machsim-app` still depends on `bevy`, `bevy_egui` and `machsim-core` only (`cargo tree -p
     machsim-app --depth 1 -e normal`); process, pipe and file code use `std`.
+    (2026-12-15, implementer, Proposal, customer to confirm: also `signal-hook`, for SIGTERM; reasons in the lead
+    proposals of [adrs.md](adrs.md). Reject the dependency and Scope "Shutdown" covers SIGINT only.)
 
 Part B: the start screen
 
