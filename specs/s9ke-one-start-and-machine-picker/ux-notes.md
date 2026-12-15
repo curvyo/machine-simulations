@@ -6,6 +6,9 @@ superseded); the tag "default" is `assumed` (95sn's origin word); a disabled row
 no "catalog not loaded" state (the snapshot is compiled in); the sketch's LongMill values are the snapshot's. Everything here is a **(Proposal)**, vetoable at
 the demo. Tokens, type, spacing and the tab layout are those of hzak part D ([hzak ux-notes](../hzak-job-setup-in-the-app/ux-notes.md),
 "Visual design direction"); nothing new is added to the token table.
+Cross-spec note (architect, 2026-12-15): spec [2vw2](../2vw2-sender-mode-and-server-file/ux-notes.md) ("Start screen
+additions") turns the Program section into "Play" with "Nothing: a sender connects" first and a "Sender port" block, and adds
+the Connect strip shown after a sender Open.
 Reference points: LightBurn's device wizard (find a device by vendor and model, the work area shown before it is
 created), Fusion 360's machine library (search, filters by kind and vendor, a details pane), VS Code's and Blender's
 start screens (recent first, one key to reopen), Figma's quick search (type at once, Up/Down, Enter).

@@ -19,6 +19,15 @@ Cross-spec note (architect, 2026-12-14): issue #70 is spec [95sn](../95sn-machin
 (95sn takes 7); a machine is one string (file stem or `db:<id>`), also in `Open`; `Catalog` is 95sn's message (with `facts`,
 `runnable`, `why_not`; no `error`, the snapshot is compiled in); the tag "default" is `assumed`; this spec's start screen is
 also 95sn's part C picker; the test catalog uses real snapshot entries.
+Cross-spec note (architect, 2026-12-15): issue #75 is spec [2vw2](../2vw2-sender-mode-and-server-file/specification.md), a third
+source **sender** (the controller runs, nothing is played, an outside sender connects over TCP or a pty). Its part A is
+built before this part B and takes the next stream format (planned 8), so this part B's format becomes 9 (next free at merge);
+its part B is built inside this part B and adds to it: `Open` gains `sender: { tcp, pty, open_to_network }` and exactly one of
+`program`, `recording`, `sender` (criteria 19 and 32 read so); `Hello.run.sender` (the request; `program` and `recording`
+null); `Hello.controllers[].sender` (grblhal, fluidnc true); an `Open` with `sender` turns the controller on at once
+(`LiveState setup` with a running firmware, unlike criterion 18); the start screen's Program section is "Play" with
+"Nothing: a sender connects" first and the sender port fields (2vw2 criteria 25 to 32 and its ux-notes); `recent.toml`
+keeps the sender request.
 
 ## Goal
 

@@ -62,3 +62,8 @@ Dated notes (2026-12-14, ux-engineer and product owner, Proposal; each reversibl
   `Hello.controllers`, `Hello.programs`, `Open` and
   `Error open` are fields and messages a format 6 client would misread, so the version is bumped as every earlier
   change did. The catalog is its own message after `Hello` so that `Hello` stays small when the catalog grows.
+
+Cross-spec note (architect, 2026-12-15): spec [2vw2](../2vw2-sender-mode-and-server-file/adrs.md) adds the sender source.
+"Tell the server by messages" holds for it: `Open { sender }` replaces the run in-process like a program or a recording; the
+sender port (`Ports` in `machsim-firmware-io`) is bound per `Open` and kept while later `Open`s ask for the same address. The
+stream format of this part B moves to 9 when 2vw2 part A takes 8 first.
