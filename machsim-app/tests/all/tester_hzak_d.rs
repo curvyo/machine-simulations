@@ -133,6 +133,8 @@ fn c40_no_panel_outside_the_theme_names_a_colour_or_a_font_size() {
         "const ROW",
         // Colour arrays belong to the theme as tokens.
         "[0x",
+        // The dim behind the cards is `theme::scrim()`; a decimal black literal is a colour outside the theme too.
+        "[0, 0, 0]",
     ];
     let mut checked = 0;
     for entry in std::fs::read_dir(root().join("src/ui")).unwrap() {

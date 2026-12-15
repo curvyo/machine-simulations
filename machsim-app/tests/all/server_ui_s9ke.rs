@@ -13,7 +13,7 @@ use machsim_app::model::{Connection, Sim};
 use machsim_app::net::NetConfig;
 use machsim_app::server_host::{Host, Spec};
 use machsim_app::server_plugin::{LinkTarget, LogDrawer, OWNED_RETRY, ServerHost, ServerPlugin};
-use machsim_app::server_state::{Card, ServerNote};
+use machsim_app::server_state::{self, Card, ServerNote};
 use machsim_app::ui::{server, theme};
 
 use crate::support::Harness;
@@ -130,6 +130,106 @@ fn restart_on_the_stopped_card_starts_the_child_again() {
         "a new log file: a new child"
     );
     shared.lock().unwrap().shutdown();
+}
+
+/// A harness with the plugin and a host that was not asked to start anything (the app without flags).
+fn offer_harness(dir: &Path, bin: &Path) -> (Harness, Arc<Mutex<Host>>) {
+    let host = Host::new(Spec {
+        bin: bin.to_path_buf(),
+        flags: Vec::new(),
+        dir: dir.join("app"),
+        log_dir: dir.join("logs"),
+        ready_within: Duration::from_secs(15),
+    });
+    let shared = Arc::new(Mutex::new(host));
+    let target = Arc::new(Mutex::new(NetConfig {
+        socket: PathBuf::from("/x"),
+        retry: Duration::from_secs(1),
+    }));
+    let mut h = Harness::new();
+    h.app
+        .add_plugins(ServerPlugin)
+        .insert_resource(ServerHost(Arc::clone(&shared)))
+        .insert_resource(LinkTarget(target));
+    (h, shared)
+}
+
+// Spec s9ke criterion 11: a server the app started that speaks another format has answered; the message names the binary.
+#[test]
+fn an_owned_server_with_another_format_is_running_not_starting_and_the_message_names_its_binary() {
+    let dir = scratch("c11-owned");
+    let mut host = host_with(&dir, "cat > /dev/null");
+    host.start();
+    let bin = host.bin().to_path_buf();
+    let shared = Arc::new(Mutex::new(host));
+    let target = Arc::new(Mutex::new(NetConfig {
+        socket: PathBuf::from("/x"),
+        retry: Duration::from_secs(1),
+    }));
+    let mut h = Harness::new();
+    h.app
+        .add_plugins(ServerPlugin)
+        .insert_resource(ServerHost(Arc::clone(&shared)))
+        .insert_resource(LinkTarget(target));
+    h.event(machsim_app::net::NetEvent::Connected);
+    h.event(machsim_app::net::NetEvent::Unsupported {
+        found: 5,
+        supported: 8,
+    });
+    h.app.update();
+    let sim = h.sim();
+    assert_eq!(sim.server, ServerNote::Running, "it answered");
+    assert_eq!(server_state::card(sim), None, "no Starting card");
+    assert_eq!(
+        machsim_app::readout::status(sim),
+        format!(
+            "stream format 5 not supported, this app speaks 8 (server binary {})",
+            bin.display()
+        )
+    );
+    shared.lock().unwrap().shutdown();
+}
+
+#[test]
+fn a_server_started_by_hand_keeps_its_chip_and_never_names_a_binary_the_app_did_not_start() {
+    let dir = scratch("offer-hand");
+    // The app's own server binary is missing; a server runs on the default socket anyway.
+    let (mut h, shared) = offer_harness(&dir, &dir.join("no-such-machsim-server"));
+    h.event(machsim_app::net::NetEvent::Connected);
+    h.app.update();
+    assert_eq!(h.sim().server, ServerNote::NotStarted);
+    assert_eq!(h.sim().server_bin, None);
+    assert_eq!(server_state::chip(h.sim()), None);
+    assert_eq!(machsim_app::readout::status(h.sim()), "Connected");
+
+    h.event(machsim_app::net::NetEvent::Unsupported {
+        found: 5,
+        supported: 8,
+    });
+    h.app.update();
+    assert_eq!(
+        machsim_app::readout::status(h.sim()),
+        "stream format 5 not supported, this app speaks 8",
+        "no sibling binary named"
+    );
+    drop(shared);
+}
+
+#[test]
+fn start_server_without_a_binary_says_so_and_leaves_the_link_where_it_was() {
+    let dir = scratch("offer-missing");
+    let (mut h, shared) = offer_harness(&dir, &dir.join("no-such-machsim-server"));
+    h.app.update();
+    let before = h.sim().socket.clone();
+    h.app
+        .world_mut()
+        .resource_mut::<Intents>()
+        .0
+        .push(Intent::ServerPrimary);
+    h.app.update();
+    assert!(matches!(h.sim().server, ServerNote::Missing(_)));
+    assert_eq!(h.sim().socket, before);
+    assert!(!shared.lock().unwrap().dir().exists(), "nothing was made");
 }
 
 // ---- the layout -----------------------------------------------------------------------------------------------------------
@@ -332,6 +432,20 @@ fn the_drawer_of_a_server_the_app_did_not_start_says_so_and_has_no_path() {
     let all = words(&shown);
     assert!(all.contains(&server::OUTSIDE), "{all:?}");
     assert!(!all.contains(&"Copy path"));
+}
+
+#[test]
+fn the_drawer_of_a_host_that_started_nothing_says_so_and_has_no_path() {
+    // `machsim-app` without flags has a host from the start, and may be connected to a server somebody else started.
+    let dir = scratch("drawer-offer");
+    let host = host_with(&dir, "exit 0");
+    let mut sim = Sim::new(PathBuf::from("/run/u/s.sock"));
+    sim.connection = Connection::Connected;
+    sim.server = ServerNote::NotStarted;
+    let (shown, _, _) = draw(&sim, Some(&host), true, (1280.0, 800.0));
+    let all = words(&shown);
+    assert!(all.contains(&server::OUTSIDE), "{all:?}");
+    assert!(!all.contains(&"Copy path"), "{all:?}");
 }
 
 #[test]

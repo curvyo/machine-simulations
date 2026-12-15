@@ -470,13 +470,16 @@ fn c6_killing_the_app_with_sigkill_stops_the_server_and_the_next_start_removes_t
 #[test]
 fn c8_the_log_folder_and_the_file_name() {
     assert_eq!(
-        server_log::log_dir(Some("/state".into()), Some("/home/u".into())),
-        Path::new("/state/machsim/logs")
+        server_log::log_dir(Some("/state".into()), Some("/home/u".into())).as_deref(),
+        Some(Path::new("/state/machsim/logs"))
     );
     assert_eq!(
-        server_log::log_dir(None, Some("/home/u".into())),
-        Path::new("/home/u/.local/state/machsim/logs")
+        server_log::log_dir(None, Some("/home/u".into())).as_deref(),
+        Some(Path::new("/home/u/.local/state/machsim/logs"))
     );
+    // No shared `/tmp` name: without both variables there is no default folder (the host logs in its private one).
+    assert_eq!(server_log::log_dir(None, None), None);
+    assert_eq!(server_log::log_dir(Some("".into()), Some("".into())), None);
     let at = std::time::UNIX_EPOCH + Duration::from_secs(1_797_264_153);
     assert_eq!(
         server_log::file_name(at, 41822),
@@ -751,7 +754,11 @@ fn c12_the_app_depends_on_bevy_bevy_egui_and_machsim_core_only() {
         .lines()
         .filter_map(|line| line.split_once('=').map(|(name, _)| name.trim()))
         .collect();
-    assert_eq!(dependencies, ["bevy", "bevy_egui", "machsim-core"]);
+    // `signal-hook` for SIGTERM: spec s9ke adrs.md, "Lead proposals, 2026-12-15" (Scope "Shutdown" needs it).
+    assert_eq!(
+        dependencies,
+        ["bevy", "bevy_egui", "machsim-core", "signal-hook"]
+    );
 }
 
 // ---- stopping: the lifeline, then the kill ------------------------------------------------------------------------------
@@ -777,4 +784,110 @@ fn a_server_that_ends_at_end_of_stdin_is_not_killed() {
     let mut child = Started::spawn(&bin, &[], &dir.join("logs")).unwrap();
     child.stop(Duration::from_secs(5));
     assert_eq!(child.exited(), Some(server_child::Exit::Code(0)));
+}
+
+// ---- review findings: the private folder, the logs, the readiness limit ---------------------------------------------------
+
+#[test]
+fn a_private_folder_that_exists_is_taken_only_when_it_is_the_users_own_with_mode_0700() {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = scratch("ensure");
+    let uid = server_child::current_uid();
+    let fresh = dir.join("fresh");
+    server_child::ensure_private_dir(&fresh, uid).unwrap();
+    assert_eq!(
+        std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o7777,
+        0o700
+    );
+    server_child::ensure_private_dir(&fresh, uid).expect("our own folder is taken again");
+
+    let open = dir.join("open");
+    std::fs::DirBuilder::new()
+        .mode(0o777)
+        .create(&open)
+        .unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let error = server_child::ensure_private_dir(&open, uid).unwrap_err();
+    assert_eq!(
+        error.kind(),
+        std::io::ErrorKind::PermissionDenied,
+        "{error}"
+    );
+
+    let link = dir.join("link");
+    std::os::unix::fs::symlink(&fresh, &link).unwrap();
+    assert!(
+        server_child::ensure_private_dir(&link, uid).is_err(),
+        "a link"
+    );
+
+    // Somebody else's folder: the same check with another uid.
+    assert!(server_child::ensure_private_dir(&fresh, uid + 1).is_err());
+}
+
+#[test]
+fn a_prepared_folder_is_not_used_by_the_host_and_not_removed() {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = scratch("prepared");
+    let bin = script(&dir, "cat > /dev/null");
+    let prepared = dir.join("app");
+    std::fs::DirBuilder::new()
+        .mode(0o777)
+        .create(&prepared)
+        .unwrap();
+    std::fs::set_permissions(&prepared, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let mut host = Host::new(spec(&dir, &bin, &[]));
+    host.start();
+    assert!(
+        host.pid().is_none(),
+        "no child in a folder of unknown safety"
+    );
+    let ServerNote::Stopped { how, .. } = &host.note else {
+        panic!("{:?}", host.note)
+    };
+    assert!(how.starts_with("could not start"), "{how}");
+    host.shutdown();
+    drop(host);
+    assert!(prepared.exists(), "a folder the host did not make stays");
+}
+
+#[test]
+fn the_log_file_is_private_and_so_is_the_folder_made_for_it() {
+    let dir = scratch("logmode");
+    let logs = dir.join("logs");
+    let bin = script(&dir, "echo hi");
+    let mut child = Started::spawn(&bin, &[], &logs).unwrap();
+    assert_eq!(
+        std::fs::metadata(&child.log_path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    assert_eq!(
+        std::fs::metadata(&logs).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    child.stop(Duration::from_secs(5));
+}
+
+#[test]
+fn a_server_that_does_not_answer_in_time_is_killed_so_the_card_is_true() {
+    let dir = scratch("late");
+    let slow = script(&dir, "cat > /dev/null");
+    let mut host = Host::new(Spec {
+        ready_within: Duration::from_millis(300),
+        ..spec(&dir, &slow, &[])
+    });
+    host.start();
+    let pid = host.pid().unwrap();
+    polled(&mut host, "no answer", |host| {
+        matches!(host.note, ServerNote::Stopped { .. })
+    });
+    assert!(host.pid().is_none());
+    assert!(
+        !Path::new(&format!("/proc/{pid}")).exists(),
+        "the child is gone, not running behind a Stopped card"
+    );
 }

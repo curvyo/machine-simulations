@@ -2687,6 +2687,7 @@ dependencies = [
  "bevy_egui",
  "machsim-core",
  "png",
+ "signal-hook",
 ]
 
 [[package]]

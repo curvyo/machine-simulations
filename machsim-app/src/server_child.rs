@@ -2,9 +2,8 @@
 //! and how it is stopped.
 
 use std::ffi::OsString;
-use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
@@ -73,6 +72,31 @@ pub fn private_dir(runtime_dir: Option<OsString>, uid: u32, pid: u32) -> PathBuf
 /// The I/O error of the creation.
 pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
     std::fs::DirBuilder::new().mode(0o700).create(path)
+}
+
+/// The private folder, created with mode 0700; an existing one is taken only when it is a real folder (no link) of `uid`
+/// with mode 0700, so that nobody else can have prepared it (its name is predictable).
+///
+/// # Errors
+/// The I/O error of the creation, or `PermissionDenied` for an existing folder that is not such a folder.
+pub fn ensure_private_dir(path: &Path, uid: u32) -> std::io::Result<()> {
+    match create_private_dir(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let meta = std::fs::symlink_metadata(path)?;
+            if meta.is_dir() && meta.uid() == uid && meta.mode() & 0o7777 == 0o700 {
+                Ok(())
+            } else {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!(
+                        "{} exists and is not a private folder (mode 0700) of this user",
+                        path.display()
+                    ),
+                ))
+            }
+        }
+        other => other,
+    }
 }
 
 /// The pid in the name of a private folder (`machsim-app-<pid>` or `machsim-app-<uid>-<pid>`), when it is `uid`'s.
@@ -158,7 +182,10 @@ impl Started {
     /// # Errors
     /// The I/O error of the log file or of the start.
     pub fn spawn(bin: &Path, args: &[OsString], log_dir: &Path) -> std::io::Result<Started> {
-        std::fs::create_dir_all(log_dir)?;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(log_dir)?;
         server_log::make_room(log_dir, server_log::KEEP_FILES);
         // One pipe for both outputs, so that the lines keep the order the server wrote them in.
         let (reader, writer) = std::io::pipe()?;
@@ -175,7 +202,21 @@ impl Started {
             std::time::SystemTime::now(),
             child.id(),
         ));
-        let file = Arc::new(Mutex::new(File::create(&log_path)?));
+        // A new file (O_EXCL: never through a link, never a file that exists), readable by the user only.
+        let file = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&log_path)
+        {
+            Ok(file) => Arc::new(Mutex::new(file)),
+            Err(error) => {
+                // No log, no server: its stdin closes with `child`, but do not wait for that.
+                drop(child.kill());
+                drop(child.wait());
+                return Err(error);
+            }
+        };
         let (sender, lines) = mpsc::channel();
         let pumps = vec![server_log::pump(reader, file, sender)];
         let stdin = child.stdin.take();

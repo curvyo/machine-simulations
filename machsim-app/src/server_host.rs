@@ -32,15 +32,18 @@ impl Spec {
     #[must_use]
     pub fn for_this_process(flags: Vec<String>, server_bin: Option<&Path>) -> Spec {
         let own_exe = std::env::current_exe().ok();
+        let dir = server_child::private_dir(
+            std::env::var_os("XDG_RUNTIME_DIR"),
+            server_child::current_uid(),
+            std::process::id(),
+        );
+        // Without a state folder the log lives in the private folder (and goes with it), never in a shared `/tmp` name.
+        let log_dir = crate::server_log::default_log_dir().unwrap_or_else(|| dir.join("logs"));
         Spec {
             bin: server_child::server_binary(server_bin, own_exe.as_deref()),
             flags,
-            dir: server_child::private_dir(
-                std::env::var_os("XDG_RUNTIME_DIR"),
-                server_child::current_uid(),
-                std::process::id(),
-            ),
-            log_dir: crate::server_log::default_log_dir(),
+            dir,
+            log_dir,
             ready_within: READY_WITHIN,
         }
     }
@@ -57,6 +60,8 @@ pub struct Host {
     spec: Spec,
     child: Option<Started>,
     started_at: Instant,
+    /// The private folder was made (or checked) by this host, so it is ours to use again and to remove.
+    dir_ready: bool,
     /// What the app shows about it.
     pub note: ServerNote,
     /// The last lines of the log.
@@ -69,15 +74,13 @@ impl Host {
     /// A host that has not started anything.
     #[must_use]
     pub fn new(spec: Spec) -> Host {
-        let note = match server_child::check_binary(&spec.bin) {
-            Ok(()) => ServerNote::NotStarted,
-            Err(text) => ServerNote::Missing(text),
-        };
+        // A missing binary is noted when a start is asked for, not before: a server started by hand does not need it.
         Host {
             spec,
             child: None,
             started_at: Instant::now(),
-            note,
+            dir_ready: false,
+            note: ServerNote::NotStarted,
             tail: Tail::default(),
             log_path: None,
         }
@@ -108,10 +111,11 @@ impl Host {
             return;
         }
         self.tail.clear();
-        let made = if self.spec.dir.exists() {
+        let made = if self.dir_ready {
             Ok(())
         } else {
-            server_child::create_private_dir(&self.spec.dir)
+            server_child::ensure_private_dir(&self.spec.dir, server_child::current_uid())
+                .inspect(|()| self.dir_ready = true)
         };
         let args = server_child::server_args(&self.spec.socket(), &self.spec.flags);
         let started = made.and_then(|()| Started::spawn(&self.spec.bin, &args, &self.spec.log_dir));
@@ -131,8 +135,10 @@ impl Host {
         }
     }
 
-    /// Takes the child's new lines, notices its end, and moves Starting to Running once `connected`.
-    pub fn poll(&mut self, connected: bool) {
+    /// Takes the child's new lines, notices its end, and moves Starting to Running once the server `answered` (a
+    /// `Hello` of any format version is an answer). A server that does not answer in time is stopped, so that the
+    /// note tells the truth and Restart starts a fresh one.
+    pub fn poll(&mut self, answered: bool) {
         let Some(child) = &mut self.child else { return };
         while let Ok(line) = child.lines.try_recv() {
             self.tail.push(line);
@@ -155,9 +161,11 @@ impl Host {
                 last_line: self.tail.last().map(str::to_owned),
             };
         } else if self.note == ServerNote::Starting {
-            if connected {
+            if answered {
                 self.note = ServerNote::Running;
             } else if self.started_at.elapsed() > self.spec.ready_within {
+                // The frame must not wait the full grace of a normal stop for a server that never answered.
+                self.stop_child_within(Duration::from_secs(1));
                 self.note = ServerNote::Stopped {
                     how: format!(
                         "did not start within {} s",
@@ -178,14 +186,20 @@ impl Host {
     /// Ends the child (stdin closed, 5 s, then kill) and removes the private folder. Safe to call again.
     pub fn shutdown(&mut self) {
         self.stop_child();
-        if self.spec.dir.exists() {
+        // Only a folder this host made or checked: never one somebody else prepared under the same name.
+        if self.dir_ready {
             drop(std::fs::remove_dir_all(&self.spec.dir));
+            self.dir_ready = false;
         }
     }
 
     fn stop_child(&mut self) {
+        self.stop_child_within(server_child::STOP_GRACE);
+    }
+
+    fn stop_child_within(&mut self, grace: Duration) {
         if let Some(mut child) = self.child.take() {
-            child.stop(server_child::STOP_GRACE);
+            child.stop(grace);
         }
     }
 

@@ -207,6 +207,15 @@ pub fn accent_alpha(alpha: u8) -> Colour {
     Colour::from_rgba_unmultiplied(ACCENT.r(), ACCENT.g(), ACCENT.b(), alpha)
 }
 
+/// The opacity of the dim behind a card or the start screen, 0 to 255: the view stays at 40 percent brightness.
+pub const SCRIM_ALPHA: u8 = 153;
+
+/// The dim behind a card or the start screen.
+#[must_use]
+pub fn scrim() -> Colour {
+    Colour::from_rgba_unmultiplied(0, 0, 0, SCRIM_ALPHA)
+}
+
 /// A colour given as red, green, blue at the opacity of a marker.
 #[must_use]
 pub fn rgb_alpha([red, green, blue]: [u8; 3], alpha: u8) -> Colour {
@@ -275,6 +284,20 @@ pub fn card_frame() -> egui::Frame {
         .corner_radius(egui::CornerRadius::same(RADIUS))
         .inner_margin(egui::Margin::same(MARGIN_S))
 }
+
+/// Lines the Server log drawer shows without scrolling.
+pub const DRAWER_LINES: f32 = 12.0;
+
+/// The fewest and the most lines the drawer can be dragged to.
+pub const DRAWER_MIN_LINES: f32 = 6.0;
+/// See [`DRAWER_MIN_LINES`].
+pub const DRAWER_MAX_LINES: f32 = 30.0;
+
+/// The gap between two log lines, in points.
+pub const LOG_LINE_GAP: f32 = 3.0;
+
+/// What the drawer needs besides its lines: header, path and margins, in points.
+pub const DRAWER_CHROME: f32 = 50.0;
 
 /// Width of the cards over the view (No server, Starting, Server stopped), in points.
 pub const SERVER_CARD_WIDTH: f32 = 400.0;

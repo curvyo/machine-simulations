@@ -127,6 +127,9 @@ pub fn default_socket() -> PathBuf {
 /// Opens the window and runs until it is closed (or the screenshot is taken).
 pub fn run(config: AppConfig) -> AppExit {
     let (host, socket, retry) = start_server(&config);
+    if let Some(host) = &host {
+        server_plugin::stop_server_on_sigterm(std::sync::Arc::clone(host));
+    }
     let link = net::spawn(net::NetConfig {
         socket: socket.clone(),
         retry,
@@ -191,7 +194,7 @@ fn initial_sim(socket: PathBuf, host: Option<&std::sync::Arc<Mutex<server_host::
         let host = server_plugin::ServerHost(std::sync::Arc::clone(host));
         let host = host.lock();
         sim.server = host.note.clone();
-        sim.server_bin = Some(host.bin().to_path_buf());
+        sim.server_bin = host.note.started().then(|| host.bin().to_path_buf());
     }
     sim
 }

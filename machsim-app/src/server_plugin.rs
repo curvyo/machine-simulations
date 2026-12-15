@@ -1,5 +1,7 @@
 //! Connects the server the app started to Bevy: the keys, the link's socket, the note the panels read, the log drawer.
 
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -10,7 +12,7 @@ use crate::model::{Connection, Sim};
 use crate::net::Target;
 use crate::scene::apply_intents;
 use crate::server_host::Host;
-use crate::server_state::{self, Card};
+use crate::server_state::{self, Card, ServerNote};
 
 /// How often the link looks for a server the app started: it is expected within a moment.
 pub const OWNED_RETRY: Duration = Duration::from_millis(50);
@@ -79,12 +81,18 @@ fn serve_intents(
 fn sync(host: Option<&ServerHost>, sim: &mut Sim) {
     let Some(host) = host else { return };
     let mut host = host.lock();
-    host.poll(sim.connection == Connection::Connected);
+    // A `Hello` of another format version is an answer too: the server is there, the app cannot read it.
+    host.poll(matches!(
+        sim.connection,
+        Connection::Connected | Connection::Unsupported { .. }
+    ));
     if sim.server != host.note {
         sim.server = host.note.clone();
     }
-    if sim.server_bin.as_deref() != Some(host.bin()) {
-        sim.server_bin = Some(host.bin().to_path_buf());
+    // The binary is named only for a server the app started.
+    let bin = host.note.started().then(|| host.bin());
+    if sim.server_bin.as_deref() != bin {
+        sim.server_bin = bin.map(Path::to_path_buf);
     }
 }
 
@@ -99,8 +107,12 @@ fn primary(host: Option<&ServerHost>, target: Option<&LinkTarget>, sim: &mut Sim
         Card::Stopped { .. } => host.restart(),
         Card::NoServer { can_start: false } | Card::Starting => return,
     }
-    let socket = host.socket();
     sim.server = host.note.clone();
+    if matches!(host.note, ServerNote::Missing(_)) {
+        // Nothing started: the link keeps looking where it looked.
+        return;
+    }
+    let socket = host.socket();
     sim.socket.clone_from(&socket);
     if let Some(target) = target {
         let mut config = target
@@ -110,4 +122,24 @@ fn primary(host: Option<&ServerHost>, target: Option<&LinkTarget>, sim: &mut Sim
         config.socket = socket;
         config.retry = OWNED_RETRY;
     }
+}
+
+/// How often the watcher looks at the SIGTERM flag.
+const SIGTERM_POLL: Duration = Duration::from_millis(50);
+
+/// Makes SIGTERM stop the server and remove its private folder before the app ends (Bevy's own handler covers SIGINT
+/// and ends the app through its normal exit, which does the same).
+pub fn stop_server_on_sigterm(host: Arc<Mutex<Host>>) {
+    let flag = Arc::new(AtomicBool::new(false));
+    if signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&flag)).is_err() {
+        return;
+    }
+    std::thread::spawn(move || {
+        while !flag.load(Ordering::Relaxed) {
+            std::thread::sleep(SIGTERM_POLL);
+        }
+        ServerHost(host).lock().shutdown();
+        // 128 + SIGTERM, as a process the signal ended.
+        std::process::exit(143);
+    });
 }

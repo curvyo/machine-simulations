@@ -15,20 +15,21 @@ pub const KEEP_FILES: usize = 20;
 /// Lines the drawer keeps.
 pub const TAIL_LINES: usize = 500;
 
-/// `$XDG_STATE_HOME/machsim/logs`, else `$HOME/.local/state/machsim/logs`, else `/tmp/machsim-logs`.
+/// `$XDG_STATE_HOME/machsim/logs`, else `$HOME/.local/state/machsim/logs`; none when neither is set (no shared `/tmp`
+/// name: the caller logs inside the app's private folder then).
 #[must_use]
-pub fn log_dir(state_home: Option<OsString>, home: Option<OsString>) -> PathBuf {
+pub fn log_dir(state_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
     let base = match (state_home, home) {
         (Some(state), _) if !state.is_empty() => PathBuf::from(state),
         (_, Some(home)) if !home.is_empty() => PathBuf::from(home).join(".local/state"),
-        _ => return PathBuf::from("/tmp/machsim-logs"),
+        _ => return None,
     };
-    base.join("machsim/logs")
+    Some(base.join("machsim/logs"))
 }
 
 /// [`log_dir`] of this process's environment.
 #[must_use]
-pub fn default_log_dir() -> PathBuf {
+pub fn default_log_dir() -> Option<PathBuf> {
     log_dir(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"))
 }
 
@@ -74,7 +75,10 @@ pub fn make_room(dir: &Path, keep: usize) {
         return;
     };
     let mut logs: Vec<PathBuf> = entries
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter_map(Result::ok)
+        // Regular files only: a link or a folder named like a log is none of ours.
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .map(|entry| entry.path())
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())

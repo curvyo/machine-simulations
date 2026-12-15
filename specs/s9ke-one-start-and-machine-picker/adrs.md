@@ -67,3 +67,26 @@ Cross-spec note (architect, 2026-12-15): spec [2vw2](../2vw2-sender-mode-and-ser
 "Tell the server by messages" holds for it: `Open { sender }` replaces the run in-process like a program or a recording; the
 sender port (`Ports` in `machsim-firmware-io`) is bound per `Open` and kept while later `Open`s ask for the same address. The
 stream format of this part B moves to 9 when 2vw2 part A takes 8 first.
+
+## Lead proposals, 2026-12-15 (part A, tester and review findings)
+
+- **SIGTERM needs `signal-hook` (Proposal; spec criterion 12 is amended).** Scope "Shutdown" says SIGINT or SIGTERM to the
+  app stops the server and removes the private folder; criterion 12 says the app has no dependency besides `bevy`,
+  `bevy_egui` and `machsim-core`. With `std` alone a signal cannot be caught, and Bevy's handler (`ctrlc` without its
+  `termination` feature) covers SIGINT only, so the two sentences cannot both hold. Decision: the app also depends on
+  `signal-hook` (already in the tree through `machsim-server`, MIT OR Apache-2.0, flag only, no `unsafe`); a thread
+  watches the flag, shuts the host down and exits 143. The test of criterion 12 lists it. SIGKILL still relies on the
+  stdin lifeline and the next start's `remove_stale`.
+- **The private folder is trusted only when it is ours.** It is created with mode 0700; an existing one is accepted only
+  when `symlink_metadata` shows a real folder of the user with mode 0700, and the host removes only a folder it created or
+  checked itself. The `/tmp` name is predictable.
+- **No shared `/tmp` log folder.** Without `XDG_STATE_HOME` and `HOME` the log goes to `<private folder>/logs` (removed
+  with the folder at shutdown); log files are created new (`O_EXCL`) with mode 0600, log folders with 0700.
+- **The 15 s readiness limit stops the child.** "At most 15 s" of connecting now also means the server is stopped then, so
+  the Server stopped card is true and Restart starts a fresh one. A server that answers with another format version has
+  answered (the app shows the format message and the server binary, not the Starting card).
+- **A missing binary is noted when a start is asked for** (`--serve`, or Start server on the No server card), not when the
+  app starts without flags: a server started by hand on the default socket keeps its normal chip and No server card. In
+  that case the card still offers Start server and the chip then shows "machsim-server not found" (ux-notes: "no card
+  button" holds for `--serve`, where there is no card).
+- **The server binary is named only for a server the app started** (format message, drawer, log path).

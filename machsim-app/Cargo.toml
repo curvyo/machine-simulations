@@ -11,6 +11,9 @@ publish.workspace = true
 bevy = { workspace = true }
 bevy_egui = { workspace = true }
 machsim-core = { path = "../machsim-core", version = "0.1.0" }
+# SIGTERM as a flag, without unsafe code, so that the app removes the private folder of its server (spec s9ke, Shutdown;
+# Bevy's own handler covers SIGINT only). Already in the tree through machsim-server. MIT OR Apache-2.0.
+signal-hook = { workspace = true }
 
 [dev-dependencies]
 # Reads the screenshot in the `#[ignore]` render test (already in the tree through Bevy). MIT OR Apache-2.0.
