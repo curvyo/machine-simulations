@@ -852,6 +852,30 @@ fn a_prepared_folder_is_not_used_by_the_host_and_not_removed() {
 }
 
 #[test]
+fn a_start_that_fails_has_no_log_path_of_the_child_before() {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = scratch("nolog");
+    let bin = script(&dir, "cat > /dev/null");
+    let mut host = Host::new(spec(&dir, &bin, &[]));
+    host.start();
+    assert!(host.log_path.is_some(), "the first child has a log");
+    host.shutdown();
+    // The folder is now somebody else's, so the next start fails before it spawns anything.
+    std::fs::DirBuilder::new()
+        .mode(0o777)
+        .create(host.dir())
+        .unwrap();
+    std::fs::set_permissions(host.dir(), std::fs::Permissions::from_mode(0o777)).unwrap();
+    host.start();
+    assert!(
+        matches!(host.note, ServerNote::Stopped { .. }),
+        "{:?}",
+        host.note
+    );
+    assert!(host.log_path.is_none(), "{:?}", host.log_path);
+}
+
+#[test]
 fn the_log_file_is_private_and_so_is_the_folder_made_for_it() {
     let dir = scratch("logmode");
     let logs = dir.join("logs");

@@ -62,12 +62,14 @@ fn serve_intents(
     mut sim: ResMut<Sim>,
     mut intents: ResMut<Intents>,
     mut drawer: ResMut<LogDrawer>,
+    mut reported: Local<bool>,
 ) {
     let mine = |intent: &Intent| matches!(intent, Intent::ToggleLog | Intent::ServerPrimary);
     let asked: Vec<Intent> = intents.0.iter().copied().filter(mine).collect();
     intents.0.retain(|intent| !mine(intent));
     // The note first: a key that came with the very first frame must see what the host is.
     sync(host.as_deref(), &mut sim);
+    report_format_message(&sim, &mut reported);
     for intent in asked {
         match intent {
             Intent::ToggleLog => drawer.shown = !drawer.shown,
@@ -94,6 +96,16 @@ fn sync(host: Option<&ServerHost>, sim: &mut Sim) {
     if sim.server_bin.as_deref() != bin {
         sim.server_bin = bin.map(Path::to_path_buf);
     }
+}
+
+/// Writes the format message (with the server binary's path) to stderr once, besides the window: the window is not
+/// where a script or a terminal user looks.
+fn report_format_message(sim: &Sim, reported: &mut bool) {
+    let unsupported = matches!(sim.connection, Connection::Unsupported { .. });
+    if unsupported && !*reported {
+        eprintln!("machsim-app: {}", crate::readout::status(sim));
+    }
+    *reported = unsupported;
 }
 
 /// Start server on the No server card, Restart server on the Server stopped card.
