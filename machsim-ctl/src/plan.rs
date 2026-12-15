@@ -7,6 +7,7 @@ use std::path::Path;
 
 use anyhow::{Result, bail};
 use machsim_core::Machine;
+use machsim_core::catalog::{Catalog, ControllerKind, db_id};
 use machsim_core::config::{
     ConfigError, JobFile, MachineConfig, Scenario, parse_job, parse_machine, parse_material,
     parse_scenario, parse_tools, probes_of,
@@ -16,7 +17,7 @@ use machsim_core::job::{JobValues, origin_point, start_lines};
 use machsim_core::probe::ContactModel;
 use machsim_core::stock::StockBox;
 
-use crate::args::Run;
+use crate::args::{Controller, Run};
 
 /// What the files and the scenario of a run come to.
 pub struct Plan {
@@ -32,6 +33,16 @@ pub struct Plan {
     pub scenario: Option<String>,
     /// The job's name.
     pub job: Option<String>,
+    /// The machine of the database the run uses, with the lines it sends first (spec 95sn).
+    pub db: Option<DbMachine>,
+}
+
+/// A machine from the machine database.
+pub struct DbMachine {
+    /// `db:<id>`.
+    pub name: String,
+    /// The twelve derived lines with the entry's own settings in place.
+    pub lines: Vec<String>,
 }
 
 /// The plan of `run`. An unknown name or an invalid file is an error (`<file>:<line>:<column>: <message>` for the latter).
@@ -61,7 +72,21 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         .and_then(|values| values.stock)
         .map_or(files.blank, |stock| stock.to_box());
     let scenario = scenario.map(|(_, scenario)| scenario);
-    let setup = setup_lines(run, scenario.as_ref(), values.as_ref(), &stock);
+    let db = files.db.take();
+    if let Some((name, controller, _)) = &db
+        && run.controller != Controller::Grblhal
+    {
+        bail!(
+            "{name} runs on grblhal (controller {}), not {}",
+            controller.name(),
+            run.controller.name()
+        );
+    }
+    let db_lines = db
+        .as_ref()
+        .map_or_else(Vec::new, |(_, _, lines)| lines.clone());
+    let mut setup = db_lines;
+    setup.extend(setup_lines(run, scenario.as_ref(), values.as_ref(), &stock));
     let rules = files.config.as_ref().and_then(|(file, config)| {
         let (probes, _warnings) = probes_of(file, config, Some(stock.top_z));
         ContactModel::new(&config.machine, probes, &files.tools).map(|model| model.rules().text())
@@ -77,6 +102,7 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
             .map_or_else(Machine::generic_3axis, |(_, config)| config.machine),
         scenario: run.scenario.as_ref().map(|path| path.display().to_string()),
         job: scenario.and_then(|scenario| scenario.job.map(|(name, _)| name)),
+        db: db.map(|(name, _, lines)| DbMachine { name, lines }),
     })
 }
 
@@ -100,6 +126,8 @@ fn pick_names(
 struct Files {
     /// The machine with the name errors carry for its file.
     config: Option<(String, MachineConfig)>,
+    /// A machine of the database: its name, controller and setup lines.
+    db: Option<(String, ControllerKind, Vec<String>)>,
     tools: ToolTable,
     blank: StockBox,
 }
@@ -108,7 +136,14 @@ fn read_files(
     run: &Run,
     (machine, tools, material): (&Option<String>, &Option<String>, &Option<String>),
 ) -> Result<Files> {
+    let mut db = None;
     let config = match machine {
+        Some(name) if db_id(name).is_some() => {
+            let id = db_id(name).unwrap_or_default();
+            let mapped = Catalog::load()?.resolve(id)?;
+            db = Some((name.clone(), mapped.controller, mapped.setup_lines()));
+            Some((name.clone(), mapped.config))
+        }
         Some(name) => {
             let (file, text) = read(&run.config, "machines", "machine", name)?;
             Some((file.clone(), parse_machine(&file, &text)?))
@@ -131,6 +166,7 @@ fn read_files(
     };
     Ok(Files {
         config,
+        db,
         tools,
         blank,
     })

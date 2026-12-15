@@ -12,6 +12,18 @@ pub enum Controller {
     G2core,
 }
 
+impl Controller {
+    /// The word of `--controller`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Controller::Grblhal => "grblhal",
+            Controller::Linuxcnc => "linuxcnc",
+            Controller::Fluidnc => "fluidnc",
+            Controller::G2core => "g2core",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Run {
     pub controller: Controller,
@@ -50,6 +62,8 @@ pub struct Run {
 pub enum Command {
     /// `machsim-ctl run ...`
     Run(Box<Run>),
+    /// `machsim-ctl machines`: list the machine database's machines.
+    Machines,
     /// `machsim-ctl dump --control <path>`: print the state dump of a running `machsim-ctl run`.
     Dump {
         /// The socket of the run.
@@ -60,7 +74,8 @@ pub enum Command {
 pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port>] [--pty] [--controller grblhal|linuxcnc|fluidnc|g2core] [--gcode <file>] [--firmware <path>] [--tap <file>] [--raw <dir>] [--speed <factor>] \
 [--setup <line>]... [--exit-when-idle] [--idle-gap <seconds>] [--rebased <file>] \
 [--config <dir>] [--machine <name>] [--tools <name>] [--material <name>] [--scenario <file>] [--dump <file>] [--control <path>]
-       machsim-ctl dump --control <path>";
+       machsim-ctl dump --control <path>
+       machsim-ctl machines";
 
 /// Parses the arguments after the program name.
 pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
@@ -68,6 +83,10 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
     match args.next().as_deref() {
         Some("run") => parse_run(args).map(|run| Command::Run(Box::new(run))),
         Some("dump") => parse_dump(args),
+        Some("machines") => match args.next() {
+            None => Ok(Command::Machines),
+            Some(other) => Err(format!("unknown argument `{other}`; {USAGE}")),
+        },
         _ => Err(USAGE.to_owned()),
     }
 }
