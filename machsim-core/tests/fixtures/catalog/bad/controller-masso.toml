@@ -1,0 +1,14 @@
+schema = 1
+id = "controller-masso"
+name = "Bad Mill"
+vendor = "Bad"
+
+[[sources]]
+id = "manual"
+title = "Manual"
+url = "https://example.com/m.pdf"
+
+[machine]
+kind = { v = "cnc", src = "manual", at = "p. 1" }
+controller = { v = "masso", src = "manual", at = "p. 1" }
+work_area = { v = [300, 200], src = "manual", at = "p. 1" }

@@ -4,6 +4,7 @@
 //! and time is a value (`Ns`). The crate builds for `wasm32-unknown-unknown`.
 #![forbid(unsafe_code)]
 
+pub mod catalog;
 pub mod changer;
 pub mod config;
 pub mod cut;

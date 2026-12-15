@@ -10,6 +10,7 @@ mod run;
 
 pub use hold::ToolCheckError;
 
+use crate::catalog::MachineFacts;
 use crate::changer::{Change, Changer, Timeline};
 use crate::cut::{StockRun, ToolTable};
 use crate::job::JobInfo;
@@ -66,6 +67,8 @@ pub struct HelloConfig {
     pub probes: Probes,
     /// The job (spec hzak).
     pub job: JobInfo,
+    /// The facts of a machine from the machine database (spec 95sn).
+    pub machine_facts: Option<MachineFacts>,
 }
 
 /// A run being played to one client, or a live run being followed.
@@ -340,6 +343,7 @@ impl Playback {
             }),
             job: self.config.job.clone(),
             live: self.live.then_some(self.live_state),
+            machine_facts: self.config.machine_facts.clone(),
         }
     }
 

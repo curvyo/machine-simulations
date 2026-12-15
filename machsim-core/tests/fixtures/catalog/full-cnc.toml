@@ -1,0 +1,37 @@
+schema = 1
+id     = "full-cnc"
+name   = "Full CNC"
+vendor = "Test Maker"
+
+[[sources]]
+id    = "manual"
+title = "Full CNC manual"
+url   = "https://example.com/full-cnc.pdf"
+
+[[sources]]
+id    = "own"
+title = "Own measurements (a test machine)"
+
+[machine]
+kind       = { v = "cnc", src = "manual", at = "p. 3" }
+controller = { v = "grblhal", src = "manual", at = "p. 3" }
+work_area  = { v = [600.5, 400], src = "manual", at = "p. 4" }
+max_speed  = { v = 9000, src = "manual", at = "p. 5" }
+homing     = { v = true, src = "own", at = "checked on the machine" }
+
+[cnc]
+z_travel    = { v = 90, src = "manual", at = "p. 6" }
+spindle_rpm = { v = [8000, 24000.5], src = "manual", at = "p. 7" }
+
+[connection]
+transport = { v = "tcp", src = "manual", at = "p. 8" }
+baud      = { v = 115200, src = "manual", at = "p. 8" }
+
+[tool_change]
+scenario = { v = "sensor", src = "manual", at = "p. 21" }
+sensor   = { v = [-5, -170.5, -60], src = "manual", at = "p. 21" }
+
+[settings]
+"$22"  = { v = 1, src = "manual", at = "p. 30" }
+"$120" = { v = 800, src = "manual", at = "p. 30" }
+"$110" = { v = 7500, src = "manual", at = "p. 30" }

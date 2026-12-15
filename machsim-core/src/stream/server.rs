@@ -7,6 +7,7 @@ use super::{
     ProgramInfo, Source, SpeedFactor, StockInfo, ToolInfo, WarningCode, WarningLine,
 };
 use super::{HoldReason, LiveState};
+use crate::catalog::{CatalogEntry, MachineFacts, SnapshotInfo};
 use crate::job::JobInfo;
 use crate::probe::Probes;
 use crate::{Axis, Mm, Ns, Rpm, ToolNumber, Um};
@@ -57,6 +58,18 @@ pub enum ServerMessage {
         /// Where a live run stands; absent for a recorded run (spec hzak).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         live: Option<LiveState>,
+        /// The values of a machine from the machine database with where each comes from; `null` for a machine file
+        /// or the built-in machine (spec 95sn).
+        #[serde(default)]
+        machine_facts: Option<MachineFacts>,
+    },
+    /// The machines of the machine database, once per connection right after `Hello` and its `Program` lines
+    /// (spec 95sn).
+    Catalog {
+        /// The pinned copy of the database.
+        snapshot: SnapshotInfo,
+        /// Every machine, sorted by id.
+        entries: Vec<CatalogEntry>,
     },
     /// Lines of the program, at most [`PROGRAM_CHUNK`](super::PROGRAM_CHUNK) per message; all of them follow
     /// `Hello` before `State`.

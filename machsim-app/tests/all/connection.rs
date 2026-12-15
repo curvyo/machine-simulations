@@ -52,6 +52,7 @@ fn send(stream: &mut std::os::unix::net::UnixStream, message: &ServerMessage) {
 
 fn hello(version: u32) -> ServerMessage {
     ServerMessage::Hello {
+        machine_facts: None,
         job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version: version,
@@ -100,7 +101,7 @@ fn c25_it_connects_when_the_server_appears_and_reports_its_end() {
     let listener = UnixListener::bind(&socket).unwrap();
     assert_eq!(next_real(&link), NetEvent::Connected);
     let (mut server, _) = listener.accept().unwrap();
-    send(&mut server, &hello(6));
+    send(&mut server, &hello(7));
     send(&mut server, &position(1, 1.0, 2.0, 3.0));
     assert!(matches!(
         next_real(&link),

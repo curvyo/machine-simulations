@@ -1,0 +1,14 @@
+schema = 1
+id = "laser-table-on-cnc"
+name = "Bad"
+vendor = "Bad"
+[[sources]]
+id = "manual"
+title = "Manual"
+url = "https://example.com/m.pdf"
+[machine]
+kind = { v = "cnc", src = "manual", at = "p. 1" }
+controller = { v = "grbl", src = "manual", at = "p. 1" }
+work_area = { v = [300, 180], src = "manual", at = "p. 1" }
+[laser]
+optical_power_w = { v = 5, src = "manual", at = "p. 1" }

@@ -1,0 +1,12 @@
+schema = 1
+id = "no-source"
+name = "Bad"
+vendor = "Bad"
+[[sources]]
+id = "manual"
+title = "Manual"
+url = "https://example.com/m.pdf"
+[machine]
+kind = { v = "laser", src = "datasheet", at = "p. 1" }
+controller = { v = "grbl", src = "manual", at = "p. 1" }
+work_area = { v = [400, 400], src = "manual", at = "p. 1" }

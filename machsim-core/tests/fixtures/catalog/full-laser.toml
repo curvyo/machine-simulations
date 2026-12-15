@@ -1,0 +1,29 @@
+schema = 1
+id     = "full-laser"
+name   = "Full Laser"
+vendor = "Test Maker"
+
+[[sources]]
+id    = "manual"
+title = "Full Laser manual"
+url   = "https://example.com/full-laser.pdf"
+
+[machine]
+kind       = { v = "laser", src = "manual", at = "p. 3" }
+controller = { v = "grbl", src = "manual", at = "p. 3" }
+work_area  = { v = [410, 400], src = "manual", at = "p. 4" }
+max_speed  = { v = 12000, src = "manual", at = "p. 5" }
+homing     = { v = false, src = "manual", at = "p. 12" }
+
+[laser]
+optical_power_w = { v = 10, src = "manual", at = "p. 3" }
+wavelength_nm   = { v = 455, src = "manual", at = "p. 3" }
+s_max           = { v = 1000, src = "manual", at = "p. 20" }
+air_assist      = { v = true, src = "manual", at = "p. 3" }
+
+[connection]
+transport = { v = "wifi", src = "manual", at = "p. 8" }
+baud      = { v = 230400, src = "manual", at = "p. 8" }
+
+[settings]
+"$30" = { v = 1000, src = "manual", at = "p. 20" }
