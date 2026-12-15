@@ -68,7 +68,7 @@ the app without touching a terminal.
   server is shown and can be started again. Demo: `machsim-app --serve -- --live --gcode tests/fixtures/grblhal-3axis.nc
   --job pine-sign`, Start, `L` shows the log, the window closed, no server or firmware process left; then the same with
   the server killed by hand, the card, Restart.
-- **Part B: the start screen.** The idle server (no run until told), stream format 8 (`Open`, `Hello.run`,
+- **Part B: the start screen.** The idle server (no run until told), stream format 9 (`Open`, `Hello.run`,
   `Hello.controllers`, `Hello.programs`; `Catalog` is 95sn's format 7), the "No server" card with Start server, the start screen with recent
   setups, the machine list with search and filters, the details with sourced and default values, the controller, the
   program or recording, Open. Demo: `machsim-app` with nothing running, Start server, type "longmill 30", pick grblHAL and
@@ -100,7 +100,7 @@ In:
   `Hello` has `source` `none`, `run` null, `controls` empty, and the configuration of its flags as today. A server started
   idle never exits because a run failed: it sends the `Error`, drops the run and sends a `Hello` with `source` `none`. A
   server started with `--live` keeps today's exit on failure.
-- **Stream format 8** (planned after 95sn part B's 7; taken at merge, [specs/README.md](../README.md)):
+- **Stream format 9** (2026-12-16: was planned as 8; 2vw2 part A took 8; the next free number at merge, [specs/README.md](../README.md)):
   - `Hello.source` gains `none`. `Hello.run`: null, or `{ source, controller, program, recording, pace }` (controller
     `grblhal`, `linuxcnc`, `fluidnc`, `g2core` or null for a recording; program and recording as given in `Open` or on the
     command line; pace `real_time` or `fast`).
@@ -298,6 +298,16 @@ Part C: switching later
     and show the tooltip "stop the run to change the setup".
 42. Given a switch from grblHAL to LinuxCNC on a live run of `hobby-router` in `setup` (nightly, LinuxCNC built), then the chip shows
     "Live · Setup · hobby-router · LinuxCNC · grblhal-3axis.nc" after the `Hello`, and Start runs the program on LinuxCNC.
+
+Dated note (2026-12-16, implementer, Proposal): part B is built on branch `issue-69b-start-screen` together with 2vw2 part B and
+95sn part C ([plan.md](plan.md)); stream format 9. What differs from the text above, each reversible in one PR: a machine
+file's row has no work area in the list or the details (`Hello.available.machines` carries names only; the area of the
+file the server runs is shown) and counts as "no area" for the area filter; Ctrl+O shows the screen over a run that is not
+running or held and chooses its setup, without the one-`Configure` shortcut (that is part C); the chip names the setup
+only for a sender run (its controller after the machine, 2vw2 criterion 23); an `Open` that the server accepts on a sender
+address it already holds takes the ports over, any other sender `Open` binds new ports before the old run ends, so a
+refused one changes nothing; the `Open` of a live setup sends `LiveState setup` after `Hello`; the server no longer
+refuses another controller for a `db:` machine (Frage z7h6, A), `machsim-ctl run` still does.
 
 ## UX notes
 

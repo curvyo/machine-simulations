@@ -38,6 +38,38 @@ cargo build --release
 (`firmware-patches/`) and builds it into `firmware/` (not part of the repo; GPL, run as a separate
 program). The binaries land in `target/release/`.
 
+### 1a. Start with the app alone
+
+```bash
+target/release/machsim-app
+```
+
+With no server running the app shows **No server** and **Start server** (`Enter`); that starts an idle `machsim-server` of its
+own (found next to the app) and the **start screen** follows. Nothing else has to be started or typed:
+
+1. **Machine**: type part of a name (`longmill 30`; every word has to be in the name, the vendor or the id), narrow the list
+   by kind (CNC, Laser), vendor, controller or work area, and pick a row. The list holds your files in `config/machines/`
+   (vendor "Local file") and the machines of the open machine database (a copy lives inside the program, no network). The
+   right column shows every value of the chosen machine and where it comes from: the vendor's document (its source id; hover
+   for the title and the place), `assumed` (the simulator's default, not the vendor's) or `file`. A laser is listed but cannot
+   be chosen until laser support is built.
+2. **Controller**: grblHAL (also for a GRBL machine, marked "for GRBL"), LinuxCNC, FluidNC, g2core, or **Recording**. A
+   controller that is not built is disabled with the build script in its tooltip. grblHAL runs in real time or fast.
+3. **Play**: a G-code file of `config/programs/` or any absolute path (**Path**), or **Nothing: a sender connects**: the
+   controller runs and your sender (Curvyo's connector, ioSender, UGS, `nc`) drives it. Then set the address (empty is
+   `127.0.0.1` with a free port), a serial device if you want one, and, only if the sender is on another computer, tick
+   **Reachable from the network** (anyone who can reach the computer can then move the simulated machine).
+   For a recording the list is the recordings of `config/programs/`.
+4. **Open** (`Enter`). The server is told by a message and replaces its run; a refused setup shows the server's reason above
+   the button and marks the field. With a sender the **Connect your sender to** strip shows the address with Copy buttons and
+   whether a sender is connected. The last eight setups are on the left under **Recent**; the first one is selected, so
+   `Enter` opens yesterday's setup (`$XDG_STATE_HOME/machsim/recent.toml`). `Ctrl+O` shows the screen again over a run that
+   is not running; `/` focuses the search, `Tab` goes through the sections, `Up`/`Down` move in a list.
+
+`config/programs/` holds the example programs and recordings; put your own files there (only the top folder is read:
+`*.nc`, `*.ngc`, `*.gcode`, `*.tap`, and `*.events.txt`, `*.events.txt.gz`). `machsim-app --serve` (no flags after it) starts the
+idle server at once; `machsim-server` with no `--events` or `--live` is that idle server, and any client can send it `Open`.
+
 ### 1b. One command (app and server together)
 
 ```bash
