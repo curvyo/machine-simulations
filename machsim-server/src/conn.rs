@@ -6,7 +6,8 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
-use machsim_core::stream::{ClientMessage, ServerMessage, decode_client, encode_server};
+use machsim_core::catalog::Catalog;
+use machsim_core::stream::{ClientMessage, ErrorCode, ServerMessage, decode_client, encode_server};
 
 /// A client that does not read for this long is dropped.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -42,6 +43,18 @@ impl Conn {
             writer: BufWriter::new(stream),
             inbox,
         })
+    }
+
+    /// Sends the `Catalog` (spec 95sn): once per connection, right after `Hello` and its `Program` lines.
+    pub fn send_catalog(&mut self) -> std::io::Result<()> {
+        let message = Catalog::load()
+            .map_err(|error| error.to_string())
+            .and_then(|catalog| catalog.message().map_err(|error| error.to_string()))
+            .unwrap_or_else(|text| ServerMessage::Error {
+                code: ErrorCode::Failed,
+                text,
+            });
+        self.send(&[message])
     }
 
     /// Writes the messages, one line each, and flushes.

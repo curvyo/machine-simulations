@@ -65,6 +65,7 @@ impl LiveSource {
         setup: &Setup,
     ) -> Result<LiveSource> {
         check_rules(launch.controller, setup.rules.as_ref())?;
+        check_db_machine(launch.controller, setup)?;
         let text = read_program(launch.controller, gcode)?;
         check_firmware(launch.controller, launch.firmware.as_deref())?;
         let program = Program::from_text(&text);
@@ -129,8 +130,16 @@ impl LiveSource {
             return Err(StartError::Running);
         }
         let setup = Setup::load(&inner.current.request).map_err(StartError::Failed)?;
+        check_db_machine(self.launch.controller, &setup)
+            .map_err(|error| StartError::Failed(error.to_string()))?;
         let lines = if self.launch.controller == Controller::Grblhal {
-            setup_lines(&setup.values, setup.hello.job.origin_point)
+            // The machine is the base: its lines come before every other one, so later lines win.
+            let mut lines = setup
+                .db
+                .as_ref()
+                .map_or_else(Vec::new, |db| db.lines.clone());
+            lines.extend(setup_lines(&setup.values, setup.hello.job.origin_point));
+            lines
         } else {
             Vec::new()
         };
@@ -272,6 +281,24 @@ impl LiveSource {
         }
         out
     }
+}
+
+/// A machine of the database runs on the grblHAL simulator only (spec 95sn).
+///
+/// # Errors
+/// The machine is from the database and the controller is not grblHAL.
+pub fn check_db_machine(controller: Controller, setup: &Setup) -> Result<()> {
+    if let Some(db) = &setup.db
+        && controller != Controller::Grblhal
+    {
+        anyhow::bail!(
+            "{} runs on grblhal (controller {}), not {}",
+            db.name,
+            db.controller.name(),
+            controller.name()
+        );
+    }
+    Ok(())
 }
 
 /// The playback of a live run in Setup; a grblHAL run stops at `M0` and `M6` and takes `Continue`.

@@ -182,6 +182,8 @@ pub fn stop_child(child: &mut Child) {
 pub struct Client {
     writer: UnixStream,
     reader: BufReader<UnixStream>,
+    /// The `Catalog` follows every `Hello` (spec 95sn); the older tests do not look at it, so reading skips it.
+    catalog: bool,
 }
 
 impl Client {
@@ -192,7 +194,13 @@ impl Client {
         Client {
             reader: BufReader::new(stream.try_clone().unwrap()),
             writer: stream,
+            catalog: false,
         }
+    }
+
+    /// From now on `Catalog` messages are returned like any other.
+    pub fn keep_catalog(&mut self) {
+        self.catalog = true;
     }
 
     pub fn send(&mut self, message: &ClientMessage) {
@@ -207,11 +215,16 @@ impl Client {
 
     /// The next message; `None` when the server closed the connection.
     pub fn try_read(&mut self) -> Option<ServerMessage> {
-        let mut line = String::new();
-        if self.reader.read_line(&mut line).unwrap() == 0 {
-            return None;
+        loop {
+            let mut line = String::new();
+            if self.reader.read_line(&mut line).unwrap() == 0 {
+                return None;
+            }
+            let message = decode_server(1, &line).unwrap().unwrap();
+            if self.catalog || !matches!(message, ServerMessage::Catalog { .. }) {
+                return Some(message);
+            }
         }
-        Some(decode_server(1, &line).unwrap().unwrap())
     }
 
     pub fn read(&mut self) -> ServerMessage {
@@ -229,7 +242,10 @@ impl Client {
             .unwrap();
         match result {
             Ok(0) | Err(_) => None,
-            Ok(_) => Some(decode_server(1, &line).unwrap().unwrap()),
+            Ok(_) => match decode_server(1, &line).unwrap().unwrap() {
+                ServerMessage::Catalog { .. } if !self.catalog => self.read_within(wait),
+                message => Some(message),
+            },
         }
     }
 

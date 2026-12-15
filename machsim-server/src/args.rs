@@ -24,6 +24,18 @@ pub enum Controller {
     G2core,
 }
 
+impl Controller {
+    /// The word of `--controller`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Controller::Grblhal => "grblhal",
+            Controller::Linuxcnc => "linuxcnc",
+            Controller::Fluidnc => "fluidnc",
+            Controller::G2core => "g2core",
+        }
+    }
+}
+
 /// Where the run comes from.
 #[derive(Debug, PartialEq)]
 pub enum Input {

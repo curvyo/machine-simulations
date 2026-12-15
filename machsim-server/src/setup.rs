@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use crate::files::{Kind, available, read};
+use machsim_core::catalog::{Catalog, ControllerKind, MachineFacts, db_id};
 use machsim_core::changer::Changer;
 use machsim_core::config::{
     ConfigError, JobFile, MachineConfig, Material, Pad, parse_job, parse_machine, parse_material,
@@ -43,6 +44,17 @@ pub struct Request {
     pub saved: Option<JobValues>,
 }
 
+/// A machine from the machine database as the run needs it (spec 95sn).
+#[derive(Clone, Debug)]
+pub struct DbMachine {
+    /// `db:<id>`.
+    pub name: String,
+    /// The controller the database names.
+    pub controller: ControllerKind,
+    /// The lines grblHAL gets before every other setup line.
+    pub lines: Vec<String>,
+}
+
 /// Everything a playback needs from the configuration.
 #[derive(Clone, Debug)]
 pub struct Setup {
@@ -59,6 +71,8 @@ pub struct Setup {
     pub values: JobValues,
     /// The job as on disk, when it has a file.
     pub saved: Option<JobValues>,
+    /// The machine, when it is one of the database.
+    pub db: Option<DbMachine>,
 }
 
 /// The job a load starts from: a file just read, edited values, or nothing.
@@ -119,7 +133,8 @@ impl Setup {
     pub fn load(request: &Request) -> Result<Setup, String> {
         let job = JobInput::of(request)?;
         let names = effective_names(request, &job);
-        let (machine, changer, machine_file, mut probe_config) = machine_of(request, &names, &job)?;
+        let (machine, changer, machine_file, mut probe_config, db) =
+            machine_of(request, &names, &job)?;
         let (mut tools, material) = libraries(request, &names, &job)?;
         let blank = material
             .as_ref()
@@ -177,11 +192,13 @@ impl Setup {
                 warnings,
                 probes,
                 job: info,
+                machine_facts: db.as_ref().map(|(facts, _)| facts.clone()),
             },
             rules,
             contact,
             values,
             saved,
+            db: db.map(|(_, machine)| machine),
         })
     }
 
@@ -334,19 +351,29 @@ fn named(
     job: &JobInput,
     key: fn(&machsim_core::config::JobKeys) -> Option<(usize, usize)>,
 ) -> Result<(String, String), String> {
+    read(&request.dir, kind, name).map_err(|message| blame(request, kind, job, key, message))
+}
+
+/// An error about a named file: plain when the name was chosen explicitly (a flag, `Configure`), else at the job
+/// file's key that names it.
+fn blame(
+    request: &Request,
+    kind: Kind,
+    job: &JobInput,
+    key: fn(&machsim_core::config::JobKeys) -> Option<(usize, usize)>,
+    message: String,
+) -> String {
     let explicit = match kind {
         Kind::Machine => request.names.machine.is_some(),
         Kind::Tools => request.names.tools.is_some(),
         Kind::Material => request.names.material.is_some(),
         Kind::Job => true,
     };
-    read(&request.dir, kind, name).map_err(|message| {
-        if explicit {
-            message
-        } else {
-            job.error(|file| key(&file.keys), &message)
-        }
-    })
+    if explicit {
+        message
+    } else {
+        job.error(|file| key(&file.keys), &message)
+    }
 }
 
 type MachineParts = (
@@ -354,6 +381,7 @@ type MachineParts = (
     Changer,
     Option<String>,
     Option<(String, MachineConfig)>,
+    Option<(MachineFacts, DbMachine)>,
 );
 
 /// The machine of the names, with its changer and the file it came from.
@@ -363,7 +391,38 @@ fn machine_of(
     job: &JobInput,
 ) -> Result<MachineParts, String> {
     match &names.machine {
-        None => Ok((Machine::generic_3axis(), Changer::default(), None, None)),
+        None => Ok((
+            Machine::generic_3axis(),
+            Changer::default(),
+            None,
+            None,
+            None,
+        )),
+        Some(name) if db_id(name).is_some() => {
+            let id = db_id(name).unwrap_or_default();
+            let mapped = Catalog::load()
+                .map_err(|error| error.to_string())
+                .and_then(|catalog| catalog.resolve(id).map_err(|error| error.to_string()))
+                .map_err(|message| {
+                    blame(request, Kind::Machine, job, |keys| keys.machine, message)
+                })?;
+            let facts = (
+                mapped.machine_facts(),
+                DbMachine {
+                    name: name.clone(),
+                    controller: mapped.controller,
+                    lines: mapped.setup_lines(),
+                },
+            );
+            // A database machine has no setter and no plate, so there is no file the pads or slots could be named from.
+            Ok((
+                mapped.config.machine,
+                mapped.config.changer,
+                None,
+                None,
+                Some(facts),
+            ))
+        }
         Some(name) => {
             let (file, text) = named(request, Kind::Machine, name, job, |keys| keys.machine)?;
             let config = parse_machine(&file, &text).map_err(|e| e.to_string())?;
@@ -372,6 +431,7 @@ fn machine_of(
                 config.changer.clone(),
                 Some(file.clone()),
                 Some((file, config)),
+                None,
             ))
         }
     }
