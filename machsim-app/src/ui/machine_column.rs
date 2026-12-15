@@ -46,11 +46,15 @@ fn search(ui: &mut egui::Ui, screen: &mut StartScreen) {
             }),
     );
     // The magnifier at the left of the field.
-    let centre = field.rect.left_center() + egui::vec2(13.0, -1.0);
+    let centre = field.rect.left_center() + theme::MAGNIFIER_CENTRE;
     let stroke = egui::Stroke::new(1.3, theme::TEXT_SECONDARY);
-    ui.painter().circle_stroke(centre, 4.5, stroke);
+    ui.painter()
+        .circle_stroke(centre, theme::MAGNIFIER_RADIUS, stroke);
     ui.painter().line_segment(
-        [centre + egui::vec2(3.5, 3.5), centre + egui::vec2(7.0, 7.0)],
+        [
+            centre + theme::MAGNIFIER_HANDLE[0],
+            centre + theme::MAGNIFIER_HANDLE[1],
+        ],
         stroke,
     );
     if field.has_focus() {
@@ -98,7 +102,7 @@ fn filters(ui: &mut egui::Ui, all: &[Row], screen: &mut StartScreen) {
 fn limit_field(ui: &mut egui::Ui, text: &mut String) {
     ui.add(
         egui::TextEdit::singleline(text)
-            .desired_width(theme::FIELD_WIDTH - 12.0)
+            .desired_width(theme::LIMIT_FIELD_WIDTH)
             .horizontal_align(egui::Align::Max),
     );
 }
@@ -352,7 +356,7 @@ fn machine_row(
     for (width, text, right) in texts {
         let cell = egui::Rect::from_min_size(
             egui::pos2(x, rect.top()),
-            egui::vec2(width - 4.0, rect.height()),
+            egui::vec2(width - theme::CELL_GAP, rect.height()),
         );
         text_cell(ui, cell, text, right);
         x += width;
@@ -363,7 +367,7 @@ fn machine_row(
     }
 }
 
-fn name_text(name: &str, colour: egui::Color32, bold: bool) -> egui::RichText {
+fn name_text(name: &str, colour: theme::Colour, bold: bool) -> egui::RichText {
     let text = egui::RichText::new(name).color(colour);
     if bold { text.strong() } else { text }
 }

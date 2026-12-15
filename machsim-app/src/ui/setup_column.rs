@@ -49,7 +49,7 @@ fn machine_details(ui: &mut egui::Ui, sim: &Sim, screen: &StartScreen) {
         rows,
     } = details(&row, sim);
     ui.add(egui::Label::new(theme::section(&caption)).truncate());
-    ui.add(egui::Label::new(egui::RichText::new(name).size(15.0)).truncate());
+    ui.add(egui::Label::new(theme::title(name)).truncate());
     if let Some(line) = stand_in {
         ui.add(egui::Label::new(theme::small(line)).truncate());
     }
@@ -213,7 +213,7 @@ fn radio_row(
     } else {
         theme::TEXT_DISABLED
     };
-    let centre = rect.left_center() + egui::vec2(theme::SPACE_S + 6.0, 0.0);
+    let centre = rect.left_center() + egui::vec2(theme::RADIO_INSET, 0.0);
     ui.painter().circle_stroke(
         centre,
         5.5,
@@ -442,7 +442,7 @@ fn check(ui: &mut egui::Ui, name: &str, label: &str, value: &mut bool) -> bool {
     let response = ui.interact(rect, id(name), egui::Sense::click());
     let boxed = egui::Rect::from_center_size(
         rect.left_center() + egui::vec2(theme::SPACE_S, 0.0),
-        egui::Vec2::splat(12.0),
+        egui::Vec2::splat(theme::CHECK_BOX),
     );
     ui.painter().rect_stroke(
         boxed,
@@ -452,7 +452,7 @@ fn check(ui: &mut egui::Ui, name: &str, label: &str, value: &mut bool) -> bool {
     );
     if *value {
         ui.painter().rect_filled(
-            boxed.shrink(3.0),
+            boxed.shrink(theme::CHECK_INSET),
             egui::CornerRadius::same(1),
             theme::ACCENT,
         );

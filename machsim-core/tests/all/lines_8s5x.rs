@@ -244,7 +244,7 @@ fn c7_the_format_5_messages_round_trip_one_line_each() {
         );
         let error = decode_server(3, &old).unwrap_err();
         assert!(
-            matches!(error, StreamError::Version { line: 3, found: f, supported: 8 } if f == found),
+            matches!(error, StreamError::Version { line: 3, found: f, supported: 9 } if f == found),
             "{error:?}"
         );
     }

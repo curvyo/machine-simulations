@@ -63,7 +63,7 @@ pub fn show(
                 .show(ui, |ui| {
                     ui.set_min_size(size);
                     ui.set_max_size(size);
-                    ui.spacing_mut().item_spacing = egui::vec2(theme::SPACE_S, theme::SPACE_XS);
+                    ui.spacing_mut().item_spacing = theme::ITEM_SPACING;
                     sheet(ui, sim, screen, ask, &mut enter);
                 });
         });
@@ -227,7 +227,7 @@ fn recent_column(
                 } else {
                     (theme::TEXT, theme::TEXT_SECONDARY)
                 };
-                let inner = rect.shrink2(egui::vec2(theme::SPACE_S, 3.0));
+                let inner = rect.shrink2(egui::vec2(theme::SPACE_S, theme::RECENT_PAD));
                 let upper = egui::Rect::from_min_size(inner.min, egui::vec2(inner.width(), 16.0));
                 let lower =
                     egui::Rect::from_min_max(egui::pos2(inner.min.x, upper.max.y), inner.max);
@@ -348,7 +348,7 @@ fn foot(
         let can = screen.can_open(sim);
         let label = if screen.opening { "Opening" } else { "Open" };
         let (rect, button) = ui.allocate_exact_size(
-            egui::vec2(theme::CONTINUE_WIDTH + 40.0, theme::ROW),
+            egui::vec2(theme::OPEN_WIDTH, theme::ROW),
             if can {
                 egui::Sense::click()
             } else {

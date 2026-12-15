@@ -24,19 +24,19 @@ its prefill. Stream format 9 (next free; 2vw2 part A took 8). Fragen 0ewc, z7h6,
 
 ## Tasks (test first; each names its criteria)
 
-- [ ] T1 core: format 9 messages, `Open`, `Hello.run/controllers/programs`, round trips (s9ke 14, 2vw2 25)
-- [ ] T2 core: shape checks of `Open` (s9ke 19 first half, 2vw2 27 first half), recent file text (s9ke 34, 2vw2 30)
-- [ ] T3 server: the idle server, `Hello.source none`, `Catalog`, refused controls (13)
-- [ ] T4 server: `Hello.controllers` (15, 2vw2 25), `Hello.programs` and `config/programs/` (16)
-- [ ] T5 server: `Open` of a recording (17), of a program (18), of a catalog machine (23), the job (22)
-- [ ] T6 server: refusals that change nothing (19, 2vw2 27), `running` and the end of the old run (20)
-- [ ] T7 server: an idle server survives a failed run (21); `Open` with `sender` (2vw2 26)
-- [ ] T8 app: model of `Catalog`, `Hello.run`, `controllers`, `programs`, `Error open` (24, 95sn 24)
-- [ ] T9 app: machine rows, order, search, filters, disabled rows (26 to 29; 95sn 21, 22)
-- [ ] T10 app: details and tags, controller and pace, play list, sender fields, summary, `Open` message (30 to 33, 2vw2 28, 29)
-- [ ] T11 app: recent setups (34, 2vw2 30), keys and focus order (35, 2vw2 31, 32), Start server and `--serve` (25)
-- [ ] T12 app: drawing (the three columns, the footer), layout test at 1280 x 800
-- [ ] T13 screenshots (36), README, `config-formats.md`, cross-notes, gate, ignored suite
+- [x] T1 core: format 9 messages, `Open`, `Hello.run/controllers/programs`, round trips (s9ke 14, 2vw2 25)
+- [x] T2 core: shape checks of `Open` (s9ke 19 first half, 2vw2 27 first half), recent file text (s9ke 34, 2vw2 30)
+- [x] T3 server: the idle server, `Hello.source none`, `Catalog`, refused controls (13)
+- [x] T4 server: `Hello.controllers` (15, 2vw2 25), `Hello.programs` and `config/programs/` (16)
+- [x] T5 server: `Open` of a recording (17), of a program (18), of a catalog machine (23), the job (22)
+- [x] T6 server: refusals that change nothing (19, 2vw2 27), `running` and the end of the old run (20)
+- [x] T7 server: an idle server survives a failed run (21); `Open` with `sender` (2vw2 26)
+- [x] T8 app: model of `Catalog`, `Hello.run`, `controllers`, `programs`, `Error open` (24, 95sn 24)
+- [x] T9 app: machine rows, order, search, filters, disabled rows (26 to 29; 95sn 21, 22)
+- [x] T10 app: details and tags, controller and pace, play list, sender fields, summary, `Open` message (30 to 33, 2vw2 28, 29)
+- [x] T11 app: recent setups (34, 2vw2 30), keys and focus order (35, 2vw2 31, 32), Start server and `--serve` (25)
+- [x] T12 app: drawing (the three columns, the footer), layout test at 1280 x 800
+- [x] T13 screenshots (36), README, `config-formats.md`, cross-notes, gate, ignored suite
 
 ## Verification
 
@@ -46,4 +46,20 @@ recorded fixtures; Unix socket paths short), `machsim-app/tests/all/start_s9ke.r
 
 ## Deviations (Proposals)
 
-(filled in as they come up)
+- A machine file's row has no work area (`Hello.available.machines` carries names only, spec: the stream's `available` stays
+  as it is); the details of a file show the area only for the machine the server runs. The area filter drops a file.
+- Laser entries are listed and disabled (their `why_not` is the tooltip); the picture of "a laser selected" is made with the
+  `machine:` step, which a click cannot do.
+- Ctrl+O shows the screen over a run that is not running or held and chooses its setup; the one-`Configure` shortcut and the
+  chip naming the setup (part C) are not built. The chip names the controller after the machine for a sender run only.
+- The job is not chosen on the start screen (spec: a job other than through a recent setup is out); a recent setup keeps its
+  job and `Open` sends it.
+- `Open` after which the server has a live setup sends `LiveState setup` after `Hello` (the criteria say it follows).
+- A sender `Open` on the address the old sender source holds takes its ports over (the old firmware goes first); any other
+  one binds new ports before the old run ends, so a refusal changes nothing.
+- Stream numbers: `Hello.run.pace` is `real_time` for a recording (no pace there).
+- `machsim-ctl run` still refuses a catalog machine on another controller; `machsim-server` runs it (Frage z7h6, A). The two
+  tests of 95sn criterion 18 that asserted the server's refusal were removed; `z7h6_a_catalog_machine_runs_on_another_...`
+  replaces them.
+- Screenshots of the No server and the Server stopped card (criterion 36) are those of part A (`--screenshot-card`).
+- Modules over 500 lines: `machsim-app/src/model.rs` (was 521, now a few lines more, the folded stream).

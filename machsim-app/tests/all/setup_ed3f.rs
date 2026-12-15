@@ -459,7 +459,7 @@ fn c28_the_panels_keep_their_content_when_disconnected_and_the_next_hello_replac
     // Another format: the b9zd message, nothing more interpreted.
     h.event(NetEvent::Unsupported {
         found: 4,
-        supported: 8,
+        supported: 9,
     });
     assert_eq!(
         readout::status(h.sim()),
