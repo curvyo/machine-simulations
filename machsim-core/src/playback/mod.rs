@@ -121,6 +121,8 @@ pub struct Playback {
     holds: hold::Holds,
     /// Live: the server holds the run at `M6` and `M0` and takes `Continue`.
     live_holds: bool,
+    /// The ports of the sender source, as `Hello` tells them (spec 2vw2, part A).
+    sender: Option<crate::stream::SenderInfo>,
 }
 
 fn check(machine: &Machine, events: &[FirmwareEvent]) -> Result<(), ApplyError> {
@@ -184,6 +186,7 @@ impl Playback {
             plan: ToolPlan::default(),
             holds: hold::Holds::default(),
             live_holds: false,
+            sender: None,
         }
     }
 
@@ -212,6 +215,14 @@ impl Playback {
     #[must_use]
     pub fn with_live_holds(mut self) -> Playback {
         self.live_holds = true;
+        self
+    }
+
+    /// The same playback of a live run whose source is an outside sender: `Hello.sender`, the controls `Start`, `Stop` and
+    /// `Mount` (no `Continue`: cycle start belongs to the sender, spec 2vw2).
+    #[must_use]
+    pub fn with_sender(mut self, sender: Option<crate::stream::SenderInfo>) -> Playback {
+        self.sender = sender;
         self
     }
 
@@ -344,6 +355,7 @@ impl Playback {
             job: self.config.job.clone(),
             live: self.live.then_some(self.live_state),
             machine_facts: self.config.machine_facts.clone(),
+            sender: self.sender.clone(),
         }
     }
 

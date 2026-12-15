@@ -68,7 +68,9 @@ impl Playback {
     pub(super) fn controls(&self) -> Vec<Control> {
         if self.live {
             let mut controls = vec![Control::Start, Control::Stop];
-            if self.live_holds {
+            if self.sender.is_some() {
+                controls.push(Control::Mount);
+            } else if self.live_holds {
                 controls.push(Control::Continue);
             }
             return controls;
@@ -223,7 +225,7 @@ impl Playback {
             to: to.map(ToolNumber),
             suggested: match reason {
                 HoldReason::ToolChange => to.map(|to| ToolNumber(suggested(&self.plan.mounts, to))),
-                HoldReason::ProgramPause => None,
+                HoldReason::ProgramPause | HoldReason::FeedHold => None,
             },
             line,
         }

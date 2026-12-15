@@ -11,6 +11,7 @@ fn every_server_message() -> Vec<ServerMessage> {
     vec![
         ServerMessage::Hello {
             machine_facts: None,
+            sender: None,
             job: machsim_core::job::JobInfo::default(),
             live: None,
             format_version: 7,
@@ -85,6 +86,7 @@ fn every_server_message() -> Vec<ServerMessage> {
         },
         ServerMessage::Hello {
             machine_facts: None,
+            sender: None,
             job: machsim_core::job::JobInfo::default(),
             live: None,
             format_version: 7,

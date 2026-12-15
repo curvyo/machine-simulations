@@ -68,4 +68,9 @@ pub enum ClientMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<u32>,
     },
+    /// Say which tool is mounted at a hold of the sender source; the sender presses cycle start (spec 2vw2, part A).
+    Mount {
+        /// The tool that is in the spindle after the hold.
+        tool: u32,
+    },
 }
