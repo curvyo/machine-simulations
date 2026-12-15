@@ -86,3 +86,18 @@ against ed3f, hzak and kthx. Proposal; each point reversible in one PR. The othe
 - **Fragen.** No duplicates; three pairs touch: s9ke z7h6 (other controllers for a machine) decides 95sn's controller refusal;
   research dhmw (real GRBL 1.1 on an AVR emulator) only replaces the stand-in that 95sn and s9ke label "grblHAL (for GRBL)";
   95sn ge7s (schema 2) and research hgr9 (asking closed-controller vendors) are independent.
+
+Dated notes (2026-12-15, lead proposal after the tester and review findings; reversible in one PR):
+
+- **Steps and acceleration rows follow `[settings]`.** The mapping table says steps per mm and acceleration are `assumed` on all 23
+  snapshot entries, which stays true. For a future entry that states `$100` to `$102` or `$120` to `$122`, the setup line already
+  carried the vendor's number, so the machine model (steps per mm) and the facts rows (`steps_per_mm`, `acceleration_xy`,
+  `acceleration_z`) now use it too and show origin `vendor` or `own` with its source; the constants apply only to an axis the entry
+  leaves out. Axes that differ are shown as `x 800, y 250 steps/mm`. A row never shows our value as the vendor's or the reverse.
+- **The sync pins a lineage.** `scripts/sync_machine_database.py` refuses a branch name and a commit that does not descend from the
+  pinned one (`--accept-history-change` overrides, after the difference was looked at), warns about a repository other than the
+  canonical one, and `check_catalog.py` rejects a `SOURCE.toml` that names another repository. `docs.yml` runs `check_catalog.py`
+  too, because `ci.yml` skips Markdown-only pull requests and `SCHEMA.md` is a hash-pinned file.
+- **A rejected database line reads the same in both programs.** `machsim-server` words a firmware rejection of a line of the
+  entry as `db:<id>: the firmware rejected `<line>`: <reply>`, like `machsim-ctl run`; a line the job states again keeps the plain text.
+
