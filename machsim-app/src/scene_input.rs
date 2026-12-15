@@ -29,7 +29,10 @@ pub(crate) fn keys_to_intents(
     }
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     // While the start screen or a card is shown no view key acts: Enter belongs to it, `Shift+L` shows the log.
-    let covered = start.shown || crate::server_state::card(&sim).is_some();
+    // (The card of `--socket` that waits for a server nobody started has nothing to act on and covers nothing.)
+    let covered = start.shown
+        || crate::server_state::card(&sim)
+            .is_some_and(|card| card != crate::server_state::Card::NoServer { can_start: false });
     intents.0.extend(
         keys.get_just_pressed()
             // At a hold and with the tool list open the digit keys choose a tool, not a view.

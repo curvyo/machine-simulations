@@ -313,6 +313,30 @@ pub const SHEET: egui::Vec2 = egui::vec2(1200.0, 680.0);
 pub const RECENT_WIDTH: f32 = 240.0;
 /// The Setup column.
 pub const SETUP_WIDTH: f32 = 400.0;
+/// The gaps inside the sheet of the start screen.
+pub const ITEM_SPACING: egui::Vec2 = egui::vec2(SPACE_S, SPACE_XS);
+/// The padding above and below the lines of a Recent row.
+pub const RECENT_PAD: f32 = 3.0;
+/// The Open button's width.
+pub const OPEN_WIDTH: f32 = CONTINUE_WIDTH + 40.0;
+/// The magnifier in the search field: the lens centre from the field's left edge, its radius, the handle's two ends.
+pub const MAGNIFIER_CENTRE: egui::Vec2 = egui::vec2(13.0, -1.0);
+/// See [`MAGNIFIER_CENTRE`].
+pub const MAGNIFIER_RADIUS: f32 = 4.5;
+/// See [`MAGNIFIER_CENTRE`].
+pub const MAGNIFIER_HANDLE: [egui::Vec2; 2] = [egui::vec2(3.5, 3.5), egui::vec2(7.0, 7.0)];
+/// The width of an area filter's field.
+pub const LIMIT_FIELD_WIDTH: f32 = FIELD_WIDTH - 12.0;
+/// The gap right of a cell of the machine list.
+pub const CELL_GAP: f32 = 4.0;
+/// A radio button: its centre from the row's left edge, and the box of a check box with its tick's inset.
+pub const RADIO_INSET: f32 = SPACE_S + 6.0;
+/// See [`RADIO_INSET`].
+pub const CHECK_BOX: f32 = 12.0;
+/// See [`RADIO_INSET`].
+pub const CHECK_INSET: f32 = 3.0;
+/// The name of the chosen machine in the details.
+pub const TITLE: f32 = 15.0;
 /// A row of the Recent column: the name and two wrapped lines.
 pub const RECENT_ROW: f32 = 54.0;
 /// The room the sheet leaves above itself for the chip.
@@ -322,6 +346,12 @@ pub const FOOTER: f32 = 56.0;
 
 /// Text size of the Server log drawer in points.
 pub const LOG_TEXT: f32 = 12.0;
+
+/// The name of the machine in the details of the start screen.
+#[must_use]
+pub fn title(text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text.into()).size(TITLE)
+}
 
 /// A line of the Server log: monospace at [`LOG_TEXT`].
 #[must_use]

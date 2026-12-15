@@ -557,7 +557,7 @@ fn hello(format_version: u32) -> machsim_core::stream::ServerMessage {
 fn c16_every_format_4_message_round_trips_as_one_line() {
     use machsim_core::stream::ServerMessage;
     let messages = [
-        hello(8),
+        hello(9),
         ServerMessage::Probe {
             at_ns: Ns(468_750_000),
             triggered: true,

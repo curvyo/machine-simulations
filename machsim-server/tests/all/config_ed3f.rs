@@ -116,7 +116,7 @@ fn c15_the_atc_example_names_its_files_and_delays_every_change_by_8_s() {
     else {
         panic!("not a Hello");
     };
-    assert_eq!(format_version, 8);
+    assert_eq!(format_version, 9);
     assert_eq!(
         (
             config.machine.as_deref(),
