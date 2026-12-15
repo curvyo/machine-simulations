@@ -538,7 +538,7 @@ pub fn hobby_args(tcp: &str) -> Vec<&str> {
 }
 
 /// Gives the changer of `probe-router` in the config copy `config` the 2 s a person takes for a change. The shipped machine
-/// has `change_time_s = 0`, and a change without a wait sends `Tool` and no `ToolChange` (ed3f criterion 1; the lead note
+/// has `change_time_s = 0`, and a change without a wait sends `Tool` and no `ToolChange` (the playback in `run.rs`; the lead note
 /// of hzak criterion 36 and of spec 2vw2's adrs.md), so a test that expects a `ToolChange` needs this copy.
 pub fn two_second_changer(config: &Path) {
     let file = config.join("machines").join("probe-router.toml");
