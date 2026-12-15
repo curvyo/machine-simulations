@@ -6,24 +6,36 @@ use super::map::{
     STEPS_PER_MM,
 };
 use super::wire::{FactRow, Kind, Origin};
+use crate::Mm;
 
 /// The text of a value that is not stated.
 const NOT_STATED: &str = "not stated";
 
 /// A value of the mapping: stated by the entry or assumed.
 pub(super) enum Pick<'a> {
-    /// The entry states it.
-    Stated(&'a Sourced<f64>),
+    /// The entry states it: the number and where.
+    Stated {
+        value: f64,
+        source: usize,
+        at: &'a str,
+    },
     /// Ours: the value and the constant's name.
     Assumed(f64, &'static str),
 }
 
-impl Pick<'_> {
+impl<'a> Pick<'a> {
+    fn of<T>(from: &'a Sourced<T>, value: f64) -> Pick<'a> {
+        Pick::Stated {
+            value,
+            source: from.source,
+            at: &from.at,
+        }
+    }
+
     /// The number.
     pub(super) fn value(&self) -> f64 {
         match self {
-            Pick::Stated(sourced) => sourced.value,
-            Pick::Assumed(value, _) => *value,
+            Pick::Stated { value, .. } | Pick::Assumed(value, _) => *value,
         }
     }
 }
@@ -58,20 +70,19 @@ impl<'a> Facts<'a> {
     }
 
     fn rate_xy(&self, setting: u16) -> Pick<'a> {
-        match self
-            .entry
-            .setting(setting)
-            .or(self.entry.max_speed.as_ref())
-        {
-            Some(stated) => Pick::Stated(stated),
-            None => Pick::Assumed(MAX_RATE_XY.0, "MAX_RATE_XY"),
+        let own = self.entry.setting(setting);
+        let max = self.entry.max_speed.as_ref();
+        match (own, max) {
+            (Some(stated), _) => Pick::of(stated, stated.value),
+            (None, Some(stated)) => Pick::of(stated, stated.value.0),
+            (None, None) => Pick::Assumed(MAX_RATE_XY.0, "MAX_RATE_XY"),
         }
     }
 
     /// Z max rate: `$112`, else [`MAX_RATE_Z`].
     pub(super) fn rate_z(&self) -> Pick<'a> {
         match self.entry.setting(112) {
-            Some(stated) => Pick::Stated(stated),
+            Some(stated) => Pick::of(stated, stated.value),
             None => Pick::Assumed(MAX_RATE_Z.0, "MAX_RATE_Z"),
         }
     }
@@ -84,7 +95,7 @@ impl<'a> Facts<'a> {
             .as_ref()
             .and_then(|cnc| cnc.z_travel.as_ref());
         match (stated, self.entry.kind.value) {
-            (Some(stated), _) => Pick::Stated(stated),
+            (Some(stated), _) => Pick::of(stated, stated.value.0),
             (None, Kind::Laser) => Pick::Assumed(LASER_Z_TRAVEL.0, "LASER_Z_TRAVEL"),
             (None, Kind::Cnc) => Pick::Assumed(MILL_Z_TRAVEL.0, "MILL_Z_TRAVEL"),
         }
@@ -92,7 +103,11 @@ impl<'a> Facts<'a> {
 
     /// A row of a value that comes from `from`: the vendor's, or the maintainer's own measurement.
     fn sourced<T>(&self, key: &str, value: String, from: &Sourced<T>) -> FactRow {
-        let source = self.entry.source_of(from);
+        self.sourced_at(key, value, from.source, &from.at)
+    }
+
+    fn sourced_at(&self, key: &str, value: String, source: usize, at: &str) -> FactRow {
+        let source = &self.entry.sources[source];
         FactRow {
             key: key.to_owned(),
             value,
@@ -104,7 +119,7 @@ impl<'a> Facts<'a> {
             source: Some(source.id.clone()),
             title: Some(source.title.clone()),
             url: source.url.clone(),
-            at: Some(from.at.clone()),
+            at: Some(at.to_owned()),
             constant: None,
         }
     }
@@ -150,17 +165,76 @@ impl<'a> Facts<'a> {
 
     fn pick(&self, key: &str, pick: &Pick<'_>, show: impl Fn(f64) -> String) -> FactRow {
         match pick {
-            Pick::Stated(from) => self.sourced(key, show(from.value), from),
+            Pick::Stated { value, source, at } => self.sourced_at(key, show(*value), *source, at),
             Pick::Assumed(value, constant) => Facts::assumed(key, show(*value), constant),
+        }
+    }
+
+    /// The values of the settings `numbers` (x, y, z order), the entry's own where it states them, else `assumed`; with
+    /// the source of the first stated one.
+    fn per_axis<const N: usize>(
+        &self,
+        numbers: [u16; N],
+        assumed: f64,
+    ) -> ([f64; N], Option<&'a Sourced<f64>>) {
+        let stated = numbers.map(|number| self.entry.setting(number));
+        (
+            stated.map(|own| own.map_or(assumed, |own| own.value)),
+            stated.into_iter().flatten().next(),
+        )
+    }
+
+    /// Steps per mm of X, Y and Z: `$100` to `$102`, else [`STEPS_PER_MM`].
+    pub(super) fn steps(&self) -> [f64; 3] {
+        self.per_axis([100, 101, 102], STEPS_PER_MM.0).0
+    }
+
+    /// Acceleration of X, Y and Z: `$120` to `$122`, else [`ACCELERATION_XY`] and [`ACCELERATION_Z`].
+    pub(super) fn accelerations(&self) -> [f64; 3] {
+        let [x, y] = self.per_axis([120, 121], ACCELERATION_XY.0).0;
+        let [z] = self.per_axis([122], ACCELERATION_Z.0).0;
+        [x, y, z]
+    }
+
+    /// The row of a value of several axes: sourced when the entry states any of them, else assumed.
+    fn axes_row(
+        &self,
+        key: &str,
+        (values, from): (&[f64], Option<&Sourced<f64>>),
+        (names, unit, constant): (&[&str], &str, &str),
+    ) -> FactRow {
+        let text = if values.iter().all(|v| (v - values[0]).abs() < f64::EPSILON) {
+            format!("{} {unit}", n(values[0]))
+        } else {
+            let parts: Vec<String> = names
+                .iter()
+                .zip(values)
+                .map(|(axis, v)| format!("{axis} {}", n(*v)))
+                .collect();
+            format!("{} {unit}", parts.join(", "))
+        };
+        match from {
+            Some(from) => self.sourced(key, text, from),
+            None => Facts::assumed(key, text, constant),
         }
     }
 
     /// All rows, in the order of the mapping table of spec 95sn.
     pub(super) fn rows(&self) -> Vec<FactRow> {
+        let mut rows = self.travel_rows();
+        rows.extend(self.motion_rows());
+        rows.extend(self.equipment_rows());
+        rows.extend(self.kind_rows());
+        rows.extend(self.connection_rows());
+        rows
+    }
+
+    /// Kind, controller and the three travels.
+    fn travel_rows(&self) -> Vec<FactRow> {
         let entry = self.entry;
-        let [width, depth] = entry.work_area.value;
+        let [Mm(width), Mm(depth)] = entry.work_area.value;
         let range = |max: f64| format!("0..{} mm", n(max));
-        let mut rows = vec![
+        vec![
             self.sourced("kind", entry.kind.value.name().to_owned(), &entry.kind),
             self.sourced(
                 "controller",
@@ -170,51 +244,61 @@ impl<'a> Facts<'a> {
             self.sourced("travel_x", range(width), &entry.work_area),
             self.sourced("travel_y", range(depth), &entry.work_area),
             self.pick("travel_z", &self.z_travel(), |z| format!("{}..0 mm", n(-z))),
-            Facts::assumed(
-                "steps_per_mm",
-                format!("{} steps/mm", n(STEPS_PER_MM.0)),
-                "STEPS_PER_MM",
-            ),
-        ];
+        ]
+    }
+
+    /// Steps, rates and accelerations.
+    fn motion_rows(&self) -> Vec<FactRow> {
         let rate = |value: f64| format!("{} mm/min", n(value));
-        rows.push(self.pick("max_rate_x", &self.rate_x(), rate));
-        rows.push(self.pick("max_rate_y", &self.rate_y(), rate));
-        rows.push(self.pick("max_rate_z", &self.rate_z(), rate));
-        rows.push(Facts::assumed(
-            "acceleration_xy",
-            format!("{} mm/s²", n(ACCELERATION_XY.0)),
-            "ACCELERATION_XY",
-        ));
-        rows.push(Facts::assumed(
-            "acceleration_z",
-            format!("{} mm/s²", n(ACCELERATION_Z.0)),
-            "ACCELERATION_Z",
-        ));
-        rows.push(Facts::assumed(
-            "changer",
-            "manual, change time 0 s".to_owned(),
-            "CHANGER",
-        ));
-        rows.push(Facts::assumed(
-            "tool_setter",
-            "none".to_owned(),
-            "NO_SETTER",
-        ));
-        rows.push(Facts::assumed("touch_plate", "none".to_owned(), "NO_PLATE"));
-        rows.push(
-            self.stated("limit_switches", entry.homing.as_ref(), |fitted| {
+        let (steps, accel) = (self.steps(), self.accelerations());
+        let xyz = ["x", "y", "z"];
+        vec![
+            self.axes_row(
+                "steps_per_mm",
+                (&steps, self.per_axis([100, 101, 102], 0.0).1),
+                (&xyz, "steps/mm", "STEPS_PER_MM"),
+            ),
+            self.pick("max_rate_x", &self.rate_x(), rate),
+            self.pick("max_rate_y", &self.rate_y(), rate),
+            self.pick("max_rate_z", &self.rate_z(), rate),
+            self.axes_row(
+                "acceleration_xy",
+                (&accel[..2], self.per_axis([120, 121], 0.0).1),
+                (&xyz[..2], "mm/s²", "ACCELERATION_XY"),
+            ),
+            self.axes_row(
+                "acceleration_z",
+                (&accel[2..], self.per_axis([122], 0.0).1),
+                (&xyz[2..], "mm/s²", "ACCELERATION_Z"),
+            ),
+        ]
+    }
+
+    /// The changer, the setter, the plate and the limit switches.
+    fn equipment_rows(&self) -> Vec<FactRow> {
+        vec![
+            Facts::assumed("changer", "manual, change time 0 s".to_owned(), "CHANGER"),
+            Facts::assumed("tool_setter", "none".to_owned(), "NO_SETTER"),
+            Facts::assumed("touch_plate", "none".to_owned(), "NO_PLATE"),
+            self.stated("limit_switches", self.entry.homing.as_ref(), |fitted| {
                 if *fitted { "fitted" } else { "not fitted" }.to_owned()
             }),
-        );
-        rows.extend(self.kind_rows());
-        rows.push(self.stated(
-            "transport",
-            entry.connection.transport.as_ref(),
-            Clone::clone,
-        ));
-        rows.push(self.stated("baud", entry.connection.baud.as_ref(), |baud| {
-            format!("{baud} baud")
-        }));
+        ]
+    }
+
+    /// The connection hints and the tool change of a mill.
+    fn connection_rows(&self) -> Vec<FactRow> {
+        let entry = self.entry;
+        let mut rows = vec![
+            self.stated(
+                "transport",
+                entry.connection.transport.as_ref(),
+                Clone::clone,
+            ),
+            self.stated("baud", entry.connection.baud.as_ref(), |baud| {
+                format!("{baud} baud")
+            }),
+        ];
         if let Some(change) = &entry.tool_change {
             rows.push(self.stated(
                 "tool_change_scenario",
@@ -223,7 +307,7 @@ impl<'a> Facts<'a> {
             ));
             rows.push(
                 self.stated("tool_change_sensor", change.sensor.as_ref(), |[x, y, z]| {
-                    format!("[{}, {}, {}] mm", n(*x), n(*y), n(*z))
+                    format!("[{}, {}, {}] mm", n(x.0), n(y.0), n(z.0))
                 }),
             );
         }

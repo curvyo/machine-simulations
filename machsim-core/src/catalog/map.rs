@@ -60,16 +60,21 @@ impl Mapped {
     /// # Errors
     /// [`MachineError`] when the machine cannot be built (never for a checked entry).
     pub fn of(entry: &Entry) -> Result<Mapped, MachineError> {
-        let [width, depth] = entry.work_area.value;
+        let [Mm(width), Mm(depth)] = entry.work_area.value;
         let z_travel = Facts::new(entry).z_travel().value();
-        let axis = |min: f64, max: f64| AxisConfig {
-            steps_per_mm: STEPS_PER_MM,
+        let steps = Facts::new(entry).steps();
+        let axis = |steps: f64, min: f64, max: f64| AxisConfig {
+            steps_per_mm: StepsPerMm(steps),
             travel_min: Mm(min),
             travel_max: Mm(max),
         };
         let machine = Machine::new(
             entry.name.clone(),
-            vec![axis(0.0, width), axis(0.0, depth), axis(-z_travel, 0.0)],
+            vec![
+                axis(steps[0], 0.0, width),
+                axis(steps[1], 0.0, depth),
+                axis(steps[2], -z_travel, 0.0),
+            ],
         )?;
         let config = MachineConfig {
             machine,
@@ -136,18 +141,10 @@ fn derived_values(entry: &Entry, [width, depth, z_travel]: [f64; 3]) -> [f64; 12
         facts.rate_y().value(),
         facts.rate_z().value(),
     );
+    let [steps_x, steps_y, steps_z] = facts.steps();
+    let [accel_x, accel_y, accel_z] = facts.accelerations();
     let mapped = [
-        STEPS_PER_MM.0,
-        STEPS_PER_MM.0,
-        STEPS_PER_MM.0,
-        rate_x,
-        rate_y,
-        rate_z,
-        ACCELERATION_XY.0,
-        ACCELERATION_XY.0,
-        ACCELERATION_Z.0,
-        width,
-        depth,
+        steps_x, steps_y, steps_z, rate_x, rate_y, rate_z, accel_x, accel_y, accel_z, width, depth,
         z_travel,
     ];
     let mut out = mapped;

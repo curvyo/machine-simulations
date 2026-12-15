@@ -153,7 +153,7 @@ impl Catalog {
                     ControllerKind::Grblhal => "grblhal".to_owned(),
                     ControllerKind::Grbl => "grbl (on grblhal)".to_owned(),
                 };
-                let [width, depth] = entry.work_area.value;
+                let [Mm(width), Mm(depth)] = entry.work_area.value;
                 let later = if entry.kind.value == Kind::Laser {
                     " needs issue #71"
                 } else {
@@ -200,7 +200,6 @@ impl Catalog {
         let laser = ResolveError::Laser {
             id: entry.id.clone(),
         };
-        let [width, depth] = entry.work_area.value;
         Ok(CatalogEntry {
             id: format!("{PREFIX}{}", entry.id),
             name: entry.name.clone(),
@@ -208,7 +207,7 @@ impl Catalog {
             kind: entry.kind.value,
             controller: entry.controller.value,
             stand_in: ControllerKind::Grblhal,
-            work_area: [Mm(width), Mm(depth)],
+            work_area: entry.work_area.value,
             sources: entry
                 .sources
                 .iter()
