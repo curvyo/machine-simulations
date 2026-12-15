@@ -292,6 +292,33 @@ fn c14_hello_of_the_idle_server_is_format_9() {
     assert_eq!(hello["format_version"], 9, "{hello}");
 }
 
+/// Criterion 15 (the part a built lookup shows): each controller of `Hello.controllers` has the pace and the setup flag the
+/// spec gives: grblhal free and setup true, linuxcnc real_time_only, fluidnc and g2core fast_only, setup false.
+#[test]
+fn c15_controllers_pace_and_setup_values() {
+    let idle = Idle::start("s9b-c15", &[]);
+    let hello = idle.stream().hello();
+    let controllers = hello["controllers"]
+        .as_array()
+        .expect("controllers")
+        .clone();
+    let names: Vec<&str> = controllers
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["grblhal", "linuxcnc", "fluidnc", "g2core"]);
+    for (name, pace, setup) in [
+        ("grblhal", "free", true),
+        ("linuxcnc", "real_time_only", false),
+        ("fluidnc", "fast_only", false),
+        ("g2core", "fast_only", false),
+    ] {
+        let controller = controllers.iter().find(|c| c["name"] == name).unwrap();
+        assert_eq!(controller["pace"], pace, "{name}: {controller}");
+        assert_eq!(controller["setup"], setup, "{name}: {controller}");
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Criterion 16: the programs folder.
 
