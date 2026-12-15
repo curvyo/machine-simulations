@@ -1,0 +1,17 @@
+schema = 1
+id = "transport-bluetooth"
+name = "Bad Mill"
+vendor = "Bad"
+
+[[sources]]
+id = "manual"
+title = "Manual"
+url = "https://example.com/m.pdf"
+
+[machine]
+kind = { v = "cnc", src = "manual", at = "p. 1" }
+controller = { v = "grbl", src = "manual", at = "p. 1" }
+work_area = { v = [300, 200], src = "manual", at = "p. 1" }
+
+[connection]
+transport = { v = "bluetooth", src = "manual", at = "p. 1" }

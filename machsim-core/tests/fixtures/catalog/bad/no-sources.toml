@@ -1,0 +1,9 @@
+schema = 1
+id = "no-sources"
+name = "Bad Mill"
+vendor = "Bad"
+
+[machine]
+kind = { v = "cnc", src = "manual", at = "p. 1" }
+controller = { v = "grbl", src = "manual", at = "p. 1" }
+work_area = { v = [300, 200], src = "manual", at = "p. 1" }

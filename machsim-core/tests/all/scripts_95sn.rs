@@ -1,0 +1,192 @@
+//! Spec 95sn criteria 10 and 11 (offline half): `scripts/check_catalog.py` on a copy of the tree, and the sync script
+//! refusing a database whose entries its own `check.py` reports. Needs `python3` and `git`.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let target = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_dir(&path, &target);
+        } else {
+            std::fs::copy(&path, &target).unwrap();
+        }
+    }
+}
+
+/// A copy of the snapshot folder and `snapshot.rs` below the target directory.
+fn tree(name: &str) -> PathBuf {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("95sn-{name}"));
+    drop(std::fs::remove_dir_all(&root));
+    copy_dir(
+        &repo().join("machsim-core/data/machine-database"),
+        &root.join("machsim-core/data/machine-database"),
+    );
+    std::fs::create_dir_all(root.join("machsim-core/src/catalog")).unwrap();
+    std::fs::copy(
+        repo().join("machsim-core/src/catalog/snapshot.rs"),
+        root.join("machsim-core/src/catalog/snapshot.rs"),
+    )
+    .unwrap();
+    root
+}
+
+fn check(root: &Path) -> Output {
+    Command::new("python3")
+        .arg("-I")
+        .arg(repo().join("scripts/check_catalog.py"))
+        .arg("--root")
+        .arg(root)
+        .output()
+        .unwrap()
+}
+
+fn problems(root: &Path) -> String {
+    let out = check(root);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+const ENTRY: &str = "machsim-core/data/machine-database/data/machines/sienci-altmill-4x8.toml";
+
+#[test]
+fn c10_the_committed_snapshot_passes_and_prints_the_counts() {
+    let out = Command::new("python3")
+        .arg("-I")
+        .arg(repo().join("scripts/check_catalog.py"))
+        .current_dir(repo())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap().trim(),
+        "snapshot a8e705b 2026-12-14: 23 entries; kind: cnc 14, laser 9; controller: grbl 20, grblhal 3"
+    );
+}
+
+#[test]
+fn c10_a_changed_byte_a_removed_entry_an_extra_file_or_a_short_snapshot_rs_fail() {
+    let root = tree("c10-byte");
+    let path = root.join(ENTRY);
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push(' ');
+    std::fs::write(&path, text).unwrap();
+    let shown = problems(&root);
+    assert!(
+        shown.contains("sienci-altmill-4x8.toml: differs from the hash in SOURCE.toml"),
+        "{shown}"
+    );
+
+    let root = tree("c10-removed");
+    std::fs::remove_file(root.join(ENTRY)).unwrap();
+    let shown = problems(&root);
+    assert!(
+        shown.contains("sienci-altmill-4x8.toml: listed in SOURCE.toml but missing"),
+        "{shown}"
+    );
+
+    let root = tree("c10-extra");
+    std::fs::copy(
+        root.join(ENTRY),
+        root.join("machsim-core/data/machine-database/data/machines/extra-one.toml"),
+    )
+    .unwrap();
+    let shown = problems(&root);
+    assert!(
+        shown.contains("extra-one.toml: not listed in SOURCE.toml"),
+        "{shown}"
+    );
+
+    let root = tree("c10-rs");
+    let rs = root.join("machsim-core/src/catalog/snapshot.rs");
+    let text = std::fs::read_to_string(&rs).unwrap();
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|l| !l.contains("\"xtool-d1-pro\""))
+        .collect();
+    let short = kept.join("\n") + "\n";
+    std::fs::write(&rs, short).unwrap();
+    let shown = problems(&root);
+    assert!(
+        shown.contains("snapshot.rs: is not what scripts/sync_machine_database.py writes"),
+        "{shown}"
+    );
+    assert!(shown.contains("xtool-d1-pro"), "{shown}");
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+#[test]
+fn c11_a_commit_whose_entries_check_py_refuses_changes_nothing() {
+    let database = Path::new(env!("CARGO_TARGET_TMPDIR")).join("95sn-c11-db");
+    drop(std::fs::remove_dir_all(&database));
+    let snapshot = repo().join("machsim-core/data/machine-database");
+    for folder in ["data", "scripts"] {
+        copy_dir(&snapshot.join(folder), &database.join(folder));
+    }
+    for file in ["LICENSE", "SCHEMA.md"] {
+        std::fs::copy(snapshot.join(file), database.join(file)).unwrap();
+    }
+    std::fs::copy(
+        repo().join("machsim-core/tests/fixtures/catalog/bad/unknown-key.toml"),
+        database.join("data/machines/unknown-key.toml"),
+    )
+    .unwrap();
+    git(&database, &["init", "-q"]);
+    git(&database, &["add", "."]);
+    git(&database, &["commit", "-q", "-m", "bad"]);
+    let root = tree("c11");
+    let before = std::fs::read(root.join("machsim-core/src/catalog/snapshot.rs")).unwrap();
+    let out = Command::new("python3")
+        .arg("-I")
+        .arg(repo().join("scripts/sync_machine_database.py"))
+        .args(["HEAD", "--repository"])
+        .arg(&database)
+        .arg("--root")
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let shown = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        shown.contains("unknown-key.toml: unknown key: unknown key")
+            || shown.contains("unknown-key.toml"),
+        "{shown}"
+    );
+    assert_eq!(
+        std::fs::read(root.join("machsim-core/src/catalog/snapshot.rs")).unwrap(),
+        before
+    );
+    assert!(check(&root).status.success(), "the tree changed");
+}

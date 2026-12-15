@@ -1,0 +1,19 @@
+schema = 1
+id = "duplicate-source"
+name = "Bad Mill"
+vendor = "Bad"
+
+[[sources]]
+id = "manual"
+title = "Manual"
+url = "https://example.com/m.pdf"
+
+[[sources]]
+id = "manual"
+title = "Second"
+url = "https://example.com/2.pdf"
+
+[machine]
+kind = { v = "cnc", src = "manual", at = "p. 1" }
+controller = { v = "grbl", src = "manual", at = "p. 1" }
+work_area = { v = [300, 200], src = "manual", at = "p. 1" }

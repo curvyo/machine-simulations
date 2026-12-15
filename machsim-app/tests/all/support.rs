@@ -76,9 +76,10 @@ impl Harness {
 
 pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> ServerMessage {
     ServerMessage::Hello {
+        machine_facts: None,
         job: machsim_core::job::JobInfo::default(),
         live: None,
-        format_version: 6,
+        format_version: 7,
         source,
         machine: MachineInfo {
             name: "generic-3axis".to_owned(),
@@ -158,6 +159,7 @@ pub fn stock_hello(
         unreachable!()
     };
     ServerMessage::Hello {
+        machine_facts: None,
         job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,

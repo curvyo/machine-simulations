@@ -57,7 +57,7 @@ struct VersionProbe {
 }
 
 impl<'a> Source<'a> {
-    fn new(file: &'a str, text: &'a str) -> Source<'a> {
+    pub(crate) fn new(file: &'a str, text: &'a str) -> Source<'a> {
         Source { file, text }
     }
 
@@ -76,7 +76,7 @@ impl<'a> Source<'a> {
     }
 
     /// The TOML reader's error; a message without a key gets the key of its line in front.
-    fn toml_error(&self, error: &toml::de::Error) -> ConfigError {
+    pub(crate) fn toml_error(&self, error: &toml::de::Error) -> ConfigError {
         let span = error.span().unwrap_or(0..0);
         let mut message = error.message().trim().replace("field", "key");
         if !message.contains('`')

@@ -1,0 +1,160 @@
+//! Maps a database entry to the machine model, the setup lines of grblHAL and the facts with their origins.
+//!
+//! What the database does not state is an assumed value: one named constant here, shown as assumed everywhere
+//! (spec 95sn, ADR 9vs7). Nothing assumed is ever reported as the vendor's.
+
+use super::entry::Entry;
+use super::facts::Facts;
+use super::wire::{ControllerKind, FactRow, Kind, MachineFacts};
+use crate::changer::Changer;
+use crate::config::MachineConfig;
+use crate::{AxisConfig, FeedRate, Machine, MachineError, Mm, StepsPerMm};
+
+/// An acceleration in mm/s².
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub struct Acceleration(pub f64);
+
+/// Steps per mm of every axis: the grblHAL simulator's default and `generic-3axis`.
+pub const STEPS_PER_MM: StepsPerMm = StepsPerMm(250.0);
+/// Max rate of X and Y when the entry states neither `$110`/`$111` nor `max_speed`, mm/min.
+pub const MAX_RATE_XY: FeedRate = FeedRate(3000.0);
+/// Max rate of Z when the entry states no `$112`, mm/min.
+pub const MAX_RATE_Z: FeedRate = FeedRate(1000.0);
+/// Acceleration of X and Y; grblHAL's own 10 mm/s² would need 40 s to reach 25000 mm/min.
+pub const ACCELERATION_XY: Acceleration = Acceleration(500.0);
+/// Acceleration of Z.
+pub const ACCELERATION_Z: Acceleration = Acceleration(200.0);
+/// The Z travel of a laser (the focus axis), which the database has no key for.
+pub const LASER_Z_TRAVEL: Mm = Mm(50.0);
+/// The Z travel of a mill whose entry has no `z_travel` (the schema makes it optional; no snapshot entry lacks it).
+pub const MILL_Z_TRAVEL: Mm = Mm(50.0);
+
+/// The line that tells a GRBL machine runs on the grblHAL simulator.
+pub const STAND_IN_LINE: &str = "GRBL machine, simulated with grblHAL (GRBL-family stand-in)";
+
+/// The settings the derived lines set, in the order they are sent.
+const DERIVED: [u16; 12] = [100, 101, 102, 110, 111, 112, 120, 121, 122, 130, 131, 132];
+
+/// An entry mapped to the machine model.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mapped {
+    /// The entry's id (without `db:`).
+    pub id: String,
+    /// Mill or laser.
+    pub kind: Kind,
+    /// The controller the database names; the simulator that runs it is always grblHAL.
+    pub controller: ControllerKind,
+    /// The machine, its manual changer, no setter and no plate.
+    pub config: MachineConfig,
+    /// One row per value, in the order of the mapping table.
+    pub facts: Vec<FactRow>,
+    /// The `$` lines of the entry's own `[settings]` that the twelve derived lines do not cover, by number.
+    own: Vec<(u16, f64)>,
+    /// The twelve derived values with the entry's own settings in place, in [`DERIVED`] order.
+    derived: [f64; 12],
+}
+
+impl Mapped {
+    /// Maps `entry`.
+    ///
+    /// # Errors
+    /// [`MachineError`] when the machine cannot be built (never for a checked entry).
+    pub fn of(entry: &Entry) -> Result<Mapped, MachineError> {
+        let [width, depth] = entry.work_area.value;
+        let z_travel = Facts::new(entry).z_travel().value();
+        let axis = |min: f64, max: f64| AxisConfig {
+            steps_per_mm: STEPS_PER_MM,
+            travel_min: Mm(min),
+            travel_max: Mm(max),
+        };
+        let machine = Machine::new(
+            entry.name.clone(),
+            vec![axis(0.0, width), axis(0.0, depth), axis(-z_travel, 0.0)],
+        )?;
+        let config = MachineConfig {
+            machine,
+            changer: Changer::default(),
+            setter: None,
+            plate: None,
+        };
+        let facts = Facts::new(entry).rows();
+        Ok(Mapped {
+            id: entry.id.clone(),
+            kind: entry.kind.value,
+            controller: entry.controller.value,
+            config,
+            own: own_settings(entry),
+            derived: derived_values(entry, [width, depth, z_travel]),
+            facts,
+        })
+    }
+
+    /// The facts as `Hello.machine_facts` carries them.
+    #[must_use]
+    pub fn machine_facts(&self) -> MachineFacts {
+        MachineFacts {
+            id: format!("db:{}", self.id),
+            stand_in_line: (self.controller == ControllerKind::Grbl)
+                .then(|| STAND_IN_LINE.to_owned()),
+            facts: self.facts.clone(),
+        }
+    }
+
+    /// The lines grblHAL gets first: the twelve derived settings with three decimals, the entry's own `[settings]`
+    /// in their place, and any own setting beyond the twelve after them in number order.
+    #[must_use]
+    pub fn setup_lines(&self) -> Vec<String> {
+        let mut lines: Vec<String> = DERIVED
+            .iter()
+            .zip(self.derived)
+            .map(|(number, value)| format!("${number}={value:.3}"))
+            .collect();
+        lines.extend(
+            self.own
+                .iter()
+                .map(|(number, value)| format!("${number}={value:.3}")),
+        );
+        lines
+    }
+}
+
+/// The entry's `[settings]` that are not among the twelve derived ones, sorted by number.
+fn own_settings(entry: &Entry) -> Vec<(u16, f64)> {
+    entry
+        .settings
+        .iter()
+        .filter(|(number, _)| !DERIVED.contains(number))
+        .map(|(number, value)| (*number, value.value))
+        .collect()
+}
+
+/// The twelve derived values: the entry's own setting where it states one, else the mapping's.
+fn derived_values(entry: &Entry, [width, depth, z_travel]: [f64; 3]) -> [f64; 12] {
+    let facts = Facts::new(entry);
+    let (rate_x, rate_y, rate_z) = (
+        facts.rate_x().value(),
+        facts.rate_y().value(),
+        facts.rate_z().value(),
+    );
+    let mapped = [
+        STEPS_PER_MM.0,
+        STEPS_PER_MM.0,
+        STEPS_PER_MM.0,
+        rate_x,
+        rate_y,
+        rate_z,
+        ACCELERATION_XY.0,
+        ACCELERATION_XY.0,
+        ACCELERATION_Z.0,
+        width,
+        depth,
+        z_travel,
+    ];
+    let mut out = mapped;
+    for (slot, number) in out.iter_mut().zip(DERIVED) {
+        if let Some(own) = entry.setting(number) {
+            *slot = own.value;
+        }
+    }
+    out
+}

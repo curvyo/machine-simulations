@@ -29,6 +29,7 @@ fn live_hello(state: LiveState) -> ServerMessage {
         unreachable!()
     };
     ServerMessage::Hello {
+        machine_facts: None,
         job,
         live: Some(state),
         format_version,
