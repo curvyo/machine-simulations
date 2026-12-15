@@ -78,6 +78,41 @@ impl Server {
         Server { child, socket }
     }
 
+    /// A server of the sender source (spec 2vw2) on the stand-in with strict feed handling, its standard output piped for
+    /// [`Server::stdout_line`].
+    pub fn sender(dir: &Path, args: &[&str]) -> Server {
+        Server::sender_on(dir, args, &stand_in())
+    }
+
+    /// [`Server::sender`] on the firmware `firmware` (a built simulator for the nightly tests).
+    pub fn sender_on(dir: &Path, args: &[&str], firmware: &Path) -> Server {
+        let socket = dir.join("s.sock");
+        let child = Command::new(env!("CARGO_BIN_EXE_machsim-server"))
+            .arg("--live")
+            .args(args)
+            .arg("--firmware")
+            .arg(firmware)
+            .arg("--socket")
+            .arg(&socket)
+            .env("STAND_IN_STRICT_FEED", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        Server { child, socket }
+    }
+
+    /// The next line the server wrote to its standard output (needs [`Server::sender`]).
+    pub fn stdout_line(&mut self) -> String {
+        let stdout = self.child.stdout.as_mut().unwrap();
+        let mut line = Vec::new();
+        let mut byte = [0_u8; 1];
+        while std::io::Read::read(stdout, &mut byte).unwrap() == 1 && byte[0] != b'\n' {
+            line.push(byte[0]);
+        }
+        String::from_utf8(line).unwrap()
+    }
+
     pub fn recorded(dir: &Path, fixture_name: &str) -> Server {
         let path = fixture(fixture_name);
         Server::start(dir, &["--events", path.to_str().unwrap()])
