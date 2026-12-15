@@ -66,6 +66,7 @@ fn probe_hello(with_pads: bool) -> ServerMessage {
     };
     ServerMessage::Hello {
         machine_facts: None,
+        sender: None,
         job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,

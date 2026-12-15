@@ -23,6 +23,7 @@ fn title(hold: &HoldShown) -> String {
         (HoldReason::ToolChange, _) => "Tool change".to_owned(),
         (HoldReason::ProgramPause, Some(line)) => format!("Program paused, line {line}"),
         (HoldReason::ProgramPause, None) => "Program paused".to_owned(),
+        (HoldReason::FeedHold, _) => "Feed hold".to_owned(),
     }
 }
 
@@ -60,6 +61,7 @@ fn card(
     picker_state: &mut ToolPicker,
     ask: &mut impl FnMut(Intent),
 ) {
+    let sender = sim.sender.is_some();
     let top = ui.cursor().top();
     ui.label(egui::RichText::new(title(&hold)).heading());
     let list = tool_pick::choices(sim);
@@ -79,13 +81,18 @@ fn card(
             ui.label(shape.map_or_else(|| format!("T{program}"), |choice| choice.full.clone()));
         });
     }
+    // A feed hold has no tool: only the sender can end it.
+    if sender && hold.reason == HoldReason::FeedHold {
+        ui.label(theme::secondary(SENDER_CONTINUES));
+        return;
+    }
     let selected = picker_state.selected(sim);
     let differs = tool_pick::differs(&hold, selected);
     ui.horizontal(|ui| {
         label_cell(
             ui,
             CARD_LABEL,
-            theme::secondary("Mount"),
+            theme::secondary(if sender { "Mounted tool" } else { "Mount" }),
             egui::Sense::hover(),
         );
         ui.vertical(|ui| {
@@ -101,9 +108,17 @@ fn card(
             );
             if chosen.is_some() {
                 picker_state.chosen = chosen;
+                if sender && let Some(tool) = chosen {
+                    // Cycle start belongs to the sender: picking a tool says which one is mounted.
+                    ask(Intent::Mount(tool));
+                }
             }
         });
     });
+    if sender {
+        ui.label(theme::secondary(SENDER_CONTINUES));
+        return;
+    }
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let go = ui.add(
@@ -118,6 +133,9 @@ fn card(
         });
     });
 }
+
+/// The line that replaces the Continue button with the sender source.
+pub const SENDER_CONTINUES: &str = "Continue with cycle start in your sender";
 
 #[cfg(test)]
 mod tests {
@@ -134,7 +152,8 @@ mod tests {
     }
 
     #[test]
-    fn the_title_names_a_tool_change_or_the_line_of_the_pause() {
+    fn the_title_names_a_tool_change_the_line_of_the_pause_or_a_feed_hold() {
+        assert_eq!(title(&shown(HoldReason::FeedHold, None)), "Feed hold");
         assert_eq!(
             title(&shown(HoldReason::ToolChange, Some(3))),
             "Tool change"

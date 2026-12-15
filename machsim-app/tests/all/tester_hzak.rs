@@ -30,6 +30,7 @@ fn live_hello(state: LiveState) -> ServerMessage {
     };
     ServerMessage::Hello {
         machine_facts: None,
+        sender: None,
         job,
         live: Some(state),
         format_version,

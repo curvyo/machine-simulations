@@ -129,16 +129,12 @@ fn transport(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Intent)) {
 /// Start (Space) while a live run waits in Setup or has ended, Stop while it runs (no key).
 fn start_stop(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Intent)) {
     if sim.stoppable() {
-        if icons::labelled(
-            ui,
-            Icon::Stop,
-            Some("Stop"),
-            "Stop the run",
-            Look::Plain,
-            Ok(()),
-        )
-        .clicked()
-        {
+        let tip = if sim.sender.is_some() {
+            "Turns the controller off; the sender is disconnected"
+        } else {
+            "Stop the run"
+        };
+        if icons::labelled(ui, Icon::Stop, Some("Stop"), tip, Look::Plain, Ok(())).clicked() {
             ask(Intent::Stop);
         }
     } else if readout::start_stop(sim).is_some() {
@@ -147,16 +143,12 @@ fn start_stop(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Intent)) {
         } else {
             Err("the run cannot start now")
         };
-        if icons::labelled(
-            ui,
-            Icon::Play,
-            Some("Start"),
-            "Start the run (Space)",
-            Look::Primary,
-            enabled,
-        )
-        .clicked()
-        {
+        let tip = if sim.sender.is_some() {
+            "Turns the controller on"
+        } else {
+            "Start the run (Space)"
+        };
+        if icons::labelled(ui, Icon::Play, Some("Start"), tip, Look::Primary, enabled).clicked() {
             ask(Intent::Start);
         }
     }

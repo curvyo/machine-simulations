@@ -11,9 +11,11 @@ mod pad_overlay;
 mod picker;
 mod probes;
 mod readout_panel;
+pub mod received;
 pub mod server;
 mod setup;
 mod stock_overlay;
+pub mod strip;
 pub mod theme;
 mod tool;
 mod tool_list;
@@ -54,6 +56,8 @@ pub struct Panels<'a> {
     pub picker: &'a mut ToolPicker,
     /// The readout is shown.
     pub readout: bool,
+    /// The Connect strip's memory (what the Copy buttons put on the clipboard last).
+    pub strip: &'a mut strip::StripState,
 }
 
 /// Draws all panels and collects what the user asked for.
@@ -70,7 +74,7 @@ pub fn draw(
     mut gcode_panel: ResMut<GcodePanel>,
     mut themed: Local<bool>,
     mut job: (ResMut<JobUi>, ResMut<JobIntents>),
-    mut picker: ResMut<ToolPicker>,
+    (mut picker, mut strip): (ResMut<ToolPicker>, ResMut<strip::StripState>),
     (edit, pads, camera): (Res<StockEdit>, Res<PadEdit>, Res<OrbitCamera>),
     mut intents: ResMut<Intents>,
     mut hover: ResMut<UiHover>,
@@ -101,6 +105,7 @@ pub fn draw(
             job: &mut job.0,
             picker: &mut picker,
             readout,
+            strip: &mut strip,
         },
         &mut ask,
         &mut ask_job,
@@ -146,6 +151,7 @@ pub fn layout(
         job,
         picker,
         readout,
+        strip,
     } = panels;
     let mut viewport = background_ui(ctx);
     let mut free = ctx.viewport_rect();
@@ -188,7 +194,13 @@ pub fn layout(
         free.max.x -= theme::READOUT_WIDTH;
     }
 
-    chip::show(ctx, sim, free.min.x);
+    let chip = chip::show(ctx, sim, free.min.x);
+    strip::show(
+        ctx,
+        sim,
+        (free, chip.bottom() + theme::SPACE_S),
+        (strip, now),
+    );
     hold::show(ctx, sim, picker, free, ask);
     free
 }
@@ -229,6 +241,7 @@ fn tab_names(sim: &Sim) -> Vec<(LeftTab, String)> {
         .into_iter()
         .map(|tab| {
             let name = match tab {
+                LeftTab::Gcode if sim.sender.is_some() => "Received".to_owned(),
                 LeftTab::Job if sim.connection == crate::model::Connection::Disconnected => {
                     "Job (Disconnected)".to_owned()
                 }
@@ -279,7 +292,11 @@ fn left_panel(
                     egui::Frame::NONE
                         .inner_margin(egui::Margin::same(theme::MARGIN_M))
                         .show(ui, |ui| {
-                            gcode::show(ui, sim, gcode, now, ask);
+                            if sim.sender.is_some() {
+                                received::show(ui, sim, gcode);
+                            } else {
+                                gcode::show(ui, sim, gcode, now, ask);
+                            }
                         });
                 }
             }

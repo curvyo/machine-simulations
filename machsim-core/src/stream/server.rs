@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Available, ChangerInfo, ConfigNames, Control, ErrorCode, MachineInfo, MaterialInfo,
-    ProgramInfo, SenderInfo, SenderPeer, Source, SpeedFactor, StockInfo, ToolInfo, WarningCode, WarningLine,
+    ProgramInfo, SenderInfo, SenderPeer, Source, SpeedFactor, StockInfo, ToolInfo, WarningCode,
+    WarningLine,
 };
 use super::{HoldReason, LiveState};
 use crate::catalog::{CatalogEntry, MachineFacts, SnapshotInfo};

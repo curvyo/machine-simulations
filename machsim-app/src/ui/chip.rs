@@ -10,9 +10,9 @@ use crate::server_state;
 
 /// Draws the status chip, right of the left column (Setup, G-code) that is `left_width` points wide, so that the chip
 /// never covers a heading.
-pub(super) fn show(ctx: &egui::Context, sim: &Sim, left_width: f32) {
+pub(super) fn show(ctx: &egui::Context, sim: &Sim, left_width: f32) -> egui::Rect {
     let chip_x = left_width + theme::SPACE_M;
-    egui::Area::new("chip".into())
+    let area = egui::Area::new("chip".into())
         .fixed_pos(egui::pos2(chip_x, theme::SPACE_M))
         .show(ctx, |ui| {
             theme::card_frame().show(ui, |ui| {
@@ -29,4 +29,5 @@ pub(super) fn show(ctx: &egui::Context, sim: &Sim, left_width: f32) {
                 }
             });
         });
+    area.response.rect
 }

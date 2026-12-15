@@ -103,6 +103,34 @@ A real machine instead of a machine file: `--machine db:sienci-altmill-4x8` (any
 simulator takes the machine's work area and speeds from the vendor's documents, marks every value it had to assume, and
 sets the `$` settings of grblHAL to match.
 
+### 4b. Test a sender against the app (the server as a machine)
+
+```bash
+target/release/machsim-server --live --machine probe-router --job probe-demo --tcp 127.0.0.1:5000 --pty
+tcp 127.0.0.1:5000
+pty /dev/pts/7
+target/release/machsim-app            # in a second terminal
+nc 127.0.0.1 5000                     # or Curvyo's connector, ioSender, UGS: any GRBL sender
+```
+
+`--live` without `--gcode` is the sender source: the controller (grblHAL; `--controller fluidnc` works too) is on as soon
+as the server is, and the sender, not the server, drives it. The app shows the **Connect your sender to** strip (the
+address and the serial device with Copy buttons, and whether a sender is connected), the lines the sender sends in the
+**Received** tab (`G`; a line the firmware refused is red with its answer), the tool moving and the stock being cut. `--tcp`
+takes a port or `addr:port` (`0` picks a free port, the default is `127.0.0.1`), `--pty` a serial device; `--tcp` and `--pty`
+alone already mean `--sender`.
+
+Holds belong to the sender: at an `M6` (a manual changer), an `M0` or the sender's `!` the app shows the Hold card, and the
+sender presses cycle start (`~`) itself. The card only asks which tool you put in (**Mounted tool**; Enter or a click in the
+list), which changes the cut like `Continue` does for a program run. `Stop` turns the controller off and disconnects the
+sender (a sender that connects then reads `the controller is off`); `Start` turns it on again with a fresh stock on the same
+address. Change the job (stock, work zero, plate) before the first line arrives: the controller restarts with the new setup.
+
+A TCP address that is not loopback (`0.0.0.0:5000`, the address of your network card) is refused unless you add
+`--open-to-network`: anyone who can reach the computer can then move the simulated machine, GRBL's protocol has no password.
+`machsim-ctl run --tcp` follows the same rule. The step-by-step guide for connector tests:
+[Testing a sender](docs/guides/testing-a-sender.md#watching-the-sender-in-the-app).
+
 ### 5. The 3D view
 
 | Input | Does |

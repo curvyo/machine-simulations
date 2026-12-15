@@ -127,6 +127,9 @@ pub fn status(sim: &Sim) -> String {
 
 /// `Live · Setup`, `Live · Running`, `Live · Held` or `Live · Ended`, and the job's name with its unsaved dot.
 fn live_status(sim: &Sim) -> String {
+    if let (Some(sender), Some(info)) = (&sim.sender, &sim.info) {
+        return sender_status(sim, sender, &info.machine);
+    }
     let state = match sim.live {
         Some(LiveState::Setup) | None => "Setup",
         Some(LiveState::Running) => "Running",
@@ -140,6 +143,20 @@ fn live_status(sim: &Sim) -> String {
         ),
         None => format!("Live \u{b7} {state}"),
     }
+}
+
+/// The chip of the sender source (spec 2vw2): `Live · Waiting for a sender · <machine> · <address>`, `Sender connected`,
+/// `Held` or `Off`; the address is the TCP address, or `pty` for a run without one. The stream does not name the controller
+/// (that is `Hello.run` of the start screen, spec s9ke part B), so the chip leaves it out.
+fn sender_status(sim: &Sim, sender: &crate::model::SenderShown, machine: &str) -> String {
+    let state = match sim.live {
+        Some(LiveState::Ended) => "Off",
+        Some(LiveState::Held) => "Held",
+        _ if sender.connected.is_some() => "Sender connected",
+        _ => "Waiting for a sender",
+    };
+    let address = sender.tcp.as_deref().unwrap_or("pty");
+    format!("Live \u{b7} {state} \u{b7} {machine} \u{b7} {address}")
 }
 
 /// The transport's first button of a live run: its label and whether it can be pressed; `None` for a source without

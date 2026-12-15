@@ -21,7 +21,7 @@ Cross-spec note (architect, 2026-12-14): issue #70 is spec [95sn](../95sn-machin
 also 95sn's part C picker; the test catalog uses real snapshot entries.
 Cross-spec note (architect, 2026-12-15): issue #75 is spec [2vw2](../2vw2-sender-mode-and-server-file/specification.md), a third
 source **sender** (the controller runs, nothing is played, an outside sender connects over TCP or a pty). Its part A is
-built before this part B and takes the next stream format (planned 8), so this part B's format becomes 9 (next free at merge);
+is built before this part B and took the next stream format (8, on its branch `issue-75a-sender-source`), so this part B's format becomes 9 (next free at merge);
 its part B is built inside this part B and adds to it: `Open` gains `sender: { tcp, pty, open_to_network }` and exactly one of
 `program`, `recording`, `sender` (criteria 19 and 32 read so); `Hello.run.sender` (the request; `program` and `recording`
 null); `Hello.controllers[].sender` (grblhal, fluidnc true); an `Open` with `sender` turns the controller on at once

@@ -269,12 +269,23 @@ mod tests {
         assert_eq!(listen_address("127.0.0.1:41234").unwrap(), loopback(41234));
         assert_eq!(listen_address("localhost:7").unwrap(), loopback(7));
         assert_eq!(listen_address("[::1]:9").unwrap().to_string(), "[::1]:9");
-        assert_eq!(listen_address("0.0.0.0:5").unwrap().to_string(), "0.0.0.0:5");
+        assert_eq!(
+            listen_address("0.0.0.0:5").unwrap().to_string(),
+            "0.0.0.0:5"
+        );
     }
 
     #[test]
     fn anything_else_is_a_bad_address() {
-        for text in ["nonsense", "", "1.2.3.4", "example.org:80", "localhost", "70000", "::1:5"] {
+        for text in [
+            "nonsense",
+            "",
+            "1.2.3.4",
+            "example.org:80",
+            "localhost",
+            "70000",
+            "::1:5",
+        ] {
             assert!(
                 matches!(listen_address(text), Err(Error::BadAddress(_))),
                 "{text}"
@@ -288,7 +299,9 @@ mod tests {
             let error = checked_address(text, false).unwrap_err().to_string();
             assert_eq!(
                 error,
-                format!("{text} is not a loopback address; add --open-to-network to let other computers connect")
+                format!(
+                    "{text} is not a loopback address; add --open-to-network to let other computers connect"
+                )
             );
             assert!(checked_address(text, true).is_ok());
         }
@@ -328,7 +341,10 @@ mod tests {
         })
         .err()
         .unwrap();
-        assert_eq!(error.to_string(), format!("the sender port {address} is taken"));
+        assert_eq!(
+            error.to_string(),
+            format!("the sender port {address} is taken")
+        );
     }
 
     #[test]

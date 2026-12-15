@@ -107,12 +107,10 @@ impl Playback {
             ClientMessage::Start
             | ClientMessage::Stop
             | ClientMessage::Continue { .. }
-            | ClientMessage::Mount { .. } => {
-                Playback::error(
-                    ErrorCode::Unsupported,
-                    "this run cannot be started or stopped",
-                )
-            }
+            | ClientMessage::Mount { .. } => Playback::error(
+                ErrorCode::Unsupported,
+                "this run cannot be started or stopped",
+            ),
         }
     }
 

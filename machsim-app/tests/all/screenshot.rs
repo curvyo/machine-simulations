@@ -557,3 +557,179 @@ fn hzak_d_the_three_states_are_drawn_in_the_theme_at_1280_by_800() {
         "no primary Continue button in the card"
     );
 }
+
+// ---- spec 2vw2 part A, criterion 24: the sender source -------------------------------------------------------------------
+
+/// What a sender thread does with the address the server printed.
+type SenderScript = Box<dyn FnOnce(String) + Send>;
+
+/// A G-code sender for the pictures: connects, sends `lines` with the `ok` handshake and then `repeat` over and over.
+fn drip(address: &str, lines: &[&str], repeat: &[&str]) {
+    use std::io::{BufRead, Write};
+    let Ok(stream) = std::net::TcpStream::connect(address.replace("0.0.0.0", "127.0.0.1")) else {
+        return;
+    };
+    drop(stream.set_read_timeout(Some(Duration::from_secs(60))));
+    let mut writer = stream.try_clone().unwrap();
+    let mut reader = std::io::BufReader::new(stream);
+    let program =
+        lines.iter().chain(
+            repeat
+                .iter()
+                .cycle()
+                .take(if repeat.is_empty() { 0 } else { 100_000 }),
+        );
+    for line in program {
+        if writer.write_all(format!("{line}\n").as_bytes()).is_err() {
+            return;
+        }
+        loop {
+            let mut reply = String::new();
+            if !reader.read_line(&mut reply).is_ok_and(|n| n > 0) {
+                return;
+            }
+            if reply.starts_with("ok") || reply.starts_with("error") {
+                break;
+            }
+        }
+    }
+    // A sender that is done keeps the connection until the picture is taken.
+    std::thread::sleep(Duration::from_secs(120));
+}
+
+/// Starts `machsim-server` as the sender source with `server_args`, runs `script` with the address it prints, and takes the
+/// picture with `app_args`. Returns the picture's path.
+fn shoot_sender(
+    name: &str,
+    server_args: &[&str],
+    script: Option<SenderScript>,
+    app_args: &[&str],
+) -> std::path::PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (socket, picture) = (dir.join("s.sock"), dir.join("out.png"));
+    let mut server = crate::reap::Reaped(
+        Command::new(root.join("target/debug/machsim-server"))
+            .current_dir(&root)
+            .args(["--live", "--config", "config", "--machine", "probe-router"])
+            .args(server_args)
+            .arg("--socket")
+            .arg(&socket)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("build machsim-server first: cargo build -p machsim-server"),
+    );
+    let mut line = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(server.0.stdout.take().unwrap()),
+        &mut line,
+    )
+    .unwrap();
+    let address = line.trim().strip_prefix("tcp ").expect(&line).to_owned();
+    let sender = script.map(|script| std::thread::spawn(move || script(address)));
+    let mut app = crate::reap::Reaped(
+        Command::new(env!("CARGO_BIN_EXE_machsim-app"))
+            .arg("--socket")
+            .arg(&socket)
+            .arg("--screenshot")
+            .arg(&picture)
+            .args(app_args)
+            .spawn()
+            .unwrap(),
+    );
+    let end = Instant::now() + Duration::from_secs(300);
+    let status = loop {
+        if let Some(status) = app.0.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= end {
+            crate::reap::kill_tree(&mut app.0);
+            break app.0.wait().unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    crate::reap::kill_tree(&mut server.0);
+    drop(sender);
+    assert!(status.success(), "{status}");
+    keep(&picture, name);
+    picture
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s2vw2_c24_the_connect_strip_waits_for_a_sender_with_its_address() {
+    let picture = shoot_sender(
+        "sender-waiting",
+        &["--job", "probe-demo", "--tcp", "127.0.0.1:0", "--pty"],
+        None,
+        &["--screenshot-key", "g"],
+    );
+    assert!(picture.metadata().unwrap().len() > 1000);
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s2vw2_c24_a_sender_that_runs_a_job_fills_the_received_log_and_moves_the_tool() {
+    let script: SenderScript = Box::new(|address| {
+        drip(
+            &address,
+            &["G21", "G90", "G1 X5", "G0 Z5", "G0 X20 Y20", "G1 Z-1 F600"],
+            &["G1 X80 F600", "G1 Y60 F600", "G1 X20 F600", "G1 Y20 F600"],
+        );
+    });
+    let picture = shoot_sender(
+        "sender-running",
+        &[
+            "--job",
+            "probe-demo",
+            "--speed",
+            "1",
+            "--tcp",
+            "0.0.0.0:0",
+            "--open-to-network",
+        ],
+        Some(script),
+        &["--screenshot-key", "g", "--screenshot-job", "wait:8"],
+    );
+    assert!(picture.metadata().unwrap().len() > 1000);
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s2vw2_c24_a_manual_tool_change_shows_the_hold_card_without_continue() {
+    let script: SenderScript = Box::new(|address| {
+        drip(&address, &["G21", "G90", "G0 Z5", "T2 M6"], &[]);
+    });
+    let picture = shoot_sender(
+        "sender-hold",
+        &["--job", "probe-demo", "--speed", "1"],
+        Some(script),
+        &["--screenshot-key", "g", "--screenshot-job", "wait-hold"],
+    );
+    assert!(picture.metadata().unwrap().len() > 1000);
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s2vw2_c24_the_controller_is_off_after_stop() {
+    let script: SenderScript = Box::new(|address| {
+        drip(&address, &["G21", "G90", "G0 Z5", "G0 X30 Y30"], &[]);
+    });
+    let picture = shoot_sender(
+        "sender-off",
+        &["--job", "probe-demo"],
+        Some(script),
+        &[
+            "--screenshot-key",
+            "g",
+            "--screenshot-job",
+            "wait:2",
+            "--screenshot-job",
+            "stop",
+        ],
+    );
+    assert!(picture.metadata().unwrap().len() > 1000);
+}

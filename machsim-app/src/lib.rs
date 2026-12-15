@@ -30,6 +30,7 @@ pub mod pad_pick;
 pub mod pads;
 pub mod rack;
 pub mod readout;
+pub mod received_panel;
 pub mod scene;
 mod scene_input;
 pub mod screenshot;

@@ -180,7 +180,10 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<Run, String> {
         && run.tcp.is_none()
         && (!run.pty || run.gcode.is_some())
     {
-        run.tcp = Some(std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)));
+        run.tcp = Some(std::net::SocketAddr::from((
+            std::net::Ipv4Addr::LOCALHOST,
+            0,
+        )));
     }
     Ok(run)
 }

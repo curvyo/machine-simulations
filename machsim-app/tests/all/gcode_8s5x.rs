@@ -48,6 +48,7 @@ fn hello_with(source: Source, controls: &[Control], program: Option<u32>) -> Ser
     };
     ServerMessage::Hello {
         machine_facts: None,
+        sender: None,
         job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,

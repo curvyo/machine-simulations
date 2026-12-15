@@ -317,7 +317,10 @@ mod tests {
         detector.line(1, "G1 X50 F100");
         detector.line(2, "!");
         let info = started(detector.state("Hold:0"));
-        assert_eq!((info.kind, info.line, info.tool), (HoldKind::FeedHold, 0, None));
+        assert_eq!(
+            (info.kind, info.line, info.tool),
+            (HoldKind::FeedHold, 0, None)
+        );
         assert_eq!(detector.state("Run"), Some(HoldChange::Ended));
     }
 
@@ -330,7 +333,10 @@ mod tests {
         detector.state("Idle");
         detector.line(3, "!");
         detector.line(4, "M0");
-        assert_eq!(started(detector.state("Hold:0")).kind, HoldKind::ProgramPause);
+        assert_eq!(
+            started(detector.state("Hold:0")).kind,
+            HoldKind::ProgramPause
+        );
     }
 
     #[test]
