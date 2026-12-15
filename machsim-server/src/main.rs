@@ -7,6 +7,7 @@ mod files;
 mod jobs;
 mod live;
 mod live_hold;
+mod live_sender;
 mod live_session;
 mod live_source;
 mod live_tail;
@@ -126,6 +127,25 @@ fn execute(args: &Args) -> Result<()> {
             let live = LiveSource::new(launch, gcode, args.request.clone(), &setup)?;
             (bound, Source::Live(Box::new(live)))
         }
+        Input::Sender {
+            controller,
+            firmware,
+            speed,
+            ports,
+        } => {
+            let bound = socket::bind(&path)?;
+            let live = start_sender(
+                Launch {
+                    controller: *controller,
+                    firmware: firmware.clone(),
+                    speed: *speed,
+                },
+                ports,
+                args.request.clone(),
+                &setup,
+            )?;
+            (bound, Source::Live(Box::new(live)))
+        }
     };
     let busy = Arc::new(AtomicBool::new(false));
     let source = Arc::new(source);
@@ -153,6 +173,32 @@ fn execute(args: &Args) -> Result<()> {
     }
     release(source);
     Ok(())
+}
+
+/// Binds the sender ports, powers the controller on, and tells where a sender connects once the setup lines are answered.
+fn start_sender(
+    launch: Launch,
+    wanted: &args::SenderPorts,
+    request: setup::Request,
+    setup: &Setup,
+) -> Result<LiveSource> {
+    let ports = machsim_firmware_io::Ports::bind(&machsim_firmware_io::PortsConfig {
+        tcp: wanted.tcp,
+        pty: wanted.pty,
+    })?;
+    if ports.network()
+        && let Some(address) = ports.tcp()
+    {
+        eprintln!(
+            "machsim-server: {}",
+            machsim_firmware_io::network_warning(&address.to_string())
+        );
+    }
+    let live = LiveSource::new_sender(launch, request, setup, Arc::new(ports))?;
+    if let Some(ports) = live.ports() {
+        ports.announce(&mut std::io::stdout())?;
+    }
+    Ok(live)
 }
 
 /// Waits briefly for the sessions to end (they watch `stop`) and drops the source, so that a live source stops its

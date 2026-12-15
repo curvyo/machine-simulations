@@ -42,17 +42,26 @@ pub enum Run<'a> {
         program: Option<&'a Program>,
     },
     /// A live run in Setup or Ended: the stock is fresh and nothing plays.
-    Live { program: &'a Program, holds: bool },
+    Live {
+        program: Option<&'a Program>,
+        holds: bool,
+        sender: Option<machsim_core::stream::SenderInfo>,
+    },
 }
 
 impl Run<'_> {
     fn playback(&self, setup: &Setup) -> Result<Playback, String> {
         match self {
             Run::Recorded { events, program } => setup.recorded(events, *program),
-            Run::Live { program, holds } => {
+            Run::Live {
+                program,
+                holds,
+                sender,
+            } => {
                 let playback = setup
                     .live()
-                    .with_program(Some((*program).clone()))
+                    .with_program(program.map(Clone::clone))
+                    .with_sender(sender.clone())
                     .with_live_state(LiveState::Setup);
                 Ok(if *holds {
                     playback.with_live_holds()

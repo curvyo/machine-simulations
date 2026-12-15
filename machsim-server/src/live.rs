@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail};
 use machsim_core::playback::Playback;
 use machsim_core::{FirmwareEvent, ToolNumber};
 use machsim_firmware_io::{
-    Config, FluidNcConfig, G2CoreConfig, HoldGate, HoldInfo, LinuxCnc, LinuxCncConfig, Simulator,
+    Config, FluidNcConfig, G2CoreConfig, HoldGate, HoldInfo, LinuxCnc, LinuxCncConfig, Ports, Simulator,
     locate, locate_fluidnc, locate_g2core, locate_linuxcnc, number_lines, program_block,
     run_g2core, send_program_held, send_program_without_hold,
 };
@@ -20,6 +20,7 @@ use machsim_firmware_io::{
 use crate::args::Controller;
 pub use crate::live_hold::{HoldRecord, Release, steps_of};
 use crate::live_hold::{extend, note_hold};
+use crate::live_sender::{SenderLog, SenderUpdate};
 use crate::live_tail::Tail;
 
 const POLL: Duration = Duration::from_millis(10);
@@ -29,14 +30,16 @@ const STOP_WAIT: Duration = Duration::from_secs(5);
 #[derive(Default)]
 pub(crate) struct Log {
     pub(crate) events: Vec<FirmwareEvent>,
-    ended: bool,
-    failed: Option<String>,
+    pub(crate) ended: bool,
+    pub(crate) failed: Option<String>,
     /// The holds of the run so far (spec hzak, part C).
     pub(crate) holds: Vec<HoldRecord>,
     /// The tool number the firmware itself has (its last `T` event, not the ones the server made up).
     pub(crate) firmware_tool: Option<u32>,
     /// Where the firmware's probe rule file is, once it runs.
-    rules: Option<PathBuf>,
+    pub(crate) rules: Option<PathBuf>,
+    /// What the sender source adds (spec 2vw2); empty for a program run.
+    pub(crate) sender: SenderLog,
 }
 
 /// New events and the end of the run, as one clients sees them.
@@ -45,6 +48,8 @@ pub struct Update {
     pub ended: bool,
     pub failed: Option<String>,
     pub holds: Vec<HoldRecord>,
+    /// What the sender did from the index asked for on (the sender source only).
+    pub sender: SenderUpdate,
 }
 
 /// How the firmware of every run is chosen.
@@ -131,6 +136,8 @@ pub struct Live {
     worker: Option<JoinHandle<()>>,
     workdir: PathBuf,
     gate: Arc<HoldGate>,
+    /// The sender source: nothing is sent by the server and the holds are the sender's.
+    sender: bool,
 }
 
 impl Live {
@@ -189,23 +196,123 @@ impl Live {
             worker: Some(worker),
             workdir,
             gate,
+            sender: false,
+        })
+    }
+
+    /// Powers the controller on for an outside sender: the firmware starts on a thread of its own, gets the setup lines,
+    /// and `ports` are pointed at it (spec 2vw2). `mounts` is the job's mount table.
+    ///
+    /// # Errors
+    /// The controller cannot take the rule file of the machine, or the working directory cannot be made.
+    pub fn start_sender(
+        launch: &Launch,
+        plan: Plan,
+        ports: Arc<Ports>,
+        mounts: Vec<machsim_core::job::Mount>,
+        number: u64,
+    ) -> Result<Live> {
+        check_rules(launch.controller, plan.probe_rules.as_ref())?;
+        let controller = launch.controller;
+        let workdir =
+            std::env::temp_dir().join(format!("machsim-server-{}-{number}", std::process::id()));
+        drop(std::fs::remove_dir_all(&workdir));
+        std::fs::create_dir_all(&workdir).context("cannot create a working directory")?;
+        let events = workdir.join("events.txt");
+        let (firmware, speed) = (launch.firmware.clone(), launch.speed);
+        let stop = Arc::new(AtomicBool::new(false));
+        let log = Arc::new(Mutex::new(Log::default()));
+        lock(&log).sender.mounts = mounts;
+        let rejection_plan = plan.clone();
+        let worker = {
+            let (log, stop) = (Arc::clone(&log), Arc::clone(&stop));
+            thread::spawn(move || {
+                let outcome = crate::live_sender::start_and_work(
+                    (controller, firmware.as_deref()),
+                    speed,
+                    plan,
+                    &ports,
+                    &events,
+                    (&log, &stop),
+                );
+                if let Err(error) = outcome {
+                    lock(&log)
+                        .failed
+                        .get_or_insert(rejection_plan.named_rejection(&error));
+                }
+            })
+        };
+        Ok(Live {
+            log,
+            stop,
+            worker: Some(worker),
+            workdir,
+            gate: Arc::new(HoldGate::new(false)),
+            sender: true,
         })
     }
 
     /// The events from index `from` on, whether the run is over, and why it failed if it did.
     pub fn since(&self, from: usize) -> Update {
+        self.since_sender(from, usize::MAX)
+    }
+
+    /// [`Live::since`] with what the sender did from the message `sender_from` on, read under the same lock, so that a
+    /// line and the hold it caused are never seen in the wrong order.
+    pub fn since_sender(&self, from: usize, sender_from: usize) -> Update {
         let log = lock(&self.log);
         Update {
             events: log.events.get(from..).unwrap_or_default().to_vec(),
             ended: log.ended,
             failed: log.failed.clone(),
             holds: log.holds.clone(),
+            sender: log.sender.since(sender_from),
         }
     }
 
-    /// What the sender waits at now.
+    /// What a client that joins the sender source gets: the last lines and the index after them.
+    pub fn sender_history(&self) -> SenderUpdate {
+        lock(&self.log).sender.history()
+    }
+
+    /// Whether the firmware runs and has answered its setup lines (the sender source).
+    pub fn ready(&self) -> bool {
+        lock(&self.log).sender.ready
+    }
+
+    /// What the sender waits at (a program run), or what the firmware holds at (the sender source).
     pub fn pending(&self) -> Option<HoldInfo> {
+        if self.sender {
+            return lock(&self.log)
+                .holds
+                .last()
+                .filter(|record| record.release.is_none())
+                .map(|record| record.info);
+        }
         self.gate.pending()
+    }
+
+    /// The customer's `Mount` at the hold that is open: the rule file is replaced at once, the answer is kept for when the
+    /// sender ends the hold, and the mount table it makes is what later holds keep. `Ok(false)` when nothing is held.
+    ///
+    /// # Errors
+    /// The rule file cannot be written; nothing is decided then.
+    pub fn decide(&self, release: Release, rules: Option<&str>) -> std::io::Result<bool> {
+        let mut log = lock(&self.log);
+        if !log
+            .holds
+            .last()
+            .is_some_and(|record| record.release.is_none())
+        {
+            return Ok(false);
+        }
+        if let (Some(text), Some(path)) = (rules, log.rules.clone()) {
+            let temporary = path.with_extension("rules.new");
+            std::fs::write(&temporary, text).and_then(|()| std::fs::rename(&temporary, &path))?;
+        }
+        log.sender.mounts.clone_from(&release.mounts);
+        log.sender.decided = Some(release);
+        Ok(true)
     }
 
     /// The tool in the spindle (mounts applied): what `base`, the playback the run started with, makes of the events so

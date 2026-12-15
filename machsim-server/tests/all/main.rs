@@ -28,6 +28,8 @@ mod process;
 mod reap;
 mod recorded;
 mod rejection_95sn;
+mod sender_2vw2;
+mod sender_2vw2_nightly;
 mod stock_m585;
 mod support;
 mod tester_8s5x;

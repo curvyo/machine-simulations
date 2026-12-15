@@ -52,6 +52,26 @@ pub enum Input {
         /// The firmware's time factor (`-t`): 1 real time, 0 as fast as possible.
         speed: f64,
     },
+    /// A firmware that an outside sender drives through the sender ports (spec 2vw2).
+    Sender {
+        /// The firmware (grblHAL or FluidNC).
+        controller: Controller,
+        /// The simulator binary, default per `machsim_firmware_io::locate`.
+        firmware: Option<PathBuf>,
+        /// The firmware's time factor (`-t`).
+        speed: f64,
+        /// Where the sender connects.
+        ports: SenderPorts,
+    },
+}
+
+/// The sender ports of the sender source (spec 2vw2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SenderPorts {
+    /// The TCP address, already checked against the loopback rule.
+    pub tcp: Option<std::net::SocketAddr>,
+    /// A pty as well.
+    pub pty: bool,
 }
 
 /// What `machsim-server` was asked to do.
@@ -65,7 +85,7 @@ pub struct Args {
     pub request: Request,
 }
 
-pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--controller grblhal|linuxcnc|fluidnc|g2core] [--firmware <path>] [--speed <factor>]) \
+pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--controller grblhal|linuxcnc|fluidnc|g2core] [--firmware <path>] [--speed <factor>] | --live [--sender] [--tcp <port|addr:port>] [--pty] [--open-to-network] [--controller grblhal|fluidnc] [--firmware <path>] [--speed <factor>]) \
 [--socket <path>] [--exit-on-stdin-eof] [--config <dir>] [--job <name>] [--machine <name>] [--tools <name>] [--material <name>] \
 [--stock <x0>,<y0>,<x1>,<y1>,<thickness> | --no-stock] [--cell <mm>] \
 [--tool <n>=flat:<d> | <n>=ball:<d> | <n>=v:<d>:<angle>]...";
@@ -74,6 +94,7 @@ pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode
 pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut args = args;
     let (mut events, mut live, mut gcode, mut firmware) = (None, false, None, None);
+    let (mut sender, mut tcp_text, mut pty, mut open_to_network) = (false, None, false, false);
     let (mut socket, mut speed, mut speed_given) = (None, 1.0, false);
     let mut exit_on_stdin_eof = false;
     let mut controller = Controller::Grblhal;
@@ -85,6 +106,10 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
         match flag.as_str() {
             "--events" => events = Some(PathBuf::from(value("--events")?)),
             "--live" => live = true,
+            "--sender" => sender = true,
+            "--tcp" => tcp_text = Some(value("--tcp")?),
+            "--pty" => pty = true,
+            "--open-to-network" => open_to_network = true,
             "--gcode" => gcode = Some(PathBuf::from(value("--gcode")?)),
             "--firmware" => firmware = Some(PathBuf::from(value("--firmware")?)),
             "--socket" => socket = Some(PathBuf::from(value("--socket")?)),
@@ -118,7 +143,16 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
         }
         speed = 0.0;
     }
-    let input = input(events, live, gcode, controller, firmware, speed)?;
+    let wants_sender = sender || tcp_text.is_some() || pty;
+    let ports = sender_ports(
+        (sender, tcp_text.as_deref(), pty, open_to_network),
+        (events.is_some(), gcode.is_some()),
+    )?;
+    let input = if wants_sender || (live && gcode.is_none() && events.is_none()) {
+        sender_input(controller, firmware, speed, ports)?
+    } else {
+        input(events, live, gcode, controller, firmware, speed)?
+    };
     if controller == Controller::Linuxcnc && speed_given && (speed - 1.0).abs() > f64::EPSILON {
         return Err(
             "--speed must be 1 with --controller linuxcnc: LinuxCNC runs in real time only"
@@ -143,6 +177,51 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             saved: None,
         },
     })
+}
+
+/// The sender flags: the ports they name. `--tcp` and `--pty` and `--sender` exclude a program and a recording; without
+/// `--tcp` and `--pty` the TCP port is `127.0.0.1` with a free port, with `--pty` alone there is no TCP port.
+fn sender_ports(
+    (sender, tcp_text, pty, open_to_network): (bool, Option<&str>, bool, bool),
+    (events, gcode): (bool, bool),
+) -> Result<SenderPorts, String> {
+    let named = [
+        ("--sender", sender),
+        ("--tcp", tcp_text.is_some()),
+        ("--pty", pty),
+        ("--open-to-network", open_to_network),
+    ];
+    for (flag, given) in named {
+        if given && gcode {
+            return Err(format!("{flag} cannot be used with --gcode: the sender source has no program of its own"));
+        }
+        if given && events {
+            return Err(format!("{flag} cannot be used with --events: a recorded run has no sender"));
+        }
+    }
+    let tcp = match tcp_text {
+        Some(text) => Some(
+            machsim_firmware_io::checked_address(text, open_to_network)
+                .map_err(|error| format!("--tcp {error}"))?,
+        ),
+        None if pty => None,
+        None => Some(std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0))),
+    };
+    Ok(SenderPorts { tcp, pty })
+}
+
+/// The sender source; LinuxCNC and g2core have none.
+fn sender_input(
+    controller: Controller,
+    firmware: Option<PathBuf>,
+    speed: f64,
+    ports: SenderPorts,
+) -> Result<Input, String> {
+    match controller {
+        Controller::Linuxcnc => Err("the sender source works with grblhal and fluidnc; LinuxCNC's linuxcncrsh port: machsim-ctl run --controller linuxcnc".to_owned()),
+        Controller::G2core => Err("g2core runs a G-code file to its end; no sender can connect".to_owned()),
+        Controller::Grblhal | Controller::Fluidnc => Ok(Input::Sender { controller, firmware, speed, ports }),
+    }
 }
 
 /// A `--speed` value: a number of 0 or more.

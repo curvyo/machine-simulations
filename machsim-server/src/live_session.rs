@@ -36,6 +36,10 @@ struct Follow {
     replayed: usize,
     /// The hold at `holds_seen` was announced.
     announced: bool,
+    /// The sender source: how many of the sender's messages this client has had, and whether it was told that a sender
+    /// has written (`LiveState running`).
+    sender_taken: usize,
+    sender_running: bool,
 }
 
 impl Follow {
@@ -61,10 +65,20 @@ impl Follow {
     /// New events of the run and its end, and the failure text when the run failed: the messages come first, as they
     /// were produced before the failure, and the `Error` follows them.
     fn feed(&mut self, source: &LiveSource) -> (Vec<ServerMessage>, Option<String>) {
-        let Some(update) = source.since(self.taken) else {
+        let Some(update) = source.since(self.taken, self.sender_taken) else {
             return (Vec::new(), None);
         };
         let mut out = Vec::new();
+        // What the sender did comes first: a line is out before the hold it causes.
+        if source.is_sender() {
+            self.sender_taken = update.sender.end;
+            out.extend(update.sender.messages.iter().cloned());
+            if update.sender.wrote && !self.sender_running {
+                self.sender_running = true;
+                self.playback.set_live_state(LiveState::Running);
+                out.push(self.live_state(LiveState::Running));
+            }
+        }
         let mut rest = update.events.as_slice();
         loop {
             // The events up to the next hold come first, then the hold, then what follows its release.
@@ -105,11 +119,15 @@ impl Follow {
         let silent = self.holds_seen < self.replayed;
         if !self.announced && !silent {
             self.announced = true;
-            let (reason, to) = match record.info.kind {
-                HoldKind::ToolChange => (HoldReason::ToolChange, record.info.tool),
-                HoldKind::ProgramPause => (HoldReason::ProgramPause, None),
+            let (reason, to, line) = match record.info.kind {
+                HoldKind::ToolChange => (HoldReason::ToolChange, record.info.tool, true),
+                HoldKind::ProgramPause => (HoldReason::ProgramPause, None, true),
+                HoldKind::FeedHold => (HoldReason::FeedHold, None, false),
             };
-            out.push(self.playback.live_hold(reason, to, Some(record.info.line)));
+            out.push(
+                self.playback
+                    .live_hold(reason, to, line.then_some(record.info.line)),
+            );
             out.push(self.live_state(LiveState::Held));
             self.playback.set_live_state(LiveState::Held);
         }
@@ -147,6 +165,19 @@ impl Follow {
         }
     }
 
+    /// `Mount` (the sender source): the customer says which tool is mounted; a job that changes with it is sent now, the
+    /// rest follows when the sender presses cycle start.
+    fn mount(&mut self, source: &LiveSource, tool: u32) -> Vec<ServerMessage> {
+        match source.mount(tool) {
+            Err((code, text)) => error(code, &text),
+            Ok(None) => Vec::new(),
+            Ok(Some((job, jobs))) => {
+                self.playback.set_job(job.clone(), jobs.clone());
+                vec![ServerMessage::Job { job, jobs }]
+            }
+        }
+    }
+
     /// `Start`: a fresh run for this client.
     fn start(&mut self, source: &LiveSource) -> Vec<ServerMessage> {
         match source.start() {
@@ -154,9 +185,19 @@ impl Follow {
                 self.playback = playback;
                 (self.taken, self.ended) = (0, false);
                 (self.holds_seen, self.announced, self.replayed) = (0, false, 0);
+                (self.sender_taken, self.sender_running) = (0, false);
                 let mut out = self.playback.setup_messages();
-                out.push(self.live_state(LiveState::Running));
+                // The sender source is on and waits for a sender; a program run runs.
+                let state = if source.is_sender() {
+                    LiveState::Setup
+                } else {
+                    LiveState::Running
+                };
+                out.push(self.live_state(state));
                 out
+            }
+            Err(StartError::Running) if source.is_sender() => {
+                error(ErrorCode::Running, "the controller is on")
             }
             Err(StartError::Running) => error(ErrorCode::Running, "the run is already running"),
             Err(StartError::Failed(text)) => error(ErrorCode::Config, &text),
@@ -166,7 +207,12 @@ impl Follow {
     /// `Stop`: the firmware is stopped, then what it did until then is sent, then the end.
     fn stop(&mut self, source: &LiveSource) -> Vec<ServerMessage> {
         if !source.stop() {
-            return error(ErrorCode::Unsupported, "no run is running");
+            let text = if source.is_sender() {
+                "the controller is off"
+            } else {
+                "no run is running"
+            };
+            return error(ErrorCode::Unsupported, text);
         }
         let (mut out, _failure) = self.feed(source);
         out.extend(self.end());
@@ -176,13 +222,18 @@ impl Follow {
     /// A message that changes the job.
     fn change(&mut self, source: &LiveSource, message: &ClientMessage) -> Vec<ServerMessage> {
         let saving = matches!(message, ClientMessage::SaveJob { .. });
-        if !saving && matches!(source.state(), LiveState::Running | LiveState::Held) {
+        let state = source.state();
+        if !saving && matches!(state, LiveState::Running | LiveState::Held) {
             return error(ErrorCode::Running, "stop the run to change the job");
+        }
+        if !saving && source.is_sender() && state == LiveState::Ended {
+            return error(ErrorCode::Running, "turn the controller on to change the job");
         }
         let mut out = source.change(message, &mut self.playback);
         if matches!(out.first(), Some(ServerMessage::Hello { .. })) {
             (self.taken, self.ended) = (0, false);
             (self.holds_seen, self.announced, self.replayed) = (0, false, 0);
+            (self.sender_taken, self.sender_running) = (0, false);
             out.push(self.live_state(LiveState::Setup));
         }
         out
@@ -211,6 +262,8 @@ pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::
         holds_seen: 0,
         replayed,
         announced: false,
+        sender_taken: attach.sender.as_ref().map_or(0, |update| update.end),
+        sender_running: attach.sender.as_ref().is_some_and(|update| update.wrote),
     };
     conn.send(&[follow.playback.hello()])?;
     conn.send(&follow.playback.program_messages())?;
@@ -223,6 +276,10 @@ pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::
                 .playback
                 .late_join_with(&history.events, &steps_of(&history.holds)),
         )?;
+    }
+    if let Some(sender) = attach.sender {
+        // The lines so far, after the `Reset` of the late join (a client empties its log at a `Reset`).
+        conn.send(&sender.messages)?;
     }
     // A client that has gone already (it pressed Start and left) still has its queued control lines read below.
     drop(conn.send(&follow.playback.begin()));
@@ -241,6 +298,9 @@ pub fn live(mut conn: Conn, source: &LiveSource, stop: &AtomicBool) -> std::io::
             Ok(Inbound::Message(ClientMessage::Stop)) => conn.send(&follow.stop(source))?,
             Ok(Inbound::Message(ClientMessage::Continue { tool })) => {
                 conn.send(&follow.go_on(source, tool))?;
+            }
+            Ok(Inbound::Message(ClientMessage::Mount { tool })) => {
+                conn.send(&follow.mount(source, tool))?;
             }
             Ok(Inbound::Message(message)) if is_change(&message) => {
                 conn.send(&follow.change(source, &message))?;
