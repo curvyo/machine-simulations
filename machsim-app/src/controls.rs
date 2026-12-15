@@ -104,6 +104,10 @@ pub enum Intent {
     Continue(Option<u32>),
     /// Open or close the list of the tool picker (`C`).
     ToggleToolPicker,
+    /// Show or hide the Server log drawer (`Shift+L`; `L` is the Tools tab).
+    ToggleLog,
+    /// The primary button of the card that is shown: Start server or Restart server (`Enter`).
+    ServerPrimary,
 }
 
 /// The requests of this frame, filled by keys and egui, emptied by the `apply_intents` system.
@@ -132,7 +136,9 @@ pub fn key_intent(key: KeyCode, shift: bool) -> Option<Intent> {
         KeyCode::Tab => Intent::TogglePanel,
         KeyCode::KeyR => Intent::Reload,
         KeyCode::KeyP => Intent::ToggleSetup,
+        KeyCode::KeyL if shift => Intent::ToggleLog,
         KeyCode::KeyL => Intent::ToggleTools,
+        KeyCode::Enter | KeyCode::NumpadEnter => Intent::ServerPrimary,
         KeyCode::KeyM => Intent::ToggleFrame,
         KeyCode::KeyG => Intent::ToggleGcode,
         KeyCode::KeyC => Intent::ToggleToolPicker,

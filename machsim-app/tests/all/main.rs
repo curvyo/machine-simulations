@@ -27,6 +27,8 @@ mod readout;
 mod reap;
 mod scene;
 mod screenshot;
+mod server_s9ke;
+mod server_ui_s9ke;
 mod setup_ed3f;
 mod stock_issue33;
 mod stock_m585;

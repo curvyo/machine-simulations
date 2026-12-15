@@ -404,7 +404,7 @@ fn follow_work(
     }
 }
 
-fn apply_intents(
+pub(crate) fn apply_intents(
     mut intents: ResMut<Intents>,
     sim: Res<Sim>,
     outbox: Res<Outbox>,

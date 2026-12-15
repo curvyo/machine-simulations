@@ -92,11 +92,19 @@ pub fn speed(speed: SpeedFactor) -> String {
 /// The text of the status chip and of the waiting, disconnected and format messages.
 #[must_use]
 pub fn status(sim: &Sim) -> String {
+    if let Some((text, _)) = crate::server_state::chip(sim) {
+        return text;
+    }
     match &sim.connection {
         Connection::Waiting => format!("No server at {}", sim.socket.display()),
         Connection::Disconnected => "Disconnected".to_owned(),
         Connection::Unsupported { found, supported } => {
-            format!("stream format {found} not supported, this app speaks {supported}")
+            let message =
+                format!("stream format {found} not supported, this app speaks {supported}");
+            match &sim.server_bin {
+                Some(bin) => format!("{message} (server binary {})", bin.display()),
+                None => message,
+            }
         }
         Connection::Connected => match &sim.info {
             Some(info) if info.source == Source::Live && sim.live.is_some() => live_status(sim),

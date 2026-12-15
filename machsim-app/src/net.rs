@@ -3,9 +3,9 @@
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -49,6 +49,9 @@ pub struct NetConfig {
     pub retry: Duration,
 }
 
+/// Where the link looks for the server now; the app changes it when it starts a server of its own.
+pub type Target = Arc<Mutex<NetConfig>>;
+
 /// Stops the link thread when dropped.
 pub struct Guard {
     stop: Arc<AtomicBool>,
@@ -72,6 +75,8 @@ pub struct Link {
     pub controls: Sender<ClientMessage>,
     /// Keeps the thread running.
     pub guard: Guard,
+    /// The socket and the retry pause the thread uses; changing it takes effect at the next attempt.
+    pub target: Target,
 }
 
 /// Starts the link thread.
@@ -80,9 +85,11 @@ pub fn spawn(config: NetConfig) -> Link {
     let (event_sender, events) = mpsc::channel();
     let (controls, outbox) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
+    let target: Target = Arc::new(Mutex::new(config));
     let thread = {
         let stop = Arc::clone(&stop);
-        thread::spawn(move || run(&config, &event_sender, &outbox, &stop))
+        let target = Arc::clone(&target);
+        thread::spawn(move || run(&target, &event_sender, &outbox, &stop))
     };
     Link {
         events,
@@ -91,16 +98,22 @@ pub fn spawn(config: NetConfig) -> Link {
             stop,
             thread: Some(thread),
         },
+        target,
     }
 }
 
 fn run(
-    config: &NetConfig,
+    target: &Target,
     events: &Sender<NetEvent>,
     outbox: &Receiver<ClientMessage>,
     stop: &AtomicBool,
 ) {
     while !stop.load(Ordering::Relaxed) {
+        // A poisoned lock only means a panic elsewhere; the value is still a whole `NetConfig`.
+        let config = target
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         if let Ok(connection) = UnixStream::connect(&config.socket) {
             if events.send(NetEvent::Connected).is_err() {
                 return;
@@ -115,14 +128,23 @@ fn run(
             if events.send(NetEvent::Waiting).is_err() {
                 return;
             }
-            sleep_unless_stopped(config.retry, stop);
+            sleep_unless_stopped(&config, target, stop);
         }
     }
 }
 
-fn sleep_unless_stopped(total: Duration, stop: &AtomicBool) {
-    let mut left = total;
+/// Waits `config.retry`, or less when the app stops the link or points it at another socket.
+fn sleep_unless_stopped(config: &NetConfig, target: &Target, stop: &AtomicBool) {
+    let mut left = config.retry;
     while !left.is_zero() && !stop.load(Ordering::Relaxed) {
+        let moved = target
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .socket
+            != config.socket;
+        if moved {
+            return;
+        }
         let nap = left.min(POLL);
         thread::sleep(nap);
         left -= nap;

@@ -11,6 +11,7 @@ mod pad_overlay;
 mod picker;
 mod probes;
 mod readout_panel;
+pub mod server;
 mod setup;
 mod stock_overlay;
 pub mod theme;
@@ -74,6 +75,10 @@ pub fn draw(
     mut intents: ResMut<Intents>,
     mut hover: ResMut<UiHover>,
     mut view: ResMut<ViewRect>,
+    (host, drawer): (
+        Option<Res<crate::server_plugin::ServerHost>>,
+        Res<crate::server_plugin::LogDrawer>,
+    ),
 ) -> Result {
     let ctx = &contexts.ctx_mut()?.clone();
     if !*themed {
@@ -100,6 +105,9 @@ pub fn draw(
         &mut ask,
         &mut ask_job,
     );
+    let guard = host.as_ref().map(|host| host.lock());
+    let free = server::show(ctx, &sim, guard.as_deref(), drawer.shown, free, &mut ask);
+    drop(guard);
 
     stock_overlay::paint(ctx, &sim, &edit, &camera, free);
     pad_overlay::paint(ctx, &sim, &pads, &camera, free);

@@ -38,6 +38,25 @@ cargo build --release
 (`firmware-patches/`) and builds it into `firmware/` (not part of the repo; GPL, run as a separate
 program). The binaries land in `target/release/`.
 
+### 1b. One command (app and server together)
+
+```bash
+target/release/machsim-app --serve -- --live --gcode tests/fixtures/grblhal-3axis.nc --job pine-sign
+```
+
+`--serve` starts `machsim-server` as the app's child, on a private socket, and everything after `--` goes to the server
+unchanged (any flag of the sections below: `--events <file>`, `--live --gcode <file>`, `--machine`, `--config`, ...). The
+server is found next to `machsim-app` (`--server-bin <path>` names another). It stops when the window is closed and also
+when the app is killed (it watches its stdin, `--exit-on-stdin-eof`). Without flags, `machsim-app` looks for a server at the
+default socket and, if there is none, shows a No server card with Start server (`Enter`).
+
+The server's output goes to `$XDG_STATE_HOME/machsim/logs/server-<date>-<time>-<pid>.log` (`~/.local/state/machsim/logs/`;
+the last 20 files are kept, the time is UTC); `Shift+L` shows the last 500 lines in the app. If the server stops, the app says
+how (exit code or signal) and offers Restart server (`Enter`). `--socket <path>` instead watches a server you started by hand
+(the two flags exclude each other).
+
+The sections below start the server by hand in a second terminal; `--serve` does the same for you.
+
 ### 2. Watch a recorded run
 
 A recorded run is a list of step events from the firmware. One ships with the repo:
@@ -102,6 +121,7 @@ sets the `$` settings of grblHAL to match.
 | `Tab` | readout panel (position, speed, tool, spindle) |
 | `P` | Job panel: the job, its stock, machine, tools, material |
 | `R` | reload the configuration files |
+| `Shift+L` | the server's log, when the app started the server (`L` alone is the Tools tab) |
 | `Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+S` | undo, redo, save the job |
 | `Esc` | clear the stock selection; cancel a drag |
 
