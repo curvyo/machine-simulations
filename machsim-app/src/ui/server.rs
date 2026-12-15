@@ -8,8 +8,6 @@ use crate::model::Sim;
 use crate::server_host::Host;
 use crate::server_state::{self, Card};
 
-/// Lines the drawer shows without scrolling.
-pub const DRAWER_LINES: f32 = 12.0;
 /// The line the drawer shows for a server the app did not start.
 pub const OUTSIDE: &str = "Server started outside the app";
 
@@ -64,6 +62,8 @@ pub fn show(
     free: egui::Rect,
     ask: &mut impl FnMut(Intent),
 ) -> egui::Rect {
+    // Only a server the app started has a log to show; a host that has not started one (or was not asked to) has none.
+    let host = host.filter(|_| sim.server.started());
     let free = if drawer {
         log_drawer(ctx, host, free)
     } else {
@@ -79,11 +79,8 @@ pub fn show(
 /// The view at 40 % brightness behind a card or the start screen.
 fn dim(ctx: &egui::Context, free: egui::Rect) {
     let layer = egui::LayerId::new(egui::Order::Middle, "server-dim".into());
-    ctx.layer_painter(layer).rect_filled(
-        free,
-        0.0,
-        theme::rgb_alpha([0, 0, 0], theme::MARKER_ALPHA),
-    );
+    ctx.layer_painter(layer)
+        .rect_filled(free, 0.0, theme::scrim());
 }
 
 fn card_at(
@@ -163,11 +160,14 @@ fn log_drawer(ctx: &egui::Context, host: Option<&Host>, free: egui::Rect) -> egu
             ))
             .max_rect(free),
     );
-    let line = theme::LOG_TEXT + 3.0;
+    let line = theme::LOG_TEXT + theme::LOG_LINE_GAP;
     let panel = egui::Panel::bottom("server-log")
         .resizable(true)
-        .default_size(line * DRAWER_LINES + 50.0)
-        .size_range(line * 6.0 + 50.0..=line * 30.0 + 50.0)
+        .default_size(line * theme::DRAWER_LINES + theme::DRAWER_CHROME)
+        .size_range(
+            line * theme::DRAWER_MIN_LINES + theme::DRAWER_CHROME
+                ..=line * theme::DRAWER_MAX_LINES + theme::DRAWER_CHROME,
+        )
         .frame(
             egui::Frame::NONE
                 .fill(theme::BG_PANEL)

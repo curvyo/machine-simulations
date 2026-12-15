@@ -512,7 +512,7 @@ sys.stdin.read()
 /// Criterion 12: `machsim-app` depends on `bevy`, `bevy_egui` and `machsim-core` only (`cargo tree -p machsim-app
 /// --depth 1 -e normal`).
 #[test]
-fn c12_app_has_only_bevy_bevy_egui_and_machsim_core_as_normal_dependencies() {
+fn c12_app_has_only_bevy_bevy_egui_machsim_core_and_signal_hook_as_normal_dependencies() {
     let output = Command::new(env!("CARGO"))
         .args([
             "tree",
@@ -546,7 +546,8 @@ fn c12_app_has_only_bevy_bevy_egui_and_machsim_core_as_normal_dependencies() {
     direct.sort();
     assert_eq!(
         direct,
-        vec!["bevy", "bevy_egui", "machsim-core"],
+        // `signal-hook` (already in the tree): spec s9ke adrs.md, "Lead proposal 2026-12-15, SIGTERM", for Scope "Shutdown".
+        vec!["bevy", "bevy_egui", "machsim-core", "signal-hook"],
         "tree:\n{text}"
     );
 }

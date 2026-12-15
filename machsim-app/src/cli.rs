@@ -57,6 +57,17 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
             }
         }
     }
+    config.server = server_mode(serve, socket_given, server_bin, passed)?;
+    Ok(Command::Run(Box::new(config)))
+}
+
+/// The server mode the flags ask for, or the conflict between them.
+fn server_mode(
+    serve: bool,
+    socket_given: bool,
+    server_bin: Option<PathBuf>,
+    passed: Option<Vec<String>>,
+) -> Result<ServerMode, String> {
     if serve && socket_given {
         return Err(format!(
             "--socket and --serve exclude each other: the app owns the socket of the server it starts; {USAGE}"
@@ -74,15 +85,14 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
             "--socket after -- is refused: the app owns the socket of the server it starts; {USAGE}"
         ));
     }
-    config.server = match (serve, socket_given) {
+    Ok(match (serve, socket_given) {
         (true, _) => ServerMode::Serve {
             flags: passed.unwrap_or_default(),
             server_bin,
         },
         (false, false) => ServerMode::Offer { server_bin },
         (false, true) => ServerMode::Attach,
-    };
-    Ok(Command::Run(Box::new(config)))
+    })
 }
 
 /// One flag with a value.
@@ -99,6 +109,14 @@ fn option(
             *socket_given = true;
         }
         "--server-bin" => *server_bin = Some(value.into()),
+        _ => return screenshot_option(config, flag, value),
+    }
+    Ok(())
+}
+
+/// One flag with a value of the screenshot tooling and the window size.
+fn screenshot_option(config: &mut AppConfig, flag: &str, value: String) -> Result<(), String> {
+    match flag {
         "--screenshot" => config.screenshot = Some(value.into()),
         "--screenshot-card" => {
             config.screenshot = Some(value.into());

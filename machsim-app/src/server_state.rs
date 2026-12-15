@@ -25,6 +25,18 @@ pub enum ServerNote {
     },
 }
 
+impl ServerNote {
+    /// The app started the server: a child that starts, runs or ended (or could not be started). A missing binary,
+    /// a start not asked for and a server somebody else started are not.
+    #[must_use]
+    pub fn started(&self) -> bool {
+        matches!(
+            self,
+            ServerNote::Starting | ServerNote::Running | ServerNote::Stopped { .. }
+        )
+    }
+}
+
 /// The card over the view, if one is shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Card {
@@ -84,7 +96,10 @@ fn capitalised(text: &str) -> String {
 #[must_use]
 pub fn chip(sim: &Sim) -> Option<(String, bool)> {
     match &sim.server {
-        ServerNote::Missing(text) => Some((text.clone(), true)),
+        // Connected to a server somebody else started, the binary this app could have started does not matter.
+        ServerNote::Missing(text) if sim.connection != Connection::Connected => {
+            Some((text.clone(), true))
+        }
         ServerNote::Stopped { how, .. } => Some((format!("Server stopped ({how})"), true)),
         ServerNote::Starting if sim.connection != Connection::Connected => {
             Some(("Starting server".to_owned(), false))
