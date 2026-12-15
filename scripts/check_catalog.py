@@ -22,6 +22,7 @@ COMMIT = re.compile(r"^[0-9a-f]{40}$")
 
 
 def load_sync():
+    sys.dont_write_bytecode = True
     """The sync script as a module (`-I` keeps this directory off the import path)."""
     spec = importlib.util.spec_from_file_location("sync_machine_database", HERE / "sync_machine_database.py")
     module = importlib.util.module_from_spec(spec)
