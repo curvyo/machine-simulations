@@ -10,10 +10,12 @@
 )]
 
 mod acceptance_2vw2;
+mod acceptance_2vw2_b;
 mod acceptance_b9zd;
 mod acceptance_ed3f;
 mod acceptance_hzak;
 mod acceptance_s9ke;
+mod acceptance_s9ke_b;
 mod catalog_95sn;
 mod config_ed3f;
 mod dependencies;
