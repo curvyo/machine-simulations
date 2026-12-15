@@ -16,6 +16,15 @@ pub enum Error {
     /// The requested TCP port cannot be bound.
     #[error("TCP port {0} is already in use")]
     PortTaken(u16),
+    /// The sender port cannot be bound.
+    #[error("the sender port {0} is taken")]
+    SenderPortTaken(std::net::SocketAddr),
+    /// The text is not a listen address.
+    #[error("`{0}` is not a port, <ip>:<port>, [<ipv6>]:<port> or localhost:<port>")]
+    BadAddress(String),
+    /// A listen address that is not loopback was given without the switch that opens the port to the network.
+    #[error("{0} is not a loopback address; add --open-to-network to let other computers connect")]
+    NotLoopback(String),
     /// The firmware process ended before the run was over.
     #[error("firmware exited early ({0})")]
     ExitedEarly(ExitStatus),

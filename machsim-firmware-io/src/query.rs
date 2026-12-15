@@ -182,15 +182,29 @@ impl Prober {
         self.shared.release_hold();
     }
 
+    /// Asks for the full status report without the sender noticing; the state word is remembered on the way.
+    pub(crate) fn ask_status(&self, wait: Duration) {
+        let _only_one = self
+            .shared
+            .probing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        drop(self.ask_within(&[FULL_STATUS], Expect::Status, wait));
+    }
+
     /// Sends `bytes` and returns the lines of the reply, or `None` when it did not come or was an `error`.
     fn ask(&self, bytes: &[u8], expect: Expect) -> Option<Vec<String>> {
+        self.ask_within(bytes, expect, REPLY_WAIT)
+    }
+
+    fn ask_within(&self, bytes: &[u8], expect: Expect, wait: Duration) -> Option<Vec<String>> {
         self.shared.lock().capture = Some(Capture {
             expect,
             lines: Vec::new(),
             done: None,
         });
         self.shared.send_upstream(bytes);
-        let end = Instant::now() + REPLY_WAIT;
+        let end = Instant::now() + wait;
         let mut state = self.shared.lock();
         loop {
             if let Some(done) = state.capture.as_ref().and_then(|capture| capture.done) {

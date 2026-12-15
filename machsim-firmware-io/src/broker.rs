@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::time::Instant;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
@@ -11,7 +12,8 @@ use std::time::Duration;
 use machsim_core::dump::LineCounts;
 
 use crate::Error;
-use crate::pty;
+use crate::activity::{Activity, Connected, Via};
+use crate::ports::{self, Target};
 use crate::query::{Capture, Hold};
 
 /// Ctrl-F: the firmware shuts down cleanly once it is idle.
@@ -26,7 +28,7 @@ pub(crate) struct State {
     next_id: u64,
     owner: Option<u64>,
     clients: HashMap<u64, Sink>,
-    machine: Option<String>,
+    pub(crate) machine: Option<String>,
     shutdown_sent: bool,
     senders_done: u32,
     /// Characters of the owner's current line (realtime characters and blanks do not count).
@@ -48,6 +50,12 @@ pub(crate) struct State {
     held_counted: usize,
     /// The replies the broker's own query is waiting for.
     pub(crate) capture: Option<Capture>,
+    /// What the sender did since power-on (spec 2vw2).
+    pub(crate) activity: Activity,
+    /// When a status report last came from the firmware, whoever asked for it.
+    pub(crate) last_status: Option<Instant>,
+    /// TCP senders by id, to disconnect them at power off.
+    closers: HashMap<u64, TcpStream>,
 }
 
 /// Realtime bytes (and Ctrl-F) go to the firmware at once even while the owner's lines are held back.
@@ -66,6 +74,8 @@ impl State {
                 self.swallow = 0;
                 self.partial = 0;
                 self.after_cr = false;
+                self.activity.realtime(byte);
+                self.activity.reset();
             } else if byte == b'\n' || byte == b'\r' {
                 let line_feed_after_cr = byte == b'\n' && self.after_cr;
                 self.after_cr = byte == b'\r';
@@ -78,10 +88,16 @@ impl State {
                 }
                 self.outstanding += 1;
                 self.partial = 0;
+                self.activity.line_end();
             } else {
                 self.after_cr = false;
-                if byte > b' ' && byte < 0x80 && !matches!(byte, b'?' | b'~' | b'!') {
-                    self.partial += 1;
+                if is_realtime(byte) {
+                    self.activity.realtime(byte);
+                } else {
+                    self.activity.text_byte(byte);
+                    if byte > b' ' && byte < 0x80 {
+                        self.partial += 1;
+                    }
                 }
             }
         }
@@ -102,6 +118,9 @@ impl State {
                 self.count(&[byte]);
             }
             if is_realtime(byte) {
+                if byte != SOFT_RESET {
+                    self.activity.realtime(byte);
+                }
                 now.push(byte);
             } else {
                 self.held.push(byte);
@@ -125,7 +144,7 @@ pub(crate) struct Shared {
     upstream: Mutex<TcpStream>,
     /// Held by a `Prober::read` from its first to its last byte.
     pub(crate) probing: Mutex<()>,
-    closing: AtomicBool,
+    closing: Arc<AtomicBool>,
 }
 
 impl Shared {
@@ -166,16 +185,54 @@ impl Shared {
         drop(stream.write_all(&held));
     }
 
-    fn register(&self, sink: Sink) -> u64 {
+    pub(crate) fn register(&self, sink: Sink, who: Connected) -> u64 {
         let mut state = self.lock();
         state.next_id += 1;
         let id = state.next_id;
         state.clients.insert(id, sink);
+        state.activity.joined(id, who);
         id
     }
 
+    /// A TCP sender connected; its reader runs on a thread of its own until it closes.
+    pub(crate) fn attach_tcp(self: &Arc<Self>, stream: TcpStream, peer: String) {
+        drop(stream.set_nonblocking(false));
+        drop(stream.set_nodelay(true));
+        let (Ok(writer), Ok(closer)) = (stream.try_clone(), stream.try_clone()) else {
+            return;
+        };
+        let id = self.register(
+            Box::new(writer),
+            Connected {
+                via: Via::Tcp,
+                peer,
+            },
+        );
+        self.lock().closers.insert(id, closer);
+        let shared = Arc::clone(self);
+        thread::spawn(move || {
+            let mut stream = stream;
+            let mut buffer = [0_u8; 4096];
+            loop {
+                match stream.read(&mut buffer) {
+                    Ok(n) if n > 0 => shared.client_wrote(id, &buffer[..n]),
+                    _ => break,
+                }
+            }
+            shared.client_left(id);
+        });
+    }
+
+    /// Power off: every TCP sender is disconnected.
+    pub(crate) fn disconnect_all(&self) {
+        let closers: Vec<TcpStream> = self.lock().closers.drain().map(|(_, c)| c).collect();
+        for stream in closers {
+            drop(stream.shutdown(std::net::Shutdown::Both));
+        }
+    }
+
     /// A sender wrote `bytes`: the first one to write owns the machine, the others are told it is busy.
-    fn client_wrote(&self, id: u64, bytes: &[u8]) {
+    pub(crate) fn client_wrote(&self, id: u64, bytes: &[u8]) {
         let mut state = self.lock();
         if state.owner.is_none() {
             state.owner = Some(id);
@@ -194,9 +251,11 @@ impl Shared {
         }
     }
 
-    fn client_left(&self, id: u64) {
+    pub(crate) fn client_left(&self, id: u64) {
         let mut state = self.lock();
         state.clients.remove(&id);
+        state.closers.remove(&id);
+        state.activity.left(id);
         if state.owner == Some(id) {
             state.owner = None;
             state.senders_done += 1;
@@ -218,6 +277,7 @@ impl Shared {
             if !held_lines {
                 // What it wrote earlier is answered to nobody; the held lines above are still to be answered.
                 state.outstanding = 0;
+                state.activity.forget_pending();
             }
             state.after_cr = false;
             if state.hold == Hold::Wanted && state.is_quiet() {
@@ -287,6 +347,7 @@ impl State {
                 .take_while(|c| !matches!(c, '|' | '>'))
                 .collect();
             self.machine = Some(word);
+            self.last_status = Some(Instant::now());
         }
         let taken = sent == 0
             && self
@@ -301,6 +362,7 @@ impl State {
             } else {
                 self.outstanding = self.outstanding.saturating_sub(1);
                 self.counts.answered += 1;
+                self.activity.answered(text);
             }
         }
         // What of the line was held back (while a capture waits or an answer is to be dropped) goes now, unless it was
@@ -330,7 +392,7 @@ impl Broker {
             changed: Condvar::new(),
             upstream: Mutex::new(upstream),
             probing: Mutex::new(()),
-            closing: AtomicBool::new(false),
+            closing: Arc::new(AtomicBool::new(false)),
         });
         let from_firmware = Arc::clone(&shared);
         thread::spawn(move || {
@@ -347,59 +409,25 @@ impl Broker {
         Ok(Broker { shared })
     }
 
+    /// The listeners of this one firmware: they end with the broker.
+    fn own_target(&self) -> Target {
+        Arc::new(Mutex::new(Some(Arc::clone(&self.shared))))
+    }
+
     /// Accepts senders on `127.0.0.1:port` (0 picks a free port).
     pub(crate) fn listen_tcp(&self, port: u16) -> Result<SocketAddr, Error> {
-        let listener =
-            TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|_| Error::PortTaken(port))?;
-        let address = listener.local_addr().map_err(Error::io("local address"))?;
-        listener
-            .set_nonblocking(true)
-            .map_err(Error::io("listener mode"))?;
-        let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
-            while !shared.closing.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((stream, _)) => attach_tcp(&shared, stream),
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(20));
-                    }
-                    Err(_) => break,
-                }
+        let wanted = SocketAddr::new(Ipv4Addr::LOCALHOST.into(), port);
+        ports::spawn_tcp(wanted, &self.own_target(), &self.shared.closing).map_err(|error| {
+            match error {
+                Error::SenderPortTaken(_) => Error::PortTaken(port),
+                other => other,
             }
-        });
-        Ok(address)
+        })
     }
 
     /// Opens a pty and bridges it; returns the slave device a sender opens as a serial port.
     pub(crate) fn listen_pty(&self) -> Result<std::path::PathBuf, Error> {
-        let pty = pty::open()?;
-        let mut master = pty.master;
-        let writer = master.try_clone().map_err(Error::io("clone pty"))?;
-        let shared = Arc::clone(&self.shared);
-        thread::spawn(move || {
-            let mut writer = Some(writer);
-            let (mut buffer, mut id) = ([0_u8; 4096], None);
-            while !shared.closing.load(Ordering::Relaxed) {
-                match master.read(&mut buffer) {
-                    Ok(n) if n > 0 => {
-                        let client = *id.get_or_insert_with(|| match writer.take() {
-                            Some(sink) => shared.register(Box::new(sink)),
-                            None => 0,
-                        });
-                        shared.client_wrote(client, &buffer[..n]);
-                    }
-                    // The slave was closed: the sender is gone; the next opener is a new sender.
-                    _ => {
-                        if let Some(client) = id.take() {
-                            shared.client_left(client);
-                            writer = master.try_clone().ok();
-                        }
-                        thread::sleep(Duration::from_millis(100));
-                    }
-                }
-            }
-        });
-        Ok(pty.slave)
+        ports::spawn_pty(&self.own_target(), &self.shared.closing)
     }
 
     pub(crate) fn send(&self, bytes: &[u8]) {
@@ -446,27 +474,6 @@ fn is_timeout(error: &std::io::Error) -> bool {
     )
 }
 
-fn attach_tcp(shared: &Arc<Shared>, stream: TcpStream) {
-    drop(stream.set_nonblocking(false));
-    drop(stream.set_nodelay(true));
-    let Ok(writer) = stream.try_clone() else {
-        return;
-    };
-    let id = shared.register(Box::new(writer));
-    let shared = Arc::clone(shared);
-    thread::spawn(move || {
-        let mut stream = stream;
-        let mut buffer = [0_u8; 4096];
-        loop {
-            match stream.read(&mut buffer) {
-                Ok(n) if n > 0 => shared.client_wrote(id, &buffer[..n]),
-                _ => break,
-            }
-        }
-        shared.client_left(id);
-    });
-}
-
 impl Drop for Broker {
     fn drop(&mut self) {
         self.close();
@@ -476,6 +483,7 @@ impl Drop for Broker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::TcpListener;
 
     #[test]
     fn a_carriage_return_and_line_feed_pair_ends_one_line() {
@@ -561,6 +569,13 @@ mod tests {
         }
     }
 
+    fn who() -> Connected {
+        Connected {
+            via: Via::Tcp,
+            peer: "test".to_owned(),
+        }
+    }
+
     fn read_exactly(stream: &mut TcpStream, length: usize) -> Vec<u8> {
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
@@ -601,7 +616,7 @@ mod tests {
     fn the_part_of_a_firmware_line_held_back_while_a_capture_ended_is_not_lost() {
         let (shared, _firmware) = pair();
         let received = Received::default();
-        let id = shared.register(Box::new(received.clone()));
+        let id = shared.register(Box::new(received.clone()), who());
         shared.client_wrote(id, b"?");
         shared.lock().capture = Some(Capture::finished_for_test());
         let (mut line, mut sent) = (Vec::new(), 0);
@@ -618,7 +633,7 @@ mod tests {
     #[test]
     fn lines_written_during_a_hold_by_a_sender_that_leaves_still_reach_the_firmware() {
         let (shared, mut firmware) = pair();
-        let id = shared.register(Box::new(Received::default()));
+        let id = shared.register(Box::new(Received::default()), who());
         shared.client_wrote(id, b"?");
         let _ = read_exactly(&mut firmware, 1);
         shared.lock().hold = Hold::Held;
@@ -640,7 +655,7 @@ mod tests {
     fn a_soft_reset_of_the_new_owner_forgets_an_answer_that_will_never_come() {
         let (shared, _firmware) = pair();
         shared.lock().swallow = 1;
-        let id = shared.register(Box::new(Received::default()));
+        let id = shared.register(Box::new(Received::default()), who());
         shared.client_wrote(id, &[SOFT_RESET]);
         let state = shared.lock();
         assert_eq!(state.swallow, 0);
@@ -651,7 +666,7 @@ mod tests {
     fn an_ok_for_the_new_owner_in_the_read_of_a_swallowed_error_reaches_it() {
         let (shared, _firmware) = pair();
         let received = Received::default();
-        let id = shared.register(Box::new(received.clone()));
+        let id = shared.register(Box::new(received.clone()), who());
         shared.client_wrote(id, b"G4 P0\n");
         shared.lock().swallow = 1;
         let (mut line, mut sent) = (Vec::new(), 0);
@@ -665,7 +680,7 @@ mod tests {
     fn a_status_line_while_an_answer_is_dropped_still_reaches_the_owner() {
         let (shared, _firmware) = pair();
         let received = Received::default();
-        let id = shared.register(Box::new(received.clone()));
+        let id = shared.register(Box::new(received.clone()), who());
         shared.client_wrote(id, b"?");
         shared.lock().swallow = 1;
         let (mut line, mut sent) = (Vec::new(), 0);
@@ -678,7 +693,7 @@ mod tests {
     #[test]
     fn what_the_sender_wrote_during_a_hold_goes_to_the_firmware_before_what_it_writes_after_it() {
         let (shared, mut firmware) = pair();
-        let id = shared.register(Box::new(Received::default()));
+        let id = shared.register(Box::new(Received::default()), who());
         shared.lock().hold = Hold::Held;
         shared.client_wrote(id, b"G1 X1\n");
         shared.release_hold();

@@ -11,6 +11,7 @@ mod g2core_live;
 mod hzak_live;
 mod linuxcnc;
 mod live;
+mod ports_2vw2;
 mod pty;
 mod rebase;
 mod run;

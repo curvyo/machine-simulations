@@ -20,9 +20,13 @@ the G54 offset, `M61 Q<n>` the tool; G90 and G91 are understood; `G38.2` moves a
 Spec hzak part C: `T<n> M6` to the tool it already has holds nothing and writes no event (like the real firmware); `M0` is
 answered only after `~` and the status says `Hold:0` meanwhile (real grblHAL, 2026-12-14); every `~` is logged as a line of
 `<event file>.realtime`.
+Spec 2vw2: with the environment variable STAND_IN_STRICT_FEED set, `G1` before any feed rate was given is `error:22`
+(like grblHAL; older tests send `G1` without one); `!` puts the status in `Hold:0` (a feed hold,
+no reply is owed), `~` ends it.
 A line with the comment `(run <seconds>)` leaves the firmware in `Run` for that many wall seconds after its `ok` (a planner
 buffer that is still executing; a soft reset ends it), and one with `(die)` makes it exit with status 1 before it answers.
 """
+import os
 import re
 import select
 import shutil
@@ -59,6 +63,8 @@ relative = False  # G91
 tool = 0  # the tool number of the parser state
 g54 = [0.0, 0.0, 0.0]
 probe_result = ([0.0, 0.0, 0.0], 0)
+feed_given = False  # an F word was seen (spec 2vw2: G1 without one is error:22)
+m0_pending = False  # the reply of an M0 is owed at the cycle start
 settings = {
     0: "5.0", 1: "25", 2: "0", 3: "0", 4: "7", 5: "0", 6: "0", 9: "1", 10: "511", 100: "250.00000", 101: "250.00000",
     102: "250.00000", 110: "500.000", 111: "500.000", 112: "500.000", 120: "10.000", 121: "10.000", 122: "10.000",
@@ -96,6 +102,7 @@ def move(target):
 def run_line(line):
     """Executes one G-code line and returns the reply text."""
     global tick, state, tool_wanted, line_number, run_until, relative, tool, probe_result, spindle_on
+    global feed_given, m0_pending
     received.write(line + "\n")
     received.flush()
     if "(die)" in line:
@@ -121,6 +128,10 @@ def run_line(line):
         words.setdefault(letter, []).append(float(value))
     gs = [int(g) for g in words.get("G", [])]
     ms = [int(m) for m in words.get("M", [])]
+    if "F" in words:
+        feed_given = True
+    if 1 in gs and not feed_given and os.environ.get("STAND_IN_STRICT_FEED"):
+        return "error:22\r\n"
     if 4 in gs:
         busy()
         tick += int(words.get("P", [0])[0] * HZ)
@@ -152,6 +163,7 @@ def run_line(line):
                 state = "Tool"
         elif m == 0:
             state = "Hold:0"
+            m0_pending = True
             return ""  # the reply comes with the cycle start
         elif m in (3, 5):
             spindle_on = m == 3
@@ -253,12 +265,17 @@ while True:
             sys.exit(0)
         elif byte in (ord("?"), 0x87):  # 0x87: the status report with every field (grblHAL)
             client.sendall(status(byte == 0x87).encode())
+        elif byte == ord("!"):
+            if state == "Idle":
+                state = "Hold:0"
         elif byte == ord("~"):
             realtime.write("~\n")
             realtime.flush()
             if state == "Hold:0":
                 state = "Idle"
-                client.sendall(b"[MSG:]\r\nok\r\n")
+                if m0_pending:
+                    m0_pending = False
+                    client.sendall(b"[MSG:]\r\nok\r\n")
             elif state == "Tool":
                 tick += 20_000
                 emit(f"T {tool_wanted}")
