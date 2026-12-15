@@ -124,17 +124,14 @@ fn peer_of(who: &Connected) -> SenderPeer {
     }
 }
 
-/// Starts the firmware, lets the sender ports in and follows it until `stop`: the soft reset, the shutdown and the power
-/// off (the ports disconnect their senders) come last, whatever ended the loop.
-pub(crate) fn start_and_work(
+/// Starts the firmware of the sender source (its setup lines are sent and answered before this returns).
+fn start_firmware(
     (controller, firmware): (Controller, Option<&Path>),
     speed: f64,
     plan: Plan,
-    ports: &Ports,
     events: &Path,
-    (log, stop): (&Arc<Mutex<Log>>, &AtomicBool),
-) -> Result<()> {
-    let mut simulator = if controller == Controller::Fluidnc {
+) -> Result<Simulator> {
+    Ok(if controller == Controller::Fluidnc {
         Simulator::start_fluidnc(&FluidNcConfig {
             executable: locate_fluidnc(firmware)?,
             events: events.to_path_buf(),
@@ -151,7 +148,29 @@ pub(crate) fn start_and_work(
             probe_rules: plan.probe_rules,
             program: None,
         })?
+    })
+}
+
+/// Starts the firmware, lets the sender ports in and follows it until `stop`: the soft reset, the shutdown and the power
+/// off (the ports disconnect their senders) come last, whatever ended the loop.
+pub(crate) fn start_and_work(
+    (controller, firmware): (Controller, Option<&Path>),
+    speed: f64,
+    plan: Plan,
+    ports: &Ports,
+    events: &Path,
+    (log, stop): (&Arc<Mutex<Log>>, &AtomicBool),
+) -> Result<()> {
+    // `Ports::starting` was called before this thread began: a failed start tells the waiting senders the controller is off.
+    let mut simulator = match start_firmware((controller, firmware), speed, plan, events) {
+        Ok(simulator) => simulator,
+        Err(error) => {
+            ports.detach();
+            return Err(error);
+        }
     };
+    // Power belongs to the app: a Ctrl-F from the sender (what `machsim-ctl run` ends a run with) is not passed on.
+    simulator.refuse_shutdown_from_senders();
     let mut watch = simulator.watch();
     if controller == Controller::Fluidnc {
         // FluidNC has no `Tool` state and its status line has no firmware name; the broker's own status request is for
@@ -187,9 +206,7 @@ fn follow(
             simulator.soft_reset();
             break Ok(());
         }
-        if let Some(status) = simulator.exited()?
-            && !simulator.shutdown_requested()
-        {
+        if let Some(status) = simulator.exited()? {
             break Err(anyhow::anyhow!("firmware exited early ({status})"));
         }
         extend(log, tail.poll()?);

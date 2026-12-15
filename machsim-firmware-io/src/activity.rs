@@ -119,12 +119,18 @@ impl Activity {
         });
     }
 
-    /// A realtime byte of the owner; status requests are not logged.
+    /// A realtime byte of the owner. Status requests are not logged: `?` and grblHAL's own `0x80` and `0x87`. A byte from
+    /// `0x80` on in the middle of a line is part of the line (the UTF-8 of a comment), not an entry of its own; the
+    /// firmware gets it either way.
     pub(crate) fn realtime(&mut self, byte: u8) {
         let text = match byte {
-            b'?' | 0x87 => return,
+            b'?' | 0x80 | 0x87 => return,
             b'~' | b'!' => char::from(byte).to_string(),
             0x18 => "0x18".to_owned(),
+            other if other >= 0x80 && !self.text.is_empty() => {
+                self.text_byte(other);
+                return;
+            }
             other => format!("0x{other:02X}"),
         };
         self.last_n += 1;
@@ -216,6 +222,18 @@ mod tests {
             lines(&activity),
             ["1 G21", "2 G0 X10", "3 ~", "4 !", "5 0x18", "6 0x85"]
         );
+    }
+
+    #[test]
+    fn grblhals_own_status_request_is_not_logged_and_the_utf8_of_a_comment_stays_in_its_line() {
+        let mut activity = Activity::default();
+        activity.realtime(0x80);
+        feed(&mut activity, "G0 X1 (caf");
+        activity.realtime(0xC3);
+        activity.realtime(0xA9);
+        feed(&mut activity, ")\n");
+        activity.realtime(0x80);
+        assert_eq!(lines(&activity), ["1 G0 X1 (caf\u{e9})"]);
     }
 
     #[test]

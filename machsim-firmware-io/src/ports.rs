@@ -16,8 +16,30 @@ use crate::{Error, Simulator, pty};
 /// What a sender that comes while no firmware runs is told.
 pub const OFF: &str = "[MSG:machsim: the controller is off; press Start in the app]\r\n";
 
+/// How many connections wait for a firmware that is starting; more are told the controller is off.
+const MAX_PARKED: usize = 32;
+
+/// What the listeners point at: the firmware of the moment, or nothing, or a firmware that is starting (senders that
+/// come then wait for it, so that the first reply they get is the firmware's).
+#[derive(Default)]
+pub(crate) struct Slot {
+    shared: Option<Arc<Shared>>,
+    starting: bool,
+    parked: Vec<TcpStream>,
+}
+
+impl Slot {
+    /// The slot of the listeners of one firmware.
+    pub(crate) fn of(shared: Arc<Shared>) -> Slot {
+        Slot {
+            shared: Some(shared),
+            ..Slot::default()
+        }
+    }
+}
+
 /// The listeners' current firmware, if any.
-pub(crate) type Target = Arc<Mutex<Option<Arc<Shared>>>>;
+pub(crate) type Target = Arc<Mutex<Slot>>;
 
 /// The listen address a `--tcp` value names: `<port>` (on `127.0.0.1`), `<ip>:<port>`, `[<ipv6>]:<port>` or
 /// `localhost:<port>`. Names other than `localhost` are not looked up.
@@ -83,7 +105,7 @@ impl Ports {
     /// # Errors
     /// [`Error::SenderPortTaken`] when the address cannot be bound, [`Error::Pty`] when no pty can be opened.
     pub fn bind(config: &PortsConfig) -> Result<Ports, Error> {
-        let target: Target = Arc::new(Mutex::new(None));
+        let target: Target = Arc::new(Mutex::new(Slot::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let mut ports = Ports {
             tcp: None,
@@ -118,14 +140,42 @@ impl Ports {
         self.tcp.is_some_and(|address| !address.ip().is_loopback())
     }
 
-    /// Lets senders in to `simulator`; a sender that is connected to an earlier firmware stays with that one.
+    /// A firmware is about to start: a TCP sender that connects now waits for it instead of being told the controller is
+    /// off, and a pty sender's bytes wait too. [`Ports::attach`] lets them in, [`Ports::detach`] (also after a start that
+    /// failed) tells them the controller is off.
+    pub fn starting(&self) {
+        lock(&self.target).starting = true;
+    }
+
+    /// Lets senders in to `simulator`, the waiting ones first; a sender that is connected to an earlier firmware stays
+    /// with that one.
     pub fn attach(&self, simulator: &Simulator) {
-        *lock(&self.target) = Some(simulator.shared());
+        let shared = simulator.shared();
+        let parked = {
+            let mut slot = lock(&self.target);
+            slot.shared = Some(Arc::clone(&shared));
+            slot.starting = false;
+            std::mem::take(&mut slot.parked)
+        };
+        for stream in parked {
+            // The address is the peer's, as the accept loop gives it.
+            let peer = stream
+                .peer_addr()
+                .map_or_else(|_| "unknown".to_owned(), |address| address.to_string());
+            shared.attach_tcp(stream, peer);
+        }
     }
 
     /// Power off: the TCP senders are disconnected, and a sender that comes later is told the controller is off.
     pub fn detach(&self) {
-        let shared = lock(&self.target).take();
+        let (shared, parked) = {
+            let mut slot = lock(&self.target);
+            slot.starting = false;
+            (slot.shared.take(), std::mem::take(&mut slot.parked))
+        };
+        for stream in parked {
+            tell_off(stream);
+        }
         if let Some(shared) = shared {
             shared.disconnect_all();
         }
@@ -152,7 +202,7 @@ impl Drop for Ports {
     }
 }
 
-fn lock(target: &Target) -> std::sync::MutexGuard<'_, Option<Arc<Shared>>> {
+fn lock(target: &Target) -> std::sync::MutexGuard<'_, Slot> {
     // A panicked holder leaves a whole value; reading on is better than a second panic.
     target
         .lock()
@@ -175,16 +225,21 @@ pub(crate) fn spawn_tcp(
         while !stop.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((stream, peer)) => {
-                    let shared = lock(&target).clone();
-                    match shared {
-                        Some(shared) => shared.attach_tcp(stream, peer.to_string()),
-                        None => tell_off(stream),
+                    let mut slot = lock(&target);
+                    if let Some(shared) = slot.shared.clone() {
+                        drop(slot);
+                        shared.attach_tcp(stream, peer.to_string());
+                    } else if slot.starting && slot.parked.len() < MAX_PARKED {
+                        drop(stream.set_nonblocking(false));
+                        slot.parked.push(stream);
+                    } else {
+                        drop(slot);
+                        tell_off(stream);
                     }
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(20));
-                }
-                Err(_) => break,
+                // Nothing to accept now, or a failure that passes (no descriptor left, a connection that was reset
+                // before it was taken): the port stays open for the life of the server, so the loop goes on.
+                Err(_) => thread::sleep(Duration::from_millis(20)),
             }
         }
     });
@@ -213,7 +268,16 @@ pub(crate) fn spawn_pty(target: &Target, stop: &Arc<AtomicBool>) -> Result<PathB
         while !stop.load(Ordering::Relaxed) {
             match master.read(&mut buffer) {
                 Ok(n) if n > 0 => {
-                    let current = lock(&target).clone();
+                    // A firmware that is starting gets what the sender wrote once it is there.
+                    let current = loop {
+                        let slot = lock(&target);
+                        if slot.shared.is_none() && slot.starting && !stop.load(Ordering::Relaxed) {
+                            drop(slot);
+                            thread::sleep(Duration::from_millis(20));
+                            continue;
+                        }
+                        break slot.shared.clone();
+                    };
                     let Some(current) = current else {
                         bound = None;
                         if !told_off {
@@ -319,6 +383,38 @@ mod tests {
         })
         .unwrap();
         let mut stream = TcpStream::connect(ports.tcp().unwrap()).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut text = String::new();
+        stream.read_to_string(&mut text).unwrap();
+        assert_eq!(text, OFF);
+    }
+
+    #[test]
+    fn a_sender_that_comes_while_the_firmware_starts_waits_and_hears_off_only_when_the_start_fails()
+    {
+        use std::io::Read;
+        let ports = Ports::bind(&PortsConfig {
+            tcp: Some("127.0.0.1:0".parse().unwrap()),
+            pty: false,
+        })
+        .unwrap();
+        ports.starting();
+        let mut stream = TcpStream::connect(ports.tcp().unwrap()).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        let mut byte = [0_u8; 1];
+        let waited = stream.read(&mut byte).unwrap_err();
+        assert!(
+            matches!(
+                waited.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ),
+            "{waited:?}"
+        );
+        ports.detach();
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
