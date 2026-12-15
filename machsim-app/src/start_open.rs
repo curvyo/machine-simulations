@@ -221,9 +221,8 @@ impl StartScreen {
         }
         match self.choice {
             None => false,
-            Some(Choice::Recording) => self.file().is_some(),
             Some(Choice::Controller(_)) if self.sender_chosen() => self.tcp_problem().is_none(),
-            Some(Choice::Controller(_)) => self.file().is_some(),
+            Some(_) => self.file().is_some(),
         }
     }
 
@@ -350,7 +349,10 @@ impl StartScreen {
         });
         self.pace = setup.pace;
         self.path.clear();
-        self.play = match (&setup.sender, setup.program.as_ref().or(setup.recording.as_ref())) {
+        self.play = match (
+            &setup.sender,
+            setup.program.as_ref().or(setup.recording.as_ref()),
+        ) {
             (Some(sender), _) => {
                 self.tcp = sender.tcp.clone().unwrap_or_default();
                 self.pty = sender.pty;
@@ -395,9 +397,18 @@ fn listen_ip(text: &str) -> Option<IpAddr> {
 pub fn recent_missing(setup: &RecentSetup, sim: &Sim) -> Option<String> {
     let rows = crate::start_machines::rows(sim);
     match rows.iter().find(|row| row.id == setup.machine) {
-        None => return Some(format!("the machine {} is not in the server's lists", setup.machine)),
+        None => {
+            return Some(format!(
+                "the machine {} is not in the server's lists",
+                setup.machine
+            ));
+        }
         Some(row) if !row.runnable => {
-            return Some(row.why_not.clone().unwrap_or_else(|| "this machine cannot run".to_owned()));
+            return Some(
+                row.why_not
+                    .clone()
+                    .unwrap_or_else(|| "this machine cannot run".to_owned()),
+            );
         }
         Some(_) => {}
     }
@@ -405,10 +416,15 @@ pub fn recent_missing(setup: &RecentSetup, sim: &Sim) -> Option<String> {
         && let Some(info) = sim.start.controllers.iter().find(|info| info.name == id)
         && !info.available
     {
-        return Some(info.reason.clone().unwrap_or_else(|| format!("{} is not built", id.label())));
+        return Some(
+            info.reason
+                .clone()
+                .unwrap_or_else(|| format!("{} is not built", id.label())),
+        );
     }
     let programs = &sim.start.programs;
-    let listed = |file: &str, list: &[String]| file.contains('/') || list.iter().any(|name| name == file);
+    let listed =
+        |file: &str, list: &[String]| file.contains('/') || list.iter().any(|name| name == file);
     if let Some(file) = &setup.program
         && !listed(file, &programs.gcode)
     {

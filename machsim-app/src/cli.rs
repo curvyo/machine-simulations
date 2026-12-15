@@ -131,7 +131,10 @@ fn screenshot_option(config: &mut AppConfig, flag: &str, value: String) -> Resul
             let Some(step) = crate::screenshot_start::step_named(&value) else {
                 return Err(format!("--start-step `{value}` is not a step; {USAGE}"));
             };
-            config.screenshot_start.get_or_insert_with(Vec::new).push(step);
+            config
+                .screenshot_start
+                .get_or_insert_with(Vec::new)
+                .push(step);
         }
         "--screenshot-at" => match value.parse::<f64>() {
             // Seconds of a run are far inside u64 nanoseconds; `as` saturates.

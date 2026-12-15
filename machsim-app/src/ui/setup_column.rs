@@ -94,7 +94,11 @@ fn detail_row(ui: &mut egui::Ui, detail: &Detail) {
     };
     text_cell(ui, tag, theme::small(text).color(colour), true);
     if let Some(hover) = &detail.hover {
-        let response = ui.interact(tag, ui.id().with(("tag", &detail.label)), egui::Sense::hover());
+        let response = ui.interact(
+            tag,
+            ui.id().with(("tag", &detail.label)),
+            egui::Sense::hover(),
+        );
         response.on_hover_text(hover);
     }
 }
@@ -112,12 +116,20 @@ fn controller_section(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
     let refused = screen.refused.as_ref().and_then(|r| r.field);
     ui.spacing_mut().item_spacing.y = 0.0;
     for row in &rows {
-        if radio_row(ui, row.label.as_str(), row.state.as_deref(), row.selected, row.enabled, row.tooltip.as_deref()) {
+        if radio_row(
+            ui,
+            row.label.as_str(),
+            row.state.as_deref(),
+            row.selected,
+            row.enabled,
+            row.tooltip.as_deref(),
+        ) {
             screen.choose(row.choice, sim);
             ui.memory_mut(|memory| memory.request_focus(list_id));
         }
     }
-    let rect = egui::Rect::from_min_max(start, egui::pos2(ui.max_rect().right(), ui.cursor().min.y));
+    let rect =
+        egui::Rect::from_min_max(start, egui::pos2(ui.max_rect().right(), ui.cursor().min.y));
     let (focused, delta) = focus_stop(ui, list_id, rect);
     if focused && delta != 0 {
         move_choice(screen, sim, &rows, delta);
@@ -167,7 +179,11 @@ fn pace_row(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen, rows: &[Cont
                     screen.set_pace(pace);
                 }
             }
-        } else if let Some(fixed) = rows.iter().find(|row| row.selected).and_then(|row| row.fixed_pace) {
+        } else if let Some(fixed) = rows
+            .iter()
+            .find(|row| row.selected)
+            .and_then(|row| row.fixed_pace)
+        {
             ui.label(fixed);
         }
     });
@@ -187,16 +203,39 @@ fn radio_row(
     } else {
         egui::Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), theme::ROW), sense);
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), theme::ROW), sense);
     if response.hovered() && enabled {
         ui.painter().rect_filled(rect, 0.0, theme::BG_HOVER);
     }
-    let colour = if enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+    let colour = if enabled {
+        theme::TEXT
+    } else {
+        theme::TEXT_DISABLED
+    };
     let centre = rect.left_center() + egui::vec2(theme::SPACE_S + 6.0, 0.0);
-    ui.painter()
-        .circle_stroke(centre, 5.5, egui::Stroke::new(1.3, if enabled { theme::TEXT_SECONDARY } else { theme::TEXT_DISABLED }));
+    ui.painter().circle_stroke(
+        centre,
+        5.5,
+        egui::Stroke::new(
+            1.3,
+            if enabled {
+                theme::TEXT_SECONDARY
+            } else {
+                theme::TEXT_DISABLED
+            },
+        ),
+    );
     if selected {
-        ui.painter().circle_filled(centre, 3.0, if enabled { theme::ACCENT } else { theme::TEXT_DISABLED });
+        ui.painter().circle_filled(
+            centre,
+            3.0,
+            if enabled {
+                theme::ACCENT
+            } else {
+                theme::TEXT_DISABLED
+            },
+        );
     }
     let state_width = state.map_or(0.0, |_| 84.0);
     let text = egui::Rect::from_min_max(
@@ -205,8 +244,18 @@ fn radio_row(
     );
     text_cell(ui, text, egui::RichText::new(label).color(colour), false);
     if let Some(state) = state {
-        let cell = egui::Rect::from_min_max(egui::pos2(rect.max.x - state_width, rect.min.y), rect.max);
-        text_cell(ui, cell, theme::small(state).color(if enabled { theme::TEXT_SECONDARY } else { theme::TEXT_DISABLED }), true);
+        let cell =
+            egui::Rect::from_min_max(egui::pos2(rect.max.x - state_width, rect.min.y), rect.max);
+        text_cell(
+            ui,
+            cell,
+            theme::small(state).color(if enabled {
+                theme::TEXT_SECONDARY
+            } else {
+                theme::TEXT_DISABLED
+            }),
+            true,
+        );
     }
     let clicked = response.clicked();
     if let Some(tip) = tooltip {
@@ -243,7 +292,8 @@ fn play_section(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
                 }
             }
         });
-    let rect = egui::Rect::from_min_max(start, egui::pos2(ui.max_rect().right(), ui.cursor().min.y));
+    let rect =
+        egui::Rect::from_min_max(start, egui::pos2(ui.max_rect().right(), ui.cursor().min.y));
     let (focused, delta) = focus_stop(ui, list_id, rect);
     if focused && delta != 0 {
         move_play(screen, &rows, delta);
@@ -283,16 +333,26 @@ fn play_row(ui: &mut egui::Ui, row: &PlayRow) -> bool {
     } else {
         egui::Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), theme::ROW), sense);
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), theme::ROW), sense);
     if row.selected || (response.hovered() && row.enabled) {
         ui.painter().rect_filled(rect, 0.0, theme::BG_HOVER);
     }
     if row.selected {
         marker(ui, rect);
     }
-    let colour = if row.enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+    let colour = if row.enabled {
+        theme::TEXT
+    } else {
+        theme::TEXT_DISABLED
+    };
     let text = rect.shrink2(egui::vec2(theme::SPACE_S, 0.0));
-    text_cell(ui, text, egui::RichText::new(row.label.clone()).color(colour), false);
+    text_cell(
+        ui,
+        text,
+        egui::RichText::new(row.label.clone()).color(colour),
+        false,
+    );
     let clicked = response.clicked();
     if let Some(tip) = &row.tooltip {
         response.on_hover_text(tip);
@@ -355,7 +415,12 @@ fn sender_section(ui: &mut egui::Ui, screen: &mut StartScreen) {
     if check(ui, "start-pty", "Serial device (pty)", &mut screen.pty) {
         screen.refused = None;
     }
-    if check(ui, "start-network", "Reachable from the network", &mut screen.network) {
+    if check(
+        ui,
+        "start-network",
+        "Reachable from the network",
+        &mut screen.network,
+    ) {
         screen.refused = None;
     }
     if screen.network {
@@ -386,10 +451,16 @@ fn check(ui: &mut egui::Ui, name: &str, label: &str, value: &mut bool) -> bool {
         egui::StrokeKind::Inside,
     );
     if *value {
-        ui.painter()
-            .rect_filled(boxed.shrink(3.0), egui::CornerRadius::same(1), theme::ACCENT);
+        ui.painter().rect_filled(
+            boxed.shrink(3.0),
+            egui::CornerRadius::same(1),
+            theme::ACCENT,
+        );
     }
-    let text = egui::Rect::from_min_max(egui::pos2(boxed.max.x + theme::SPACE_S, rect.min.y), rect.max);
+    let text = egui::Rect::from_min_max(
+        egui::pos2(boxed.max.x + theme::SPACE_S, rect.min.y),
+        rect.max,
+    );
     text_cell(ui, text, egui::RichText::new(label), false);
     if response.has_focus() {
         theme::focus_ring(ui.painter(), rect);

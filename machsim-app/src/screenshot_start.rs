@@ -124,9 +124,14 @@ impl StartShot {
 /// Whether the step can be made now.
 fn ready(step: &StartStep, sim: &Sim, screen: &StartScreen) -> bool {
     match step {
-        StartStep::StartServer => crate::server_state::card(sim).is_some_and(|card| card.has_button()),
+        StartStep::StartServer => {
+            crate::server_state::card(sim).is_some_and(|card| card.has_button())
+        }
         StartStep::WaitRun => {
-            sim.info.as_ref().is_some_and(|info| info.source != Source::None) && !screen.shown
+            sim.info
+                .as_ref()
+                .is_some_and(|info| info.source != Source::None)
+                && !screen.shown
         }
         StartStep::WaitRefusal => screen.refused.is_some(),
         StartStep::Start => sim.startable(),
@@ -174,7 +179,8 @@ fn make(
         StartStep::Start => intents.0.push(Intent::Start),
         StartStep::WaitRun | StartStep::WaitRefusal => {}
         StartStep::Wait(seconds) => {
-            let until = *waiting_until.get_or_insert_with(|| Instant::now() + Duration::from_secs_f64(*seconds));
+            let until = *waiting_until
+                .get_or_insert_with(|| Instant::now() + Duration::from_secs_f64(*seconds));
             if Instant::now() < until {
                 return false;
             }

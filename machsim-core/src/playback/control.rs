@@ -56,10 +56,7 @@ impl Playback {
     /// Answers one control message.
     pub fn handle(&mut self, message: &ClientMessage) -> Vec<ServerMessage> {
         if self.idle {
-            return Playback::error(
-                ErrorCode::Unsupported,
-                "no run is open; Open one first",
-            );
+            return Playback::error(ErrorCode::Unsupported, "no run is open; Open one first");
         }
         if self.live {
             let text = match message {

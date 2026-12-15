@@ -798,7 +798,10 @@ fn shoot_start(name: &str, steps: &[&str], recent: Option<&str>) -> std::path::P
     };
     assert!(status.success(), "{status}");
     keep(&picture, name);
-    assert!(picture.metadata().unwrap().len() > 1000, "{name}: an empty picture");
+    assert!(
+        picture.metadata().unwrap().len() > 1000,
+        "{name}: an empty picture"
+    );
     picture
 }
 
@@ -809,7 +812,11 @@ const RECENT: &str = "[[setup]]\nmachine = \"probe-router\"\ncontroller = \"grbl
 fn s9ke_c36_the_start_screen_with_the_catalog_filtered_to_cnc_and_a_catalog_machine_chosen() {
     shoot_start(
         "start-cnc",
-        &["kind:cnc", "machine:db:sienci-longmill-mk2-30x30", "file:plate-at-job.nc"],
+        &[
+            "kind:cnc",
+            "machine:db:sienci-longmill-mk2-30x30",
+            "file:plate-at-job.nc",
+        ],
         None,
     );
 }
@@ -818,7 +825,11 @@ fn s9ke_c36_the_start_screen_with_the_catalog_filtered_to_cnc_and_a_catalog_mach
 #[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
 fn s9ke_c36_the_picker_with_a_search_typed_and_the_laser_entries_disabled() {
     shoot_start("start-search", &["search:sienci", "kind:cnc"], None);
-    shoot_start("start-laser", &["kind:laser", "machine:db:creality-falcon2-22w"], None);
+    shoot_start(
+        "start-laser",
+        &["kind:laser", "machine:db:creality-falcon2-22w"],
+        None,
+    );
 }
 
 #[test]
@@ -832,7 +843,14 @@ fn s9ke_c36_a_recent_setup_fills_the_form_of_a_config_machine_with_its_job() {
 fn s2vw2_c28_nothing_a_sender_connects_shows_the_address_fields_and_the_network_warning() {
     shoot_start(
         "start-sender",
-        &["machine:probe-router", "controller:grblhal", "sender", "tcp:0.0.0.0:5000", "pty", "network"],
+        &[
+            "machine:probe-router",
+            "controller:grblhal",
+            "sender",
+            "tcp:0.0.0.0:5000",
+            "pty",
+            "network",
+        ],
         None,
     );
 }
@@ -842,7 +860,14 @@ fn s2vw2_c28_nothing_a_sender_connects_shows_the_address_fields_and_the_network_
 fn s2vw2_c29_open_in_sender_mode_shows_the_connect_strip_waiting_for_a_sender() {
     shoot_start(
         "start-sender-open",
-        &["machine:probe-router", "controller:grblhal", "sender", "open", "wait-run", "wait:3"],
+        &[
+            "machine:probe-router",
+            "controller:grblhal",
+            "sender",
+            "open",
+            "wait-run",
+            "wait:3",
+        ],
         None,
     );
 }

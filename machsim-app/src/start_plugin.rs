@@ -21,16 +21,31 @@ pub struct RecentPath(pub Option<PathBuf>);
 
 /// The keys of the start screen, with when each acts. A test lists them for duplicates (spec 8s5x criterion 23).
 pub const START_KEYS: [(&str, &str); 12] = [
-    ("Ctrl+O", "open the start screen (connected; not while a live run runs or holds)"),
-    ("Enter", "Open, or the recent setup that has the focus (the start screen is shown)"),
-    ("Esc", "empty the search; close the screen when the search is empty and a run exists"),
+    (
+        "Ctrl+O",
+        "open the start screen (connected; not while a live run runs or holds)",
+    ),
+    (
+        "Enter",
+        "Open, or the recent setup that has the focus (the start screen is shown)",
+    ),
+    (
+        "Esc",
+        "empty the search; close the screen when the search is empty and a run exists",
+    ),
     ("/", "focus the search (the start screen is shown)"),
-    ("Tab", "next of Recent, Search, filters, machine list, Controller, Play, Sender port, Open"),
+    (
+        "Tab",
+        "next of Recent, Search, filters, machine list, Controller, Play, Sender port, Open",
+    ),
     ("Shift+Tab", "previous of the same"),
     ("Up", "previous row of the focused list"),
     ("Down", "next row of the focused list"),
     ("Space", "choose the row or box that has the focus"),
-    ("a letter or digit", "goes into the search (the machine list has the focus)"),
+    (
+        "a letter or digit",
+        "goes into the search (the machine list has the focus)",
+    ),
     ("Shift+L", "show or hide the Server log"),
     ("Enter ", "Start server or Restart server (a card is shown)"),
 ];
@@ -72,7 +87,9 @@ impl Plugin for StartPlugin {
 
 /// Whether the connected server has a run (`Hello.run`), or at least a source.
 fn has_run(sim: &Sim) -> bool {
-    sim.info.as_ref().is_some_and(|info| info.source != Source::None)
+    sim.info
+        .as_ref()
+        .is_some_and(|info| info.source != Source::None)
 }
 
 /// A live run that runs or holds cannot be replaced (spec s9ke criterion 41).
@@ -160,7 +177,9 @@ fn start_intents(
                 send(&sim, &mut screen, &outbox, None);
             }
             Intent::OpenRecent(index) => {
-                intents.0.retain(|other| !matches!(other, Intent::OpenRecent(_)));
+                intents
+                    .0
+                    .retain(|other| !matches!(other, Intent::OpenRecent(_)));
                 send(&sim, &mut screen, &outbox, Some(index));
             }
             Intent::ToggleStart => {
@@ -199,24 +218,21 @@ fn send(sim: &Sim, screen: &mut StartScreen, outbox: &Outbox, recent: Option<usi
         return;
     }
     let now = now_secs();
-    let (message, setup): (ClientMessage, Option<RecentSetup>) = match recent {
-        Some(index) => {
-            let Some(setup) = screen.recent.get(index).cloned() else {
-                return;
-            };
-            if recent_missing(&setup, sim).is_some() {
-                return;
-            }
-            screen.take_recent(&setup);
-            (recent_open(&setup), Some(RecentSetup { at: now, ..setup }))
+    let (message, setup): (ClientMessage, Option<RecentSetup>) = if let Some(index) = recent {
+        let Some(setup) = screen.recent.get(index).cloned() else {
+            return;
+        };
+        if recent_missing(&setup, sim).is_some() {
+            return;
         }
-        None => {
-            let Some(message) = screen.open_message(sim) else {
-                return;
-            };
-            let setup = StartScreen::setup_of(&message, None, now);
-            (message, setup)
-        }
+        screen.take_recent(&setup);
+        (recent_open(&setup), Some(RecentSetup { at: now, ..setup }))
+    } else {
+        let Some(message) = screen.open_message(sim) else {
+            return;
+        };
+        let setup = StartScreen::setup_of(&message, None, now);
+        (message, setup)
     };
     if outbox.0.send(message).is_ok() {
         screen.opening = true;

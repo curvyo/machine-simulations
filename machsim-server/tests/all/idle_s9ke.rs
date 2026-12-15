@@ -177,7 +177,10 @@ fn c13_play_seek_and_start_answer_unsupported_and_configure_works_without_a_rest
     let ServerMessage::Hello { config, source, .. } = client.read() else {
         panic!("Configure gives a Hello");
     };
-    assert_eq!((config.machine.as_deref(), source), (Some("atc-router"), Source::None));
+    assert_eq!(
+        (config.machine.as_deref(), source),
+        (Some("atc-router"), Source::None)
+    );
     client.send(&ClientMessage::Play);
     assert_eq!(error_of(&client.read()).0, ErrorCode::Unsupported);
 }
@@ -231,7 +234,8 @@ fn c15_a_controller_that_is_not_built_has_a_reason_with_the_path_and_the_build_s
     assert!(!fluidnc.available);
     let reason = fluidnc.reason.as_deref().unwrap();
     assert!(
-        reason.contains("/nonexistent/fluidnc-program") && reason.contains("scripts/build_fluidnc.sh"),
+        reason.contains("/nonexistent/fluidnc-program")
+            && reason.contains("scripts/build_fluidnc.sh"),
         "{reason}"
     );
     client.send(&ClientMessage::Open {
@@ -245,7 +249,10 @@ fn c15_a_controller_that_is_not_built_has_a_reason_with_the_path_and_the_build_s
     });
     let (code, text) = error_of(&client.read());
     assert_eq!(code, ErrorCode::Open);
-    assert!(text.starts_with("controller: ") && text.contains("scripts/build_fluidnc.sh"), "{text}");
+    assert!(
+        text.starts_with("controller: ") && text.contains("scripts/build_fluidnc.sh"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -255,7 +262,14 @@ fn c16_the_programs_are_the_files_of_the_folder_without_subfolders_and_notes() {
     let programs = config.join("programs");
     std::fs::create_dir_all(programs.join("sub")).unwrap();
     for name in [
-        "b.nc", "a.ngc", "c.gcode", "d.tap", "notes.txt", "sub/e.nc", "r2.events.txt.gz", "r1.events.txt",
+        "b.nc",
+        "a.ngc",
+        "c.gcode",
+        "d.tap",
+        "notes.txt",
+        "sub/e.nc",
+        "r2.events.txt.gz",
+        "r1.events.txt",
     ] {
         std::fs::write(programs.join(name), "x").unwrap();
     }
@@ -284,7 +298,10 @@ fn c16_the_shipped_programs_folder_lists_the_examples() {
     let ServerMessage::Hello { programs, .. } = server.connect().read() else {
         panic!()
     };
-    assert_eq!(programs.gcode, ["grblhal-3axis.nc", "m0-change.nc", "plate-at-job.nc"]);
+    assert_eq!(
+        programs.gcode,
+        ["grblhal-3axis.nc", "m0-change.nc", "plate-at-job.nc"]
+    );
     assert_eq!(
         programs.recordings,
         ["3axis-fast-a.events.txt.gz", "3axis-lines.events.txt.gz"]
@@ -370,7 +387,11 @@ fn c18_open_a_program_is_a_live_setup_without_a_firmware_until_start() {
     let mut server = idle("s9-open-prog");
     let mut client = server.connect();
     client.read();
-    client.send(&open_program("probe-router", "plate-at-job.nc", Some("probe-demo")));
+    client.send(&open_program(
+        "probe-router",
+        "plate-at-job.nc",
+        Some("probe-demo"),
+    ));
     let out = until(&mut client, live_state(LiveState::Setup));
     let ServerMessage::Hello {
         source,
@@ -388,13 +409,25 @@ fn c18_open_a_program_is_a_live_setup_without_a_firmware_until_start() {
     let run = run.clone().unwrap();
     assert_eq!(
         (run.controller, run.program.as_deref(), run.pace),
-        (Some(ControllerId::Grblhal), Some("plate-at-job.nc"), Pace::RealTime)
+        (
+            Some(ControllerId::Grblhal),
+            Some("plate-at-job.nc"),
+            Pace::RealTime
+        )
     );
     assert_eq!(children(&server), 0, "no firmware before Start");
     client.send(&ClientMessage::Start);
     let started = until(&mut client, live_state(LiveState::Running));
-    assert!(started.iter().any(|m| matches!(m, ServerMessage::Reset { .. })), "{started:?}");
-    assert!(wait_children(&server, 1, 10), "the firmware runs after Start");
+    assert!(
+        started
+            .iter()
+            .any(|m| matches!(m, ServerMessage::Reset { .. })),
+        "{started:?}"
+    );
+    assert!(
+        wait_children(&server, 1, 10),
+        "the firmware runs after Start"
+    );
 }
 
 fn expect_refused(client: &mut Client, message: &ClientMessage, field: &str) -> String {
@@ -402,7 +435,10 @@ fn expect_refused(client: &mut Client, message: &ClientMessage, field: &str) -> 
     let out = until(client, is_error);
     let (code, text) = error_of(out.last().unwrap());
     assert_eq!(code, ErrorCode::Open, "{message:?}: {text}");
-    assert!(text.starts_with(&format!("{field}: ")), "{message:?}: {text}");
+    assert!(
+        text.starts_with(&format!("{field}: ")),
+        "{message:?}: {text}"
+    );
     text
 }
 
@@ -440,33 +476,55 @@ fn c19_a_refused_open_names_the_field_and_changes_nothing() {
     if let ClientMessage::Open { controller, .. } = &mut with_controller {
         *controller = Some(ControllerId::Grblhal);
     }
-    expect_refused(&mut client, &rec("nothing-here", "3axis-lines.events.txt.gz"), "machine");
+    expect_refused(
+        &mut client,
+        &rec("nothing-here", "3axis-lines.events.txt.gz"),
+        "machine",
+    );
     let text = expect_refused(
         &mut client,
         &rec("db:nothing-here", "3axis-lines.events.txt.gz"),
         "machine",
     );
-    assert!(text.contains("is not in the machine database snapshot"), "{text}");
+    assert!(
+        text.contains("is not in the machine database snapshot"),
+        "{text}"
+    );
     let text = expect_refused(
         &mut client,
         &rec("db:xtool-d1-pro", "3axis-lines.events.txt.gz"),
         "machine",
     );
     assert!(text.contains("is a laser"), "{text}");
-    expect_refused(&mut client, &open_program("hobby-router", "missing.nc", None), "program");
+    expect_refused(
+        &mut client,
+        &open_program("hobby-router", "missing.nc", None),
+        "program",
+    );
     expect_refused(&mut client, &both, "program");
     expect_refused(&mut client, &neither, "program");
     expect_refused(&mut client, &no_controller, "controller");
     expect_refused(&mut client, &with_controller, "controller");
-    expect_refused(&mut client, &open_program("hobby-router", "sub/x.nc", None), "program");
-    expect_refused(&mut client, &rec("hobby-router", "missing.events.txt"), "recording");
+    expect_refused(
+        &mut client,
+        &open_program("hobby-router", "sub/x.nc", None),
+        "program",
+    );
+    expect_refused(
+        &mut client,
+        &rec("hobby-router", "missing.events.txt"),
+        "recording",
+    );
     // The old run is unchanged: the next Play gives its stream.
     client.max_and_play();
     let out = client.until_ended();
     let seen = crate::support::positions(&out);
     let wanted = crate::support::run("3axis-lines.events.txt.gz");
     assert!(!seen.is_empty());
-    assert_eq!(seen.last().unwrap().0, wanted.events().last().unwrap().at().0);
+    assert_eq!(
+        seen.last().unwrap().0,
+        wanted.events().last().unwrap().at().0
+    );
 }
 
 #[test]
@@ -506,8 +564,20 @@ fn c20_open_refuses_while_the_run_runs_and_ends_the_old_firmware_after_a_valid_o
     until(&mut client, |m| matches!(m, ServerMessage::Ended { .. }));
     client.send(&open_recording("hobby-router", "3axis-lines.events.txt.gz"));
     let out = recorded_setup(&mut client);
-    assert!(matches!(out[0], ServerMessage::Hello { source: Source::Recorded, .. }), "{out:?}");
-    assert!(wait_children(&server, 0, 5), "the old firmware is gone within 5 s");
+    assert!(
+        matches!(
+            out[0],
+            ServerMessage::Hello {
+                source: Source::Recorded,
+                ..
+            }
+        ),
+        "{out:?}"
+    );
+    assert!(
+        wait_children(&server, 0, 5),
+        "the old firmware is gone within 5 s"
+    );
 }
 
 #[test]
@@ -515,18 +585,35 @@ fn c21_an_idle_server_survives_a_firmware_that_dies_and_says_so() {
     let mut server = idle("s9-dies");
     let mut client = server.connect();
     client.read();
-    client.send(&open_program("hobby-router", fixture("dies-late.nc").to_str().unwrap(), None));
+    client.send(&open_program(
+        "hobby-router",
+        fixture("dies-late.nc").to_str().unwrap(),
+        None,
+    ));
     until(&mut client, live_state(LiveState::Setup));
     client.send(&ClientMessage::Start);
     let out = until(&mut client, is_error);
-    assert_eq!(error_of(out.last().unwrap()).0, ErrorCode::Failed, "{out:?}");
+    assert_eq!(
+        error_of(out.last().unwrap()).0,
+        ErrorCode::Failed,
+        "{out:?}"
+    );
     let ServerMessage::Hello { source, run, .. } = client.read() else {
         panic!("a Hello follows the Error");
     };
     assert_eq!((source, run), (Source::None, None));
-    assert!(server.child.try_wait().unwrap().is_none(), "the server keeps running");
+    assert!(
+        server.child.try_wait().unwrap().is_none(),
+        "the server keeps running"
+    );
     client.send(&open_recording("hobby-router", "3axis-lines.events.txt.gz"));
-    assert!(matches!(recorded_setup(&mut client)[0], ServerMessage::Hello { source: Source::Recorded, .. }));
+    assert!(matches!(
+        recorded_setup(&mut client)[0],
+        ServerMessage::Hello {
+            source: Source::Recorded,
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -560,7 +647,9 @@ fn c22_open_without_a_job_keeps_the_edited_job_and_with_a_job_loads_it() {
     client.send(&open_recording("hobby-router", "3axis-lines.events.txt.gz"));
     let first = recorded_setup(&mut client).remove(0);
     let values = edited_stock(&first);
-    client.send(&ClientMessage::SetJob { job: values.clone() });
+    client.send(&ClientMessage::SetJob {
+        job: values.clone(),
+    });
     let out = recorded_setup(&mut client);
     let ServerMessage::Hello { job, .. } = &out[0] else {
         panic!("{out:?}");
@@ -572,7 +661,10 @@ fn c22_open_without_a_job_keeps_the_edited_job_and_with_a_job_loads_it() {
         panic!("{out:?}");
     };
     assert_eq!(config.machine.as_deref(), Some("atc-router"));
-    assert!(job.dirty, "the edited job is kept and applied to the new setup");
+    assert!(
+        job.dirty,
+        "the edited job is kept and applied to the new setup"
+    );
     assert_eq!(
         job.values.stock.as_ref().unwrap().x,
         values.stock.as_ref().unwrap().x
@@ -598,7 +690,10 @@ fn c23_open_a_catalog_machine_names_it_in_config_and_maps_it() {
     let mut server = idle("s9-db");
     let mut client = server.connect();
     client.read();
-    client.send(&open_recording("db:sienci-longmill-mk2-30x30", "3axis-lines.events.txt.gz"));
+    client.send(&open_recording(
+        "db:sienci-longmill-mk2-30x30",
+        "3axis-lines.events.txt.gz",
+    ));
     let ServerMessage::Hello {
         config,
         machine,
@@ -608,8 +703,14 @@ fn c23_open_a_catalog_machine_names_it_in_config_and_maps_it() {
     else {
         panic!()
     };
-    assert_eq!(config.machine.as_deref(), Some("db:sienci-longmill-mk2-30x30"));
-    assert_eq!((machine.axes[0].max.0, machine.axes[1].max.0), (810.0, 855.0));
+    assert_eq!(
+        config.machine.as_deref(),
+        Some("db:sienci-longmill-mk2-30x30")
+    );
+    assert_eq!(
+        (machine.axes[0].max.0, machine.axes[1].max.0),
+        (810.0, 855.0)
+    );
     assert!(machine_facts.is_some());
 }
 
@@ -634,17 +735,26 @@ fn s2vw2_c26_open_a_sender_starts_the_controller_and_binds_the_address() {
     });
     let out = until(&mut client, live_state(LiveState::Setup));
     let ServerMessage::Hello {
-        run, sender, source, ..
+        run,
+        sender,
+        source,
+        ..
     } = &out[0]
     else {
         panic!("{out:?}");
     };
     assert_eq!(*source, Source::Live);
     let run = run.clone().unwrap();
-    assert_eq!((run.sender, run.program, run.recording), (Some(request), None, None));
+    assert_eq!(
+        (run.sender, run.program, run.recording),
+        (Some(request), None, None)
+    );
     let sender = sender.clone().unwrap();
     assert!(sender.tcp.is_some_and(|tcp| tcp.starts_with("127.0.0.1:")));
-    assert!(wait_children(&server, 1, 10), "the controller is on without Start");
+    assert!(
+        wait_children(&server, 1, 10),
+        "the controller is on without Start"
+    );
 }
 
 #[test]
@@ -671,7 +781,11 @@ fn s2vw2_c27_a_sender_request_that_cannot_be_served_is_refused_with_its_field() 
     // A taken port.
     let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = held.local_addr().unwrap().port();
-    let text = expect_refused(&mut client, &sender(&format!("127.0.0.1:{port}"), false), "sender");
+    let text = expect_refused(
+        &mut client,
+        &sender(&format!("127.0.0.1:{port}"), false),
+        "sender",
+    );
     assert!(text.contains("taken"), "{text}");
     let mut with_program = sender("127.0.0.1:0", false);
     if let ClientMessage::Open { program, .. } = &mut with_program {
@@ -720,10 +834,19 @@ fn z7h6_a_catalog_machine_runs_on_another_controller_than_its_own() {
         job: None,
     });
     let out = until(&mut client, live_state(LiveState::Setup));
-    let ServerMessage::Hello { source, run, config, .. } = &out[0] else {
+    let ServerMessage::Hello {
+        source,
+        run,
+        config,
+        ..
+    } = &out[0]
+    else {
         panic!("{out:?}");
     };
     assert_eq!(*source, Source::Live);
-    assert_eq!(run.as_ref().unwrap().controller, Some(ControllerId::Linuxcnc));
+    assert_eq!(
+        run.as_ref().unwrap().controller,
+        Some(ControllerId::Linuxcnc)
+    );
     assert_eq!(config.machine.as_deref(), Some("db:sienci-altmill-4x8"));
 }

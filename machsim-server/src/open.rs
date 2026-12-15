@@ -5,12 +5,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use machsim_core::EventFile;
 use machsim_core::open::{OpenField, Play, check_shape, open_error};
 use machsim_core::stream::{
     ClientMessage, ControllerId, LiveState, Pace, PaceKind, RunInfo, SenderRequest, ServerMessage,
     Source as RunSource,
 };
-use machsim_core::EventFile;
 use machsim_firmware_io::{Ports, PortsConfig, checked_address, network_warning};
 
 use crate::args::Controller;
@@ -116,7 +116,8 @@ fn request_for(base: &Request, wanted: &Wanted<'_>) -> Result<Request, String> {
     let machine = Some(wanted.machine.to_owned());
     if let Some(name) = wanted.job {
         // The job is loaded as the file has it (not dirty); the machine of the message wins over the job's own.
-        crate::files::read_job(&request.dir, name).map_err(|text| open_error(OpenField::Job, &text))?;
+        crate::files::read_job(&request.dir, name)
+            .map_err(|text| open_error(OpenField::Job, &text))?;
         request.names.job = Some(name.to_owned());
         request.names.machine = machine;
         request.job = None;
@@ -251,13 +252,21 @@ fn sender(
         .map_err(|error| open_error(OpenField::Controller, &error.to_string()))?;
     check_firmware(launch.controller, launch.firmware.as_deref())
         .map_err(|error| open_error(OpenField::Controller, &error.to_string()))?;
-    let tcp = match asked.tcp.as_deref().map(str::trim).filter(|text| !text.is_empty()) {
+    let tcp = match asked
+        .tcp
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+    {
         Some(text) => Some(
             checked_address(text, asked.open_to_network)
                 .map_err(|error| open_error(OpenField::Sender, &error.to_string()))?,
         ),
         None if asked.pty => None,
-        None => Some(std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0))),
+        None => Some(std::net::SocketAddr::from((
+            std::net::Ipv4Addr::LOCALHOST,
+            0,
+        ))),
     };
     let config = PortsConfig {
         tcp,
@@ -280,8 +289,8 @@ fn sender(
         eprintln!("machsim-server: {}", network_warning(&address.to_string()));
     }
     ports.starting();
-    let live = LiveSource::new_sender(launch, request, setup, Arc::clone(&ports))
-        .map_err(|error| {
+    let live =
+        LiveSource::new_sender(launch, request, setup, Arc::clone(&ports)).map_err(|error| {
             ports.detach();
             open_error(OpenField::Sender, &format!("{error:#}"))
         })?;
