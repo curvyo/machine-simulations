@@ -202,6 +202,17 @@ impl Simulator {
         self.broker.listen_pty()
     }
 
+    /// The broker's shared state: what the sender ports attach to.
+    pub(crate) fn shared(&self) -> std::sync::Arc<crate::broker::Shared> {
+        self.broker.shared()
+    }
+
+    /// The follower of what the sender does and of the holds it causes (the sender source of spec 2vw2).
+    #[must_use]
+    pub fn watch(&self) -> crate::Watch {
+        crate::Watch::new(self.broker.shared())
+    }
+
     /// The handle that asks the firmware questions while the simulator runs (the state dump, spec kthx).
     #[must_use]
     pub fn prober(&self) -> Prober {

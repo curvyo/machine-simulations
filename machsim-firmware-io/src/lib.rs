@@ -6,6 +6,7 @@
 //! stream.
 #![forbid(unsafe_code)]
 
+mod activity;
 mod broker;
 mod error;
 mod fluidnc;
@@ -14,11 +15,14 @@ mod halsampler;
 mod hold;
 mod linuxcnc;
 mod process;
+mod ports;
 mod pty;
 mod query;
 mod rebase;
 mod sender;
+mod watch;
 
+pub use activity::{Connected, Item, Via};
 pub use error::Error;
 pub use fluidnc::{FluidNcConfig, TapConverter, TapError, fluidnc_tap_to_events, locate_fluidnc};
 pub use g2core::{
@@ -28,9 +32,11 @@ pub use halsampler::{Converter, SamplerError, halsampler_to_events};
 pub use hold::{HoldGate, HoldInfo, HoldKind};
 pub use linuxcnc::{BASE_PERIOD_NS, LinuxCnc, LinuxCncConfig, Outcome, locate_linuxcnc};
 pub use process::{Config, Simulator, StopOutcome, locate};
+pub use ports::{OFF, Ports, PortsConfig, checked_address, listen_address, network_warning};
 pub use query::{Prober, Replies};
 pub use rebase::{RebaseError, rebase_idle};
 pub use sender::{
     MAX_LINE_BYTES, MAX_LINES, number_lines, program_block, send_program, send_program_held,
     send_program_without_hold,
 };
+pub use watch::{Event, HoldChange, HoldDetector, Watch};

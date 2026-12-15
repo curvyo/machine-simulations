@@ -17,6 +17,8 @@ pub enum HoldKind {
     ToolChange,
     /// The program paused itself (`M0`).
     ProgramPause,
+    /// The outside sender pressed `!` (spec 2vw2); the line is 0.
+    FeedHold,
 }
 
 /// What the sender waits at.
