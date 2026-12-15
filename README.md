@@ -79,6 +79,11 @@ A test of a sender (a connector) starts the same machine from a scenario file an
 [Testing a sender](docs/guides/testing-a-sender.md): `machsim-ctl run --scenario s.toml --dump end.json --control m.sock
 --tcp 0`, then `machsim-ctl dump --control m.sock` at any moment.
 
+A real machine instead of a machine file: `--machine db:sienci-altmill-4x8` (any entry of the open machine database, see
+[Machine database](docs/config-formats.md#machine-database-spec-95sn)); `machsim-ctl machines` lists the 23 entries. The
+simulator takes the machine's work area and speeds from the vendor's documents, marks every value it had to assume, and
+sets the `$` settings of grblHAL to match.
+
 ### 5. The 3D view
 
 | Input | Does |
