@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::{AppConfig, ServerMode, default_socket, screenshot};
 
 /// The usage line.
-pub const USAGE: &str = "usage: machsim-app [--socket <path> | --serve [--server-bin <path>] [-- <machsim-server flags>...]] [--screenshot <png> [--screenshot-at <seconds>] [--screenshot-key <key>]... [--screenshot-job <step>]... [--screenshot-line <n>]] [--screenshot-card <png>] [--window <w>x<h>]";
+pub const USAGE: &str = "usage: machsim-app [--socket <path> | --serve [--server-bin <path>] [-- <machsim-server flags>...]] [--screenshot <png> [--screenshot-at <seconds>] [--screenshot-key <key>]... [--screenshot-job <step>]... [--screenshot-line <n>]] [--screenshot-card <png>] [--screenshot-start <png> [--start-step <step>]...] [--window <w>x<h>]";
 
 /// What the command line asks for.
 #[derive(Debug)]
@@ -30,6 +30,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
         screenshot_steps: Vec::new(),
         screenshot_line: None,
         screenshot_card: false,
+        screenshot_start: None,
         window: None,
     };
     let (mut socket_given, mut serve, mut server_bin) = (false, false, None);
@@ -121,6 +122,16 @@ fn screenshot_option(config: &mut AppConfig, flag: &str, value: String) -> Resul
         "--screenshot-card" => {
             config.screenshot = Some(value.into());
             config.screenshot_card = true;
+        }
+        "--screenshot-start" => {
+            config.screenshot = Some(value.into());
+            config.screenshot_start.get_or_insert_with(Vec::new);
+        }
+        "--start-step" => {
+            let Some(step) = crate::screenshot_start::step_named(&value) else {
+                return Err(format!("--start-step `{value}` is not a step; {USAGE}"));
+            };
+            config.screenshot_start.get_or_insert_with(Vec::new).push(step);
         }
         "--screenshot-at" => match value.parse::<f64>() {
             // Seconds of a run are far inside u64 nanoseconds; `as` saturates.

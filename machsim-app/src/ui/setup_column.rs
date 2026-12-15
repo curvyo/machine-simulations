@@ -1,0 +1,411 @@
+//! The setup column of the start screen: the details of the chosen machine with where each value comes from, the controller,
+//! what plays, and the sender port (spec s9ke part B criteria 30 to 32, spec 2vw2 part B criteria 28 and 29).
+
+use bevy_egui::egui;
+
+use super::start::{focus_stop, id, marker, text_cell};
+use super::theme;
+use crate::model::Sim;
+use crate::start_machines::{Detail, Details, Tag, details};
+use crate::start_open::{ControllerRow, PlayRow, network_warning};
+use crate::start_screen::{Choice, Play, StartScreen};
+use machsim_core::open::OpenField;
+use machsim_core::stream::Pace;
+
+/// A row of the details.
+const DETAIL_ROW: f32 = 20.0;
+/// The width of the tag at the right of a detail row.
+const TAG: f32 = 68.0;
+/// The width of a detail's label.
+const LABEL: f32 = 72.0;
+
+/// Draws the column inside a scroll area, so that a long list never pushes Open away.
+pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
+    egui::ScrollArea::vertical()
+        .id_salt("start-setup-scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = theme::SPACE_XS;
+            machine_details(ui, sim, screen);
+            theme::separator(ui);
+            controller_section(ui, sim, screen);
+            theme::separator(ui);
+            play_section(ui, sim, screen);
+            if screen.sender_chosen() {
+                sender_section(ui, screen);
+            }
+        });
+}
+
+fn machine_details(ui: &mut egui::Ui, sim: &Sim, screen: &StartScreen) {
+    let Some(row) = screen.selected_row(sim) else {
+        ui.label(theme::section("Machine details"));
+        return;
+    };
+    let Details {
+        caption,
+        name,
+        stand_in,
+        rows,
+    } = details(&row, sim);
+    ui.add(egui::Label::new(theme::section(&caption)).truncate());
+    ui.add(egui::Label::new(egui::RichText::new(name).size(15.0)).truncate());
+    if let Some(line) = stand_in {
+        ui.add(egui::Label::new(theme::small(line)).truncate());
+    }
+    let visible = if screen.sender_chosen() { 4.0 } else { 6.0 };
+    egui::ScrollArea::vertical()
+        .id_salt("start-detail-scroll")
+        .max_height(DETAIL_ROW * visible)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for detail in &rows {
+                detail_row(ui, detail);
+            }
+        });
+}
+
+fn detail_row(ui: &mut egui::Ui, detail: &Detail) {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), DETAIL_ROW),
+        egui::Sense::hover(),
+    );
+    let label = egui::Rect::from_min_size(rect.min, egui::vec2(LABEL, rect.height()));
+    let tag = egui::Rect::from_min_max(egui::pos2(rect.max.x - TAG, rect.min.y), rect.max);
+    let value = egui::Rect::from_min_max(
+        egui::pos2(label.max.x + theme::SPACE_XS, rect.min.y),
+        egui::pos2(tag.min.x - theme::SPACE_XS, rect.max.y),
+    );
+    text_cell(ui, label, theme::secondary(detail.label.clone()), false);
+    let value_text = match detail.tag {
+        Tag::Assumed => theme::mono(detail.value.clone())
+            .italics()
+            .color(theme::TEXT_SECONDARY),
+        Tag::None => theme::mono(detail.value.clone()).color(theme::TEXT_DISABLED),
+        _ => theme::mono(detail.value.clone()),
+    };
+    text_cell(ui, value, value_text, true);
+    let (text, colour) = match &detail.tag {
+        Tag::Source(id) => (id.clone(), theme::TEXT_SECONDARY),
+        Tag::Assumed => ("assumed".to_owned(), theme::WARN),
+        Tag::File => ("file".to_owned(), theme::TEXT_SECONDARY),
+        Tag::None => return,
+    };
+    text_cell(ui, tag, theme::small(text).color(colour), true);
+    if let Some(hover) = &detail.hover {
+        let response = ui.interact(tag, ui.id().with(("tag", &detail.label)), egui::Sense::hover());
+        response.on_hover_text(hover);
+    }
+}
+
+/// A section's header with the red border when the server named it.
+fn marked(refused: Option<OpenField>, field: OpenField) -> bool {
+    refused == Some(field)
+}
+
+fn controller_section(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
+    ui.label(theme::section("Controller"));
+    let rows = screen.controller_rows(sim);
+    let list_id = id("start-controllers");
+    let start = ui.cursor().min;
+    let refused = screen.refused.as_ref().and_then(|r| r.field);
+    ui.spacing_mut().item_spacing.y = 0.0;
+    for row in &rows {
+        if radio_row(ui, row.label.as_str(), row.state.as_deref(), row.selected, row.enabled, row.tooltip.as_deref()) {
+            screen.choose(row.choice, sim);
+            ui.memory_mut(|memory| memory.request_focus(list_id));
+        }
+    }
+    let rect = egui::Rect::from_min_max(start, egui::pos2(ui.max_rect().right(), ui.cursor().min.y));
+    let (focused, delta) = focus_stop(ui, list_id, rect);
+    if focused && delta != 0 {
+        move_choice(screen, sim, &rows, delta);
+    }
+    if marked(refused, OpenField::Controller) {
+        error_border(ui, rect);
+    }
+    ui.add_space(theme::SPACE_XS);
+    pace_row(ui, sim, screen, &rows);
+}
+
+/// Up and Down: the next enabled controller (or Recording).
+fn move_choice(screen: &mut StartScreen, sim: &Sim, rows: &[ControllerRow], delta: i32) {
+    let at = rows.iter().position(|row| row.selected);
+    let mut i = at;
+    loop {
+        let next = match (i, delta > 0) {
+            (None, true) => Some(0),
+            (None, false) => rows.len().checked_sub(1),
+            (Some(i), true) => (i + 1 < rows.len()).then_some(i + 1),
+            (Some(i), false) => i.checked_sub(1),
+        };
+        let Some(next) = next else { return };
+        if rows[next].enabled {
+            screen.choose(rows[next].choice, sim);
+            return;
+        }
+        i = Some(next);
+    }
+}
+
+fn pace_row(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen, rows: &[ControllerRow]) {
+    let Some(Choice::Controller(_)) = screen.choice else {
+        return;
+    };
+    ui.horizontal(|ui| {
+        ui.label(theme::secondary("Pace"));
+        if screen.pace_is_free(sim) {
+            for (pace, text) in [(Pace::RealTime, "Real time"), (Pace::Fast, "Fast")] {
+                let on = screen.pace == pace;
+                let rich = if on {
+                    theme::coloured(text, theme::TEXT_ON_ACCENT)
+                } else {
+                    egui::RichText::new(text)
+                };
+                if ui.add(egui::Button::selectable(on, rich)).clicked() {
+                    screen.set_pace(pace);
+                }
+            }
+        } else if let Some(fixed) = rows.iter().find(|row| row.selected).and_then(|row| row.fixed_pace) {
+            ui.label(fixed);
+        }
+    });
+}
+
+/// A radio row: the circle, the label, the state at the right in the small secondary text.
+fn radio_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    state: Option<&str>,
+    selected: bool,
+    enabled: bool,
+    tooltip: Option<&str>,
+) -> bool {
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), theme::ROW), sense);
+    if response.hovered() && enabled {
+        ui.painter().rect_filled(rect, 0.0, theme::BG_HOVER);
+    }
+    let colour = if enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+    let centre = rect.left_center() + egui::vec2(theme::SPACE_S + 6.0, 0.0);
+    ui.painter()
+        .circle_stroke(centre, 5.5, egui::Stroke::new(1.3, if enabled { theme::TEXT_SECONDARY } else { theme::TEXT_DISABLED }));
+    if selected {
+        ui.painter().circle_filled(centre, 3.0, if enabled { theme::ACCENT } else { theme::TEXT_DISABLED });
+    }
+    let state_width = state.map_or(0.0, |_| 84.0);
+    let text = egui::Rect::from_min_max(
+        egui::pos2(centre.x + 12.0, rect.min.y),
+        egui::pos2(rect.max.x - state_width - theme::SPACE_XS, rect.max.y),
+    );
+    text_cell(ui, text, egui::RichText::new(label).color(colour), false);
+    if let Some(state) = state {
+        let cell = egui::Rect::from_min_max(egui::pos2(rect.max.x - state_width, rect.min.y), rect.max);
+        text_cell(ui, cell, theme::small(state).color(if enabled { theme::TEXT_SECONDARY } else { theme::TEXT_DISABLED }), true);
+    }
+    let clicked = response.clicked();
+    if let Some(tip) = tooltip {
+        response.on_hover_text(tip);
+    }
+    clicked
+}
+
+fn play_section(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
+    let rows = screen.play_rows(sim);
+    let title = if matches!(screen.choice, Some(Choice::Controller(_))) {
+        "Play"
+    } else {
+        "Program"
+    };
+    ui.label(theme::section(title));
+    let list_id = id("start-play");
+    let refused = screen.refused.as_ref().and_then(|r| r.field);
+    let start = ui.cursor().min;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    egui::ScrollArea::vertical()
+        .id_salt("start-play-scroll")
+        .max_height(theme::ROW * 5.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for row in &rows {
+                if play_row(ui, row) {
+                    match &row.play {
+                        Play::Sender => screen.choose_sender(),
+                        Play::File(name) => screen.choose_file(name),
+                        Play::Nothing => {}
+                    }
+                    ui.memory_mut(|memory| memory.request_focus(list_id));
+                }
+            }
+        });
+    let rect = egui::Rect::from_min_max(start, egui::pos2(ui.max_rect().right(), ui.cursor().min.y));
+    let (focused, delta) = focus_stop(ui, list_id, rect);
+    if focused && delta != 0 {
+        move_play(screen, &rows, delta);
+    }
+    if marked(refused, OpenField::Program) || marked(refused, OpenField::Recording) {
+        error_border(ui, rect);
+    }
+    ui.add_space(theme::SPACE_XS);
+    path_field(ui, screen);
+}
+
+fn move_play(screen: &mut StartScreen, rows: &[PlayRow], delta: i32) {
+    let mut i = rows.iter().position(|row| row.selected);
+    loop {
+        let next = match (i, delta > 0) {
+            (None, true) => Some(0),
+            (None, false) => rows.len().checked_sub(1),
+            (Some(i), true) => (i + 1 < rows.len()).then_some(i + 1),
+            (Some(i), false) => i.checked_sub(1),
+        };
+        let Some(next) = next else { return };
+        if rows[next].enabled {
+            match &rows[next].play {
+                Play::Sender => screen.choose_sender(),
+                Play::File(name) => screen.choose_file(name),
+                Play::Nothing => {}
+            }
+            return;
+        }
+        i = Some(next);
+    }
+}
+
+fn play_row(ui: &mut egui::Ui, row: &PlayRow) -> bool {
+    let sense = if row.enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), theme::ROW), sense);
+    if row.selected || (response.hovered() && row.enabled) {
+        ui.painter().rect_filled(rect, 0.0, theme::BG_HOVER);
+    }
+    if row.selected {
+        marker(ui, rect);
+    }
+    let colour = if row.enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+    let text = rect.shrink2(egui::vec2(theme::SPACE_S, 0.0));
+    text_cell(ui, text, egui::RichText::new(row.label.clone()).color(colour), false);
+    let clicked = response.clicked();
+    if let Some(tip) = &row.tooltip {
+        response.on_hover_text(tip);
+    }
+    clicked
+}
+
+fn path_field(ui: &mut egui::Ui, screen: &mut StartScreen) {
+    let refused = screen.refused.as_ref().and_then(|r| r.field);
+    let invalid = marked(refused, OpenField::Program) || marked(refused, OpenField::Recording);
+    ui.horizontal(|ui| {
+        ui.label(theme::secondary("Path"));
+        let mut text = screen.path.clone();
+        let stroke = egui::Stroke::new(1.5, if invalid { theme::ERROR } else { theme::NONE });
+        egui::Frame::NONE
+            .stroke(stroke)
+            .corner_radius(egui::CornerRadius::same(theme::RADIUS))
+            .show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut text)
+                        .id(id("start-path"))
+                        .desired_width(ui.available_width()),
+                );
+            });
+        if text != screen.path {
+            screen.set_path(text);
+        }
+    });
+}
+
+fn sender_section(ui: &mut egui::Ui, screen: &mut StartScreen) {
+    theme::separator(ui);
+    ui.label(theme::section("Sender port"));
+    let problem = screen.tcp_problem();
+    let refused = screen.refused.as_ref().and_then(|r| r.field);
+    let invalid = problem.is_some() || marked(refused, OpenField::Sender);
+    ui.horizontal(|ui| {
+        ui.label(theme::secondary("TCP"));
+        let mut text = screen.tcp.clone();
+        let stroke = egui::Stroke::new(1.5, if invalid { theme::ERROR } else { theme::NONE });
+        egui::Frame::NONE
+            .stroke(stroke)
+            .corner_radius(egui::CornerRadius::same(theme::RADIUS))
+            .show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut text)
+                        .id(id("start-tcp"))
+                        .hint_text("127.0.0.1, free port")
+                        .desired_width(ui.available_width()),
+                );
+            });
+        if text != screen.tcp {
+            screen.tcp = text;
+            screen.refused = None;
+        }
+    });
+    if let Some(problem) = problem {
+        ui.add(egui::Label::new(theme::coloured(problem, theme::ERROR)).wrap());
+    }
+    if check(ui, "start-pty", "Serial device (pty)", &mut screen.pty) {
+        screen.refused = None;
+    }
+    if check(ui, "start-network", "Reachable from the network", &mut screen.network) {
+        screen.refused = None;
+    }
+    if screen.network {
+        let address = if screen.tcp.trim().is_empty() {
+            "127.0.0.1"
+        } else {
+            screen.tcp.trim()
+        };
+        ui.add(egui::Label::new(theme::coloured(network_warning(address), theme::WARN)).wrap());
+    }
+}
+
+/// A box with its label, a stop of the Tab order named `name`; true when it changed.
+fn check(ui: &mut egui::Ui, name: &str, label: &str, value: &mut bool) -> bool {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), theme::ROW),
+        egui::Sense::empty(),
+    );
+    let response = ui.interact(rect, id(name), egui::Sense::click());
+    let boxed = egui::Rect::from_center_size(
+        rect.left_center() + egui::vec2(theme::SPACE_S, 0.0),
+        egui::Vec2::splat(12.0),
+    );
+    ui.painter().rect_stroke(
+        boxed,
+        egui::CornerRadius::same(2),
+        egui::Stroke::new(1.3, theme::TEXT_SECONDARY),
+        egui::StrokeKind::Inside,
+    );
+    if *value {
+        ui.painter()
+            .rect_filled(boxed.shrink(3.0), egui::CornerRadius::same(1), theme::ACCENT);
+    }
+    let text = egui::Rect::from_min_max(egui::pos2(boxed.max.x + theme::SPACE_S, rect.min.y), rect.max);
+    text_cell(ui, text, egui::RichText::new(label), false);
+    if response.has_focus() {
+        theme::focus_ring(ui.painter(), rect);
+    }
+    if response.clicked() {
+        *value = !*value;
+        return true;
+    }
+    false
+}
+
+fn error_border(ui: &egui::Ui, rect: egui::Rect) {
+    ui.painter().rect_stroke(
+        rect.expand(1.0),
+        egui::CornerRadius::same(theme::RADIUS),
+        egui::Stroke::new(1.5, theme::ERROR),
+        egui::StrokeKind::Outside,
+    );
+}

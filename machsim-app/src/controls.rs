@@ -110,6 +110,12 @@ pub enum Intent {
     ToggleLog,
     /// The primary button of the card that is shown: Start server or Restart server (`Enter`).
     ServerPrimary,
+    /// Open the setup the start screen has chosen (its Open button).
+    OpenSetup,
+    /// Reopen this recent setup of the start screen.
+    OpenRecent(usize),
+    /// Show or hide the start screen (`Ctrl+O`).
+    ToggleStart,
 }
 
 /// The requests of this frame, filled by keys and egui, emptied by the `apply_intents` system.

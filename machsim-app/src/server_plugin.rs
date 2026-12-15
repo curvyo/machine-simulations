@@ -56,7 +56,7 @@ impl Plugin for ServerPlugin {
 }
 
 /// Handles `Shift+L` and `Enter`, keeps the host going and tells the panels what it knows.
-fn serve_intents(
+pub(crate) fn serve_intents(
     host: Option<Res<ServerHost>>,
     target: Option<Res<LinkTarget>>,
     mut sim: ResMut<Sim>,

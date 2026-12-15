@@ -65,11 +65,12 @@ pub fn indicator(sim: &Sim, sender: &SenderShown) -> (Dot, String) {
 #[must_use]
 pub fn warning(sender: &SenderShown) -> Option<String> {
     let address = sender.tcp.as_deref()?;
-    sender.network.then(|| machsim_firmware_io_text(address))
+    sender.network.then(|| warning_text(address))
 }
 
 /// The words of `machsim_firmware_io::network_warning`, which the app does not depend on (it reads the stream only).
-fn machsim_firmware_io_text(address: &str) -> String {
+#[must_use]
+pub fn warning_text(address: &str) -> String {
     format!(
         "The sender port {address} is open to the network: anyone who can reach this computer can move the simulated machine. GRBL's protocol has no password."
     )

@@ -75,6 +75,9 @@ fn atc_hello(source: Source) -> ServerMessage {
     ServerMessage::Hello {
         machine_facts: None,
         sender: None,
+        run: None,
+        controllers: Vec::new(),
+        programs: machsim_core::stream::Programs::default(),
         job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,
@@ -133,6 +136,9 @@ fn manual_hello() -> ServerMessage {
     ServerMessage::Hello {
         machine_facts: None,
         sender: None,
+        run: None,
+        controllers: Vec::new(),
+        programs: machsim_core::stream::Programs::default(),
         job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,
@@ -457,7 +463,7 @@ fn c28_the_panels_keep_their_content_when_disconnected_and_the_next_hello_replac
     });
     assert_eq!(
         readout::status(h.sim()),
-        "stream format 4 not supported, this app speaks 8"
+        "stream format 4 not supported, this app speaks 9"
     );
 }
 
@@ -488,6 +494,9 @@ fn c15_the_stock_is_drawn_in_the_material_colour_and_the_built_in_stock_in_wood(
         ServerMessage::Hello {
             machine_facts: None,
             sender: None,
+            run: None,
+            controllers: Vec::new(),
+            programs: machsim_core::stream::Programs::default(),
             job: machsim_core::job::JobInfo::default(),
             live: None,
             format_version,

@@ -35,8 +35,8 @@ use machsim_core::stream::{ClientMessage, ServerMessage, decode_server, encode_c
 // Adapter.
 // ---------------------------------------------------------------------------------------------
 
-const RECORDED_HELLO: &str = r#"{"t":"Hello","format_version":8,"source":"recorded","machine":{"name":"generic-3axis","axes":[{"min":0.0,"max":300.0},{"min":0.0,"max":200.0},{"min":-100.0,"max":0.0}]},"duration_ns":5000000000,"controls":["Play","Pause","Speed","Seek"],"stock":null,"tools":[],"config":{"machine":null,"tools":null,"material":null},"available":{"machines":[],"tools":[],"materials":[]},"changer":{"kind":"manual","change_time_ns":0,"slots":[],"rack":null},"material":null,"warnings":[]}"#;
-const LIVE_HELLO: &str = r#"{"t":"Hello","format_version":8,"source":"live","machine":{"name":"generic-3axis","axes":[{"min":0.0,"max":300.0},{"min":0.0,"max":200.0},{"min":-100.0,"max":0.0}]},"controls":[],"stock":null,"tools":[],"config":{"machine":null,"tools":null,"material":null},"available":{"machines":[],"tools":[],"materials":[]},"changer":{"kind":"manual","change_time_ns":0,"slots":[],"rack":null},"material":null,"warnings":[]}"#;
+const RECORDED_HELLO: &str = r#"{"t":"Hello","format_version":9,"source":"recorded","machine":{"name":"generic-3axis","axes":[{"min":0.0,"max":300.0},{"min":0.0,"max":200.0},{"min":-100.0,"max":0.0}]},"duration_ns":5000000000,"controls":["Play","Pause","Speed","Seek"],"stock":null,"tools":[],"config":{"machine":null,"tools":null,"material":null},"available":{"machines":[],"tools":[],"materials":[]},"changer":{"kind":"manual","change_time_ns":0,"slots":[],"rack":null},"material":null,"warnings":[]}"#;
+const LIVE_HELLO: &str = r#"{"t":"Hello","format_version":9,"source":"live","machine":{"name":"generic-3axis","axes":[{"min":0.0,"max":300.0},{"min":0.0,"max":200.0},{"min":-100.0,"max":0.0}]},"controls":[],"stock":null,"tools":[],"config":{"machine":null,"tools":null,"material":null},"available":{"machines":[],"tools":[],"materials":[]},"changer":{"kind":"manual","change_time_ns":0,"slots":[],"rack":null},"material":null,"warnings":[]}"#;
 
 fn msg(json: &str) -> ServerMessage {
     decode_server(1, json)

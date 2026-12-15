@@ -29,6 +29,8 @@ mod reap;
 mod scene;
 mod screenshot;
 mod sender_2vw2;
+mod start_s9ke;
+mod start_ui_s9ke;
 mod server_s9ke;
 mod server_ui_s9ke;
 mod setup_ed3f;

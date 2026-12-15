@@ -1,0 +1,226 @@
+//! Connects the start screen to the stream: shows it for an idle server, sends `Open`, remembers the setup that opened and
+//! closes the screen at the `Hello` that follows (spec s9ke part B).
+
+use std::path::PathBuf;
+
+use bevy::prelude::*;
+use machsim_core::recent::RecentSetup;
+use machsim_core::stream::{ClientMessage, LiveState, Source};
+
+use crate::clock::now_secs;
+use crate::controls::{Intent, Intents};
+use crate::model::{Connection, Sim};
+use crate::recent_file;
+use crate::scene::{Outbox, apply_intents};
+use crate::start_open::{recent_missing, recent_open};
+use crate::start_screen::StartScreen;
+
+/// Where the recent setups are kept; `None` keeps them in memory only.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct RecentPath(pub Option<PathBuf>);
+
+/// The keys of the start screen, with when each acts. A test lists them for duplicates (spec 8s5x criterion 23).
+pub const START_KEYS: [(&str, &str); 12] = [
+    ("Ctrl+O", "open the start screen (connected; not while a live run runs or holds)"),
+    ("Enter", "Open, or the recent setup that has the focus (the start screen is shown)"),
+    ("Esc", "empty the search; close the screen when the search is empty and a run exists"),
+    ("/", "focus the search (the start screen is shown)"),
+    ("Tab", "next of Recent, Search, filters, machine list, Controller, Play, Sender port, Open"),
+    ("Shift+Tab", "previous of the same"),
+    ("Up", "previous row of the focused list"),
+    ("Down", "next row of the focused list"),
+    ("Space", "choose the row or box that has the focus"),
+    ("a letter or digit", "goes into the search (the machine list has the focus)"),
+    ("Shift+L", "show or hide the Server log"),
+    ("Enter ", "Start server or Restart server (a card is shown)"),
+];
+
+/// The widgets that take the keyboard, in the order Tab visits them.
+pub const TAB_ORDER: [&str; 11] = [
+    "start-recent",
+    "start-search",
+    "start-filters",
+    "start-machines",
+    "start-controllers",
+    "start-play",
+    "start-path",
+    "start-tcp",
+    "start-pty",
+    "start-network",
+    "start-open",
+];
+
+/// Adds the systems of the start screen.
+pub struct StartPlugin;
+
+impl Plugin for StartPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<StartScreen>()
+            .init_resource::<RecentPath>()
+            .add_systems(
+                Update,
+                (
+                    start_sync.after(crate::scene::drain_inbox),
+                    start_intents
+                        .after(crate::scene_input::keys_to_intents)
+                        .before(crate::server_plugin::serve_intents)
+                        .before(apply_intents),
+                ),
+            );
+    }
+}
+
+/// Whether the connected server has a run (`Hello.run`), or at least a source.
+fn has_run(sim: &Sim) -> bool {
+    sim.info.as_ref().is_some_and(|info| info.source != Source::None)
+}
+
+/// A live run that runs or holds cannot be replaced (spec s9ke criterion 41).
+#[must_use]
+pub fn run_blocks_open(sim: &Sim) -> bool {
+    matches!(sim.live, Some(LiveState::Running | LiveState::Held)) && sim.info.is_some()
+}
+
+/// Shows the screen for an idle server, applies the answer of the last `Open`, closes it when the server has no connection.
+fn start_sync(
+    sim: Res<Sim>,
+    mut screen: ResMut<StartScreen>,
+    path: Res<RecentPath>,
+    mut seen: Local<(u32, u32, bool)>,
+) {
+    if !seen.2 {
+        seen.2 = true;
+        if let Some(file) = &path.0 {
+            screen.recent = recent_file::load(file);
+        }
+    }
+    if sim.connection != Connection::Connected {
+        if screen.shown {
+            screen.close();
+        }
+        return;
+    }
+    if sim.start.open_errors != seen.1 {
+        seen.1 = sim.start.open_errors;
+        if let Some(text) = sim.start.open_error.clone() {
+            screen.refuse(&text);
+        }
+    }
+    if sim.hello_serial == seen.0 {
+        return;
+    }
+    seen.0 = sim.hello_serial;
+    if has_run(&sim) {
+        if screen.opening {
+            if let (Some(setup), Some(file)) = (screen.pending.take(), &path.0) {
+                screen.recent = recent_file::push(file, &screen.recent, setup);
+            } else if let Some(setup) = screen.pending.take() {
+                screen.recent = machsim_core::recent::remember(&screen.recent, setup);
+            }
+            screen.close();
+        }
+    } else {
+        screen.shown = true;
+        screen.opening = false;
+        screen.pending = None;
+        screen.prepare();
+        if let Some(first) = screen.recent.first().cloned()
+            && recent_missing(&first, &sim).is_none()
+            && screen.machine.is_none()
+        {
+            screen.take_recent(&first);
+        }
+    }
+}
+
+/// Opens, and shows or hides, the screen on request.
+fn start_intents(
+    mut intents: ResMut<Intents>,
+    sim: Res<Sim>,
+    mut screen: ResMut<StartScreen>,
+    outbox: Res<Outbox>,
+) {
+    let mine = |intent: &Intent| {
+        matches!(
+            intent,
+            Intent::OpenSetup | Intent::OpenRecent(_) | Intent::ToggleStart | Intent::ServerPrimary
+        )
+    };
+    let asked: Vec<Intent> = intents.0.iter().copied().filter(mine).collect();
+    for intent in asked {
+        match intent {
+            // Enter belongs to the screen while it is shown; otherwise to the cards (the server plugin).
+            Intent::ServerPrimary if screen.shown => {
+                intents.0.retain(|other| *other != Intent::ServerPrimary);
+                let first = screen.recent_focus.then_some(screen.recent_row).flatten();
+                send(&sim, &mut screen, &outbox, first);
+            }
+            Intent::OpenSetup => {
+                intents.0.retain(|other| *other != Intent::OpenSetup);
+                send(&sim, &mut screen, &outbox, None);
+            }
+            Intent::OpenRecent(index) => {
+                intents.0.retain(|other| !matches!(other, Intent::OpenRecent(_)));
+                send(&sim, &mut screen, &outbox, Some(index));
+            }
+            Intent::ToggleStart => {
+                intents.0.retain(|other| *other != Intent::ToggleStart);
+                toggle(&sim, &mut screen);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Ctrl+O: shows the screen with the current setup chosen, or hides it when a run exists to go back to.
+fn toggle(sim: &Sim, screen: &mut StartScreen) {
+    if sim.connection != Connection::Connected || sim.info.is_none() {
+        return;
+    }
+    if screen.shown {
+        if has_run(sim) {
+            screen.close();
+        }
+        return;
+    }
+    if run_blocks_open(sim) {
+        return;
+    }
+    screen.shown = true;
+    screen.fresh = true;
+    if let (Some(run), Some(info)) = (&sim.start.run, &sim.info) {
+        screen.prefill(run, info.config.machine.as_deref(), sim);
+    }
+}
+
+/// Sends the `Open` of the form, or of recent setup `recent`; the button reads Opening until the answer.
+fn send(sim: &Sim, screen: &mut StartScreen, outbox: &Outbox, recent: Option<usize>) {
+    if screen.opening || !screen.shown {
+        return;
+    }
+    let now = now_secs();
+    let (message, setup): (ClientMessage, Option<RecentSetup>) = match recent {
+        Some(index) => {
+            let Some(setup) = screen.recent.get(index).cloned() else {
+                return;
+            };
+            if recent_missing(&setup, sim).is_some() {
+                return;
+            }
+            screen.take_recent(&setup);
+            (recent_open(&setup), Some(RecentSetup { at: now, ..setup }))
+        }
+        None => {
+            let Some(message) = screen.open_message(sim) else {
+                return;
+            };
+            let setup = StartScreen::setup_of(&message, None, now);
+            (message, setup)
+        }
+    };
+    if outbox.0.send(message).is_ok() {
+        screen.opening = true;
+        screen.refused = None;
+        screen.pending = setup;
+    }
+}

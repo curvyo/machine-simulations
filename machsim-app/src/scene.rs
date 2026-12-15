@@ -167,6 +167,7 @@ impl Plugin for ScenePlugin {
             .init_resource::<JobUi>()
             .init_resource::<crate::tool_pick::ToolPicker>()
             .init_resource::<crate::ui::strip::StripState>()
+            .init_resource::<crate::start_screen::StartScreen>()
             .insert_resource(PanelShown(true))
             .insert_resource(LeftColumn::default())
             .insert_resource(ViewAspect(16.0 / 10.0))
@@ -227,7 +228,7 @@ fn spawn_machine(mut commands: Commands) {
         });
 }
 
-fn drain_inbox(
+pub(crate) fn drain_inbox(
     inbox: Res<Inbox>,
     mut sim: ResMut<Sim>,
     mut trail: ResMut<Trail>,

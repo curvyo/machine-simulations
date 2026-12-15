@@ -13,6 +13,7 @@ use crate::server_state;
 pub(super) fn show(ctx: &egui::Context, sim: &Sim, left_width: f32) -> egui::Rect {
     let chip_x = left_width + theme::SPACE_M;
     let area = egui::Area::new("chip".into())
+        .order(egui::Order::Foreground)
         .fixed_pos(egui::pos2(chip_x, theme::SPACE_M))
         .show(ctx, |ui| {
             theme::card_frame().show(ui, |ui| {

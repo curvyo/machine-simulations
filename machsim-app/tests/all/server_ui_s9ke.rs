@@ -183,7 +183,7 @@ fn an_owned_server_with_another_format_is_running_not_starting_and_the_message_n
     assert_eq!(
         machsim_app::readout::status(sim),
         format!(
-            "stream format 5 not supported, this app speaks 8 (server binary {})",
+            "stream format 5 not supported, this app speaks 9 (server binary {})",
             bin.display()
         )
     );
@@ -209,7 +209,7 @@ fn a_server_started_by_hand_keeps_its_chip_and_never_names_a_binary_the_app_did_
     h.app.update();
     assert_eq!(
         machsim_app::readout::status(h.sim()),
-        "stream format 5 not supported, this app speaks 8",
+        "stream format 5 not supported, this app speaks 9",
         "no sibling binary named"
     );
     drop(shared);
