@@ -434,10 +434,13 @@ fn c10_exited_server_is_not_restarted_by_itself_and_enter_restarts_it() {
     assert!(args.contains(&"--exit-on-stdin-eof".to_owned()));
     let socket: PathBuf = flag_value(&args, "--socket");
     let mut client = connect(&socket, 30);
+    // The server serves one client at a time and the restarted app connects at once, so this second client either
+    // gets Hello (it was first) or `Error busy` (the app was first, which is the connection the criterion asks for).
+    let line = client.line(Duration::from_secs(20));
     assert!(
-        client
-            .line(Duration::from_secs(20))
-            .is_some_and(|l| l.contains("\"format_version\""))
+        line.as_deref()
+            .is_some_and(|l| l.contains("\"format_version\"") || l.contains("\"busy\"")),
+        "the new server's Hello, or busy because the app is connected; got {line:?}"
     );
 }
 
@@ -477,12 +480,11 @@ fn c11_hello_of_another_format_names_the_server_binary() {
         app.stderr()
     );
     let text = format!("{}{}", app.stdout(), app.stderr());
-    if !text.contains(fake.to_str().unwrap()) {
-        eprintln!(
-            "UNCOVERED-IN-BLACK-BOX criterion 11: the message naming {} is only in the window",
-            fake.display()
-        );
-    }
+    assert!(
+        text.contains(fake.to_str().unwrap()) && text.contains("not supported"),
+        "stdout or stderr names the format message and the server binary {}; got {text:?}",
+        fake.display()
+    );
 }
 
 /// Criterion 11 helper: the same `Hello` line with `format_version` set to `version`.

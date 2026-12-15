@@ -111,6 +111,8 @@ impl Host {
             return;
         }
         self.tail.clear();
+        // A start that fails has no log; the one of the child before is not its.
+        self.log_path = None;
         let made = if self.dir_ready {
             Ok(())
         } else {

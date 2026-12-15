@@ -190,17 +190,18 @@ fn drawer_content(ui: &mut egui::Ui, host: Option<&Host>) {
         ui.label(theme::secondary(OUTSIDE));
         return;
     };
-    let path = host
-        .log_path
-        .as_ref()
-        .map_or_else(String::new, |path| path.display().to_string());
+    let path = host.log_path.as_ref().map_or_else(
+        || "No log file: the server did not start".to_owned(),
+        |path| path.display().to_string(),
+    );
+    let has_log = host.log_path.is_some();
     egui::Sides::new().show(
         ui,
         |ui| {
             ui.label(theme::section("Server log"));
         },
         |ui| {
-            if ui.button("Copy path").clicked() {
+            if has_log && ui.button("Copy path").clicked() {
                 ui.ctx().copy_text(path.clone());
             }
         },
