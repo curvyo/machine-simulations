@@ -143,3 +143,7 @@ Spec-driven, with the same roles and rules as Curvyo: see [`CLAUDE.md`](CLAUDE.m
 ## Licence
 
 AGPL-3.0-or-later (proposed, ADR [ad4v](docs/adr/ad4v-licence-and-firmware-boundary.md)); see `LICENSE`.
+
+The folder `machsim-core/data/machine-database/` is not ours: it is a pinned copy of
+[curvyo/machine-database](https://github.com/curvyo/machine-database) under CC0-1.0 (see its `LICENSE` and
+`SOURCE.toml`), written only by `scripts/sync_machine_database.py`; fixes go to that repository.
