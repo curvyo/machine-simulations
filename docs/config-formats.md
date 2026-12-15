@@ -344,8 +344,9 @@ settings beyond the twelve follow in number order), before every other setup lin
 `db:<id>: the firmware rejected `<line>`: error:<n>`. A recorded run uses the travel only.
 
 **Controllers.** `grblhal` entries run on the grblHAL simulator, `grbl` entries run on it as the GRBL-family stand-in
-(the line protocol and the `$` numbers are the same); `machsim-server` and `machsim-ctl` refuse another controller with
-`db:<id> runs on grblhal (controller <grbl|grblhal>), not <name>`. A laser is listed and refused until laser support
+(the line protocol and the `$` numbers are the same). `machsim-ctl run` refuses another controller with
+`db:<id> runs on grblhal (controller <grbl|grblhal>), not <name>`; `machsim-server` runs the entry on any controller (spec
+s9ke, Frage z7h6 answered A): the twelve setup lines go to grblHAL only, another controller runs it as it runs a machine file. A laser is listed and refused until laser support
 (issue #71): `db:<id> is a laser; laser machines run once laser support is built (issue #71)`.
 
 **Updating the snapshot.** `python3 -I scripts/sync_machine_database.py <commit-or-tag>` (needs the network and `git`)
@@ -353,6 +354,16 @@ copies the entries, `SCHEMA.md`, `LICENSE` and the database's `scripts/check.py`
 reports, and writes `SOURCE.toml` and `machsim-core/src/catalog/snapshot.rs`. `python3 -I scripts/check_catalog.py` (offline,
 run in CI) checks the files against `SOURCE.toml`, `snapshot.rs` against the script, and the copied `check.py`. Update the
 golden counts of `machsim-core/tests/all/catalog_95sn.rs` in the same change.
+
+## Programs (spec s9ke)
+
+`<config>/programs/` holds the files the start screen offers (`Hello.programs`): G-code `*.nc`, `*.ngc`, `*.gcode`, `*.tap`
+and recordings `*.events.txt`, `*.events.txt.gz`, sorted, only the folder's own files (not subfolders, no other
+extensions); a missing folder is an empty list. `config/programs/` ships `grblhal-3axis.nc`, `m0-change.nc`,
+`plate-at-job.nc` and the recordings `3axis-lines.events.txt.gz` and `3axis-fast-a.events.txt.gz`. An `Open` names a file of
+this folder by its name or any file by its absolute path (the socket is the user's own; a network transport would restrict
+this to names). `Hello.controllers` says for grblhal, linuxcnc, fluidnc and g2core whether the server finds the program now,
+and when not the path searched and the build script.
 
 ## Known limits
 
