@@ -59,12 +59,14 @@ pub enum Input {
 pub struct Args {
     pub input: Input,
     pub socket: Option<PathBuf>,
+    /// Stop as on SIGTERM when stdin reaches end of file (the app that started this server holds the other end).
+    pub exit_on_stdin_eof: bool,
     /// The configuration files and the flags over them.
     pub request: Request,
 }
 
 pub const USAGE: &str = "usage: machsim-server (--events <file> | --live --gcode <file> [--controller grblhal|linuxcnc|fluidnc|g2core] [--firmware <path>] [--speed <factor>]) \
-[--socket <path>] [--config <dir>] [--job <name>] [--machine <name>] [--tools <name>] [--material <name>] \
+[--socket <path>] [--exit-on-stdin-eof] [--config <dir>] [--job <name>] [--machine <name>] [--tools <name>] [--material <name>] \
 [--stock <x0>,<y0>,<x1>,<y1>,<thickness> | --no-stock] [--cell <mm>] \
 [--tool <n>=flat:<d> | <n>=ball:<d> | <n>=v:<d>:<angle>]...";
 
@@ -73,6 +75,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut args = args;
     let (mut events, mut live, mut gcode, mut firmware) = (None, false, None, None);
     let (mut socket, mut speed, mut speed_given) = (None, 1.0, false);
+    let mut exit_on_stdin_eof = false;
     let mut controller = Controller::Grblhal;
     let (mut stock, mut cell, mut no_stock) = (None, None, false);
     let mut tools = Vec::new();
@@ -85,6 +88,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--gcode" => gcode = Some(PathBuf::from(value("--gcode")?)),
             "--firmware" => firmware = Some(PathBuf::from(value("--firmware")?)),
             "--socket" => socket = Some(PathBuf::from(value("--socket")?)),
+            "--exit-on-stdin-eof" => exit_on_stdin_eof = true,
             "--controller" => controller = controller_named(&value("--controller")?)?,
             "--speed" => {
                 speed_given = true;
@@ -127,6 +131,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     Ok(Args {
         input,
         socket,
+        exit_on_stdin_eof,
         request: Request {
             dir,
             names,

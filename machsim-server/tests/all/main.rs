@@ -17,6 +17,7 @@ mod config_ed3f;
 mod dependencies;
 mod hold_hzak;
 mod job_hzak;
+mod lifeline_s9ke;
 mod lines_8s5x;
 mod live;
 mod live_hzak;
