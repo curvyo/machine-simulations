@@ -55,6 +55,12 @@ impl Playback {
 
     /// Answers one control message.
     pub fn handle(&mut self, message: &ClientMessage) -> Vec<ServerMessage> {
+        if self.idle {
+            return Playback::error(
+                ErrorCode::Unsupported,
+                "no run is open; Open one first",
+            );
+        }
         if self.live {
             let text = match message {
                 ClientMessage::Configure { .. } | ClientMessage::Reload => {
@@ -107,9 +113,10 @@ impl Playback {
             ClientMessage::Start
             | ClientMessage::Stop
             | ClientMessage::Continue { .. }
-            | ClientMessage::Mount { .. } => Playback::error(
+            | ClientMessage::Mount { .. }
+            | ClientMessage::Open { .. } => Playback::error(
                 ErrorCode::Unsupported,
-                "this run cannot be started or stopped",
+                "this run cannot be started or stopped; Open belongs to the server",
             ),
         }
     }

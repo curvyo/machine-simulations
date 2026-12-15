@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Available, ChangerInfo, ConfigNames, Control, ErrorCode, MachineInfo, MaterialInfo,
-    ProgramInfo, SenderInfo, SenderPeer, Source, SpeedFactor, StockInfo, ToolInfo, WarningCode,
+    Available, ChangerInfo, ConfigNames, Control, ControllerInfo, ErrorCode, MachineInfo, MaterialInfo,
+    ProgramInfo, Programs, RunInfo, SenderInfo, SenderPeer, Source, SpeedFactor, StockInfo, ToolInfo, WarningCode,
     WarningLine,
 };
 use super::{HoldReason, LiveState};
@@ -66,6 +66,15 @@ pub enum ServerMessage {
         /// The ports an outside sender connects to; absent unless the run's source is a sender (spec 2vw2).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender: Option<SenderInfo>,
+        /// What the run was opened with; `null` for an idle server (spec s9ke part B).
+        #[serde(default)]
+        run: Option<RunInfo>,
+        /// The controllers and whether the server finds each one's program now.
+        #[serde(default)]
+        controllers: Vec<ControllerInfo>,
+        /// The files of `<config>/programs/`.
+        #[serde(default)]
+        programs: Programs,
     },
     /// The machines of the machine database, once per connection right after `Hello` and its `Program` lines
     /// (spec 95sn).

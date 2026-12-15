@@ -50,6 +50,7 @@ mod stock;
 mod stock_issue33;
 mod stream;
 mod stream_2vw2;
+mod stream_s9ke;
 mod stream_95sn;
 mod stream_ed3f;
 mod stream_hzak;

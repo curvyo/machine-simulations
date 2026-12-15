@@ -66,6 +66,9 @@ pub struct HoldInfo {
 impl Playback {
     /// The control messages the source accepts.
     pub(super) fn controls(&self) -> Vec<Control> {
+        if self.idle {
+            return Vec::new();
+        }
         if self.live {
             let mut controls = vec![Control::Start, Control::Stop];
             if self.sender.is_some() {

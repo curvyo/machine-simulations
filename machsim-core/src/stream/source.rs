@@ -10,4 +10,6 @@ pub enum Source {
     Recorded,
     /// A firmware process that is running now; it can only be watched.
     Live,
+    /// A server that waits for `Open` (spec s9ke part B): no run.
+    None,
 }

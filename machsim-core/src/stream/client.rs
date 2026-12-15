@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::SpeedFactor;
+use super::{ControllerId, Pace, SenderRequest, SpeedFactor};
 use crate::job::JobValues;
 
 /// A message from the client to the server.
@@ -72,5 +72,29 @@ pub enum ClientMessage {
     Mount {
         /// The tool that is in the spindle after the hold.
         tool: u32,
+    },
+    /// Replace the run: the machine, the controller and what plays (spec s9ke part B). Exactly one of `program` (needs
+    /// `controller`), `recording` and `sender` (needs `controller`).
+    Open {
+        /// A machine file's name or `db:<id>`.
+        machine: String,
+        /// The controller of a live run.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        controller: Option<ControllerId>,
+        /// A name in `programs/` or an absolute path.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        program: Option<String>,
+        /// A name in `programs/` or an absolute path.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recording: Option<String>,
+        /// Nothing plays: a sender connects (spec 2vw2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender: Option<SenderRequest>,
+        /// Real time or fast; missing: real time.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pace: Option<Pace>,
+        /// A job file; missing: the current job values are kept.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job: Option<String>,
     },
 }
