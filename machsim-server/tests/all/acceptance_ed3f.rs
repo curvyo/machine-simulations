@@ -228,6 +228,22 @@ impl Srv {
         }
     }
 
+    /// Connects after a client has left, and returns the new connection with its first message. The server ends the old
+    /// session when it notices the leaving, and answers `Error busy` until then: that is its one-client rule, so the
+    /// answer is waited out here (#74: this race made `c19` fail under load).
+    fn connect_after_leaving(&mut self) -> (Raw, Value) {
+        let end = Instant::now() + Duration::from_secs(30);
+        loop {
+            let mut raw = self.connect();
+            let first = raw.next();
+            if !(first["t"] == "Error" && first["code"] == "busy") {
+                return (raw, first);
+            }
+            assert!(Instant::now() < end, "the server stayed busy");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Waits for the process to exit; returns its status and stderr.
     fn wait_exit(&mut self) -> (ExitStatus, String) {
         let end = Instant::now() + Duration::from_secs(10);
@@ -319,6 +335,19 @@ impl Raw {
             }
         }
         out
+    }
+
+    /// Messages until the first one of type `t`, that one included: waits for the answer, never for the clock.
+    fn until_type(&mut self, t: &str) -> Vec<Value> {
+        let mut out = Vec::new();
+        loop {
+            let message = self.next();
+            let done = message["t"] == t;
+            out.push(message);
+            if done {
+                return out;
+            }
+        }
     }
 
     fn play_max(&mut self) {
@@ -1521,17 +1550,22 @@ fn c19_reload_picks_up_a_changed_file_and_an_invalid_one_keeps_the_old_config() 
     let mut c = srv.connect();
     let hello = c.next();
     assert_eq!(hello["stock"]["bottom_z"].as_f64(), Some(-20.0));
+    // The rest of the first stream (Reset, grid, State) comes first on this connection; a fixed wait for the answer
+    // to Reload flaked under load (#74), so every step reads up to the message that ends its answer.
+    let _ = c.until_type("State");
 
     write(&material, &PINE.replace("thickness = 20", "thickness = 30"));
     c.send(&json!({"t": "Reload"}));
-    let msgs = c.collect_for(Duration::from_millis(800));
+    let msgs = c.until_type("State");
     let hello = of(&msgs, "Hello");
     assert_eq!(hello.len(), 1, "Reload sends a Hello: {msgs:?}");
     assert_eq!(hello[0]["stock"]["bottom_z"].as_f64(), Some(-30.0));
 
     write(&material, &PINE.replace("cell = 0.5", "cell = 6"));
     c.send(&json!({"t": "Reload"}));
-    let msgs = c.collect_for(Duration::from_millis(800));
+    let mut msgs = c.until_type("Error");
+    // Nothing else may follow the Error; a miss under load cannot fail this, only a real extra message.
+    msgs.extend(c.collect_for(Duration::from_millis(300)));
     let errors = of(&msgs, "Error");
     assert_eq!(errors.len(), 1, "the invalid file gives Error: {msgs:?}");
     assert!(
@@ -1545,8 +1579,7 @@ fn c19_reload_picks_up_a_changed_file_and_an_invalid_one_keeps_the_old_config() 
     );
     drop(c);
 
-    let mut again = srv.connect();
-    let hello = again.next();
+    let (_again, hello) = srv.connect_after_leaving();
     assert_eq!(
         hello["stock"]["bottom_z"].as_f64(),
         Some(-30.0),
