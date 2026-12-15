@@ -44,6 +44,7 @@ fn main() -> ExitCode {
     };
     let result = match command {
         Command::Run(run) => execute(&run),
+        Command::Machines => machines(),
         Command::Dump { control } => control::dump_of(&control).map(|line| println!("{line}")),
     };
     match result {
@@ -53,6 +54,14 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Prints the machine database's machines: `db:<id>`, kind, controller, work area, and the snapshot.
+fn machines() -> Result<()> {
+    for line in machsim_core::catalog::Catalog::load()?.listing() {
+        println!("{line}");
+    }
+    Ok(())
 }
 
 fn execute(run: &Run) -> Result<()> {
@@ -198,6 +207,13 @@ fn idle_gap_ticks(run: &Run) -> u64 {
 
 /// A setting the firmware rejected is named at its place in the scenario; any other error stays as it is.
 fn setup_error(run: &Run, plan: &Plan, error: anyhow::Error) -> anyhow::Error {
+    if let Some(machsim_firmware_io::Error::SetupRejected { line, reply }) = error.downcast_ref()
+        && let Some(db) = &plan.db
+        && db.lines.contains(line)
+        && !plan.settings.iter().any(|(text, _)| text == line)
+    {
+        return anyhow::anyhow!("{}: the firmware rejected `{line}`: {reply}", db.name);
+    }
     if let Some(machsim_firmware_io::Error::SetupRejected { line, reply }) = error.downcast_ref()
         && let Some(scenario) = &run.scenario
         && let Some((_, (row, column))) = plan.settings.iter().find(|(text, _)| text == line)
