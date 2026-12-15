@@ -78,9 +78,24 @@ fn install_signals(stop: &Arc<AtomicBool>) -> Result<()> {
     Ok(())
 }
 
+/// Sets `stop` when stdin reaches end of file or fails: the app that holds the pipe's other end is gone.
+fn stop_at_stdin_eof(stop: &Arc<AtomicBool>) {
+    let stop = Arc::clone(stop);
+    thread::spawn(move || {
+        let mut sink = [0_u8; 256];
+        let mut stdin = std::io::stdin().lock();
+        // Anything written to the pipe is ignored; only the end of the pipe matters.
+        while matches!(stdin.read(&mut sink), Ok(n) if n > 0) {}
+        stop.store(true, Ordering::Relaxed);
+    });
+}
+
 fn execute(args: &Args) -> Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
     install_signals(&stop)?;
+    if args.exit_on_stdin_eof {
+        stop_at_stdin_eof(&stop);
+    }
     let path = args.socket.clone().unwrap_or_else(socket::default_path);
     // The configuration and a recorded file are checked before the socket exists. A live run listens first, so that
     // a firmware that fails to start or exits early can still tell the client why.
