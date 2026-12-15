@@ -1,51 +1,49 @@
-# Plan: one start, part A (s9ke, issue #69)
+# Plan: the start screen, s9ke part B with 2vw2 part B and 95sn part C (issue #69, #75, #70)
 
-Branch `issue-69a-one-start`. Part A only (criteria 1 to 12). Parts B and C (idle server, stream format 8, start screen,
-switching) are not touched. First commit on the branch fixes issue #74 (flaky `c19_reload`).
+Branch `issue-69b-start-screen`. Part A is built (PR #76, plan kept at the end of this file's history). This plan builds
+**s9ke criteria 13 to 36** (Part B: the start screen), **2vw2 criteria 25 to 32** (Part B: on the start screen) and
+**95sn criteria 21 to 24** (Part C: app, read as the notes above them say: they are s9ke 26 to 31 and 36). Part C of s9ke
+(37 to 42) is not built; the little of it that criterion 24 names (Ctrl+O shows the screen over a run) is built without
+its prefill. Stream format 9 (next free; 2vw2 part A took 8). Fragen 0ewc, z7h6, 8v8j, xfdn, ge7s, dhmw, mea6: default A.
 
 ## Affected crates and files
 
-- `machsim-server`: flag `--exit-on-stdin-eof` (`args.rs`, `main.rs`).
-- `machsim-app` (still `bevy`, `bevy_egui`, `machsim-core` only; process, pipe and file code are `std`):
-  - `cli.rs` the command line (`--serve`, `--server-bin`, `--`, conflicts), moved out of `main.rs`.
-  - `server_child.rs` binary lookup, argument list, private 0700 folder, stale folders, spawn with the stdin lifeline, stop.
-  - `server_log.rs` log folder and file name, keeping 20 files, the 500-line tail, the pump threads.
-  - `server_state.rs` the note (`Outside`, `NotStarted`, `Missing`, `Starting`, `Running`, `Stopped`) and the cards that follow.
-  - `server_host.rs` the owned server as one value (start, poll, restart, shutdown) without Bevy.
-  - `server_plugin.rs` Bevy glue: keys `Enter` and `Shift+L`, the link's socket, the note in `Sim`.
-  - `ui/server.rs` the cards, the dimmed view, the Server log drawer. `net.rs`: the link's target can change.
-  - `screenshot_card.rs`: `--screenshot-card <png>` for the pictures of the cards.
-- Docs: `README.md` (one command), spec status, this plan.
+- `machsim-core`: `stream` (`Source::None`, `RunInfo`, `ControllerInfo`, `Programs`, `SenderRequest`, `ClientMessage::Open`,
+  `ErrorCode::Open`, `Hello.run/controllers/programs`, format 9), `open` (the request's shape checks, pure), `recent`
+  (the recent setups file as text, pure), `Playback::idle`.
+- `machsim-server`: `args` (no run flags is the idle server), `host` (the source that `Open` replaces), `open` (checks and
+  building the new source), `idle` (the idle session), `controllers` (the lookup as `Hello.controllers`), `files`
+  (`programs/`), sessions return an outcome instead of ending the connection.
+- `machsim-app` (still `bevy`, `bevy_egui`, `machsim-core`, `signal-hook`): `start_data` (what `Hello` and `Catalog` told),
+  `start_screen` (state and actions, pure), `start_machines` (rows, search, filters, details, pure), `start_open` (the
+  controller and play choice, the sender fields, the `Open` message, pure), `recent_file` (the file in
+  `$XDG_STATE_HOME/machsim/`), `start_plugin` (Bevy glue: keys, send, close, remember), `ui/start*` (thin drawing),
+  `screenshot_start` (`--screenshot-start`, the steps a person takes).
+- `config/programs/` (examples), docs: `README.md` (start with the app alone), `docs/config-formats.md` ("Programs"),
+  cross-notes in the three specs, `specs/README.md` (format 9).
 
-## Tasks
+## Tasks (test first; each names its criteria)
 
-- [x] T0 #74: c19 waits for the answer's last message instead of a fixed 800 ms (own commit, `Closes #74`).
-- [x] T1 Server flag `--exit-on-stdin-eof`, test first (criterion 7).
-- [x] T2 `cli.rs`: flags, conflicts, exit 2 with one line (criteria 2 flag, 4).
-- [x] T3 `server_child.rs` and `server_log.rs`, tests with a fake server script (criteria 1, 2, 3, 8).
-- [x] T4 `server_host.rs`, `server_state.rs`: Starting, Running, Stopped, Restart, shutdown (criteria 5, 10, 2 state).
-- [x] T5 Process tests with the real server and the stand-in: window closed, SIGKILL of the app, two apps (criteria 1, 3, 5, 6).
-- [x] T6 Bevy glue, chip, cards, drawer, keys (criteria 9, 10, 11); layout test, screenshots.
-- [x] T7 Criterion 11 (the format message names the binary), criterion 12 (`cargo tree`), README, gate, ignored suite.
+- [ ] T1 core: format 9 messages, `Open`, `Hello.run/controllers/programs`, round trips (s9ke 14, 2vw2 25)
+- [ ] T2 core: shape checks of `Open` (s9ke 19 first half, 2vw2 27 first half), recent file text (s9ke 34, 2vw2 30)
+- [ ] T3 server: the idle server, `Hello.source none`, `Catalog`, refused controls (13)
+- [ ] T4 server: `Hello.controllers` (15, 2vw2 25), `Hello.programs` and `config/programs/` (16)
+- [ ] T5 server: `Open` of a recording (17), of a program (18), of a catalog machine (23), the job (22)
+- [ ] T6 server: refusals that change nothing (19, 2vw2 27), `running` and the end of the old run (20)
+- [ ] T7 server: an idle server survives a failed run (21); `Open` with `sender` (2vw2 26)
+- [ ] T8 app: model of `Catalog`, `Hello.run`, `controllers`, `programs`, `Error open` (24, 95sn 24)
+- [ ] T9 app: machine rows, order, search, filters, disabled rows (26 to 29; 95sn 21, 22)
+- [ ] T10 app: details and tags, controller and pace, play list, sender fields, summary, `Open` message (30 to 33, 2vw2 28, 29)
+- [ ] T11 app: recent setups (34, 2vw2 30), keys and focus order (35, 2vw2 31, 32), Start server and `--serve` (25)
+- [ ] T12 app: drawing (the three columns, the footer), layout test at 1280 x 800
+- [ ] T13 screenshots (36), README, `config-formats.md`, cross-notes, gate, ignored suite
 
 ## Verification
 
-- Tests: `machsim-app/tests/all/server_s9ke.rs` (criteria 1 to 6, 8 to 12; names carry the numbers), `server_ui_s9ke.rs`
-  (keys, buttons, the cards and the drawer in a headless 1280 x 800 window), `machsim-server/tests/all/lifeline_s9ke.rs`
-  (criterion 7). Criterion 12 is a test of `Cargo.toml`'s dependencies.
-- Pictures: `machsim-app --screenshot-card <png> [--screenshot-key enter|log]` waits for a card that stays (No server,
-  Server stopped), presses the keys and saves one picture; the pictures of the review were made with it.
+Tests: `machsim-core/tests/all/stream_s9ke.rs`, `machsim-server/tests/all/idle_s9ke.rs` and `open_s9ke.rs` (stand-in or
+recorded fixtures; Unix socket paths short), `machsim-app/tests/all/start_s9ke.rs`, `start_ui_s9ke.rs`. Pictures: the
+`screenshot::` tests (stand-in when the firmware is missing) and `--screenshot-start`.
 
 ## Deviations (Proposals)
 
-- Key of the Server log drawer: `Shift+L` (the spec's `L` is the Tools tab since hzak part D).
-- SIGINT and SIGTERM to the app are not caught (no signal dependency in the app): the process ends, its stdin closes and
-  the server stops itself through the lifeline; the 5 s wait then kill applies to closing the window.
-- Until part B, the idle server does not exist: Start server on the No server card starts `machsim-server` with no run
-  flags, which exits with its usage; the app shows that as the Server stopped card (log, Restart).
-- Log file times are UTC (no time zone database without a dependency).
-- The drawer is resizable by dragging its edge (6 to 30 lines); `Shift+L` and the card's Show log button open it.
-- Both outputs of the server go through one pipe, so the log keeps the order the server wrote them in.
-- Log lines are the server's stdout and stderr only; a healthy server writes none yet, so the drawer of a running server
-  shows only the path (the server does not print "listening" lines; adding them is a change of its output for part B).
-- The Server stopped card shows the whole last line (wrapped); the drawer has all lines.
+(filled in as they come up)

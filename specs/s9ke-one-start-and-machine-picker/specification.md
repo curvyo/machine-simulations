@@ -1,6 +1,6 @@
 # One start and the machine picker: the app starts its own server, the setup is chosen in the app
 
-Status: Part A Done (PR #76); parts B and C open; Fragen 0ewc, z7h6 and 8v8j open with defaults; part B needs hzak part D (theme tokens) and, for catalog machines, spec 95sn parts A and B (issue #70)
+Status: In progress (part B); Part A Done (PR #76); part C open; Fragen 0ewc, z7h6 and 8v8j open with defaults; part B needs hzak part D (theme tokens) and, for catalog machines, spec 95sn parts A and B (issue #70)
 Priority: Must
 Origin: Customer (issue #69, 2026-12-15). Proposals: the idle server and the `Open` message, the private socket, the stdin
 lifeline, the log files, the `programs/` folder, the recent setups file, the provenance tags, the layout of the start screen
