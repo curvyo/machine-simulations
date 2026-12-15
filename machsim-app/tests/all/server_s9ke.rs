@@ -424,7 +424,10 @@ fn c6_helper_app_that_waits_to_be_killed() {
 #[test]
 fn c6_killing_the_app_with_sigkill_stops_the_server_and_the_next_start_removes_the_folder() {
     use std::io::{BufRead, BufReader};
-    let dir = scratch("c6-kill");
+    // A short name: the socket is `<dir>/machsim-app-<pid>/server.sock` and a Unix socket path holds 107 bytes.
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("k6");
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::create_dir_all(&dir).unwrap();
     let mut app = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
@@ -445,6 +448,11 @@ fn c6_killing_the_app_with_sigkill_stops_the_server_and_the_next_start_removes_t
     };
     let (pid, socket) = ready.split_once(' ').unwrap();
     let (pid, socket): (u32, PathBuf) = (pid.parse().unwrap(), socket.into());
+    assert!(
+        socket.as_os_str().len() <= 107,
+        "socket path too long for a Unix socket: {}",
+        socket.display()
+    );
     wait_until("the server listens", 20, || socket.exists());
     assert!(!gone(pid));
     reap::kill_all(&[app.id()]);
