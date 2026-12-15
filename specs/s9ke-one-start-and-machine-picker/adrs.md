@@ -90,3 +90,9 @@ stream format of this part B moves to 9 when 2vw2 part A takes 8 first.
   that case the card still offers Start server and the chip then shows "machsim-server not found" (ux-notes: "no card
   button" holds for `--serve`, where there is no card).
 - **The server binary is named only for a server the app started** (format message, drawer, log path).
+- **The format message also goes to stderr, once (2026-12-15, implementer, Proposal).** Criterion 11 names the server
+  binary in the message; a script or terminal user does not see the window, so the same text is written to stderr when
+  the connection becomes unsupported. This makes the criterion testable black-box.
+- **Left open on purpose (2026-12-15, implementer):** a server that is Running with an unsupported format shows the
+  message but no card and no Restart (a card needs a UX decision; the fix is a matching binary and a new app start); the
+  stop after the 15 s limit waits up to 1 s inside one frame, only for a server that never answered.
