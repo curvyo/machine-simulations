@@ -51,7 +51,13 @@ fn c14_the_idle_hello_has_source_none_run_null_controllers_and_programs() {
     let config = HelloConfig {
         controllers: controllers(),
         programs: Programs::of_names(
-            ["plate-at-job.nc", "m0-change.nc", "notes.txt", "a.events.txt.gz"].map(String::from),
+            [
+                "plate-at-job.nc",
+                "m0-change.nc",
+                "notes.txt",
+                "a.events.txt.gz",
+            ]
+            .map(String::from),
         ),
         ..HelloConfig::default()
     };
@@ -167,21 +173,61 @@ fn c14_a_format_8_hello_fails_naming_both_numbers() {
     );
 }
 
+/// One refused request: controller, program, recording, sender and the start of the error.
+type Refused<'a> = (
+    Option<ControllerId>,
+    Option<&'a str>,
+    Option<&'a str>,
+    Option<&'a SenderRequest>,
+    &'a str,
+);
+
 #[test]
 fn c19_open_parts_that_do_not_go_together_name_their_field() {
     let sender = SenderRequest::default();
-    let cases: [(Option<ControllerId>, Option<&str>, Option<&str>, Option<&SenderRequest>, &str); 8] = [
-        (Some(ControllerId::Grblhal), Some("a.nc"), Some("r.events.txt"), None, "program: "),
+    let cases: [Refused<'_>; 8] = [
+        (
+            Some(ControllerId::Grblhal),
+            Some("a.nc"),
+            Some("r.events.txt"),
+            None,
+            "program: ",
+        ),
         (Some(ControllerId::Grblhal), None, None, None, "program: "),
         (None, Some("a.nc"), None, None, "controller: "),
-        (Some(ControllerId::Grblhal), None, Some("r.events.txt"), None, "controller: "),
-        (Some(ControllerId::Grblhal), Some("a.nc"), None, Some(&sender), "sender: "),
-        (Some(ControllerId::Linuxcnc), None, None, Some(&sender), "controller: "),
-        (Some(ControllerId::G2core), None, None, Some(&sender), "controller: "),
+        (
+            Some(ControllerId::Grblhal),
+            None,
+            Some("r.events.txt"),
+            None,
+            "controller: ",
+        ),
+        (
+            Some(ControllerId::Grblhal),
+            Some("a.nc"),
+            None,
+            Some(&sender),
+            "sender: ",
+        ),
+        (
+            Some(ControllerId::Linuxcnc),
+            None,
+            None,
+            Some(&sender),
+            "controller: ",
+        ),
+        (
+            Some(ControllerId::G2core),
+            None,
+            None,
+            Some(&sender),
+            "controller: ",
+        ),
         (None, None, None, Some(&sender), "controller: "),
     ];
     for (controller, program, recording, sender, start) in cases {
-        let error = check_shape("hobby-router", controller, program, recording, sender).unwrap_err();
+        let error =
+            check_shape("hobby-router", controller, program, recording, sender).unwrap_err();
         assert!(error.starts_with(start), "{error}");
         let field = OpenField::of_text(&error).unwrap();
         assert_eq!(format!("{}: ", field.name()), start);
@@ -203,7 +249,10 @@ fn c19_the_three_valid_shapes_are_a_program_a_recording_and_a_sender() {
         shape(Some(ControllerId::Linuxcnc), Some("a.nc"), None, None),
         Ok(Play::Program)
     );
-    assert_eq!(shape(None, None, Some("r.events.txt"), None), Ok(Play::Recording));
+    assert_eq!(
+        shape(None, None, Some("r.events.txt"), None),
+        Ok(Play::Recording)
+    );
     assert_eq!(
         shape(Some(ControllerId::Fluidnc), None, None, Some(&sender)),
         Ok(Play::Sender)
@@ -238,10 +287,16 @@ fn c34_the_recent_file_round_trips_newest_first_and_keeps_the_sender_request() {
     recording.recording = Some("3axis-lines.events.txt.gz".to_owned());
     recording.job = Some("pine-sign".to_owned());
     recording.pace = Pace::Fast;
-    let list = vec![sender_setup, recording, setup("LongMill \"quoted\"", "p.nc", 1)];
+    let list = vec![
+        sender_setup,
+        recording,
+        setup("LongMill \"quoted\"", "p.nc", 1),
+    ];
     let text = write(&list);
     assert!(
-        text.contains(r#"sender = { tcp = "127.0.0.1:5000", pty = true, open_to_network = false }"#),
+        text.contains(
+            r#"sender = { tcp = "127.0.0.1:5000", pty = true, open_to_network = false }"#
+        ),
         "{text}"
     );
     assert_eq!(parse(&text), list);
@@ -258,7 +313,10 @@ fn c34_an_equal_setup_moves_to_the_top_and_at_most_eight_stay() {
     list = remember(&list, setup("m5", "a.nc", 99));
     assert_eq!(list.len(), RECENT_MAX);
     assert_eq!(
-        list.iter().map(|s| s.machine.as_str()).take(3).collect::<Vec<_>>(),
+        list.iter()
+            .map(|s| s.machine.as_str())
+            .take(3)
+            .collect::<Vec<_>>(),
         ["m5", "m9", "m8"]
     );
     assert_eq!(list.iter().filter(|s| s.machine == "m5").count(), 1);

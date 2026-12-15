@@ -3,9 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Available, ChangerInfo, ConfigNames, Control, ControllerInfo, ErrorCode, MachineInfo, MaterialInfo,
-    ProgramInfo, Programs, RunInfo, SenderInfo, SenderPeer, Source, SpeedFactor, StockInfo, ToolInfo, WarningCode,
-    WarningLine,
+    Available, ChangerInfo, ConfigNames, Control, ControllerInfo, ErrorCode, MachineInfo,
+    MaterialInfo, ProgramInfo, Programs, RunInfo, SenderInfo, SenderPeer, Source, SpeedFactor,
+    StockInfo, ToolInfo, WarningCode, WarningLine,
 };
 use super::{HoldReason, LiveState};
 use crate::catalog::{CatalogEntry, MachineFacts, SnapshotInfo};

@@ -46,8 +46,13 @@ impl RecentSetup {
 /// `list` with `setup` first: an equal setup is moved up, at most [`RECENT_MAX`] stay.
 #[must_use]
 pub fn remember(list: &[RecentSetup], setup: RecentSetup) -> Vec<RecentSetup> {
-    let mut out = vec![setup.clone()];
-    out.extend(list.iter().filter(|old| !old.same_setup(&setup)).cloned());
+    let mut out = vec![setup];
+    let rest: Vec<RecentSetup> = list
+        .iter()
+        .filter(|old| !old.same_setup(&out[0]))
+        .cloned()
+        .collect();
+    out.extend(rest);
     out.truncate(RECENT_MAX);
     out
 }
@@ -110,7 +115,8 @@ fn quoted(text: &str) -> String {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                out.push_str(&format!("\\u{:04X}", c as u32));
+                let code = format!("\\u{:04X}", c as u32);
+                out.push_str(&code);
             }
             c => out.push(c),
         }
@@ -119,15 +125,25 @@ fn quoted(text: &str) -> String {
     out
 }
 
+/// `key = value` and a line break.
+fn line(out: &mut String, key: &str, value: &str) {
+    out.push_str(key);
+    out.push_str(" = ");
+    out.push_str(value);
+    out.push('\n');
+}
+
 /// The text of the file for `list`, newest first, one `[[setup]]` table each.
 #[must_use]
 pub fn write(list: &[RecentSetup]) -> String {
-    let mut out = String::from("# The setups the start screen opened, newest first. The app rewrites this file.\n");
+    let mut out = String::from(
+        "# The setups the start screen opened, newest first. The app rewrites this file.\n",
+    );
     for setup in list.iter().take(RECENT_MAX) {
         out.push_str("\n[[setup]]\n");
-        out.push_str(&format!("machine = {}\n", quoted(&setup.machine)));
+        line(&mut out, "machine", &quoted(&setup.machine));
         if let Some(controller) = setup.controller {
-            out.push_str(&format!("controller = \"{}\"\n", controller.name()));
+            line(&mut out, "controller", &quoted(controller.name()));
         }
         for (key, value) in [
             ("program", &setup.program),
@@ -135,25 +151,32 @@ pub fn write(list: &[RecentSetup]) -> String {
             ("job", &setup.job),
         ] {
             if let Some(value) = value {
-                out.push_str(&format!("{key} = {}\n", quoted(value)));
+                line(&mut out, key, &quoted(value));
             }
         }
         let pace = match setup.pace {
             Pace::RealTime => "real_time",
             Pace::Fast => "fast",
         };
-        out.push_str(&format!("pace = \"{pace}\"\n"));
+        line(&mut out, "pace", &quoted(pace));
         if let Some(sender) = &setup.sender {
             let tcp = sender
                 .tcp
                 .as_ref()
-                .map_or(String::new(), |tcp| format!("tcp = {}, ", quoted(tcp)));
-            out.push_str(&format!(
-                "sender = {{ {tcp}pty = {}, open_to_network = {} }}\n",
-                sender.pty, sender.open_to_network
-            ));
+                .map_or(String::new(), |tcp| ["tcp = ", &quoted(tcp), ", "].concat());
+            let table = [
+                "{ ",
+                &tcp,
+                "pty = ",
+                &sender.pty.to_string(),
+                ", open_to_network = ",
+                &sender.open_to_network.to_string(),
+                " }",
+            ]
+            .concat();
+            line(&mut out, "sender", &table);
         }
-        out.push_str(&format!("at = {}\n", setup.at));
+        line(&mut out, "at", &setup.at.to_string());
     }
     out
 }

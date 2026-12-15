@@ -71,8 +71,10 @@ impl Row {
     /// The area as the list shows it: `810 x 855`, or `-` for a file.
     #[must_use]
     pub fn area_text(&self) -> String {
-        self.area
-            .map_or_else(|| "-".to_owned(), |[x, y]| format!("{} x {}", number(x), number(y)))
+        self.area.map_or_else(
+            || "-".to_owned(),
+            |[x, y]| format!("{} x {}", number(x), number(y)),
+        )
     }
 
     /// The kind as the list shows it.
@@ -148,7 +150,10 @@ impl Filters {
         {
             return false;
         }
-        for (limit, index) in [(Filters::limit(&self.min_x), 0), (Filters::limit(&self.min_y), 1)] {
+        for (limit, index) in [
+            (Filters::limit(&self.min_x), 0),
+            (Filters::limit(&self.min_y), 1),
+        ] {
             if let Some(limit) = limit
                 && !row.area.is_some_and(|area| area[index] >= limit)
             {
@@ -170,18 +175,17 @@ impl Filters {
 /// Every machine: the files first (A to Z), then the catalog by vendor and name, both ignoring case.
 #[must_use]
 pub fn rows(sim: &Sim) -> Vec<Row> {
-    let mut files: Vec<Row> = sim
-        .info
-        .as_ref()
-        .map(|info| info.available.machines.iter().map(|name| Row::of_file(name)).collect())
-        .unwrap_or_default();
+    let mut files: Vec<Row> = sim.info.as_ref().map_or_else(Vec::new, |info| {
+        info.available
+            .machines
+            .iter()
+            .map(|name| Row::of_file(name))
+            .collect()
+    });
     files.sort_by_key(|row| row.name.to_lowercase());
-    let mut catalog: Vec<Row> = sim
-        .start
-        .catalog
-        .as_ref()
-        .map(|catalog| catalog.entries.iter().map(Row::of_entry).collect())
-        .unwrap_or_default();
+    let mut catalog: Vec<Row> = sim.start.catalog.as_ref().map_or_else(Vec::new, |catalog| {
+        catalog.entries.iter().map(Row::of_entry).collect()
+    });
     catalog.sort_by_key(|row| (row.vendor.to_lowercase(), row.name.to_lowercase()));
     files.extend(catalog);
     files
@@ -200,7 +204,9 @@ pub fn matches_search(row: &Row, search: &str) -> bool {
 #[must_use]
 pub fn visible<'a>(rows: &'a [Row], search: &str, filters: &Filters) -> Vec<&'a Row> {
     rows.iter()
-        .filter(|row| matches_search(row, search) && filters.passes_but_kind(row) && filters.passes_kind(row))
+        .filter(|row| {
+            matches_search(row, search) && filters.passes_but_kind(row) && filters.passes_kind(row)
+        })
         .collect()
 }
 
@@ -224,10 +230,9 @@ pub fn vendors(rows: &[Row], search: &str, filters: &Filters) -> Vec<(String, us
         ..filters.clone()
     };
     let mut out: Vec<(String, usize)> = Vec::new();
-    for row in rows
-        .iter()
-        .filter(|row| matches_search(row, search) && without.passes_but_kind(row) && without.passes_kind(row))
-    {
+    for row in rows.iter().filter(|row| {
+        matches_search(row, search) && without.passes_but_kind(row) && without.passes_kind(row)
+    }) {
         match out.iter_mut().find(|(vendor, _)| *vendor == row.vendor) {
             Some((_, count)) => *count += 1,
             None => out.push((row.vendor.clone(), 1)),
@@ -314,9 +319,9 @@ fn label(key: &str) -> String {
         other => {
             let spaced = other.replace('_', " ");
             let mut chars = spaced.chars();
-            return chars
-                .next()
-                .map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect());
+            return chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            });
         }
     }
     .to_owned()
@@ -325,10 +330,14 @@ fn label(key: &str) -> String {
 fn detail_of(fact: &FactRow, label: String, value: String) -> Detail {
     let (tag, hover) = match fact.origin {
         Origin::Vendor | Origin::Own => {
-            let id = fact
-                .source
-                .clone()
-                .unwrap_or_else(|| if fact.origin == Origin::Own { "own" } else { "vendor" }.to_owned());
+            let id = fact.source.clone().unwrap_or_else(|| {
+                if fact.origin == Origin::Own {
+                    "own"
+                } else {
+                    "vendor"
+                }
+                .to_owned()
+            });
             let mut hover = Vec::new();
             hover.extend(fact.title.clone());
             hover.extend(fact.at.clone());
@@ -365,8 +374,9 @@ fn fact_rows(facts: &[FactRow]) -> Vec<Detail> {
             }
             "travel_y" => {}
             "max_rate_x" => {
-                let same = find("max_rate_y")
-                    .filter(|y| y.value == fact.value && y.origin == fact.origin && y.source == fact.source);
+                let same = find("max_rate_y").filter(|y| {
+                    y.value == fact.value && y.origin == fact.origin && y.source == fact.source
+                });
                 out.push(detail_of(
                     fact,
                     if same.is_some() { "Max X/Y" } else { "Max X" }.to_owned(),
@@ -374,8 +384,9 @@ fn fact_rows(facts: &[FactRow]) -> Vec<Detail> {
                 ));
             }
             "max_rate_y" => {
-                let same = find("max_rate_x")
-                    .is_some_and(|x| x.value == fact.value && x.origin == fact.origin && x.source == fact.source);
+                let same = find("max_rate_x").is_some_and(|x| {
+                    x.value == fact.value && x.origin == fact.origin && x.source == fact.source
+                });
                 if !same {
                     out.push(detail_of(fact, "Max Y".to_owned(), fact.value.clone()));
                 }
@@ -412,7 +423,8 @@ pub fn details(row: &Row, sim: &Sim) -> Details {
         .as_ref()
         .and_then(|catalog| catalog.entries.iter().find(|entry| entry.id == row.id));
     let stand_in = entry.and_then(|entry| {
-        (entry.controller == ControllerKind::Grbl).then(|| "GRBL machine, simulated with grblHAL".to_owned())
+        (entry.controller == ControllerKind::Grbl)
+            .then(|| "GRBL machine, simulated with grblHAL".to_owned())
     });
     Details {
         caption: format!("{} \u{b7} {} \u{b7} catalog", row.vendor, row.kind_text()),
@@ -438,7 +450,10 @@ fn file_details(row: &Row, sim: &Sim) -> Details {
         let span = |axis: usize| info.travel[axis].1 - info.travel[axis].0;
         rows.insert(
             0,
-            file("Work area", format!("{} x {} mm", number(span(0)), number(span(1)))),
+            file(
+                "Work area",
+                format!("{} x {} mm", number(span(0)), number(span(1))),
+            ),
         );
         rows.push(file("Z travel", format!("{} mm", number(span(2)))));
     }

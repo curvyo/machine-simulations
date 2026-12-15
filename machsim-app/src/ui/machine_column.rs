@@ -49,8 +49,10 @@ fn search(ui: &mut egui::Ui, screen: &mut StartScreen) {
     let centre = field.rect.left_center() + egui::vec2(13.0, -1.0);
     let stroke = egui::Stroke::new(1.3, theme::TEXT_SECONDARY);
     ui.painter().circle_stroke(centre, 4.5, stroke);
-    ui.painter()
-        .line_segment([centre + egui::vec2(3.5, 3.5), centre + egui::vec2(7.0, 7.0)], stroke);
+    ui.painter().line_segment(
+        [centre + egui::vec2(3.5, 3.5), centre + egui::vec2(7.0, 7.0)],
+        stroke,
+    );
     if field.has_focus() {
         theme::focus_ring(ui.painter(), field.rect);
     }
@@ -105,7 +107,13 @@ fn vendor_menu(ui: &mut egui::Ui, all: &[Row], screen: &mut StartScreen) {
     let ticked = screen.filters.vendors.len();
     let text = match ticked {
         0 => "Any".to_owned(),
-        1 => screen.filters.vendors.iter().next().cloned().unwrap_or_default(),
+        1 => screen
+            .filters
+            .vendors
+            .iter()
+            .next()
+            .cloned()
+            .unwrap_or_default(),
         n => format!("{n} vendors"),
     };
     egui::ComboBox::from_id_salt("start-vendor")
@@ -260,7 +268,8 @@ fn empty(ui: &mut egui::Ui, screen: &mut StartScreen) {
 }
 
 fn columns_header(ui: &mut egui::Ui) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), egui::Sense::hover());
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), egui::Sense::hover());
     let widths = widths(rect.width());
     let mut x = rect.left() + theme::SPACE_S;
     for (name, width, right) in [
@@ -270,11 +279,16 @@ fn columns_header(ui: &mut egui::Ui) {
         ("Ctrl", CONTROLLER, false),
         ("Area", AREA, true),
     ] {
-        let cell = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(width, rect.height()));
+        let cell =
+            egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(width, rect.height()));
         text_cell(ui, cell, theme::section(name), right);
         x += width;
     }
-    ui.painter().hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, theme::LINE));
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom(),
+        egui::Stroke::new(1.0, theme::LINE),
+    );
 }
 
 /// The name column takes what the others leave.
@@ -283,7 +297,11 @@ fn widths(total: f32) -> (f32, f32, f32, f32, f32) {
     (rest.max(80.0), VENDOR, KIND, CONTROLLER, AREA)
 }
 
-fn machine_row(ui: &mut egui::Ui, row: &Row, (selected, bold, bad): (bool, bool, bool)) -> egui::Response {
+fn machine_row(
+    ui: &mut egui::Ui,
+    row: &Row,
+    (selected, bold, bad): (bool, bool, bool),
+) -> egui::Response {
     let sense = if row.runnable {
         egui::Sense::click()
     } else {
@@ -305,18 +323,37 @@ fn machine_row(ui: &mut egui::Ui, row: &Row, (selected, bold, bad): (bool, bool,
             egui::StrokeKind::Inside,
         );
     }
-    let colour = if row.runnable { theme::TEXT } else { theme::TEXT_DISABLED };
+    let colour = if row.runnable {
+        theme::TEXT
+    } else {
+        theme::TEXT_DISABLED
+    };
     let widths = widths(rect.width());
     let mut x = rect.left() + theme::SPACE_S;
     let texts = [
         (widths.0, name_text(&row.name, colour, bold), false),
-        (VENDOR, egui::RichText::new(row.vendor.clone()).color(colour), false),
-        (KIND, egui::RichText::new(row.kind_text()).color(colour), false),
-        (CONTROLLER, egui::RichText::new(row.controller_text()).color(colour), false),
+        (
+            VENDOR,
+            egui::RichText::new(row.vendor.clone()).color(colour),
+            false,
+        ),
+        (
+            KIND,
+            egui::RichText::new(row.kind_text()).color(colour),
+            false,
+        ),
+        (
+            CONTROLLER,
+            egui::RichText::new(row.controller_text()).color(colour),
+            false,
+        ),
         (AREA, theme::mono(row.area_text()).color(colour), true),
     ];
     for (width, text, right) in texts {
-        let cell = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(width - 4.0, rect.height()));
+        let cell = egui::Rect::from_min_size(
+            egui::pos2(x, rect.top()),
+            egui::vec2(width - 4.0, rect.height()),
+        );
         text_cell(ui, cell, text, right);
         x += width;
     }

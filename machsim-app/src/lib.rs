@@ -12,8 +12,8 @@
 )]
 
 pub mod camera;
-pub mod clock;
 pub mod cli;
+pub mod clock;
 pub mod controls;
 pub mod cutter;
 pub mod framing;
@@ -31,8 +31,8 @@ pub mod pad_pick;
 pub mod pads;
 pub mod rack;
 pub mod readout;
-pub mod recent_file;
 pub mod received_panel;
+pub mod recent_file;
 pub mod scene;
 mod scene_input;
 pub mod screenshot;
@@ -180,7 +180,10 @@ pub fn run(config: AppConfig) -> AppExit {
     }
     if let (Some(path), Some(steps)) = (&config.screenshot, config.screenshot_start.clone()) {
         app.insert_resource(screenshot_start::StartShot::new(path.clone(), steps))
-            .add_systems(Update, screenshot_start::drive.before(server_plugin::serve_intents));
+            .add_systems(
+                Update,
+                screenshot_start::drive.before(server_plugin::serve_intents),
+            );
     } else if let (Some(path), true) = (&config.screenshot, config.screenshot_card) {
         app.insert_resource(screenshot_card::CardShot::new(
             path.clone(),

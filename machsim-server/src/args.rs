@@ -142,18 +142,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             other => return Err(format!("unknown argument `{other}`; {USAGE}")),
         }
     }
-    if controller == Controller::Fluidnc {
-        if speed_given && speed != 0.0 {
-            return Err("--speed must be 0 with --controller fluidnc: FluidNC runs on a simulated clock and has no real-time pacing".to_owned());
-        }
-        speed = 0.0;
-    }
-    if controller == Controller::G2core {
-        if speed_given && speed != 0.0 {
-            return Err("--speed must be 0 with --controller g2core: g2core runs on a simulated clock and has no real-time pacing".to_owned());
-        }
-        speed = 0.0;
-    }
+    let speed = fixed_speed(controller, speed, speed_given)?;
     let wants_sender = sender || tcp_text.is_some() || pty;
     let sender_request = wants_sender.then(|| SenderRequest {
         tcp: tcp_text.clone(),
@@ -170,7 +159,12 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     } else {
         input(events, live, gcode, controller, firmware, speed)?
     };
-    let run = run_info(&input, sender_request, &events_text, &gcode_text);
+    let run = run_info(
+        &input,
+        sender_request,
+        events_text.as_deref(),
+        gcode_text.as_deref(),
+    );
     if controller == Controller::Linuxcnc && speed_given && (speed - 1.0).abs() > f64::EPSILON {
         return Err(
             "--speed must be 1 with --controller linuxcnc: LinuxCNC runs in real time only"
@@ -199,12 +193,28 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     })
 }
 
+/// The time factor of a controller that has no real-time pacing (FluidNC and g2core run on a simulated clock): 0, and a
+/// `--speed` that asks for another one is an error.
+fn fixed_speed(controller: Controller, speed: f64, speed_given: bool) -> Result<f64, String> {
+    let name = match controller {
+        Controller::Fluidnc => "fluidnc",
+        Controller::G2core => "g2core",
+        Controller::Grblhal | Controller::Linuxcnc => return Ok(speed),
+    };
+    if speed_given && speed != 0.0 {
+        return Err(format!(
+            "--speed must be 0 with --controller {name}: {name} runs on a simulated clock and has no real-time pacing"
+        ));
+    }
+    Ok(0.0)
+}
+
 /// What `Hello.run` says for the run the flags name; `None` for the idle server.
 fn run_info(
     input: &Input,
     sender: Option<SenderRequest>,
-    events: &Option<String>,
-    gcode: &Option<String>,
+    events: Option<&str>,
+    gcode: Option<&str>,
 ) -> Option<RunInfo> {
     let pace = |speed: f64| {
         if speed == 0.0 {
@@ -219,7 +229,7 @@ fn run_info(
             source: Source::Recorded,
             controller: None,
             program: None,
-            recording: events.clone(),
+            recording: events.map(str::to_owned),
             pace: Pace::RealTime,
             sender: None,
         }),
@@ -228,7 +238,7 @@ fn run_info(
         } => Some(RunInfo {
             source: Source::Live,
             controller: Some((*controller).into()),
-            program: gcode.clone(),
+            program: gcode.map(str::to_owned),
             recording: None,
             pace: pace(*speed),
             sender: None,

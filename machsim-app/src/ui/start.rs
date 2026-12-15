@@ -22,6 +22,7 @@ const OPENERS: [&str; 6] = [
 ];
 
 /// The id of the widget of that name in the Tab order.
+#[must_use]
 pub fn id(name: &str) -> egui::Id {
     egui::Id::new(name)
 }
@@ -78,11 +79,12 @@ fn sheet(
     enter: &mut bool,
 ) {
     let full = ui.max_rect();
-    let header = egui::Rect::from_min_size(full.min, egui::vec2(full.width(), theme::ROW + theme::SPACE_M));
-    let footer = egui::Rect::from_min_max(
-        egui::pos2(full.min.x, full.max.y - theme::FOOTER),
-        full.max,
+    let header = egui::Rect::from_min_size(
+        full.min,
+        egui::vec2(full.width(), theme::ROW + theme::SPACE_M),
     );
+    let footer =
+        egui::Rect::from_min_max(egui::pos2(full.min.x, full.max.y - theme::FOOTER), full.max);
     let body = egui::Rect::from_min_max(header.left_bottom(), footer.right_top());
     cell(ui, header, |ui| head(ui, sim, screen));
     hairline(ui, header.left_bottom(), full.width());
@@ -90,25 +92,32 @@ fn sheet(
     let recent_width = theme::RECENT_WIDTH.min(body.width() * 0.22);
     let setup_width = theme::SETUP_WIDTH.min(body.width() * 0.36);
     let recent = egui::Rect::from_min_size(body.min, egui::vec2(recent_width, body.height()));
-    let setup = egui::Rect::from_min_max(
-        egui::pos2(body.max.x - setup_width, body.min.y),
-        body.max,
-    );
+    let setup =
+        egui::Rect::from_min_max(egui::pos2(body.max.x - setup_width, body.min.y), body.max);
     let machines = egui::Rect::from_min_max(
         egui::pos2(recent.max.x, body.min.y),
         egui::pos2(setup.min.x, body.max.y),
     );
     for x in [recent.max.x, setup.min.x] {
-        ui.painter().vline(x, body.y_range(), egui::Stroke::new(1.0, theme::LINE));
+        ui.painter()
+            .vline(x, body.y_range(), egui::Stroke::new(1.0, theme::LINE));
     }
-    cell(ui, recent.shrink(theme::SPACE_M), |ui| recent_column(ui, sim, screen, ask));
+    cell(ui, recent.shrink(theme::SPACE_M), |ui| {
+        recent_column(ui, sim, screen, ask);
+    });
     cell(ui, machines.shrink(theme::SPACE_M), |ui| {
         machine_column::show(ui, sim, screen);
     });
-    cell(ui, setup.shrink(theme::SPACE_M), |ui| setup_column::show(ui, sim, screen));
-    cell(ui, footer.shrink2(egui::vec2(theme::SPACE_M, theme::SPACE_XS)), |ui| {
-        foot(ui, sim, screen, ask, enter);
+    cell(ui, setup.shrink(theme::SPACE_M), |ui| {
+        setup_column::show(ui, sim, screen);
     });
+    cell(
+        ui,
+        footer.shrink2(egui::vec2(theme::SPACE_M, theme::SPACE_XS)),
+        |ui| {
+            foot(ui, sim, screen, ask, enter);
+        },
+    );
 }
 
 /// Runs `content` in `rect`, clipped to it.
@@ -141,10 +150,8 @@ fn head(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
         },
         |ui| {
             ui.add_space(theme::SPACE_M);
-            if has_run {
-                if close_button(ui).clicked() {
-                    screen.close();
-                }
+            if has_run && close_button(ui).clicked() {
+                screen.close();
             }
         },
     );
@@ -152,13 +159,14 @@ fn head(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
 
 /// The x at the right of the header; its tooltip names the key.
 fn close_button(ui: &mut egui::Ui) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(
-        egui::Vec2::splat(theme::ICON_BUTTON),
-        egui::Sense::click(),
-    );
+    let (rect, response) =
+        ui.allocate_exact_size(egui::Vec2::splat(theme::ICON_BUTTON), egui::Sense::click());
     if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(theme::RADIUS), theme::BG_HOVER);
+        ui.painter().rect_filled(
+            rect,
+            egui::CornerRadius::same(theme::RADIUS),
+            theme::BG_HOVER,
+        );
     }
     let half = theme::ICON / 4.0;
     let stroke = egui::Stroke::new(1.5, theme::TEXT);
@@ -221,7 +229,8 @@ fn recent_column(
                 };
                 let inner = rect.shrink2(egui::vec2(theme::SPACE_S, 3.0));
                 let upper = egui::Rect::from_min_size(inner.min, egui::vec2(inner.width(), 16.0));
-                let lower = egui::Rect::from_min_max(egui::pos2(inner.min.x, upper.max.y), inner.max);
+                let lower =
+                    egui::Rect::from_min_max(egui::pos2(inner.min.x, upper.max.y), inner.max);
                 text_cell(ui, upper, egui::RichText::new(name).color(first), false);
                 // The second line wraps (controller, file, date), as the sketch of the ux notes breaks it.
                 child(ui, lower, egui::Layout::top_down(egui::Align::Min))
@@ -331,9 +340,7 @@ fn foot(
     enter: &mut bool,
 ) {
     if let Some(refused) = &screen.refused {
-        ui.add(
-            egui::Label::new(theme::coloured(refused.text.clone(), theme::ERROR)).truncate(),
-        );
+        ui.add(egui::Label::new(theme::coloured(refused.text.clone(), theme::ERROR)).truncate());
     } else {
         ui.add_space(theme::ROW / 2.0);
     }
@@ -366,14 +373,22 @@ fn foot(
             egui::Align2::LEFT_CENTER,
             label,
             theme::font_body(),
-            if can { theme::TEXT_ON_ACCENT } else { theme::TEXT_DISABLED },
+            if can {
+                theme::TEXT_ON_ACCENT
+            } else {
+                theme::TEXT_DISABLED
+            },
         );
         ui.painter().text(
             rect.right_center() - egui::vec2(theme::SPACE_M, 0.0),
             egui::Align2::RIGHT_CENTER,
             "Enter",
             theme::font_small(),
-            if can { theme::TEXT_ON_ACCENT } else { theme::TEXT_DISABLED },
+            if can {
+                theme::TEXT_ON_ACCENT
+            } else {
+                theme::TEXT_DISABLED
+            },
         );
         if button.has_focus() {
             theme::focus_ring(ui.painter(), rect);
@@ -405,7 +420,7 @@ fn keys(
                 .any(|event| matches!(event, egui::Event::Text(text) if text == "/")),
         )
     });
-    let focused = ctx.memory(|memory| memory.focused());
+    let focused = ctx.memory(egui::Memory::focused);
     let typing_elsewhere = focused.is_some_and(|id| {
         ![
             "start-recent",
@@ -435,7 +450,9 @@ fn keys(
     let opener = focused.is_none_or(|focus| OPENERS.iter().any(|name| self::id(name) == focus));
     if enter && opener && !screen.opening {
         ask(if screen.recent_focus {
-            screen.recent_row.map_or(Intent::OpenSetup, Intent::OpenRecent)
+            screen
+                .recent_row
+                .map_or(Intent::OpenSetup, Intent::OpenRecent)
         } else {
             Intent::OpenSetup
         });

@@ -37,10 +37,10 @@ use machsim_core::{ClockRate, EventFile, parse_event_file};
 
 use crate::args::{Args, Input};
 use crate::conn::Conn;
-use crate::live::Launch;
-use crate::live_source::LiveSource;
 use crate::host::{Host, Outcome, Source};
 use crate::idle::Idle;
+use crate::live::Launch;
+use crate::live_source::LiveSource;
 use crate::session::Recorded;
 use crate::setup::Setup;
 
@@ -184,12 +184,12 @@ fn execute(args: &Args) -> Result<()> {
             served |= busy.load(Ordering::Relaxed);
             if since.elapsed() > FAILURE_GRACE || (served && !busy.load(Ordering::Relaxed)) {
                 drop(source);
-                release(host);
+                release(&host);
                 anyhow::bail!("{text}");
             }
         }
     }
-    release(host);
+    release(&host);
     Ok(())
 }
 
@@ -223,7 +223,7 @@ fn start_sender(
 
 /// Waits briefly for the sessions to end (they watch `stop`) and stops the live source's firmware before the process
 /// exits, whether or not a session still holds the source.
-fn release(host: Arc<Host>) {
+fn release(host: &Host) {
     let end = Instant::now() + SESSION_GRACE;
     let source = host.source();
     // `source` and the host's own reference are the two that stay.

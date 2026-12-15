@@ -42,6 +42,8 @@ pub struct Refused {
 }
 
 /// The start screen.
+// Each switch (shown, the pty and network boxes, opening, the recent focus, fresh) is a fact of its own.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct StartScreen {
     /// The screen is shown.
@@ -254,7 +256,8 @@ impl StartScreen {
             _ => Play::Nothing,
         };
         if let Play::File(name) = &self.play {
-            let listed = sim.start.programs.gcode.contains(name) || sim.start.programs.recordings.contains(name);
+            let listed = sim.start.programs.gcode.contains(name)
+                || sim.start.programs.recordings.contains(name);
             if !listed {
                 self.path.clone_from(name);
                 self.play = Play::Nothing;

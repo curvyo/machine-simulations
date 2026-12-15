@@ -124,7 +124,10 @@ pub fn check_shape(
                 OpenField::Controller,
                 "g2core runs a G-code file to its end; no sender can connect",
             )),
-            None => Err(open_error(OpenField::Controller, "a sender needs a controller")),
+            None => Err(open_error(
+                OpenField::Controller,
+                "a sender needs a controller",
+            )),
         },
         _ => Err(open_error(
             OpenField::Program,

@@ -19,22 +19,18 @@ pub fn path(state_home: Option<OsString>, home: Option<OsString>) -> Option<Path
 /// The file of this process's environment.
 #[must_use]
 pub fn default_path() -> Option<PathBuf> {
-    path(
-        std::env::var_os("XDG_STATE_HOME"),
-        std::env::var_os("HOME"),
-    )
+    path(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"))
 }
 
 /// The setups in the file; a missing or unreadable file is an empty list.
 #[must_use]
 pub fn load(file: &std::path::Path) -> Vec<RecentSetup> {
-    std::fs::read_to_string(file)
-        .map(|text| parse(&text))
-        .unwrap_or_default()
+    std::fs::read_to_string(file).map_or_else(|_| Vec::new(), |text| parse(&text))
 }
 
 /// Puts `setup` first in the file (an equal one moves up, at most eight stay) and returns the list now. A file that cannot
 /// be written leaves the list in memory only: the list is the app's convenience, not data.
+#[must_use]
 pub fn push(file: &std::path::Path, list: &[RecentSetup], setup: RecentSetup) -> Vec<RecentSetup> {
     let list = remember(list, setup);
     if let Some(folder) = file.parent() {

@@ -2,6 +2,8 @@
 //! the notes above them say): the start screen's state, lists, details, controller and play choices, the `Open` it sends,
 //! the recent setups, the keys. Headless: the model and the pure functions, and the plugin under `MinimalPlugins`.
 
+#![allow(clippy::field_reassign_with_default)]
+
 use std::path::PathBuf;
 
 use bevy::prelude::KeyCode;
@@ -66,7 +68,9 @@ fn controllers(built: &[ControllerId]) -> Vec<ControllerInfo> {
 
 fn programs() -> Programs {
     Programs {
-        gcode: ["grblhal-3axis.nc", "m0-change.nc", "plate-at-job.nc"].map(String::from).to_vec(),
+        gcode: ["grblhal-3axis.nc", "m0-change.nc", "plate-at-job.nc"]
+            .map(String::from)
+            .to_vec(),
         recordings: ["3axis-fast-a.events.txt.gz", "3axis-lines.events.txt.gz"]
             .map(String::from)
             .to_vec(),
@@ -88,7 +92,9 @@ fn with_run(run: Option<RunInfo>, source: Source) -> ServerMessage {
         ..
     } = &mut message
     {
-        available.machines = ["atc-router", "hobby-router", "probe-router"].map(String::from).to_vec();
+        available.machines = ["atc-router", "hobby-router", "probe-router"]
+            .map(String::from)
+            .to_vec();
         *list = controllers(&[ControllerId::Grblhal]);
         *files = programs();
         *slot = run;
@@ -149,10 +155,18 @@ fn c24_the_screen_is_shown_for_a_server_without_a_run_and_not_for_a_run() {
     ));
     assert!(!h.app.world().resource::<StartScreen>().shown);
     // Ctrl+O shows it over the run, and again hides it.
-    h.app.world_mut().resource_mut::<Intents>().0.push(Intent::ToggleStart);
+    h.app
+        .world_mut()
+        .resource_mut::<Intents>()
+        .0
+        .push(Intent::ToggleStart);
     h.app.update();
     assert!(h.app.world().resource::<StartScreen>().shown);
-    h.app.world_mut().resource_mut::<Intents>().0.push(Intent::ToggleStart);
+    h.app
+        .world_mut()
+        .resource_mut::<Intents>()
+        .0
+        .push(Intent::ToggleStart);
     h.app.update();
     assert!(!h.app.world().resource::<StartScreen>().shown);
 }
@@ -162,13 +176,23 @@ fn c24_the_view_keys_do_nothing_while_the_screen_is_shown_and_the_server_going_a
     let (mut h, _) = harness();
     h.event(NetEvent::Connected);
     h.feed(idle_hello());
-    let before = h.app.world().resource::<machsim_app::model::Trail>().visible;
+    let before = h
+        .app
+        .world()
+        .resource::<machsim_app::model::Trail>()
+        .visible;
     h.app
         .world_mut()
         .resource_mut::<bevy::prelude::ButtonInput<KeyCode>>()
         .press(KeyCode::KeyT);
     h.app.update();
-    assert_eq!(h.app.world().resource::<machsim_app::model::Trail>().visible, before);
+    assert_eq!(
+        h.app
+            .world()
+            .resource::<machsim_app::model::Trail>()
+            .visible,
+        before
+    );
     h.event(NetEvent::Closed);
     assert_eq!(h.sim().connection, Connection::Disconnected);
     assert!(!h.app.world().resource::<StartScreen>().shown);
@@ -193,7 +217,10 @@ fn c26_the_list_has_the_files_first_then_the_catalog_by_vendor_and_name_and_a_he
     );
     assert_eq!(header(all.len(), all.len()), "6 machines");
     let longmill = all.iter().find(|row| row.id == LONGMILL).unwrap();
-    assert_eq!((longmill.vendor.as_str(), longmill.area), ("Sienci Labs", Some([810.0, 855.0])));
+    assert_eq!(
+        (longmill.vendor.as_str(), longmill.area),
+        ("Sienci Labs", Some([810.0, 855.0]))
+    );
     let altmill = all.iter().find(|row| row.id == ALTMILL).unwrap();
     assert_eq!(altmill.area, Some([1265.0, 2460.0]));
 }
@@ -202,8 +229,18 @@ fn c26_the_list_has_the_files_first_then_the_catalog_by_vendor_and_name_and_a_he
 fn c27_search_matches_every_word_in_the_name_the_vendor_or_the_id_ignoring_case() {
     let sim = sim_idle();
     let all = rows(&sim);
-    let found = |text: &str| names(&visible(&all, text, &Filters::default()).into_iter().cloned().collect::<Vec<_>>());
-    assert_eq!(found("sienci 30"), ["Sienci LongMill MK2 30x30 (LongBoard)"]);
+    let found = |text: &str| {
+        names(
+            &visible(&all, text, &Filters::default())
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(
+        found("sienci 30"),
+        ["Sienci LongMill MK2 30x30 (LongBoard)"]
+    );
     assert_eq!(found("SIENCI   altmill"), ["Sienci AltMill 4x8"]);
     assert_eq!(found("").len(), 6);
     assert!(found("sienci nothing").is_empty());
@@ -223,7 +260,14 @@ fn c27_escape_empties_the_search_and_closes_the_screen_only_when_a_run_exists() 
 fn c28_the_filters_narrow_the_list_and_the_header_counts() {
     let sim = sim_idle();
     let all = rows(&sim);
-    let by = |filters: &Filters| names(&visible(&all, "", filters).into_iter().cloned().collect::<Vec<_>>());
+    let by = |filters: &Filters| {
+        names(
+            &visible(&all, "", filters)
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>(),
+        )
+    };
     let laser = Filters {
         kind: KindFilter::Laser,
         ..Filters::default()
@@ -234,12 +278,26 @@ fn c28_the_filters_narrow_the_list_and_the_header_counts() {
         vendors: ["Sienci Labs".to_owned()].into_iter().collect(),
         ..Filters::default()
     };
-    assert_eq!(by(&sienci_cnc), ["Sienci AltMill 4x8", "Sienci LongMill MK2 30x30 (LongBoard)"]);
+    assert_eq!(
+        by(&sienci_cnc),
+        [
+            "Sienci AltMill 4x8",
+            "Sienci LongMill MK2 30x30 (LongBoard)"
+        ]
+    );
     let hal = Filters {
         controller: Some(ControllerKind::Grblhal),
         ..Filters::default()
     };
-    assert_eq!(by(&hal), ["atc-router", "hobby-router", "probe-router", "Sienci AltMill 4x8"]);
+    assert_eq!(
+        by(&hal),
+        [
+            "atc-router",
+            "hobby-router",
+            "probe-router",
+            "Sienci AltMill 4x8"
+        ]
+    );
     let wide = Filters {
         min_x: "1000".to_owned(),
         ..Filters::default()
@@ -269,9 +327,19 @@ fn c28_the_filters_narrow_the_list_and_the_header_counts() {
 fn c29_a_row_with_runnable_false_is_disabled_with_its_why_not_and_a_runnable_one_is_not() {
     let sim = sim_idle();
     let all = rows(&sim);
-    let falcon = all.iter().find(|row| row.id == "db:creality-falcon2-22w").unwrap();
+    let falcon = all
+        .iter()
+        .find(|row| row.id == "db:creality-falcon2-22w")
+        .unwrap();
     assert!(!falcon.runnable);
-    assert!(falcon.why_not.as_deref().is_some_and(|text| text.contains("laser")), "{:?}", falcon.why_not);
+    assert!(
+        falcon
+            .why_not
+            .as_deref()
+            .is_some_and(|text| text.contains("laser")),
+        "{:?}",
+        falcon.why_not
+    );
     // Kind Laser still lists it.
     let laser = Filters {
         kind: KindFilter::Laser,
@@ -287,14 +355,21 @@ fn c29_a_row_with_runnable_false_is_disabled_with_its_why_not_and_a_runnable_one
     // With runnable true (qrdr part B) the same row is enabled, with no app change.
     let mut changed = sim_idle();
     let mut trail = Trail::default();
-    let ServerMessage::Catalog { snapshot, mut entries } = catalog_message() else {
+    let ServerMessage::Catalog {
+        snapshot,
+        mut entries,
+    } = catalog_message()
+    else {
         panic!()
     };
     for entry in &mut entries {
         entry.runnable = true;
         entry.why_not = None;
     }
-    changed.apply(NetEvent::Message(ServerMessage::Catalog { snapshot, entries }), &mut trail);
+    changed.apply(
+        NetEvent::Message(ServerMessage::Catalog { snapshot, entries }),
+        &mut trail,
+    );
     let mut screen = StartScreen::default();
     screen.select_machine("db:creality-falcon2-22w", &changed);
     screen.choose(Choice::Controller(ControllerId::Grblhal), &changed);
@@ -307,48 +382,102 @@ fn c29_a_row_with_runnable_false_is_disabled_with_its_why_not_and_a_runnable_one
 #[test]
 fn c30_the_details_name_the_values_with_their_provenance() {
     let sim = sim_idle();
-    let longmill = rows(&sim).into_iter().find(|row| row.id == LONGMILL).unwrap();
+    let longmill = rows(&sim)
+        .into_iter()
+        .find(|row| row.id == LONGMILL)
+        .unwrap();
     let shown = details(&longmill, &sim);
     assert_eq!(shown.caption, "Sienci Labs \u{b7} CNC \u{b7} catalog");
     assert_eq!(shown.name, "Sienci LongMill MK2 30x30 (LongBoard)");
-    let row = |label: &str| shown.rows.iter().find(|row| row.label == label).unwrap_or_else(|| panic!("{label}: {:?}", shown.rows));
+    let row = |label: &str| {
+        shown
+            .rows
+            .iter()
+            .find(|row| row.label == label)
+            .unwrap_or_else(|| panic!("{label}: {:?}", shown.rows))
+    };
     assert_eq!(row("Work area").value, "810 x 855 mm");
     assert!(matches!(&row("Work area").tag, Tag::Source(_)));
-    assert!(row("Work area").hover.as_deref().is_some_and(|text| !text.is_empty()));
+    assert!(
+        row("Work area")
+            .hover
+            .as_deref()
+            .is_some_and(|text| !text.is_empty())
+    );
     assert!(matches!(row("Z travel").tag, Tag::Source(_)));
     assert_eq!(row("Steps/mm").tag, Tag::Assumed);
-    assert!(row("Steps/mm").hover.as_deref().is_some_and(|text| text.contains("simulator's default")));
+    assert!(
+        row("Steps/mm")
+            .hover
+            .as_deref()
+            .is_some_and(|text| text.contains("simulator's default"))
+    );
     assert_eq!(row("Changer").tag, Tag::Assumed);
     // An entry that leaves a value out shows "-" and no tag.
-    let falcon = rows(&sim).into_iter().find(|row| row.id == "db:creality-falcon2-22w").unwrap();
+    let falcon = rows(&sim)
+        .into_iter()
+        .find(|row| row.id == "db:creality-falcon2-22w")
+        .unwrap();
     let shown = details(&falcon, &sim);
-    assert!(shown.rows.iter().any(|row| row.tag == Tag::None && row.value == "-"), "{:?}", shown.rows);
+    assert!(
+        shown
+            .rows
+            .iter()
+            .any(|row| row.tag == Tag::None && row.value == "-"),
+        "{:?}",
+        shown.rows
+    );
     // A machine file's values carry the tag "file".
-    let file = rows(&sim).into_iter().find(|row| row.id == "atc-router").unwrap();
+    let file = rows(&sim)
+        .into_iter()
+        .find(|row| row.id == "atc-router")
+        .unwrap();
     let shown = details(&file, &sim);
-    assert!(!shown.rows.is_empty() && shown.rows.iter().all(|row| row.tag == Tag::File), "{:?}", shown.rows);
+    assert!(
+        !shown.rows.is_empty() && shown.rows.iter().all(|row| row.tag == Tag::File),
+        "{:?}",
+        shown.rows
+    );
     assert_eq!(shown.caption, "Local file \u{b7} CNC \u{b7} file");
 }
 
 // ---- 31 and 32: controller, pace, play ---------------------------------------------------------------------------------------
 
 #[test]
-fn c31_the_controller_section_preselects_grblhal_for_a_grbl_machine_and_disables_what_is_not_built() {
+fn c31_the_controller_section_preselects_grblhal_for_a_grbl_machine_and_disables_what_is_not_built()
+{
     let sim = sim_idle();
     let mut screen = StartScreen::default();
     screen.select_machine(LONGMILL, &sim);
-    assert_eq!(screen.choice, Some(Choice::Controller(ControllerId::Grblhal)));
+    assert_eq!(
+        screen.choice,
+        Some(Choice::Controller(ControllerId::Grblhal))
+    );
     let list = screen.controller_rows(&sim);
     assert_eq!(
-        list.iter().map(|row| row.label.as_str()).collect::<Vec<_>>(),
-        ["grblHAL (for GRBL)", "LinuxCNC", "FluidNC", "g2core", "Recording"]
+        list.iter()
+            .map(|row| row.label.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "grblHAL (for GRBL)",
+            "LinuxCNC",
+            "FluidNC",
+            "g2core",
+            "Recording"
+        ]
     );
     assert_eq!(list[0].state.as_deref(), Some("machine's"));
     assert!(list[0].enabled && list[0].selected);
     for row in &list[1..4] {
         assert_eq!(row.state.as_deref(), Some(NOT_BUILT));
         assert!(!row.enabled);
-        assert!(row.tooltip.as_deref().is_some_and(|tip| tip.contains("/x/") && tip.contains("scripts/build_")), "{:?}", row.tooltip);
+        assert!(
+            row.tooltip
+                .as_deref()
+                .is_some_and(|tip| tip.contains("/x/") && tip.contains("scripts/build_")),
+            "{:?}",
+            row.tooltip
+        );
     }
     assert!(list[4].enabled);
     // Pace: free for grblHAL, fixed text for the others.
@@ -361,7 +490,12 @@ fn c31_the_controller_section_preselects_grblhal_for_a_grbl_machine_and_disables
     let mut screen = StartScreen::default();
     screen.select_machine("atc-router", &sim);
     assert_eq!(screen.choice, None);
-    assert!(screen.controller_rows(&sim).iter().all(|row| row.state.as_deref() != Some("machine's")));
+    assert!(
+        screen
+            .controller_rows(&sim)
+            .iter()
+            .all(|row| row.state.as_deref() != Some("machine's"))
+    );
 }
 
 #[test]
@@ -369,7 +503,10 @@ fn c31_the_fixed_pace_of_the_others_is_text() {
     let mut sim = sim_idle();
     let mut trail = Trail::default();
     let mut message = idle_hello();
-    if let ServerMessage::Hello { controllers: list, .. } = &mut message {
+    if let ServerMessage::Hello {
+        controllers: list, ..
+    } = &mut message
+    {
         *list = controllers(&ControllerId::ALL);
     }
     sim.apply(NetEvent::Message(message), &mut trail);
@@ -382,7 +519,11 @@ fn c31_the_fixed_pace_of_the_others_is_text() {
         (ControllerId::G2core, Some("Fast")),
     ] {
         screen.choose(Choice::Controller(id), &sim);
-        let row = screen.controller_rows(&sim).into_iter().find(|row| row.choice == Choice::Controller(id)).unwrap();
+        let row = screen
+            .controller_rows(&sim)
+            .into_iter()
+            .find(|row| row.choice == Choice::Controller(id))
+            .unwrap();
         assert_eq!(row.fixed_pace, fixed, "{id:?}");
         assert_eq!(screen.pace_is_free(&sim), fixed.is_none());
     }
@@ -398,21 +539,36 @@ fn c32_the_program_list_follows_the_controller_and_open_needs_machine_controller
     screen.choose(Choice::Controller(ControllerId::Grblhal), &sim);
     let play = screen.play_rows(&sim);
     assert_eq!(
-        play.iter().map(|row| row.label.as_str()).collect::<Vec<_>>(),
-        ["Nothing: a sender connects", "grblhal-3axis.nc", "m0-change.nc", "plate-at-job.nc"]
+        play.iter()
+            .map(|row| row.label.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Nothing: a sender connects",
+            "grblhal-3axis.nc",
+            "m0-change.nc",
+            "plate-at-job.nc"
+        ]
     );
     assert!(!screen.can_open(&sim), "no file yet");
     screen.choose_file("plate-at-job.nc");
     assert!(screen.can_open(&sim));
-    assert_eq!(screen.summary(&sim), "hobby-router \u{b7} grblHAL \u{b7} plate-at-job.nc");
+    assert_eq!(
+        screen.summary(&sim),
+        "hobby-router \u{b7} grblHAL \u{b7} plate-at-job.nc"
+    );
     // Recording lists the recordings, without the sender row.
     screen.choose(Choice::Recording, &sim);
     let play = screen.play_rows(&sim);
     assert_eq!(
-        play.iter().map(|row| row.label.as_str()).collect::<Vec<_>>(),
+        play.iter()
+            .map(|row| row.label.as_str())
+            .collect::<Vec<_>>(),
         ["3axis-fast-a.events.txt.gz", "3axis-lines.events.txt.gz"]
     );
-    assert!(!screen.can_open(&sim), "the program does not fit a recording");
+    assert!(
+        !screen.can_open(&sim),
+        "the program does not fit a recording"
+    );
     // The Path field takes any absolute path and deselects the row; choosing a row empties the field.
     screen.set_path("/tmp/x.events.txt".to_owned());
     assert!(screen.can_open(&sim));
@@ -457,11 +613,23 @@ fn c33_open_sends_exactly_one_open_and_waits_for_the_answer() {
         screen.shown = true;
     }
     for _ in 0..2 {
-        h.app.world_mut().resource_mut::<Intents>().0.push(Intent::OpenSetup);
+        h.app
+            .world_mut()
+            .resource_mut::<Intents>()
+            .0
+            .push(Intent::OpenSetup);
         h.app.update();
     }
-    let sent: Vec<_> = h.sent().into_iter().filter(|m| matches!(m, ClientMessage::Open { .. })).collect();
-    assert_eq!(sent.len(), 1, "one Open, the button is disabled until the answer: {sent:?}");
+    let sent: Vec<_> = h
+        .sent()
+        .into_iter()
+        .filter(|m| matches!(m, ClientMessage::Open { .. }))
+        .collect();
+    assert_eq!(
+        sent.len(),
+        1,
+        "one Open, the button is disabled until the answer: {sent:?}"
+    );
     assert!(h.app.world().resource::<StartScreen>().opening);
     // The server refuses: the text shows, the field it names is marked, the screen stays and Open is enabled again.
     h.feed(ServerMessage::Error {
@@ -472,12 +640,18 @@ fn c33_open_sends_exactly_one_open_and_waits_for_the_answer() {
     assert!(!screen.opening && screen.shown);
     let refused = screen.refused.clone().unwrap();
     assert_eq!(refused.text, "controller: grblhal is not available");
-    assert_eq!(refused.field, Some(machsim_core::open::OpenField::Controller));
+    assert_eq!(
+        refused.field,
+        Some(machsim_core::open::OpenField::Controller)
+    );
     assert!(!file.exists(), "a refused Open is not remembered");
     // A change takes the error away.
     let sim = h.sim().start.clone();
     let _ = sim;
-    h.app.world_mut().resource_mut::<StartScreen>().choose_file("m0-change.nc");
+    h.app
+        .world_mut()
+        .resource_mut::<StartScreen>()
+        .choose_file("m0-change.nc");
     assert!(h.app.world().resource::<StartScreen>().refused.is_none());
 }
 
@@ -494,7 +668,11 @@ fn c33_the_hello_with_a_run_closes_the_screen_and_remembers_the_setup() {
         screen.choose(Choice::Recording, &sim_snapshot);
         screen.choose_file("3axis-lines.events.txt.gz");
     }
-    h.app.world_mut().resource_mut::<Intents>().0.push(Intent::OpenSetup);
+    h.app
+        .world_mut()
+        .resource_mut::<Intents>()
+        .0
+        .push(Intent::OpenSetup);
     h.app.update();
     assert_eq!(h.sent().len(), 1);
     h.feed(with_run(
@@ -512,7 +690,10 @@ fn c33_the_hello_with_a_run_closes_the_screen_and_remembers_the_setup() {
     assert!(!screen.shown && !screen.opening);
     assert_eq!(screen.recent.len(), 1);
     assert_eq!(screen.recent[0].machine, "atc-router");
-    assert_eq!(screen.recent[0].recording.as_deref(), Some("3axis-lines.events.txt.gz"));
+    assert_eq!(
+        screen.recent[0].recording.as_deref(),
+        Some("3axis-lines.events.txt.gz")
+    );
     assert_eq!(machsim_app::recent_file::load(&file).len(), 1);
 }
 
@@ -534,19 +715,38 @@ fn recent(machine: &str, program: &str, at: i64) -> RecentSetup {
 #[test]
 fn c34_a_recent_setup_that_is_not_in_the_servers_lists_is_disabled_with_what_is_missing() {
     let sim = sim_idle();
-    assert_eq!(recent_missing(&recent("hobby-router", "plate-at-job.nc", 1), &sim), None);
-    assert_eq!(recent_missing(&recent(LONGMILL, "plate-at-job.nc", 1), &sim), None);
+    assert_eq!(
+        recent_missing(&recent("hobby-router", "plate-at-job.nc", 1), &sim),
+        None
+    );
+    assert_eq!(
+        recent_missing(&recent(LONGMILL, "plate-at-job.nc", 1), &sim),
+        None
+    );
     let text = recent_missing(&recent("gone-router", "plate-at-job.nc", 1), &sim).unwrap();
     assert!(text.contains("gone-router"), "{text}");
     let text = recent_missing(&recent("hobby-router", "gone.nc", 1), &sim).unwrap();
     assert!(text.contains("gone.nc"), "{text}");
     // An absolute path is the customer's own file: it stays openable.
-    assert_eq!(recent_missing(&recent("hobby-router", "/home/x/y.nc", 1), &sim), None);
+    assert_eq!(
+        recent_missing(&recent("hobby-router", "/home/x/y.nc", 1), &sim),
+        None
+    );
     let mut other = recent("hobby-router", "plate-at-job.nc", 1);
     other.controller = Some(ControllerId::Fluidnc);
-    assert!(recent_missing(&other, &sim).unwrap().contains("scripts/build_fluidnc.sh"));
+    assert!(
+        recent_missing(&other, &sim)
+            .unwrap()
+            .contains("scripts/build_fluidnc.sh")
+    );
     // A laser entry that cannot run yet.
-    assert!(recent_missing(&recent("db:creality-falcon2-22w", "plate-at-job.nc", 1), &sim).is_some());
+    assert!(
+        recent_missing(
+            &recent("db:creality-falcon2-22w", "plate-at-job.nc", 1),
+            &sim
+        )
+        .is_some()
+    );
 }
 
 #[test]
@@ -554,10 +754,16 @@ fn c34_the_first_recent_setup_is_selected_and_enter_opens_it_with_its_job() {
     let (mut h, file) = harness();
     let mut older = recent("probe-router", "plate-at-job.nc", 1);
     older.job = Some("probe-demo".to_owned());
-    std::fs::write(&file, machsim_core::recent::write(&[older.clone(), recent("hobby-router", "m0-change.nc", 0)])).unwrap();
+    std::fs::write(
+        &file,
+        machsim_core::recent::write(&[older.clone(), recent("hobby-router", "m0-change.nc", 0)]),
+    )
+    .unwrap();
     // The file is read by the first frame.
     let (mut h2, file2) = (Harness::new(), file.clone());
-    h2.app.add_plugins(StartPlugin).insert_resource(RecentPath(Some(file2)));
+    h2.app
+        .add_plugins(StartPlugin)
+        .insert_resource(RecentPath(Some(file2)));
     h2.app.update();
     drop(h);
     h = h2;
@@ -567,7 +773,11 @@ fn c34_the_first_recent_setup_is_selected_and_enter_opens_it_with_its_job() {
     assert_eq!(screen.recent.len(), 2);
     assert_eq!(screen.recent_row, Some(0));
     assert!(screen.recent_focus);
-    h.app.world_mut().resource_mut::<Intents>().0.push(Intent::ServerPrimary);
+    h.app
+        .world_mut()
+        .resource_mut::<Intents>()
+        .0
+        .push(Intent::ServerPrimary);
     h.app.update();
     let sent = h.sent();
     assert_eq!(
@@ -588,15 +798,18 @@ fn c34_the_first_recent_setup_is_selected_and_enter_opens_it_with_its_job() {
 fn c34_an_unreadable_file_is_an_empty_list_and_the_next_success_replaces_it() {
     let (mut h, file) = harness();
     std::fs::write(&file, "this is [not toml").unwrap();
-    let (mut h2, _) = (Harness::new(), ());
-    h2.app.add_plugins(StartPlugin).insert_resource(RecentPath(Some(file.clone())));
+    let mut h2 = Harness::new();
+    h2.app
+        .add_plugins(StartPlugin)
+        .insert_resource(RecentPath(Some(file.clone())));
     h2.app.update();
     drop(h);
     h = h2;
     h.event(NetEvent::Connected);
     h.feed(idle_hello());
     assert!(h.app.world().resource::<StartScreen>().recent.is_empty());
-    h.app.world_mut().resource_mut::<StartScreen>().pending = Some(recent("hobby-router", "m0-change.nc", 5));
+    h.app.world_mut().resource_mut::<StartScreen>().pending =
+        Some(recent("hobby-router", "m0-change.nc", 5));
     h.app.world_mut().resource_mut::<StartScreen>().opening = true;
     h.feed(with_run(
         Some(RunInfo {
@@ -615,12 +828,21 @@ fn c34_an_unreadable_file_is_an_empty_list_and_the_next_success_replaces_it() {
 #[test]
 fn c34_the_file_lives_under_xdg_state_home_machsim_and_keeps_eight_setups_with_the_newest_first() {
     use std::ffi::OsString;
-    let path = machsim_app::recent_file::path(Some(OsString::from("/state")), Some(OsString::from("/home/u"))).unwrap();
+    let path = machsim_app::recent_file::path(
+        Some(OsString::from("/state")),
+        Some(OsString::from("/home/u")),
+    )
+    .unwrap();
     assert_eq!(path, PathBuf::from("/state/machsim/recent.toml"));
     let path = machsim_app::recent_file::path(None, Some(OsString::from("/home/u"))).unwrap();
-    assert_eq!(path, PathBuf::from("/home/u/.local/state/machsim/recent.toml"));
+    assert_eq!(
+        path,
+        PathBuf::from("/home/u/.local/state/machsim/recent.toml")
+    );
     assert_eq!(machsim_app::recent_file::path(None, None), None);
-    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("s9b-eight").join("machsim");
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("s9b-eight")
+        .join("machsim");
     drop(std::fs::remove_dir_all(&dir));
     let file = dir.join("recent.toml");
     let mut list = Vec::new();
@@ -658,8 +880,14 @@ fn c35_the_key_map_lists_every_key_once_and_the_tab_order_is_the_documented_one(
         ]
     );
     // Ctrl+O is not a view key; Enter and Shift+L keep their meaning.
-    assert_eq!(machsim_app::controls::key_intent(KeyCode::Enter, false), Some(Intent::ServerPrimary));
-    assert_eq!(machsim_app::controls::key_intent(KeyCode::KeyL, true), Some(Intent::ToggleLog));
+    assert_eq!(
+        machsim_app::controls::key_intent(KeyCode::Enter, false),
+        Some(Intent::ServerPrimary)
+    );
+    assert_eq!(
+        machsim_app::controls::key_intent(KeyCode::KeyL, true),
+        Some(Intent::ToggleLog)
+    );
 }
 
 // ---- 2vw2 part B: the sender on the start screen -----------------------------------------------------------------------------------
@@ -669,7 +897,10 @@ fn sender_sim() -> Sim {
     let mut trail = Trail::default();
     sim.apply(NetEvent::Connected, &mut trail);
     let mut message = idle_hello();
-    if let ServerMessage::Hello { controllers: list, .. } = &mut message {
+    if let ServerMessage::Hello {
+        controllers: list, ..
+    } = &mut message
+    {
         *list = controllers(&ControllerId::ALL);
     }
     sim.apply(NetEvent::Message(message), &mut trail);
@@ -690,10 +921,22 @@ fn s2vw2_c28_the_play_section_lists_the_sender_row_first_and_disables_it_for_lin
         screen.choose(Choice::Controller(id), &sim);
         let rows = screen.play_rows(&sim);
         assert!(!rows[0].enabled, "{id:?}");
-        assert!(rows[0].tooltip.as_deref().is_some_and(|tip| tip.contains("sender")), "{:?}", rows[0].tooltip);
+        assert!(
+            rows[0]
+                .tooltip
+                .as_deref()
+                .is_some_and(|tip| tip.contains("sender")),
+            "{:?}",
+            rows[0].tooltip
+        );
     }
     screen.choose(Choice::Recording, &sim);
-    assert!(screen.play_rows(&sim).iter().all(|row| row.label != "Nothing: a sender connects"));
+    assert!(
+        screen
+            .play_rows(&sim)
+            .iter()
+            .all(|row| row.label != "Nothing: a sender connects")
+    );
     // Choosing it shows the sender fields.
     screen.choose(Choice::Controller(ControllerId::Grblhal), &sim);
     assert!(!screen.sender_chosen());
@@ -710,8 +953,14 @@ fn s2vw2_c28_a_non_loopback_address_needs_the_network_box_and_disables_open() {
     assert_eq!(tcp_problem("127.0.0.1:0", false), None);
     assert_eq!(tcp_problem("localhost:5000", false), None);
     assert_eq!(tcp_problem("[::1]:5000", false), None);
-    assert_eq!(tcp_problem("0.0.0.0:5000", false).as_deref(), Some(NOT_LOOPBACK));
-    assert_eq!(tcp_problem("192.168.1.2:5000", false).as_deref(), Some(NOT_LOOPBACK));
+    assert_eq!(
+        tcp_problem("0.0.0.0:5000", false).as_deref(),
+        Some(NOT_LOOPBACK)
+    );
+    assert_eq!(
+        tcp_problem("192.168.1.2:5000", false).as_deref(),
+        Some(NOT_LOOPBACK)
+    );
     assert_eq!(tcp_problem("0.0.0.0:5000", true), None);
     assert!(tcp_problem("nonsense", false).is_some());
     let sim = sender_sim();
@@ -734,9 +983,15 @@ fn s2vw2_c29_the_summary_names_the_sender_and_open_sends_one_open_with_the_sende
     screen.select_machine("hobby-router", &sim);
     screen.choose(Choice::Controller(ControllerId::Grblhal), &sim);
     screen.choose_sender();
-    assert_eq!(screen.summary(&sim), "hobby-router \u{b7} grblHAL \u{b7} sender on 127.0.0.1");
+    assert_eq!(
+        screen.summary(&sim),
+        "hobby-router \u{b7} grblHAL \u{b7} sender on 127.0.0.1"
+    );
     screen.pty = true;
-    assert_eq!(screen.summary(&sim), "hobby-router \u{b7} grblHAL \u{b7} sender on 127.0.0.1 \u{b7} pty");
+    assert_eq!(
+        screen.summary(&sim),
+        "hobby-router \u{b7} grblHAL \u{b7} sender on 127.0.0.1 \u{b7} pty"
+    );
     screen.pty = false;
     screen.tcp = "5000".to_owned();
     assert_eq!(
@@ -778,7 +1033,13 @@ fn s2vw2_c30_a_sender_setup_is_remembered_as_requested_and_its_recent_line_says_
     );
     let (name, line) = machsim_app::start_open::recent_lines(&setup, &sim);
     assert_eq!(name, "hobby-router");
-    assert_eq!(line, format!("grblHAL \u{b7} sender \u{b7} {}", machsim_app::clock::stamp(1_765_800_000)));
+    assert_eq!(
+        line,
+        format!(
+            "grblHAL \u{b7} sender \u{b7} {}",
+            machsim_app::clock::stamp(1_765_800_000)
+        )
+    );
     // Reopening gives the same request (a free port stays free, a fixed one fixed).
     let mut again = StartScreen::default();
     again.take_recent(&setup);
@@ -818,7 +1079,11 @@ fn c95sn_24_the_last_catalog_stays_after_the_server_goes_away() {
     let before = rows(&sim).len();
     sim.apply(NetEvent::Closed, &mut trail);
     assert_eq!(sim.connection, Connection::Disconnected);
-    assert_eq!(rows(&sim).len(), before, "the picker keeps its last catalog");
+    assert_eq!(
+        rows(&sim).len(),
+        before,
+        "the picker keeps its last catalog"
+    );
     assert!(sim.start.catalog.is_some());
 }
 

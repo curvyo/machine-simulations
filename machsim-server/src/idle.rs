@@ -72,12 +72,8 @@ pub fn session(
                 Err(out) => conn.send(&out)?,
             },
             Ok(Inbound::Message(message)) if is_change(&message) => {
-                let out = change::change(
-                    &mut source.current(),
-                    &Run::Idle,
-                    &message,
-                    &mut playback,
-                );
+                let out =
+                    change::change(&mut source.current(), &Run::Idle, &message, &mut playback);
                 conn.send(&out)?;
             }
             Ok(Inbound::Message(_)) => conn.send(&unsupported())?,

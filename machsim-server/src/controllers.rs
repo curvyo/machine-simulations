@@ -69,13 +69,26 @@ mod tests {
         let missing = Path::new("/nonexistent/program");
         let list = list_with(|id| match id {
             ControllerId::Grblhal => Ok(()),
-            ControllerId::Linuxcnc => locate_linuxcnc(Some(missing)).map(drop).map_err(|e| e.to_string()),
-            ControllerId::Fluidnc => locate_fluidnc(Some(missing)).map(drop).map_err(|e| e.to_string()),
-            ControllerId::G2core => locate_g2core(Some(missing)).map(drop).map_err(|e| e.to_string()),
+            ControllerId::Linuxcnc => locate_linuxcnc(Some(missing))
+                .map(drop)
+                .map_err(|e| e.to_string()),
+            ControllerId::Fluidnc => locate_fluidnc(Some(missing))
+                .map(drop)
+                .map_err(|e| e.to_string()),
+            ControllerId::G2core => locate_g2core(Some(missing))
+                .map(drop)
+                .map_err(|e| e.to_string()),
         });
         assert_eq!(
-            list.iter().map(|c| (c.name.name(), c.available)).collect::<Vec<_>>(),
-            [("grblhal", true), ("linuxcnc", false), ("fluidnc", false), ("g2core", false)]
+            list.iter()
+                .map(|c| (c.name.name(), c.available))
+                .collect::<Vec<_>>(),
+            [
+                ("grblhal", true),
+                ("linuxcnc", false),
+                ("fluidnc", false),
+                ("g2core", false)
+            ]
         );
         for controller in &list[1..] {
             let reason = controller.reason.as_deref().unwrap();
@@ -98,7 +111,13 @@ mod tests {
         let given = (Controller::Fluidnc, PathBuf::from("/nonexistent/fluidnc"));
         let real = super::list(Some(&given));
         assert!(!real[2].available);
-        assert!(real[2].reason.as_deref().unwrap().contains("/nonexistent/fluidnc"));
+        assert!(
+            real[2]
+                .reason
+                .as_deref()
+                .unwrap()
+                .contains("/nonexistent/fluidnc")
+        );
         let _ = locate(None);
     }
 }
