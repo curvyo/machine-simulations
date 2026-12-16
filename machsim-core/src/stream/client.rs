@@ -60,6 +60,10 @@ pub enum ClientMessage {
     SaveSetup {
         /// The job name rules: `a-z`, `0-9`, `-`, `_`, 1 to 64 characters, starting with a letter or digit.
         name: String,
+        /// Overwrite a file that is already there; without it the server answers `Error save` ending in
+        /// [`SETUP_EXISTS`](super::SETUP_EXISTS) and leaves the file as it is.
+        #[serde(default)]
+        replace: bool,
     },
     /// Start a new, unsaved job from the current files.
     NewJob,

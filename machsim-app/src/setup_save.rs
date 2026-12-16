@@ -70,6 +70,10 @@ pub struct SetupSave {
     pub saved: Option<Saved>,
     /// The latest `SetupSaved` the state has taken over (`Sim::start.saved_serial`).
     pub seen: u32,
+    /// The name sent without `replace` that the server has not answered yet.
+    pub pending: Option<String>,
+    /// The latest `StartData::setup_exists` the state has taken over.
+    pub seen_exists: u32,
     /// The result does not go after [`RESULT_SECONDS`].
     pub keep: bool,
     /// The text a Copy button put on the clipboard last, and when.
@@ -100,13 +104,20 @@ impl SetupSave {
                     return Vec::new();
                 }
                 self.row = None;
-                vec![ClientMessage::SaveSetup { name }]
+                self.pending = Some(name.clone());
+                vec![ClientMessage::SaveSetup {
+                    name,
+                    replace: false,
+                }]
             }
             SetupIntent::ConfirmReplace => {
                 self.row = None;
                 self.replace
                     .take()
-                    .map(|name| ClientMessage::SaveSetup { name })
+                    .map(|name| ClientMessage::SaveSetup {
+                        name,
+                        replace: true,
+                    })
                     .into_iter()
                     .collect()
             }
@@ -117,6 +128,7 @@ impl SetupSave {
             SetupIntent::Cancel => {
                 *self = SetupSave {
                     seen: self.seen,
+                    seen_exists: self.seen_exists,
                     ..SetupSave::default()
                 };
                 Vec::new()
@@ -125,13 +137,18 @@ impl SetupSave {
     }
 
     /// Takes over the newest `SetupSaved` (`serial` counts them) and drops the result after [`RESULT_SECONDS`]; true when a
-    /// new result has just come.
-    pub fn tick(&mut self, latest: Option<(u32, &str)>, now: f64) -> bool {
+    /// new result has just come. `exists` counts the answers "the file exists": the name that was sent is asked about.
+    pub fn tick(&mut self, latest: Option<(u32, &str)>, exists: u32, now: f64) -> bool {
         let mut arrived = false;
+        if exists != self.seen_exists {
+            self.seen_exists = exists;
+            self.replace = self.pending.take();
+        }
         if let Some((serial, path)) = latest
             && serial != self.seen
         {
             self.seen = serial;
+            self.pending = None;
             self.row = None;
             self.replace = None;
             self.saved = Some(Saved {
@@ -181,7 +198,8 @@ mod tests {
         assert_eq!(
             sent,
             [ClientMessage::SaveSetup {
-                name: "longmill-sender".to_owned()
+                name: "longmill-sender".to_owned(),
+                replace: false
             }]
         );
         assert!(save.row.is_none());
@@ -210,7 +228,34 @@ mod tests {
         assert_eq!(
             sent,
             [ClientMessage::SaveSetup {
-                name: "mine".to_owned()
+                name: "mine".to_owned(),
+                replace: true
+            }]
+        );
+        assert!(!save.active());
+    }
+
+    #[test]
+    fn a_refusal_for_a_file_that_appeared_later_asks_replace_then_sends_replace() {
+        let mut save = SetupSave::default();
+        save.handle(SetupIntent::Open, none);
+        let sent = save.handle(SetupIntent::Named("late".to_owned()), none);
+        assert_eq!(
+            sent,
+            [ClientMessage::SaveSetup {
+                name: "late".to_owned(),
+                replace: false
+            }]
+        );
+        assert!(save.replace.is_none());
+        save.tick(None, 1, 1.0);
+        assert_eq!(save.replace.as_deref(), Some("late"));
+        let sent = save.handle(SetupIntent::ConfirmReplace, none);
+        assert_eq!(
+            sent,
+            [ClientMessage::SaveSetup {
+                name: "late".to_owned(),
+                replace: true
             }]
         );
         assert!(!save.active());
@@ -219,20 +264,20 @@ mod tests {
     #[test]
     fn the_result_shows_the_command_and_goes_after_ten_seconds_or_esc() {
         let mut save = SetupSave::default();
-        assert!(save.tick(Some((1, "/c/scenarios/x.toml")), 5.0));
+        assert!(save.tick(Some((1, "/c/scenarios/x.toml")), 0, 5.0));
         let saved = save.saved.clone().unwrap();
         assert_eq!(
             saved.command(),
             "machsim-server --scenario /c/scenarios/x.toml"
         );
-        save.tick(Some((1, "/c/scenarios/x.toml")), 14.0);
+        save.tick(Some((1, "/c/scenarios/x.toml")), 0, 14.0);
         assert!(save.saved.is_some());
-        save.tick(Some((1, "/c/scenarios/x.toml")), 15.5);
+        save.tick(Some((1, "/c/scenarios/x.toml")), 0, 15.5);
         assert!(save.saved.is_none());
-        save.tick(Some((2, "/c/y.toml")), 20.0);
+        save.tick(Some((2, "/c/y.toml")), 0, 20.0);
         assert!(save.saved.is_some());
         save.handle(SetupIntent::Cancel, none);
-        save.tick(Some((2, "/c/y.toml")), 21.0);
+        save.tick(Some((2, "/c/y.toml")), 0, 21.0);
         assert!(
             save.saved.is_none(),
             "an answer that was closed does not come back"

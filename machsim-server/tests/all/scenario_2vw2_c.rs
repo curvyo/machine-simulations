@@ -326,6 +326,8 @@ fn c39_save_setup_writes_what_print_scenario_prints() {
     assert!(matches!(client.read(), ServerMessage::Hello { .. }));
     client.send(&ClientMessage::SaveSetup {
         name: "longmill-sender".to_owned(),
+        // The copied config already holds a `longmill-sender` scenario.
+        replace: true,
     });
     let saved = loop {
         if let ServerMessage::SetupSaved { path, scenarios } = client.read() {
@@ -338,6 +340,7 @@ fn c39_save_setup_writes_what_print_scenario_prints() {
     assert_eq!(std::fs::read_to_string(&saved).unwrap(), printed(&flags));
     client.send(&ClientMessage::SaveSetup {
         name: "../x".to_owned(),
+        replace: false,
     });
     loop {
         if let ServerMessage::Error { code, .. } = client.read() {

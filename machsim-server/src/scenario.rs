@@ -3,6 +3,7 @@
 //! The types, the overlay of flags over the file and the TOML writer are `machsim_core::config`; this module reads the
 //! file, asks the clock's folder (`cwd`) and writes the saved setup.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use machsim_core::config::{
@@ -10,7 +11,7 @@ use machsim_core::config::{
     parse_server_scenario, scenario_toml,
 };
 use machsim_core::job::{NAME_RULE, valid_name};
-use machsim_core::stream::{ControllerId, ErrorCode, ServerMessage};
+use machsim_core::stream::{ControllerId, ErrorCode, SETUP_EXISTS, ServerMessage};
 
 use crate::files::{SCENARIOS, available};
 use crate::setup::Request;
@@ -72,8 +73,9 @@ pub fn effective_of(request: &Request, cwd: &Path) -> Option<Effective> {
     })
 }
 
-/// `SaveSetup`: writes `<config>/scenarios/<name>.toml` for `request` and answers `SetupSaved`, or `Error save`.
-pub fn save(request: &Request, name: &str) -> Vec<ServerMessage> {
+/// `SaveSetup`: writes `<config>/scenarios/<name>.toml` for `request` and answers `SetupSaved`, or `Error save`; a file that
+/// exists is only overwritten with `replace`, otherwise the text ends in [`SETUP_EXISTS`].
+pub fn save(request: &Request, name: &str, replace: bool) -> Vec<ServerMessage> {
     let fail = |text: String| {
         vec![ServerMessage::Error {
             code: ErrorCode::Save,
@@ -94,9 +96,23 @@ pub fn save(request: &Request, name: &str) -> Vec<ServerMessage> {
     };
     let folder = Path::new(&setup.config).join(SCENARIOS);
     let path = folder.join(format!("{name}.toml"));
-    let written = std::fs::create_dir_all(&folder)
-        .and_then(|()| std::fs::write(&path, scenario_toml(&setup)));
+    let text = scenario_toml(&setup);
+    let written = std::fs::create_dir_all(&folder).and_then(|()| {
+        if replace {
+            std::fs::write(&path, &text)
+        } else {
+            // Create-new: a file that appeared after the app's last `Hello` is not overwritten.
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .and_then(|mut file| file.write_all(text.as_bytes()))
+        }
+    });
     match written {
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            fail(format!("{}: {SETUP_EXISTS}", path.display()))
+        }
         Err(error) => fail(format!("{}: cannot write: {error}", path.display())),
         Ok(()) => vec![ServerMessage::SetupSaved {
             path: path.display().to_string(),

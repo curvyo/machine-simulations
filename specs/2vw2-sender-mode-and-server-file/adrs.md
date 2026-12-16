@@ -100,8 +100,9 @@ No new ADR file: no new crate, platform, licence, simulation model or firmware r
 - **Lead note 2026-12-16 (Proposal): faults and the server.** `machsim-server` refuses a `[[fault]]` table with "faults are
   for machsim-ctl run" (`parse_server_scenario`); the core reader and `machsim-ctl` keep the unknown-key error until kthx part B.
 
-- **Lead note 2026-12-16 (Proposal, review of C): "Replace?" for a file that appeared after the last `Hello` stays open.**
-  Criterion 39's "an existing name asks Replace? first" holds for every name the app's `Available.scenarios` lists. A file
-  written by another process after the last `Hello` is replaced without the question: the app has no message that refreshes
-  the list, and both ways out (a refresh request, or `SaveSetup { name, replace }` answered `Error save` for an existing file)
-  are stream changes, which are the architect's and the customer's call. Not built; criterion 39 is a Should.
+- **Lead note 2026-12-16 (review of C): "Replace?" for a file that appeared after the last `Hello`, closed.**
+  `SaveSetup { name, replace }` (format 10, no further bump; `replace` defaults to false on decode). The server creates the
+  file with create-new semantics when `replace` is false and answers `Error save` with a text ending in "the file exists"
+  (`SETUP_EXISTS`) when it is there, the file untouched; with `replace: true` it overwrites. The app sends `replace: false`
+  first, asks the same inline "Replace?" on that answer and sends `replace: true` on yes; the check against the cached
+  `Available.scenarios` stays as a shortcut that asks at once. Criterion 39 now holds for every file.

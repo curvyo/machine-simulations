@@ -99,8 +99,12 @@ pub fn recorded(
                 Ok(()) => return Ok(Outcome::Switched),
                 Err(out) => conn.send(&out)?,
             },
-            Ok(Inbound::Message(ClientMessage::SaveSetup { name })) => {
-                conn.send(&crate::scenario::save(&host.source().request(), &name))?;
+            Ok(Inbound::Message(ClientMessage::SaveSetup { name, replace })) => {
+                conn.send(&crate::scenario::save(
+                    &host.source().request(),
+                    &name,
+                    replace,
+                ))?;
             }
             Ok(Inbound::Message(message)) if change::is_change(&message) => {
                 let run = Run::Recorded {

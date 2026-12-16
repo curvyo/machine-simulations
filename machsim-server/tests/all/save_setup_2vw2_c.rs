@@ -92,6 +92,19 @@ fn save(running: &mut Running, name: &str) -> PathBuf {
     PathBuf::from(saved["path"].as_str().unwrap())
 }
 
+/// `SaveSetup` of `name` with `replace` on a stream that has had its `Hello`: the first `SetupSaved` or `Error`.
+fn save_again(running: &mut Running, name: &str, replace: bool) -> Value {
+    running
+        .stream
+        .send_raw(&json!({"t": "SaveSetup", "name": name, "replace": replace}).to_string());
+    running
+        .stream
+        .find(Duration::from_secs(30), |v| {
+            v["t"] == "SetupSaved" || v["t"] == "Error"
+        })
+        .expect("no answer to SaveSetup")
+}
+
 /// Saves the setup of `args` and checks that the file is the print text and that the printed file reads back.
 fn assert_save_is_print(name: &str, args: &[&str]) -> String {
     let dir = folder(name);
@@ -169,4 +182,30 @@ fn hello_of_a_relative_program_and_recording_is_the_same_from_flags_and_from_the
         ));
         assert_eq!(from_flags, from_file, "{flags:?}");
     }
+}
+
+#[test]
+fn c39_a_file_created_after_hello_is_refused_without_replace_and_overwritten_with_it() {
+    let dir = folder("c39-late-file");
+    let all = ["--config", "config", "--live", "--sender"];
+    let want = printed(&dir, &all);
+    let mut running = start(&dir, "s", &all);
+    running.stream.hello();
+    let path = dir.join("config/scenarios/late.toml");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "SENTINEL\n").unwrap();
+    let refused = save_again(&mut running, "late", false);
+    assert_eq!(refused["t"], "Error", "{refused}");
+    assert_eq!(refused["code"], "save", "{refused}");
+    assert!(
+        refused["text"]
+            .as_str()
+            .unwrap()
+            .ends_with(machsim_core::stream::SETUP_EXISTS),
+        "{refused}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), b"SENTINEL\n");
+    let saved = save_again(&mut running, "late", true);
+    assert_eq!(saved["t"], "SetupSaved", "{saved}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), want);
 }

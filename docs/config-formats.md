@@ -286,9 +286,12 @@ with another controller `--scenario`, `--dump` and `--control` are refused. A `[
 unknown key in `machsim-ctl run` until that part is built; `machsim-server` refuses it for good with "faults are for
 machsim-ctl run".
 
-**Save setup as file.** The app's button (Job tab, Files) sends `SaveSetup { name }`; the server writes
+**Save setup as file.** The app's button (Job tab, Files) sends `SaveSetup { name, replace }`; the server writes
 `<config>/scenarios/<name>.toml` with the text `--print-scenario` gives for the setup of the run, and answers
-`SetupSaved { path }`. The name follows the job name rules; a name with `/` is `Error save`.
+`SetupSaved { path }`. The name follows the job name rules; a name with `/` is `Error save`. Without `replace` (the
+default) the file is created new: a file that exists, even one that appeared after the app's last `Hello`, is left as it
+is and answered with an `Error save` whose text ends in "the file exists"; the app then asks "Replace?" and sends the
+same message with `replace: true`.
 
 ## State dump (spec kthx)
 
