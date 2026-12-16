@@ -12,7 +12,7 @@ use crate::setup_save::SetupIntent;
 /// The button and what hangs under it; its requests become `JobIntent::Setup`.
 pub fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(JobIntent)) {
     let now = ui.input(|input| input.time);
-    job.setup_save.tick(
+    let arrived = job.setup_save.tick(
         sim.start
             .saved
             .as_ref()
@@ -35,6 +35,10 @@ pub fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(
     }
     if job.setup_save.saved.is_some() {
         result(ui, job, now);
+        if arrived {
+            // The panel scrolls: a result that came in below the fold is brought into view once.
+            ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
+        }
         // The result goes by itself after ten seconds.
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_secs(1));

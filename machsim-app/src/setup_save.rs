@@ -20,6 +20,8 @@ pub enum SetupIntent {
     ConfirmReplace,
     /// Esc, or Cancel: close the row, the question and the result.
     Cancel,
+    /// Keep the result on screen (a screenshot run is too slow for the ten seconds).
+    Keep,
 }
 
 /// The file the server wrote, shown with its start command.
@@ -68,6 +70,8 @@ pub struct SetupSave {
     pub saved: Option<Saved>,
     /// The latest `SetupSaved` the state has taken over (`Sim::start.saved_serial`).
     pub seen: u32,
+    /// The result does not go after [`RESULT_SECONDS`].
+    pub keep: bool,
     /// The text a Copy button put on the clipboard last, and when.
     pub copied: Option<(String, f64)>,
 }
@@ -106,6 +110,10 @@ impl SetupSave {
                     .into_iter()
                     .collect()
             }
+            SetupIntent::Keep => {
+                self.keep = true;
+                Vec::new()
+            }
             SetupIntent::Cancel => {
                 *self = SetupSave {
                     seen: self.seen,
@@ -116,8 +124,10 @@ impl SetupSave {
         }
     }
 
-    /// Takes over the newest `SetupSaved` (`serial` counts them) and drops the result after [`RESULT_SECONDS`].
-    pub fn tick(&mut self, latest: Option<(u32, &str)>, now: f64) {
+    /// Takes over the newest `SetupSaved` (`serial` counts them) and drops the result after [`RESULT_SECONDS`]; true when a
+    /// new result has just come.
+    pub fn tick(&mut self, latest: Option<(u32, &str)>, now: f64) -> bool {
+        let mut arrived = false;
         if let Some((serial, path)) = latest
             && serial != self.seen
         {
@@ -128,13 +138,15 @@ impl SetupSave {
                 path: path.to_owned(),
                 since: None,
             });
+            arrived = true;
         }
         if let Some(saved) = &mut self.saved {
             let since = *saved.since.get_or_insert(now);
-            if now - since > RESULT_SECONDS {
+            if !self.keep && now - since > RESULT_SECONDS {
                 self.saved = None;
             }
         }
+        arrived
     }
 
     /// Whether the name row, the question or the result is on screen.
@@ -207,7 +219,7 @@ mod tests {
     #[test]
     fn the_result_shows_the_command_and_goes_after_ten_seconds_or_esc() {
         let mut save = SetupSave::default();
-        save.tick(Some((1, "/c/scenarios/x.toml")), 5.0);
+        assert!(save.tick(Some((1, "/c/scenarios/x.toml")), 5.0));
         let saved = save.saved.clone().unwrap();
         assert_eq!(
             saved.command(),
