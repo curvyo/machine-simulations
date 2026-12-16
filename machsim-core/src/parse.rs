@@ -1,6 +1,6 @@
 //! Parser of the firmware tap's event file, one event per line.
 //!
-//! Lines: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <rpm>`, `<tick> C <flood> <mist>`,
+//! Lines: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <S>`, `<tick> Q <S> <duty> <period>` (power change, spec qrdr; S with up to three decimals), `<tick> C <flood> <mist>`,
 //! `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50), `<tick> P <0|1>` (probe input, spec n030),
 //! `<tick> L <line>` (program line, spec 8s5x), `<tick> A <code>` (alarm raised) and `<tick> F <n>` (fault point,
 //! spec kthx; files without these parse as before); a set direction bit
@@ -9,7 +9,7 @@
 
 use std::str::{FromStr, SplitWhitespace};
 
-use crate::{AxisMask, ClockRate, FirmwareEvent, Program, Rpm, Ticks, ToolNumber};
+use crate::{AxisMask, ClockRate, FirmwareEvent, Program, SpindleS, Ticks, ToolNumber};
 
 /// A line of the event file that could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -24,7 +24,7 @@ pub struct ParseError {
 /// What is wrong with an event line.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParseErrorKind {
-    /// The tag is not `S`, `M`, `C`, `T`, `I`, `P`, `L`, `A`, `F` or `G`.
+    /// The tag is not `S`, `M`, `Q`, `C`, `T`, `I`, `P`, `L`, `A`, `F` or `G`.
     #[error("unknown event tag `{0}`")]
     UnknownTag(String),
     /// The line ends before this field.
@@ -183,7 +183,13 @@ fn parse_line(line: &str, clock: ClockRate) -> Result<(u64, FirmwareEvent), Pars
             at,
             on: flag(&mut fields, "on")?,
             ccw: flag(&mut fields, "ccw")?,
-            rpm: Rpm(number(&mut fields, "rpm")?),
+            s: spindle_s(&mut fields, "rpm")?,
+        },
+        "Q" => FirmwareEvent::Power {
+            at,
+            s: spindle_s(&mut fields, "S")?,
+            duty: number(&mut fields, "duty")?,
+            period: number(&mut fields, "period")?,
         },
         "C" => FirmwareEvent::Coolant {
             at,
@@ -228,6 +234,18 @@ fn number<T: FromStr>(
 ) -> Result<T, ParseErrorKind> {
     let text = fields.next().ok_or(ParseErrorKind::MissingField(field))?;
     text.parse().map_err(|_| ParseErrorKind::BadNumber {
+        field,
+        text: text.to_owned(),
+    })
+}
+
+/// S as the firmware writes it: up to three decimals, read without a float (`12000` and `12000.000` are equal).
+fn spindle_s(
+    fields: &mut SplitWhitespace<'_>,
+    field: &'static str,
+) -> Result<SpindleS, ParseErrorKind> {
+    let text = fields.next().ok_or(ParseErrorKind::MissingField(field))?;
+    SpindleS::parse(text).map_err(|_| ParseErrorKind::BadNumber {
         field,
         text: text.to_owned(),
     })

@@ -1,12 +1,12 @@
 //! The rows of the facts panel: every value of a mapped machine with where it comes from.
 
-use super::entry::{Entry, Nanometres, Sourced, SpindleRpm, Watts};
+use super::entry::{Entry, Nanometres, Sourced, SpindleRpm};
 use super::map::{
-    ACCELERATION_XY, ACCELERATION_Z, LASER_Z_TRAVEL, MAX_RATE_XY, MAX_RATE_Z, MILL_Z_TRAVEL,
-    STEPS_PER_MM,
+    ACCELERATION_XY, ACCELERATION_Z, LASER_AIR_ASSIST, LASER_POWER_W, LASER_S_MAX, LASER_Z_TRAVEL,
+    MAX_RATE_XY, MAX_RATE_Z, MILL_Z_TRAVEL, STEPS_PER_MM,
 };
 use super::wire::{FactRow, Kind, Origin};
-use crate::Mm;
+use crate::{LaserSpec, Mm};
 
 /// The text of a value that is not stated.
 const NOT_STATED: &str = "not stated";
@@ -98,6 +98,50 @@ impl<'a> Facts<'a> {
             (Some(stated), _) => Pick::of(stated, stated.value.0),
             (None, Kind::Laser) => Pick::Assumed(LASER_Z_TRAVEL.0, "LASER_Z_TRAVEL"),
             (None, Kind::Cnc) => Pick::Assumed(MILL_Z_TRAVEL.0, "MILL_Z_TRAVEL"),
+        }
+    }
+
+    /// The laser's optical power: the entry's, else [`LASER_POWER_W`].
+    fn laser_power(&self) -> Pick<'a> {
+        match self
+            .entry
+            .laser
+            .as_ref()
+            .and_then(|l| l.optical_power_w.as_ref())
+        {
+            Some(stated) => Pick::of(stated, stated.value.0),
+            None => Pick::Assumed(LASER_POWER_W, "LASER_POWER_W"),
+        }
+    }
+
+    /// The S of full power: the entry's, else [`LASER_S_MAX`].
+    fn laser_s_max(&self) -> Pick<'a> {
+        match self.entry.laser.as_ref().and_then(|l| l.s_max.as_ref()) {
+            Some(stated) => Pick::of(stated, stated.value),
+            None => Pick::Assumed(LASER_S_MAX, "LASER_S_MAX"),
+        }
+    }
+
+    /// Air assist: the entry's, else [`LASER_AIR_ASSIST`]; the source when stated.
+    fn laser_air_assist(&self) -> (bool, Option<&'a Sourced<bool>>) {
+        match self
+            .entry
+            .laser
+            .as_ref()
+            .and_then(|l| l.air_assist.as_ref())
+        {
+            Some(stated) => (stated.value, Some(stated)),
+            None => (LASER_AIR_ASSIST, None),
+        }
+    }
+
+    /// The laser head of a laser entry (linear power curve).
+    pub(super) fn laser_spec(&self) -> LaserSpec {
+        LaserSpec {
+            power_w: self.laser_power().value(),
+            s_max: self.laser_s_max().value(),
+            curve: None,
+            air_assist: self.laser_air_assist().0,
         }
     }
 
@@ -326,23 +370,23 @@ impl<'a> Facts<'a> {
             )];
         }
         let laser = entry.laser.as_ref();
+        let air = match self.laser_air_assist() {
+            (fitted, Some(stated)) => self.sourced("air_assist", yes(fitted).to_owned(), stated),
+            (fitted, None) => {
+                Facts::assumed("air_assist", yes(fitted).to_owned(), "LASER_AIR_ASSIST")
+            }
+        };
         vec![
-            self.stated(
-                "optical_power_w",
-                laser.and_then(|l| l.optical_power_w.as_ref()),
-                |Watts(watts)| format!("{} W", n(*watts)),
-            ),
+            self.pick("optical_power_w", &self.laser_power(), |watts| {
+                format!("{} W", n(watts))
+            }),
             self.stated(
                 "wavelength_nm",
                 laser.and_then(|l| l.wavelength_nm.as_ref()),
                 |Nanometres(nm)| format!("{} nm", n(*nm)),
             ),
-            self.stated("s_max", laser.and_then(|l| l.s_max.as_ref()), |s| n(*s)),
-            self.stated(
-                "air_assist",
-                laser.and_then(|l| l.air_assist.as_ref()),
-                |fitted| yes(*fitted).to_owned(),
-            ),
+            self.pick("s_max", &self.laser_s_max(), n),
+            air,
         ]
     }
 }

@@ -207,10 +207,10 @@ fn c02_step_line_with_direction_bit_yields_negative_z() {
 fn c02_spindle_coolant_and_tool_lines_yield_given_values() {
     let events = parse_ok("1 M 1 0 12000\n2 C 1 0\n3 T 2\n");
     match &events[0] {
-        FirmwareEvent::Spindle { on, ccw, rpm, .. } => {
+        FirmwareEvent::Spindle { on, ccw, s, .. } => {
             assert!(*on);
             assert!(!*ccw);
-            assert_eq!(rpm.0, 12000);
+            assert_eq!(s.0, 12_000_000);
         }
         other => panic!("expected Spindle, got {other:?}"),
     }
@@ -430,6 +430,7 @@ fn c09_stdin_min_fixture_has_5000_x_steps_and_ends_at_zero() {
         .map(|e| match e {
             FirmwareEvent::Coolant { .. } => 'C',
             FirmwareEvent::Spindle { .. } => 'M',
+            FirmwareEvent::Power { .. } => 'Q',
             FirmwareEvent::ToolChanged { .. } => 'T',
             FirmwareEvent::Step { .. } => 'S',
             FirmwareEvent::Idle { .. } => 'I',

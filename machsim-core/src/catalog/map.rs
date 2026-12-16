@@ -29,6 +29,13 @@ pub const LASER_Z_TRAVEL: Mm = Mm(50.0);
 /// The Z travel of a mill whose entry has no `z_travel` (the schema makes it optional; no snapshot entry lacks it).
 pub const MILL_Z_TRAVEL: Mm = Mm(50.0);
 
+/// The optical power of a laser whose entry states none, W (spec qrdr).
+pub const LASER_POWER_W: f64 = 10.0;
+/// The S of full power (`$30`) of a laser whose entry states none (grblHAL's default).
+pub const LASER_S_MAX: f64 = 1000.0;
+/// Whether a laser whose entry states nothing has air assist.
+pub const LASER_AIR_ASSIST: bool = false;
+
 /// The line that tells a GRBL machine runs on the grblHAL simulator.
 pub const STAND_IN_LINE: &str = "GRBL machine, simulated with grblHAL (GRBL-family stand-in)";
 
@@ -68,7 +75,7 @@ impl Mapped {
             travel_min: Mm(min),
             travel_max: Mm(max),
         };
-        let machine = Machine::new(
+        let mut machine = Machine::new(
             entry.name.clone(),
             vec![
                 axis(steps[0], 0.0, width),
@@ -76,6 +83,9 @@ impl Mapped {
                 axis(steps[2], -z_travel, 0.0),
             ],
         )?;
+        if entry.kind.value == Kind::Laser {
+            machine = machine.with_laser(Facts::new(entry).laser_spec());
+        }
         let config = MachineConfig {
             machine,
             changer: Changer::default(),
@@ -119,6 +129,9 @@ impl Mapped {
                 .iter()
                 .map(|(number, value)| format!("${number}={value:.3}")),
         );
+        if let Some(laser) = self.config.machine.laser() {
+            lines.extend(laser.setup_lines());
+        }
         lines
     }
 }

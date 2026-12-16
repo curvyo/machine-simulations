@@ -34,6 +34,9 @@ pub struct Available {
     /// In `scenarios/` (spec 2vw2, part C): the setups saved from the app.
     #[serde(default)]
     pub scenarios: Vec<String>,
+    /// The kind of each file in `machines/` that is not a mill, by name; a file not listed is a mill (spec qrdr).
+    #[serde(default)]
+    pub laser_machines: Vec<String>,
 }
 
 /// The tool changer as the client sees it.

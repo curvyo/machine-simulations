@@ -1,6 +1,6 @@
 //! The events a tapped firmware emits, as the core sees them.
 
-use crate::{AxisMask, Ns, Rpm, ToolNumber};
+use crate::{AxisMask, Ns, SpindleS, ToolNumber};
 
 /// One thing the firmware did at a simulated instant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,8 +23,20 @@ pub enum FirmwareEvent {
         on: bool,
         /// Counter-clockwise (M4).
         ccw: bool,
-        /// Programmed speed as the driver received it.
-        rpm: Rpm,
+        /// S as the firmware applies it (rpm on a mill, power on a laser).
+        s: SpindleS,
+    },
+    /// The power changed while the output state did not (spec qrdr, the tap's `Q` event): the stepper started a segment at
+    /// another S (laser mode, `M4` scaling by speed, an override), or the beam went off at the end of a move.
+    Power {
+        /// When the segment started.
+        at: Ns,
+        /// S as the firmware applies it.
+        s: SpindleS,
+        /// The PWM duty a 1 MHz timer would get for it.
+        duty: u32,
+        /// The PWM period in the same timer counts.
+        period: u32,
     },
     /// The coolant outputs changed.
     Coolant {
@@ -89,6 +101,7 @@ impl FirmwareEvent {
         match *self {
             FirmwareEvent::Step { at, .. }
             | FirmwareEvent::Spindle { at, .. }
+            | FirmwareEvent::Power { at, .. }
             | FirmwareEvent::Coolant { at, .. }
             | FirmwareEvent::ToolChanged { at, .. }
             | FirmwareEvent::Probe { at, .. }
@@ -106,6 +119,7 @@ impl FirmwareEvent {
         match &mut event {
             FirmwareEvent::Step { at, .. }
             | FirmwareEvent::Spindle { at, .. }
+            | FirmwareEvent::Power { at, .. }
             | FirmwareEvent::Coolant { at, .. }
             | FirmwareEvent::ToolChanged { at, .. }
             | FirmwareEvent::Probe { at, .. }

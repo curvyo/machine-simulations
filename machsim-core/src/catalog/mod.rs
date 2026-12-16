@@ -17,8 +17,8 @@ pub use entry::{
     ToolChangeValues, Watts,
 };
 pub use map::{
-    ACCELERATION_XY, ACCELERATION_Z, Acceleration, LASER_Z_TRAVEL, MAX_RATE_XY, MAX_RATE_Z,
-    MILL_Z_TRAVEL, Mapped, STAND_IN_LINE, STEPS_PER_MM,
+    ACCELERATION_XY, ACCELERATION_Z, Acceleration, LASER_AIR_ASSIST, LASER_POWER_W, LASER_S_MAX,
+    LASER_Z_TRAVEL, MAX_RATE_XY, MAX_RATE_Z, MILL_Z_TRAVEL, Mapped, STAND_IN_LINE, STEPS_PER_MM,
 };
 pub use wire::{
     CatalogEntry, ControllerKind, FactRow, Kind, MachineFacts, Origin, SnapshotInfo, SourceInfo,
@@ -53,12 +53,6 @@ pub enum ResolveError {
         date: String,
         /// How many entries the snapshot has.
         count: usize,
-    },
-    /// A laser runs once laser support exists.
-    #[error("db:{id} is a laser; laser machines run once laser support is built (issue #71)")]
-    Laser {
-        /// The entry's id.
-        id: String,
     },
     /// The entry could not be read or mapped; the pinned snapshot never does this.
     #[error("{0}")]
@@ -128,7 +122,7 @@ impl Catalog {
     /// The machine a name `db:<id>` stands for.
     ///
     /// # Errors
-    /// [`ResolveError::Unknown`] for an id not in the snapshot, [`ResolveError::Laser`] for a laser.
+    /// [`ResolveError::Unknown`] for an id not in the snapshot.
     pub fn resolve(&self, id: &str) -> Result<Mapped, ResolveError> {
         let entry = self.get(id).ok_or_else(|| ResolveError::Unknown {
             id: id.to_owned(),
@@ -136,11 +130,7 @@ impl Catalog {
             date: snapshot::DATE.to_owned(),
             count: self.entries.len(),
         })?;
-        let mapped = Mapped::of(entry)?;
-        if mapped.kind == Kind::Laser {
-            return Err(ResolveError::Laser { id: id.to_owned() });
-        }
-        Ok(mapped)
+        Ok(Mapped::of(entry)?)
     }
 
     /// The lines of `machsim-ctl machines`: one per entry sorted by id, then one for the snapshot.
@@ -155,13 +145,8 @@ impl Catalog {
                     ControllerKind::Grbl => "grbl (on grblhal)".to_owned(),
                 };
                 let [Mm(width), Mm(depth)] = entry.work_area.value;
-                let later = if entry.kind.value == Kind::Laser {
-                    " needs issue #71"
-                } else {
-                    ""
-                };
                 format!(
-                    "{PREFIX}{} {} {controller} {width} x {depth} mm{later}",
+                    "{PREFIX}{} {} {controller} {width} x {depth} mm",
                     entry.id,
                     entry.kind.value.name()
                 )
@@ -198,9 +183,6 @@ impl Catalog {
 
     fn summary(entry: &Entry) -> Result<CatalogEntry, ResolveError> {
         let mapped = Mapped::of(entry)?;
-        let laser = ResolveError::Laser {
-            id: entry.id.clone(),
-        };
         Ok(CatalogEntry {
             id: format!("{PREFIX}{}", entry.id),
             name: entry.name.clone(),
@@ -218,8 +200,8 @@ impl Catalog {
                     url: source.url.clone(),
                 })
                 .collect(),
-            runnable: entry.kind.value == Kind::Cnc,
-            why_not: (entry.kind.value == Kind::Laser).then(|| laser.to_string()),
+            runnable: true,
+            why_not: None,
             facts: mapped.facts,
         })
     }

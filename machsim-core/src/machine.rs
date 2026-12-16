@@ -1,6 +1,6 @@
 //! The machine definition: per axis steps per millimetre and travel limits.
 
-use crate::{Axis, MAX_AXES, Mm, StepsPerMm};
+use crate::{Axis, LaserSpec, MAX_AXES, Mm, StepsPerMm};
 
 /// One axis of a machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,6 +32,9 @@ pub enum MachineError {
 pub struct Machine {
     name: String,
     axes: Vec<AxisConfig>,
+    laser: Option<LaserSpec>,
+    /// The last axis is only there for the firmware's third axis: a laser without `[axis.z]` (spec qrdr).
+    phantom_z: bool,
 }
 
 impl Machine {
@@ -55,7 +58,43 @@ impl Machine {
         Ok(Machine {
             name: name.into(),
             axes,
+            laser: None,
+            phantom_z: false,
         })
+    }
+
+    /// The same machine as a laser with this head.
+    #[must_use]
+    pub fn with_laser(mut self, laser: LaserSpec) -> Machine {
+        self.laser = Some(laser);
+        self
+    }
+
+    /// The same machine with a Z the firmware has and the machine does not: 250 steps/mm (the simulator's `$102`), no
+    /// travel. Z steps count but are never shown; the run warns once (`z_without_axis`).
+    #[must_use]
+    pub fn with_phantom_z(mut self) -> Machine {
+        if self.axes.len() == 2 {
+            self.axes.push(AxisConfig {
+                steps_per_mm: StepsPerMm(250.0),
+                travel_min: Mm(0.0),
+                travel_max: Mm(0.0),
+            });
+            self.phantom_z = true;
+        }
+        self
+    }
+
+    /// The laser head, if the machine is a laser.
+    #[must_use]
+    pub fn laser(&self) -> Option<&LaserSpec> {
+        self.laser.as_ref()
+    }
+
+    /// Whether the axis is only the firmware's, not the machine's (a laser without Z).
+    #[must_use]
+    pub fn is_phantom(&self, axis: Axis) -> bool {
+        self.phantom_z && axis.0 == 2
     }
 
     /// The default machine (Proposal): 250 steps/mm (grblHAL's `$100..$102`), X 0..300, Y 0..200, Z -100..0 mm.
@@ -69,6 +108,8 @@ impl Machine {
         Machine {
             name: "generic-3axis".to_owned(),
             axes: vec![axis(0.0, 300.0), axis(0.0, 200.0), axis(-100.0, 0.0)],
+            laser: None,
+            phantom_z: false,
         }
     }
 

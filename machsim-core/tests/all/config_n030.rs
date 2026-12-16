@@ -7,7 +7,7 @@ use machsim_core::config::{ConfigError, parse_machine, parse_material, parse_too
 use machsim_core::cut::StockRun;
 use machsim_core::stock::Stock;
 use machsim_core::stream::WarningCode;
-use machsim_core::{FirmwareEvent, Mm, Ns, Rpm, ToolNumber};
+use machsim_core::{FirmwareEvent, Mm, Ns, SpindleS, ToolNumber};
 
 use crate::support::step;
 
@@ -199,7 +199,7 @@ fn cut_line(gauge_of_two: &str, tool: u32, z: f64) -> Stock {
             at: Ns(0),
             on: true,
             ccw: false,
-            rpm: Rpm(12_000),
+            s: SpindleS::whole(12_000),
         },
     ];
     let mut at = 0;

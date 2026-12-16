@@ -247,12 +247,9 @@ fn c05_the_genmitsu_and_the_ortur_and_the_xtool_facts_have_their_origins() {
     assert_eq!(s_max.origin, Origin::Vendor);
     assert!(s_max.value.contains("1000"), "{}", s_max.value);
     let cat = catalog();
-    match cat.resolve("ortur-laser-master-3") {
-        Err(error @ ResolveError::Laser { .. }) => {
-            assert!(error.to_string().contains("issue #71"), "{error}");
-        }
-        other => panic!("a laser is not runnable: {other:?}"),
-    }
+    // Spec qrdr part B: a laser is runnable.
+    let resolved: Result<_, ResolveError> = cat.resolve("ortur-laser-master-3");
+    assert!(resolved.unwrap().config.machine.laser().is_some());
 
     let xtool = mapped("xtool-d1-pro");
     let baud = facts_with(&xtool, "baud");
@@ -264,13 +261,16 @@ fn c05_the_genmitsu_and_the_ortur_and_the_xtool_facts_have_their_origins() {
     let unstated: Vec<&FactRow> = xtool
         .facts
         .iter()
-        .filter(|row| row.key.contains("power") || row.key.contains("wavelength"))
+        .filter(|row| row.key.contains("wavelength"))
         .collect();
     assert!(!unstated.is_empty());
     assert!(
         unstated.iter().all(|row| row.origin == Origin::Unstated),
-        "power and wavelength are unstated: {unstated:?}"
+        "the wavelength is unstated: {unstated:?}"
     );
+    // The power is not stated either, and the simulation needs one: the assumed 10 W (spec qrdr criterion 17).
+    let power = fact(&xtool, "optical_power_w");
+    assert_eq!(power.origin, Origin::Assumed);
 }
 
 /// The one fact whose key is one of `needles`.
@@ -313,8 +313,14 @@ fn c08_the_setup_lines_are_the_twelve_derived_lines_in_order_with_three_decimals
         assert!(foxalien.iter().any(|l| l == line), "{line} in {foxalien:?}");
     }
     for m in all_mapped() {
+        // A laser entry's three laser lines follow the twelve (spec qrdr criterion 17).
+        let laser = m.kind == machsim_core::stream::Kind::Laser;
         let lines = m.setup_lines();
-        let numbers: Vec<&str> = lines.iter().map(|l| l.split('=').next().unwrap()).collect();
+        let twelve = &lines[..12];
+        let numbers: Vec<&str> = twelve
+            .iter()
+            .map(|l| l.split('=').next().unwrap())
+            .collect();
         assert_eq!(
             numbers,
             [
@@ -324,7 +330,8 @@ fn c08_the_setup_lines_are_the_twelve_derived_lines_in_order_with_three_decimals
             "{}",
             m.id
         );
-        for line in &lines {
+        assert_eq!(lines.len(), if laser { 15 } else { 12 }, "{}", m.id);
+        for line in twelve {
             let value = line.split('=').nth(1).unwrap();
             let decimals = value.split('.').nth(1).unwrap_or("");
             assert_eq!(decimals.len(), 3, "{line} has three decimals");

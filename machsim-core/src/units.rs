@@ -75,7 +75,8 @@ pub struct Degrees(pub f64);
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 pub struct StepsPerMm(pub f64);
 
-/// Spindle speed in revolutions per minute.
+/// The spindle's S as the firmware applies it: an integer count of thousandths (`12000.000` is `SpindleS(12_000_000)`), so
+/// that equal text gives equal values on every host (spec qrdr, ADR dnm7). On a mill S is rpm, on a laser it is power.
 #[derive(
     Clone,
     Copy,
@@ -89,7 +90,65 @@ pub struct StepsPerMm(pub f64);
     serde::Serialize,
     serde::Deserialize,
 )]
-pub struct Rpm(pub u32);
+pub struct SpindleS(pub u32);
+
+/// Why a text is not an S value.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("`{0}` is not an S value (digits with at most three decimals)")]
+pub struct SpindleSError(pub String);
+
+impl SpindleS {
+    /// S of a whole number (`whole(12_000)` is `12000.000`); saturates at the largest value.
+    #[must_use]
+    pub fn whole(s: u32) -> SpindleS {
+        SpindleS(s.saturating_mul(1000))
+    }
+
+    /// S rounded to a whole number (what a mill shows as rpm).
+    #[must_use]
+    pub fn rounded(self) -> u32 {
+        self.0 / 1000 + u32::from(self.0 % 1000 >= 500)
+    }
+
+    /// S as a float (for the power curve and drawing; never for events).
+    #[must_use]
+    pub fn as_f64(self) -> f64 {
+        f64::from(self.0) / 1000.0
+    }
+
+    /// Reads `12000`, `12000.5` or `12000.000`: no sign, no exponent, up to three decimals, read without a float.
+    ///
+    /// # Errors
+    /// [`SpindleSError`] for anything else, a fourth decimal and a value above 4 294 967.295 included.
+    pub fn parse(text: &str) -> Result<SpindleS, SpindleSError> {
+        let bad = || SpindleSError(text.to_owned());
+        let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+        let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+        if whole.is_empty() || !digits(whole) || !digits(fraction) || fraction.len() > 3 {
+            return Err(bad());
+        }
+        let whole: u32 = whole.parse().map_err(|_| bad())?;
+        let fraction: u32 = format!("{fraction:0<3}").parse().map_err(|_| bad())?;
+        whole
+            .checked_mul(1000)
+            .and_then(|w| w.checked_add(fraction))
+            .map(SpindleS)
+            .ok_or_else(bad)
+    }
+}
+
+impl std::fmt::Display for SpindleS {
+    /// `12000`, `0.5`, `250.125`: up to three decimals, trailing zeros dropped.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (whole, fraction) = (self.0 / 1000, self.0 % 1000);
+        if fraction == 0 {
+            write!(f, "{whole}")
+        } else {
+            let text = format!("{fraction:03}");
+            write!(f, "{whole}.{}", text.trim_end_matches('0'))
+        }
+    }
+}
 
 /// A tool number as the G-code names it (`T2`).
 #[derive(

@@ -7,7 +7,9 @@ use machsim_core::cut::{StockRun, ToolTable};
 use machsim_core::playback::Playback;
 use machsim_core::stock::{DEFAULT_CELL, Stock, StockBox, Tool};
 use machsim_core::stream::{ClientMessage, ServerMessage, SpeedFactor, WarningCode};
-use machsim_core::{ClockRate, FirmwareEvent, Machine, Mm, Ns, Rpm, Run, ToolNumber, parse_events};
+use machsim_core::{
+    ClockRate, FirmwareEvent, Machine, Mm, Ns, Run, SpindleS, ToolNumber, parse_events,
+};
 
 use crate::support::{fixture, polyline_events, step};
 
@@ -26,7 +28,7 @@ fn spindle_on(at: u64) -> FirmwareEvent {
         at: Ns(at),
         on: true,
         ccw: false,
-        rpm: Rpm(12_000),
+        s: SpindleS::whole(12_000),
     }
 }
 

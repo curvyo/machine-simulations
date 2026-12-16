@@ -3,7 +3,7 @@
 use machsim_core::cut::{StockRun, ToolTable};
 use machsim_core::stock::{Stock, StockBox, Tool};
 use machsim_core::{
-    ClockRate, Degrees, FirmwareEvent, Machine, Mm, Ns, Rpm, ToolNumber, parse_events,
+    ClockRate, Degrees, FirmwareEvent, Machine, Mm, Ns, SpindleS, ToolNumber, parse_events,
 };
 
 use crate::stock::test_stock;
@@ -14,7 +14,7 @@ fn spindle(at: u64, on: bool) -> FirmwareEvent {
         at: Ns(at),
         on,
         ccw: false,
-        rpm: Rpm(if on { 10_000 } else { 0 }),
+        s: SpindleS::whole(if on { 10_000 } else { 0 }),
     }
 }
 

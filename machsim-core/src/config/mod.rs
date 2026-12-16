@@ -5,6 +5,7 @@
 //! and the name to report.
 
 mod job;
+mod laser;
 mod machine;
 mod material;
 mod scenario;

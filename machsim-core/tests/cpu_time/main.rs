@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use machsim_core::cut::{StockRun, ToolTable};
 use machsim_core::stock::{DEFAULT_CELL, Stock, StockBox};
-use machsim_core::{AxisMask, ClockRate, FirmwareEvent, Machine, Mm, Ns, Rpm, parse_events};
+use machsim_core::{AxisMask, ClockRate, FirmwareEvent, Machine, Mm, Ns, SpindleS, parse_events};
 
 /// CPU time of the calling thread: the first field of `/proc/thread-self/schedstat` (ns, Linux).
 fn thread_cpu() -> Duration {
@@ -40,7 +40,7 @@ fn zig_zag() -> Vec<FirmwareEvent> {
         at: Ns(0),
         on: true,
         ccw: false,
-        rpm: Rpm(12_000),
+        s: SpindleS::whole(12_000),
     }];
     let mut at = 0;
     let mut push = |events: &mut Vec<FirmwareEvent>, axes: u8, negative: u8, count: u32| {

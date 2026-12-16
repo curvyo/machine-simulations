@@ -253,13 +253,9 @@ fn c5_a_genmitsu_a_laser_and_the_xtool() {
         .iter()
         .find(|e| e.id == "db:ortur-laser-master-3")
         .unwrap();
-    assert!(!ortur.runnable);
-    assert_eq!(
-        ortur.why_not.as_deref(),
-        Some(
-            "db:ortur-laser-master-3 is a laser; laser machines run once laser support is built (issue #71)"
-        )
-    );
+    // Spec qrdr part B: a laser runs.
+    assert!(ortur.runnable);
+    assert_eq!(ortur.why_not, None);
 
     let x = mapped("xtool-d1-pro");
     let baud = row(&x, "baud");
@@ -267,7 +263,13 @@ fn c5_a_genmitsu_a_laser_and_the_xtool() {
         (baud.value.as_str(), baud.origin),
         ("230400 baud", Origin::Vendor)
     );
-    assert_eq!(row(&x, "optical_power_w").origin, Origin::Unstated);
+    // Spec qrdr criterion 17: what the entry leaves out the simulation needs, so it is assumed.
+    let power = row(&x, "optical_power_w");
+    assert_eq!(
+        (power.value.as_str(), power.origin),
+        ("10 W", Origin::Assumed)
+    );
+    assert_eq!(power.constant.as_deref(), Some("LASER_POWER_W"));
     assert_eq!(row(&x, "wavelength_nm").origin, Origin::Unstated);
 }
 
@@ -408,8 +410,14 @@ fn c8_the_setup_lines_of_an_altmill_and_a_foxalien() {
     }
     for entry in catalog().entries() {
         let lines = Mapped::of(entry).unwrap().setup_lines();
-        assert_eq!(lines.len(), 12, "{}", entry.id);
+        // A laser entry gets `$32=1`, `$30`, `$31=0` after the twelve (spec qrdr).
+        let laser = entry.kind.value == machsim_core::stream::Kind::Laser;
+        assert_eq!(lines.len(), if laser { 15 } else { 12 }, "{}", entry.id);
         assert!(lines[0].starts_with("$100=") && lines[11].starts_with("$132="));
+        if laser {
+            assert_eq!(lines[12], "$32=1");
+            assert_eq!(lines[14], "$31=0");
+        }
     }
 }
 
@@ -443,9 +451,7 @@ fn c19_the_listing_has_one_line_per_entry_and_the_snapshot_line() {
     let lines = catalog().listing();
     assert_eq!(lines.len(), 24);
     assert!(lines.contains(&"db:sienci-altmill-4x8 cnc grblhal 1265 x 2460 mm".to_owned()));
-    assert!(lines.contains(
-        &"db:xtool-d1-pro laser grbl (on grblhal) 430 x 400 mm needs issue #71".to_owned()
-    ));
+    assert!(lines.contains(&"db:xtool-d1-pro laser grbl (on grblhal) 430 x 400 mm".to_owned()));
     assert_eq!(
         lines[23],
         "snapshot a8e705b 2026-12-14: 23 machines, 14 cnc, 9 laser"
@@ -460,12 +466,10 @@ fn c19_the_listing_has_one_line_per_entry_and_the_snapshot_line() {
 }
 
 #[test]
-fn b_resolve_refuses_a_laser_and_an_unknown_id_with_the_texts_of_the_spec() {
+fn b_resolve_runs_a_laser_and_refuses_an_unknown_id_with_the_text_of_the_spec() {
     let catalog = catalog();
-    assert_eq!(
-        catalog.resolve("xtool-d1-pro").unwrap_err().to_string(),
-        "db:xtool-d1-pro is a laser; laser machines run once laser support is built (issue #71)"
-    );
+    let laser = catalog.resolve("xtool-d1-pro").unwrap();
+    assert!(laser.config.machine.laser().is_some());
     assert_eq!(
         catalog.resolve("nothing-here").unwrap_err().to_string(),
         "db:nothing-here is not in the machine database snapshot (a8e705b, 2026-12-14); machsim-ctl machines lists the 23 machines"

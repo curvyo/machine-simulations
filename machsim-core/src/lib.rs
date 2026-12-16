@@ -11,6 +11,7 @@ pub mod cut;
 pub mod dump;
 mod event;
 pub mod job;
+pub mod laser;
 mod lines;
 mod machine;
 pub mod mount;
@@ -27,12 +28,13 @@ pub mod stream;
 mod units;
 
 pub use event::FirmwareEvent;
+pub use laser::{LaserSpec, MachineKind};
 pub use machine::{AxisConfig, Machine, MachineError};
 pub use parse::{EventFile, ParseError, ParseErrorKind, parse_event_file, parse_events};
 pub use program::Program;
 pub use run::{Run, RunError};
 pub use state::{ApplyError, CoolantState, MachineState, OutOfTravel, SpindleState};
 pub use units::{
-    Axis, AxisMask, ClockRate, Degrees, FeedRate, MAX_AXES, Mm, Mm3, Ns, Rpm, SpindleSpeed, Steps,
-    StepsPerMm, Ticks, ToolNumber, Um,
+    Axis, AxisMask, ClockRate, Degrees, FeedRate, MAX_AXES, Mm, Mm3, Ns, SpindleS, SpindleSpeed,
+    Steps, StepsPerMm, Ticks, ToolNumber, Um,
 };

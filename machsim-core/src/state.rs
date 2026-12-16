@@ -1,6 +1,6 @@
 //! The machine's state after some events: step counters, position, spindle, coolant and tool.
 
-use crate::{Axis, FirmwareEvent, Machine, Mm, Ns, Rpm, Steps, ToolNumber};
+use crate::{Axis, FirmwareEvent, Machine, Mm, Ns, SpindleS, Steps, ToolNumber};
 
 /// Positions this far outside the travel (mm) still count as inside; far below one step.
 const TRAVEL_TOLERANCE: Mm = Mm(1e-6);
@@ -12,8 +12,8 @@ pub struct SpindleState {
     pub on: bool,
     /// Counter-clockwise.
     pub ccw: bool,
-    /// Speed as the driver received it.
-    pub rpm: Rpm,
+    /// The S in effect: the one of the latest `M` or `Q` event (rpm on a mill, power on a laser).
+    pub s: SpindleS,
 }
 
 /// What the coolant outputs are doing.
@@ -104,16 +104,16 @@ impl MachineState {
                     self.totals[index] += 1;
                     let position = self.axis_position(index);
                     let config = &self.machine.axes()[index];
-                    if position.0 < config.travel_min.0 - TRAVEL_TOLERANCE.0
-                        || position.0 > config.travel_max.0 + TRAVEL_TOLERANCE.0
+                    if !self.machine.is_phantom(axis)
+                        && (position.0 < config.travel_min.0 - TRAVEL_TOLERANCE.0
+                            || position.0 > config.travel_max.0 + TRAVEL_TOLERANCE.0)
                     {
                         reports.push(OutOfTravel { at, axis, position });
                     }
                 }
             }
-            FirmwareEvent::Spindle { on, ccw, rpm, .. } => {
-                self.spindle = SpindleState { on, ccw, rpm }
-            }
+            FirmwareEvent::Spindle { on, ccw, s, .. } => self.spindle = SpindleState { on, ccw, s },
+            FirmwareEvent::Power { s, .. } => self.spindle.s = s,
             FirmwareEvent::Coolant { flood, mist, .. } => {
                 self.coolant = CoolantState { flood, mist }
             }
@@ -128,6 +128,9 @@ impl MachineState {
     }
 
     fn axis_position(&self, index: usize) -> Mm {
+        if u8::try_from(index).is_ok_and(|index| self.machine.is_phantom(Axis(index))) {
+            return Mm(0.0);
+        }
         self.steps[index].to_mm(self.machine.axes()[index].steps_per_mm)
     }
 

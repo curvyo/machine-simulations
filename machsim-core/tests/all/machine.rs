@@ -106,14 +106,14 @@ fn c7_the_travel_limits_themselves_are_inside() {
 
 #[test]
 fn non_step_events_set_spindle_coolant_and_tool() {
-    use machsim_core::{Rpm, ToolNumber};
+    use machsim_core::{SpindleS, ToolNumber};
     let mut state = state();
     state
         .apply(&FirmwareEvent::Spindle {
             at: Ns(1),
             on: true,
             ccw: true,
-            rpm: Rpm(9000),
+            s: SpindleS::whole(9000),
         })
         .unwrap();
     state
@@ -130,8 +130,8 @@ fn non_step_events_set_spindle_coolant_and_tool() {
         })
         .unwrap();
     assert_eq!(
-        (state.spindle().on, state.spindle().ccw, state.spindle().rpm),
-        (true, true, Rpm(9000))
+        (state.spindle().on, state.spindle().ccw, state.spindle().s),
+        (true, true, SpindleS::whole(9000))
     );
     assert_eq!((state.coolant().flood, state.coolant().mist), (true, false));
     assert_eq!(state.tool(), Some(ToolNumber(7)));
