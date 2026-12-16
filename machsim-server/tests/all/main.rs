@@ -11,6 +11,7 @@
 
 mod acceptance_2vw2;
 mod acceptance_2vw2_b;
+mod acceptance_2vw2_c;
 mod acceptance_b9zd;
 mod acceptance_ed3f;
 mod acceptance_hzak;
@@ -39,6 +40,7 @@ mod sender_2vw2;
 mod sender_2vw2_nightly;
 mod stock_m585;
 mod support;
+mod tester_2vw2_c_edges;
 mod tester_2vw2_edges;
 mod tester_2vw2_support;
 mod tester_8s5x;
