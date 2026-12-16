@@ -2,7 +2,36 @@
 //!
 //! Pure: files, the catalog and the controllers' programs are the server's to check; this only reads the request.
 
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
 use crate::stream::{ControllerId, SenderRequest};
+
+/// Why `controller` has no sender source, `None` when it has one.
+#[must_use]
+pub fn no_sender_reason(controller: ControllerId) -> Option<&'static str> {
+    match controller {
+        ControllerId::Linuxcnc => Some(
+            "the sender source works with grblhal and fluidnc; LinuxCNC's linuxcncrsh port: machsim-ctl run --controller linuxcnc",
+        ),
+        ControllerId::G2core => Some("g2core runs a G-code file to its end; no sender can connect"),
+        ControllerId::Grblhal | ControllerId::Fluidnc => None,
+    }
+}
+
+/// The listen address a TCP text names: `<port>` (on `127.0.0.1`), `<ip>:<port>`, `[<ipv6>]:<port>` or `localhost:<port>`
+/// (that exact spelling). Names other than `localhost` are not looked up. `None` for anything else.
+#[must_use]
+pub fn listen_address(text: &str) -> Option<SocketAddr> {
+    let text = text.trim();
+    if let Ok(port) = text.parse::<u16>() {
+        return Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port));
+    }
+    if let Some(port) = text.strip_prefix("localhost:") {
+        let port = port.parse::<u16>().ok()?;
+        return Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port));
+    }
+    text.parse::<SocketAddr>().ok()
+}
 
 /// The part of the request an error is about; the app marks that part of the start screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -115,15 +144,10 @@ pub fn check_shape(
             )),
         },
         (None, None, Some(_)) => match controller {
-            Some(ControllerId::Grblhal | ControllerId::Fluidnc) => Ok(Play::Sender),
-            Some(ControllerId::Linuxcnc) => Err(open_error(
-                OpenField::Controller,
-                "the sender source works with grblhal and fluidnc; LinuxCNC's linuxcncrsh port: machsim-ctl run --controller linuxcnc",
-            )),
-            Some(ControllerId::G2core) => Err(open_error(
-                OpenField::Controller,
-                "g2core runs a G-code file to its end; no sender can connect",
-            )),
+            Some(id) => match no_sender_reason(id) {
+                None => Ok(Play::Sender),
+                Some(reason) => Err(open_error(OpenField::Controller, reason)),
+            },
             None => Err(open_error(
                 OpenField::Controller,
                 "a sender needs a controller",
