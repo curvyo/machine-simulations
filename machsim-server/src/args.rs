@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use machsim_core::config::{EffectiveSender, EffectiveSource, is_bare_name};
 use machsim_core::open::no_sender_reason;
 use machsim_core::stock::{StockBox, Tool};
 use machsim_core::stream::{
@@ -9,10 +10,8 @@ use machsim_core::stream::{
 };
 use machsim_core::{Degrees, Mm, ToolNumber};
 
+use crate::scenario_args::{Laid, lay, printed};
 use crate::setup::Request;
-
-/// The configuration folder when `--config` is not given.
-const DEFAULT_CONFIG: &str = "config";
 
 /// Which firmware a live run uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +82,10 @@ pub struct SenderPorts {
 #[derive(Debug, PartialEq)]
 pub struct Args {
     pub input: Input,
+    /// `--print-scenario`: the text of the effective setup; the server then starts nothing.
+    pub print: Option<String>,
+    /// What `--print-scenario` could not print, one line each, for stderr.
+    pub notes: Vec<String>,
     pub socket: Option<PathBuf>,
     /// Stop as on SIGTERM when stdin reaches end of file (the app that started this server holds the other end).
     pub exit_on_stdin_eof: bool,
@@ -92,108 +95,251 @@ pub struct Args {
 
 pub const USAGE: &str = "usage: machsim-server [--events <file> | --live --gcode <file> [--controller grblhal|linuxcnc|fluidnc|g2core] [--firmware <path>] [--speed <factor>] | --live [--sender] [--tcp <port|addr:port>] [--pty] [--open-to-network] [--controller grblhal|fluidnc] [--firmware <path>] [--speed <factor>]] \
 [--socket <path>] [--exit-on-stdin-eof] [--config <dir>] [--job <name>] [--machine <name>] [--tools <name>] [--material <name>] \
+[--setup <line>]... [--scenario <file>] [--print-scenario] \
 [--stock <x0>,<y0>,<x1>,<y1>,<thickness> | --no-stock] [--cell <mm>] \
 [--tool <n>=flat:<d> | <n>=ball:<d> | <n>=v:<d>:<angle>]...";
+
+/// The flags as given, before the scenario file and the defaults.
+#[derive(Default)]
+#[allow(clippy::struct_excessive_bools)]
+pub(crate) struct Given {
+    pub(crate) events: Option<String>,
+    pub(crate) live: bool,
+    pub(crate) gcode: Option<String>,
+    pub(crate) sender: bool,
+    pub(crate) tcp: Option<String>,
+    pub(crate) pty: bool,
+    pub(crate) open_to_network: bool,
+    pub(crate) controller: Option<Controller>,
+    pub(crate) speed: Option<f64>,
+    pub(crate) config: Option<String>,
+    pub(crate) names: ConfigNames,
+    pub(crate) setup: Vec<String>,
+}
+
+/// What `--scenario` and `--print-scenario` came to, besides the setup itself.
+pub(crate) struct Extras {
+    stock: Option<StockBox>,
+    cell: Option<Mm>,
+    no_stock: bool,
+    tools: Vec<(ToolNumber, Tool)>,
+}
 
 /// Parses the arguments after the program name.
 pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut args = args;
-    let (mut events, mut live, mut gcode, mut firmware) = (None, false, None, None);
-    let (mut sender, mut tcp_text, mut pty, mut open_to_network) = (false, None, false, false);
-    let (mut socket, mut speed, mut speed_given) = (None, 1.0, false);
-    let (mut events_text, mut gcode_text) = (None, None);
-    let mut exit_on_stdin_eof = false;
-    let mut controller = Controller::Grblhal;
-    let (mut stock, mut cell, mut no_stock) = (None, None, false);
-    let mut tools = Vec::new();
-    let (mut dir, mut names) = (PathBuf::from(DEFAULT_CONFIG), ConfigNames::default());
+    let mut given = Given::default();
+    let (mut firmware, mut socket, mut exit_on_stdin_eof) = (None, None, false);
+    let (mut scenario, mut print) = (None, false);
+    let mut extras = Extras {
+        stock: None,
+        cell: None,
+        no_stock: false,
+        tools: Vec::new(),
+    };
     while let Some(flag) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
         match flag.as_str() {
-            "--events" => {
-                let text = value("--events")?;
-                events = Some(PathBuf::from(&text));
-                events_text = Some(text);
-            }
-            "--live" => live = true,
-            "--sender" => sender = true,
-            "--tcp" => tcp_text = Some(value("--tcp")?),
-            "--pty" => pty = true,
-            "--open-to-network" => open_to_network = true,
-            "--gcode" => {
-                let text = value("--gcode")?;
-                gcode = Some(PathBuf::from(&text));
-                gcode_text = Some(text);
-            }
+            "--events" => given.events = Some(value("--events")?),
+            "--live" => given.live = true,
+            "--sender" => given.sender = true,
+            "--tcp" => given.tcp = Some(value("--tcp")?),
+            "--pty" => given.pty = true,
+            "--open-to-network" => given.open_to_network = true,
+            "--gcode" => given.gcode = Some(value("--gcode")?),
             "--firmware" => firmware = Some(PathBuf::from(value("--firmware")?)),
             "--socket" => socket = Some(PathBuf::from(value("--socket")?)),
             "--exit-on-stdin-eof" => exit_on_stdin_eof = true,
-            "--controller" => controller = controller_named(&value("--controller")?)?,
-            "--speed" => {
-                speed_given = true;
-                speed = speed_factor(&value("--speed")?)?;
-            }
-            "--config" => dir = PathBuf::from(value("--config")?),
-            "--machine" => names.machine = Some(value("--machine")?),
-            "--tools" => names.tools = Some(value("--tools")?),
-            "--material" => names.material = Some(value("--material")?),
-            "--job" => names.job = Some(value("--job")?),
-            "--stock" => stock = Some(stock_box(&value("--stock")?)?),
-            "--cell" => cell = Some(Mm(millimetres(&value("--cell")?)?)),
-            "--no-stock" => no_stock = true,
-            "--tool" => tools.push(tool(&value("--tool")?)?),
+            "--controller" => given.controller = Some(controller_named(&value("--controller")?)?),
+            "--speed" => given.speed = Some(speed_factor(&value("--speed")?)?),
+            "--config" => given.config = Some(value("--config")?),
+            "--machine" => given.names.machine = Some(value("--machine")?),
+            "--tools" => given.names.tools = Some(value("--tools")?),
+            "--material" => given.names.material = Some(value("--material")?),
+            "--job" => given.names.job = Some(value("--job")?),
+            "--setup" => given.setup.push(value("--setup")?),
+            "--scenario" => scenario = Some(PathBuf::from(value("--scenario")?)),
+            "--print-scenario" => print = true,
+            "--stock" => extras.stock = Some(stock_box(&value("--stock")?)?),
+            "--cell" => extras.cell = Some(Mm(millimetres(&value("--cell")?)?)),
+            "--no-stock" => extras.no_stock = true,
+            "--tool" => extras.tools.push(tool(&value("--tool")?)?),
             other => return Err(format!("unknown argument `{other}`; {USAGE}")),
         }
     }
-    let speed = fixed_speed(controller, speed, speed_given)?;
-    let wants_sender = sender || tcp_text.is_some() || pty;
-    let sender_request = wants_sender.then(|| SenderRequest {
-        tcp: tcp_text.clone(),
-        pty,
-        open_to_network,
-    });
-    let firmware_flag = firmware.clone().map(|path| (controller, path));
-    let ports = sender_ports(
-        (sender, tcp_text.as_deref(), pty, open_to_network),
-        (events.is_some(), gcode.is_some()),
-    )?;
-    let input = if wants_sender || (live && gcode.is_none() && events.is_none()) {
-        sender_input(controller, firmware, speed, ports)?
-    } else {
-        input(events, live, gcode, controller, firmware, speed)?
-    };
-    let run = run_info(
-        &input,
-        sender_request,
-        events_text.as_deref(),
-        gcode_text.as_deref(),
-    );
-    if controller == Controller::Linuxcnc && speed_given && (speed - 1.0).abs() > f64::EPSILON {
+    if extras.no_stock && (extras.stock.is_some() || extras.cell.is_some()) {
+        return Err("--no-stock excludes --stock and --cell".to_owned());
+    }
+    let laid = lay(&given, scenario.as_deref())?;
+    let mut args = build(&laid, &given, firmware, extras)?;
+    args.socket = socket;
+    args.exit_on_stdin_eof = exit_on_stdin_eof;
+    if print {
+        args.print = Some(printed(&laid, &args));
+    }
+    Ok(args)
+}
+
+/// The setup the flags and the file come to, with the checks that name a flag.
+fn build(
+    laid: &Laid,
+    given: &Given,
+    firmware: Option<PathBuf>,
+    extras: Extras,
+) -> Result<Args, String> {
+    let eff = &laid.overlaid.setup;
+    let controller = Controller::from(eff.controller);
+    let speed = fixed_speed(controller, eff.speed, laid.overlaid.explicit_speed)?;
+    if controller == Controller::Linuxcnc
+        && laid.overlaid.explicit_speed
+        && (speed - 1.0).abs() > f64::EPSILON
+    {
         return Err(
             "--speed must be 1 with --controller linuxcnc: LinuxCNC runs in real time only"
                 .to_owned(),
         );
     }
-    if no_stock && (stock.is_some() || cell.is_some()) {
-        return Err("--no-stock excludes --stock and --cell".to_owned());
-    }
+    let dir = PathBuf::from(&eff.config);
+    let Sourced {
+        input,
+        events_text,
+        gcode_text,
+        sender,
+    } = source_of(laid, given, &dir, controller, firmware.clone(), speed)?;
+    let run = run_info(
+        &input,
+        sender,
+        events_text.as_deref(),
+        gcode_text.as_deref(),
+    );
+    let mut setup = eff.settings.clone();
+    setup.extend(laid.overlaid.other_setup.iter().cloned());
+    let names = ConfigNames {
+        machine: eff.machine.clone(),
+        tools: eff.tools.clone(),
+        material: eff.material.clone(),
+        job: eff.job.clone(),
+    };
     Ok(Args {
         input,
-        socket,
-        exit_on_stdin_eof,
+        socket: None,
+        exit_on_stdin_eof: false,
+        print: None,
+        notes: not_printed(&extras, &laid.overlaid.other_setup),
         request: Request {
             dir,
             names,
-            stock,
-            cell,
-            no_stock,
-            tools,
+            stock: extras.stock,
+            cell: extras.cell,
+            no_stock: extras.no_stock,
+            tools: extras.tools,
             job: None,
             saved: None,
             run,
-            firmware: firmware_flag,
+            firmware: firmware.map(|path| (controller, path)),
+            setup,
         },
     })
+}
+
+/// The input of the effective source with what `Hello.run` says of it.
+struct Sourced {
+    input: Input,
+    events_text: Option<String>,
+    gcode_text: Option<String>,
+    sender: Option<SenderRequest>,
+}
+
+/// The input of the effective source, and what `Hello.run` says of it: the program or recording as the flag gave it, or
+/// as the file names it (a bare name stays a name in `programs/`).
+fn source_of(
+    laid: &Laid,
+    given: &Given,
+    dir: &std::path::Path,
+    controller: Controller,
+    firmware: Option<PathBuf>,
+    speed: f64,
+) -> Result<Sourced, String> {
+    let path_of = |flag: &Option<String>, text: &str| match flag {
+        Some(flag) => PathBuf::from(flag),
+        None if is_bare_name(text) => dir.join("programs").join(text),
+        None => PathBuf::from(text),
+    };
+    let shown = |flag: &Option<String>, text: &str| flag.clone().unwrap_or_else(|| text.to_owned());
+    let none = |input| Sourced {
+        input,
+        events_text: None,
+        gcode_text: None,
+        sender: None,
+    };
+    Ok(match &laid.overlaid.setup.source {
+        None => none(Input::Idle),
+        Some(EffectiveSource::Recording(text)) => Sourced {
+            events_text: Some(shown(&given.events, text)),
+            ..none(Input::Events(path_of(&given.events, text)))
+        },
+        Some(EffectiveSource::Program(text)) => Sourced {
+            gcode_text: Some(shown(&given.gcode, text)),
+            ..none(Input::Live {
+                controller,
+                gcode: path_of(&given.gcode, text),
+                firmware,
+                speed,
+            })
+        },
+        Some(EffectiveSource::Sender(sender)) => {
+            let ports = ports_of(laid, sender)?;
+            Sourced {
+                sender: Some(SenderRequest {
+                    tcp: sender.tcp.clone(),
+                    pty: sender.pty,
+                    open_to_network: sender.open_to_network,
+                }),
+                ..none(sender_input(controller, firmware, speed, ports)?)
+            }
+        }
+    })
+}
+
+/// The sender ports of an effective sender; an address that comes from the file is refused with the file's place.
+fn ports_of(laid: &Laid, sender: &EffectiveSender) -> Result<SenderPorts, String> {
+    let tcp = tcp_address(sender.tcp.as_deref(), sender.pty, sender.open_to_network);
+    let tcp = match (tcp, laid.overlaid.tcp_at, &laid.file) {
+        (Err(error), Some((line, column)), Some(file)) => {
+            return Err(match error {
+                machsim_firmware_io::Error::NotLoopback(address) => format!(
+                    "{file}:{line}:{column}: tcp {address} is not a loopback address; add open_to_network = true under [sender] (or --open-to-network) to let other computers connect"
+                ),
+                other => format!("{file}:{line}:{column}: tcp {other}"),
+            });
+        }
+        (tcp, ..) => tcp.map_err(|error| format!("--tcp {error}"))?,
+    };
+    Ok(SenderPorts {
+        tcp,
+        pty: sender.pty,
+    })
+}
+
+/// The flags that no scenario key holds, named when the setup is printed.
+fn not_printed(extras: &Extras, other_setup: &[String]) -> Vec<String> {
+    let mut notes = Vec::new();
+    for (flag, given) in [
+        ("--stock", extras.stock.is_some()),
+        ("--cell", extras.cell.is_some()),
+        ("--no-stock", extras.no_stock),
+        ("--tool", !extras.tools.is_empty()),
+    ] {
+        if given {
+            notes.push(format!("{flag} is not printed: a scenario has no key for it (a job holds the stock and the tools)"));
+        }
+    }
+    for line in other_setup {
+        notes.push(format!(
+            "--setup `{line}` is not printed: a scenario's settings are $<n>=<value> lines"
+        ));
+    }
+    notes
 }
 
 /// The time factor of a controller that has no real-time pacing (FluidNC and g2core run on a simulated clock): 0, and a
@@ -256,35 +402,6 @@ fn run_info(
             sender,
         }),
     }
-}
-
-/// The sender flags: the ports they name. `--tcp` and `--pty` and `--sender` exclude a program and a recording; without
-/// `--tcp` and `--pty` the TCP port is `127.0.0.1` with a free port, with `--pty` alone there is no TCP port.
-fn sender_ports(
-    (sender, tcp_text, pty, open_to_network): (bool, Option<&str>, bool, bool),
-    (events, gcode): (bool, bool),
-) -> Result<SenderPorts, String> {
-    let named = [
-        ("--sender", sender),
-        ("--tcp", tcp_text.is_some()),
-        ("--pty", pty),
-        ("--open-to-network", open_to_network),
-    ];
-    for (flag, given) in named {
-        if given && gcode {
-            return Err(format!(
-                "{flag} cannot be used with --gcode: the sender source has no program of its own"
-            ));
-        }
-        if given && events {
-            return Err(format!(
-                "{flag} cannot be used with --events: a recorded run has no sender"
-            ));
-        }
-    }
-    let tcp =
-        tcp_address(tcp_text, pty, open_to_network).map_err(|error| format!("--tcp {error}"))?;
-    Ok(SenderPorts { tcp, pty })
 }
 
 /// The TCP address of the sender ports for a text (`--tcp`, or the `tcp` of an `Open`): the checked address, none with a
@@ -364,30 +481,6 @@ fn controller_named(text: &str) -> Result<Controller, String> {
             "--controller `{other}` is not one of grblhal, linuxcnc, fluidnc, g2core"
         )),
     }
-}
-
-/// The input the flags name: a recorded file or a live run, never both.
-fn input(
-    events: Option<PathBuf>,
-    live: bool,
-    gcode: Option<PathBuf>,
-    controller: Controller,
-    firmware: Option<PathBuf>,
-    speed: f64,
-) -> Result<Input, String> {
-    Ok(match (events, live, gcode) {
-        (Some(events), false, None) => Input::Events(events),
-        (None, true, Some(gcode)) => Input::Live {
-            controller,
-            gcode,
-            firmware,
-            speed,
-        },
-        (None, true, None) => return Err(format!("--live needs --gcode; {USAGE}")),
-        (None, false, None) => Input::Idle,
-        (None, false, Some(_)) => return Err(format!("--gcode needs --live; {USAGE}")),
-        _ => return Err(format!("--events and --live exclude each other; {USAGE}")),
-    })
 }
 
 /// `<x0>,<y0>,<x1>,<y1>,<thickness>`: the box in machine coordinates with its top at Z 0.

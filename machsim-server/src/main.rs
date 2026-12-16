@@ -17,6 +17,8 @@ mod live_session;
 mod live_source;
 mod live_tail;
 mod open;
+mod scenario;
+mod scenario_args;
 mod session;
 mod setup;
 mod setup_db;
@@ -62,6 +64,13 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(text) = &args.print {
+        for note in &args.notes {
+            eprintln!("machsim-server: {note}");
+        }
+        print!("{text}");
+        return ExitCode::SUCCESS;
+    }
     match execute(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

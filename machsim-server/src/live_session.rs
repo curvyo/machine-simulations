@@ -330,6 +330,9 @@ pub fn live(
             Ok(Inbound::Message(ClientMessage::Mount { tool })) => {
                 conn.send(&follow.mount(source, tool))?;
             }
+            Ok(Inbound::Message(ClientMessage::SaveSetup { name })) => {
+                conn.send(&crate::scenario::save(&host.source().request(), &name))?;
+            }
             Ok(Inbound::Message(message)) if is_change(&message) => {
                 conn.send(&follow.change(source, &message))?;
             }
