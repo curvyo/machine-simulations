@@ -71,6 +71,9 @@ pub fn session(
                 Ok(()) => return Ok(Outcome::Switched),
                 Err(out) => conn.send(&out)?,
             },
+            Ok(Inbound::Message(ClientMessage::SaveSetup { name })) => {
+                conn.send(&crate::scenario::save(&host.source().request(), &name))?;
+            }
             Ok(Inbound::Message(message)) if is_change(&message) => {
                 let out =
                     change::change(&mut source.current(), &Run::Idle, &message, &mut playback);

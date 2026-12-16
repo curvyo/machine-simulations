@@ -48,6 +48,9 @@ pub struct Request {
     pub run: Option<RunInfo>,
     /// The `--firmware` of the server and the controller it is for; the lookup of `Hello.controllers` uses it.
     pub firmware: Option<(Controller, PathBuf)>,
+    /// The lines sent to the firmware after `$341=0` and before the job's start lines: the scenario's `settings` and
+    /// `--setup` (spec 2vw2, part C).
+    pub setup: Vec<String>,
 }
 
 /// Everything a playback needs from the configuration.

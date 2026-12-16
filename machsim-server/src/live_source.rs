@@ -303,7 +303,12 @@ impl LiveSource {
                 .db
                 .as_ref()
                 .map_or_else(Vec::new, |db| db.lines.clone());
-            lines.extend(setup_lines(&setup.values, setup.hello.job.origin_point));
+            let mut job = setup_lines(&setup.values, setup.hello.job.origin_point);
+            // `$341=0` first, then the scenario's settings, then the job's start lines.
+            let start = job.split_off(1);
+            lines.extend(job);
+            lines.extend(inner.current.request.setup.iter().cloned());
+            lines.extend(start);
             lines
         } else {
             Vec::new()

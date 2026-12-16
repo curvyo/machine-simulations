@@ -94,6 +94,7 @@ pub fn available(dir: &Path) -> Available {
         tools: stems(&dir.join(Kind::Tools.folder())),
         materials: stems(&dir.join(Kind::Material.folder())),
         jobs: stems(&dir.join(Kind::Job.folder())),
+        scenarios: stems(&dir.join(SCENARIOS)),
     }
 }
 
@@ -107,6 +108,9 @@ pub fn programs(dir: &Path) -> Programs {
         .map(|entry| entry.file_name().to_string_lossy().into_owned());
     Programs::of_names(names)
 }
+
+/// The folder of the saved setups inside the configuration folder.
+pub const SCENARIOS: &str = "scenarios";
 
 /// The folder of the programs and recordings inside the configuration folder.
 pub const PROGRAMS: &str = "programs";
