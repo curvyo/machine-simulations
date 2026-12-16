@@ -39,3 +39,29 @@ Spec: [specification.md](specification.md), UX: [ux-notes.md](ux-notes.md). Bran
   `G1` without `F`); it understands `!`.
 - Modules over 500 lines: `broker.rs` (about 450 without its unit tests) and `model.rs` (521, the folded stream);
   `live.rs` and `live_source.rs` were split (`live_program.rs`, `live_answer.rs`).
+
+# Plan: part C, the server's setup from a file (issue #75)
+
+Branch `issue-75c-scenario-file`. Criteria 33-40 only. Stream format 10 (next free; 9 is on `main`): `SaveSetup`,
+`SetupSaved`, `Available.scenarios`. Frage mea6 default A holds for the file (a non-loopback address needs
+`open_to_network = true`).
+
+## Affected crates
+
+- `machsim-core`: `config::scenario` (more keys, `[sender]`, errors), `config::scenario_out` (the effective setup, the
+  flags-over-file overlay, `scenario_toml`, lexical paths), stream messages.
+- `machsim-server`: `--scenario`, `--print-scenario`, `--setup`; `Request.setup`; `SaveSetup`.
+- `machsim-ctl`: `--scenario` reads the new keys, `--print-scenario`; a recording is refused.
+- `machsim-app`: "Save setup as file" row in the Job tab, Ctrl+Alt+S, the result with Copy buttons.
+- Docs, `config/scenarios/longmill-sender.toml`, `tests/fixtures/scenarios/sender.toml`.
+
+## Tasks (test first; each names its criteria)
+
+1. [ ] core: scenario keys, `[sender]`, error fixtures (33)
+2. [ ] core: `Effective`, overlay, `scenario_toml`, path rules, fixed point (35, 36, 38)
+3. [ ] core: stream format 10, `SaveSetup`, `SetupSaved`, `Available.scenarios` round trips (39)
+4. [ ] server: `--scenario`, `--setup`, `--print-scenario`, flags win, same `Hello` (34, 35, 36, 38)
+5. [ ] server: `SaveSetup` in the three sessions (39)
+6. [ ] ctl: the new keys, `--print-scenario`, recording refused (37)
+7. [ ] app: "Save setup as file" row, key, result strip, screenshots (39)
+8. [ ] docs: README user guide, `docs/config-formats.md`, testing-a-sender guide, example scenario, `check_docs.py` (40)

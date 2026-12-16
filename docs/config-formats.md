@@ -4,7 +4,7 @@ The machine, its tools, the material and the job are TOML files (spec
 [ed3f](../specs/ed3f-configuration-files-and-tool-changer/specification.md), ADR
 [whf1](adr/whf1-machine-config-and-stock-model.md), job: spec
 [hzak](../specs/hzak-job-setup-in-the-app/specification.md)). `machsim-server` reads them from a configuration folder
-(`--config <dir>`, default `config/` in the working directory) with four subfolders:
+(`--config <dir>`, default `config/` in the working directory) with these subfolders:
 
 ```text
 config/
@@ -12,6 +12,7 @@ config/
   tools/<name>.toml        --tools <name>
   materials/<name>.toml    --material <name>
   jobs/<name>.toml         --job <name>
+  scenarios/<name>.toml    --scenario <path>   (setups saved from the app, examples)
 ```
 
 A name is the file stem. Without a flag the built-in value applies: the machine `generic-3axis` (X 0..300, Y 0..200,
@@ -217,31 +218,78 @@ by its handles (a millimetre grid; the travel's limits, centre lines and the mac
 undo and redo, Ctrl+S saves. A recorded run restarts at 0 after every change: its path never moves, so a moved block
 is cut wherever the recorded path runs. A live run keeps the job it started with.
 
-## Scenario (spec kthx)
+## Scenario (specs kthx and 2vw2)
 
-A scenario starts a simulated grblHAL for a connector test (issue 53): `machsim-ctl run --scenario <file>`. The file can be
-anywhere (`--scenario` takes a path; `--config <dir>` still names the folder with the `jobs/` it refers to) and follows the
-common rules above, `format_version = 1` included. Both keys are optional:
+A scenario is the whole setup of a run in one file: `machsim-ctl run --scenario <file>` (spec kthx, issue 53) and
+`machsim-server --scenario <file>` (spec 2vw2 part C, issue 75) read the same format. The file can be anywhere and follows
+the common rules above, `format_version = 1` included; every other key is optional, so a file of the first version stays
+valid. `config/scenarios/` holds the examples and the setups the app saves ("Save setup as file").
 
 ```toml
 format_version = 1
 
+config = ".."                            # the config folder, relative to this file
+machine = "db:sienci-longmill-mk2-30x30" # a file stem of machines/ or db:<id>
+tools = "probe-tools"
+material = "pine"
 job = "probe-demo"
-settings = ["$110=5000", "$111=4000", "$112=3000"]
+controller = "grblhal"                   # grblhal | fluidnc | linuxcnc | g2core
+speed = 1.0                              # 1 real time, 0 as fast as possible
+settings = ["$110=5000"]                 # sent first
+
+# at most one of: program = "<name or path>", recording = "<name or path>", or the table
+[sender]
+tcp = "127.0.0.1:5000"
+pty = false
+open_to_network = false
 ```
 
-- `job`: a job of `<config>/jobs/<name>.toml`. Its machine, tools, material, plate and setter positions, its stock and its
-  work zero are used as for `machsim-server --job`; the flags `--machine`, `--tools` and `--material` win over the job's
-  names. `confirm` and `mount` are ignored (`machsim-ctl` answers every tool change with `~`).
-- `settings`: strings `$<n>=<value>` (`n` from 0 to 65535, the value non-empty and printable, each `n` at most once), sent to
-  the firmware in this order before any sender can connect. A setting the firmware rejects stops the run with
-  `<scenario>:<line>:<column>: the firmware rejected `$9999=1`: error:53` and nothing stays running.
+| Key | Flag | Meaning |
+|---|---|---|
+| `config` | `--config` | The configuration folder. In the file: relative to the file; default `config` of the working directory. |
+| `machine` | `--machine` | A machine file stem or `db:<id>` (spec 95sn). |
+| `tools` | `--tools` | A tool library name. |
+| `material` | `--material` | A material name. |
+| `job` | `--job` | A job of `<config>/jobs/`. Its machine, tools, material, plate and setter positions, stock and work zero are used; `--machine`, `--tools` and `--material` (and their keys) win over the job's names. `confirm` and `mount` are ignored by `machsim-ctl` (it answers every tool change with `~`). |
+| `controller` | `--controller` | `grblhal` (default), `fluidnc`, `linuxcnc`, `g2core`. A sender needs grblhal or fluidnc. |
+| `speed` | `--speed` | 0 or more; the server's default is 1, `machsim-ctl`'s 0. FluidNC and g2core run at 0 only, LinuxCNC at 1 only. |
+| `settings` | `--setup` | Strings `$<n>=<value>` (`n` 0 to 65535, the value non-empty and printable, each `n` once), sent to the firmware before any sender can connect. A setting the firmware rejects stops the run with `<scenario>:<line>:<column>: the firmware rejected ...`. |
+| `program` | `--gcode` | A G-code file the server sends (`machsim-server` with grblhal, linuxcnc, fluidnc or g2core). |
+| `recording` | `--events` | A recorded event file the server plays. `machsim-ctl run` refuses it: it runs a firmware, a recording is for `machsim-server`. |
+| `[sender] tcp` | `--tcp` | The sender's TCP address (`5000` or `addr:port`; port 0 is a free one). Without `tcp` and `pty` the address is `127.0.0.1:0`; with `pty` alone there is no TCP port. |
+| `[sender] pty` | `--pty` | A serial device (pty) as well. |
+| `[sender] open_to_network` | `--open-to-network` | Allows a `tcp` address that is not loopback (Frage mea6: an address alone is refused). |
 
-What the firmware is sent before a sender can connect, in this order, each line to be answered `ok`: the scenario's
-settings, the job's start lines (`M61 Q<n>` for `start_tool`, `G10 L2 P1 X Y Z` for a work zero that is not the machine
-origin), the `--setup` lines. `machsim-ctl` prints `tcp ...`, `pty ...` and `control ...` only after that. Scenarios work
-with `--controller grblhal` only; with another controller `--scenario`, `--dump` and `--control` are refused. A `[[fault]]`
-table (spec kthx part B) is an unknown key until that part is built.
+`program` and `recording` are one source each, and so is the `[sender]` table: two of them are an error at the later one.
+A bare name (no `/`) in `program` or `recording` is a name in `<config>/programs/`; any other path is relative to the
+scenario file. A key outside its table (`tcp` at the top) is an unknown key. Errors are `<file>:<line>:<column>: <message>`.
+
+**Flags win over the file.** The order is: flags, then the file, then the job's names, then the built-ins. A source flag
+(`--gcode`, `--events`, `--sender`, `--tcp`, `--pty`) replaces the file's source; `--tcp` and `--pty` together with a file
+that has a `[sender]` table keep the keys they do not give. A `--setup` line replaces the file's line for the same `$`
+number and is otherwise added; a `--setup` line that is not a `$` setting is sent but not printed.
+
+**`--print-scenario`** (both binaries) writes the effective setup as a scenario to standard output and exits 0 without
+starting a firmware or binding a socket: every key with its effective value (the defaults of `controller` and `speed`
+included), the config folder and the paths absolute, a bare name kept. Reading the printed file and printing it again gives
+the same text byte for byte. `--stock`, `--cell`, `--no-stock` and `--tool` have no key (a job holds the stock and the
+tools); they are named on standard error as not printed.
+
+```bash
+machsim-server --scenario config/scenarios/longmill-sender.toml
+machsim-server --machine probe-router --tcp 127.0.0.1:5000 --print-scenario > my-setup.toml
+```
+
+What the firmware is sent before a sender can connect, in this order, each line to be answered `ok`: the machine's lines
+(`db:` machines), `$341=0` (the server only), the scenario's settings and `--setup` lines, the job's start lines (`M61 Q<n>`
+for `start_tool`, `G10 L2 P1 X Y Z` for a work zero that is not the machine origin). `machsim-ctl` prints `tcp ...`,
+`pty ...` and `control ...` only after that. `machsim-ctl run` with a scenario works with `--controller grblhal` only;
+with another controller `--scenario`, `--dump` and `--control` are refused. A `[[fault]]` table (spec kthx part B) is an
+unknown key until that part is built, in both binaries.
+
+**Save setup as file.** The app's button (Job tab, Files) sends `SaveSetup { name }`; the server writes
+`<config>/scenarios/<name>.toml` with the text `--print-scenario` gives for the setup of the run, and answers
+`SetupSaved { path }`. The name follows the job name rules; a name with `/` is `Error save`.
 
 ## State dump (spec kthx)
 

@@ -1,0 +1,17 @@
+format_version = 1
+
+# A sender run on the Sienci LongMill 30x30 with grblHAL: the Curvyo connector (or any G-code sender) connects to
+# 127.0.0.1:5000, and `machsim-app` shows what the machine does.
+#
+#   machsim-server --scenario config/scenarios/longmill-sender.toml
+config = ".."
+machine = "db:sienci-longmill-mk2-30x30"
+tools = "probe-tools"
+material = "pine"
+controller = "grblhal"
+speed = 1.0
+
+[sender]
+tcp = "127.0.0.1:5000"
+pty = false
+open_to_network = false
