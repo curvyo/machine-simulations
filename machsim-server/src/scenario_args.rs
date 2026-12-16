@@ -2,9 +2,17 @@
 
 use std::path::Path;
 
-use machsim_core::config::{FlagPorts, Flags, Overlaid, overlay, scenario_toml};
+use std::path::PathBuf;
 
-use crate::args::{Args, Given, Input, USAGE};
+use machsim_core::config::{
+    EffectiveSender, EffectiveSource, FlagPorts, Flags, Overlaid, is_bare_name, overlay,
+    scenario_toml,
+};
+use machsim_core::stream::SenderRequest;
+
+use crate::args::{
+    Args, Controller, Extras, Given, Input, SenderPorts, USAGE, sender_input, tcp_address,
+};
 use crate::scenario::read;
 
 /// The effective setup and the file it came from.
@@ -103,4 +111,104 @@ pub(crate) fn printed(laid: &Laid, args: &Args) -> String {
         setup.speed = *speed;
     }
     scenario_toml(&setup)
+}
+
+/// The input of the effective source with what `Hello.run` says of it.
+pub(crate) struct Sourced {
+    pub(crate) input: Input,
+    pub(crate) events_text: Option<String>,
+    pub(crate) gcode_text: Option<String>,
+    pub(crate) sender: Option<SenderRequest>,
+}
+
+/// The input of the effective source, and what `Hello.run` says of it: the program or recording as the flag gave it, or
+/// as the file names it (a bare name stays a name in `programs/`).
+pub(crate) fn source_of(
+    laid: &Laid,
+    given: &Given,
+    dir: &std::path::Path,
+    controller: Controller,
+    firmware: Option<PathBuf>,
+    speed: f64,
+) -> Result<Sourced, String> {
+    let path_of = |flag: &Option<String>, text: &str| match flag {
+        Some(flag) => PathBuf::from(flag),
+        None if is_bare_name(text) => dir.join("programs").join(text),
+        None => PathBuf::from(text),
+    };
+    let shown = |flag: &Option<String>, text: &str| flag.clone().unwrap_or_else(|| text.to_owned());
+    let none = |input| Sourced {
+        input,
+        events_text: None,
+        gcode_text: None,
+        sender: None,
+    };
+    Ok(match &laid.overlaid.setup.source {
+        None => none(Input::Idle),
+        Some(EffectiveSource::Recording(text)) => Sourced {
+            events_text: Some(shown(&given.events, text)),
+            ..none(Input::Events(path_of(&given.events, text)))
+        },
+        Some(EffectiveSource::Program(text)) => Sourced {
+            gcode_text: Some(shown(&given.gcode, text)),
+            ..none(Input::Live {
+                controller,
+                gcode: path_of(&given.gcode, text),
+                firmware,
+                speed,
+            })
+        },
+        Some(EffectiveSource::Sender(sender)) => {
+            let ports = ports_of(laid, sender)?;
+            Sourced {
+                sender: Some(SenderRequest {
+                    tcp: sender.tcp.clone(),
+                    pty: sender.pty,
+                    open_to_network: sender.open_to_network,
+                }),
+                ..none(sender_input(controller, firmware, speed, ports)?)
+            }
+        }
+    })
+}
+
+/// The sender ports of an effective sender; an address that comes from the file is refused with the file's place.
+fn ports_of(laid: &Laid, sender: &EffectiveSender) -> Result<SenderPorts, String> {
+    let tcp = tcp_address(sender.tcp.as_deref(), sender.pty, sender.open_to_network);
+    let tcp = match (tcp, laid.overlaid.tcp_at, &laid.file) {
+        (Err(error), Some((line, column)), Some(file)) => {
+            return Err(match error {
+                machsim_firmware_io::Error::NotLoopback(address) => format!(
+                    "{file}:{line}:{column}: tcp {address} is not a loopback address; add open_to_network = true under [sender] (or --open-to-network) to let other computers connect"
+                ),
+                other => format!("{file}:{line}:{column}: tcp {other}"),
+            });
+        }
+        (tcp, ..) => tcp.map_err(|error| format!("--tcp {error}"))?,
+    };
+    Ok(SenderPorts {
+        tcp,
+        pty: sender.pty,
+    })
+}
+
+/// The flags that no scenario key holds, named when the setup is printed.
+pub(crate) fn not_printed(extras: &Extras, other_setup: &[String]) -> Vec<String> {
+    let mut notes = Vec::new();
+    for (flag, given) in [
+        ("--stock", extras.stock.is_some()),
+        ("--cell", extras.cell.is_some()),
+        ("--no-stock", extras.no_stock),
+        ("--tool", !extras.tools.is_empty()),
+    ] {
+        if given {
+            notes.push(format!("{flag} is not printed: a scenario has no key for it (a job holds the stock and the tools)"));
+        }
+    }
+    for line in other_setup {
+        notes.push(format!(
+            "--setup `{line}` is not printed: a scenario's settings are $<n>=<value> lines"
+        ));
+    }
+    notes
 }
