@@ -94,6 +94,14 @@ fn r03_a_rejected_setup_change_keeps_the_old_setup_and_the_controller_on() {
         .find(|v| v["t"] == "LiveState")
         .unwrap_or_else(|| panic!("no LiveState after the rejected change: {answer:?}"));
     assert_eq!(state["state"], "setup", "{answer:?}");
+    // The old setup is back: the fresh `Hello` carries the configuration of the first one, not the rejected machine. The
+    // `$I` below runs after a successful `SetJob` and so proves only that the restarted firmware answers; this is what
+    // says that the firmware kept after the rejection is the old setup.
+    let hello_again = answer
+        .iter()
+        .find(|v| v["t"] == "Hello")
+        .unwrap_or_else(|| panic!("no Hello after the rejected change: {answer:?}"));
+    assert_eq!(hello_again["config"], first["config"], "{answer:?}");
     client.send_raw(r#"{"t":"SetJob","job":{"anchor":"front-left"}}"#);
     let again = client.until(Duration::from_secs(40), |v| v["t"] == "LiveState");
     assert!(
