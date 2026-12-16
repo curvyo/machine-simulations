@@ -84,7 +84,7 @@ fn full_hello(format_version: u32) -> ServerMessage {
 #[test]
 fn c14_every_new_server_message_round_trips_as_one_line() {
     let messages = vec![
-        full_hello(9),
+        full_hello(10),
         ServerMessage::ToolChange {
             programmed: None,
             at_ns: Ns(10),
@@ -122,7 +122,7 @@ fn c14_every_new_server_message_round_trips_as_one_line() {
         assert!(!line.contains('\n'), "{line}");
         assert_eq!(decode_server(1, &line).unwrap(), Some(message), "{line}");
     }
-    let hello = encode_server(&full_hello(9));
+    let hello = encode_server(&full_hello(10));
     for field in [
         r#""config":"#,
         r#""available":"#,
@@ -185,7 +185,7 @@ fn c14_a_hello_of_format_1_or_2_fails_naming_both_versions() {
             StreamError::Version {
                 line: 3,
                 found,
-                supported: 9
+                supported: 10
             }
         );
         // A format-2 server's Hello lacks the new fields; the version is still the message.
@@ -194,7 +194,7 @@ fn c14_a_hello_of_format_1_or_2_fails_naming_both_versions() {
         );
         let text = decode_server(1, &old).unwrap_err().to_string();
         assert!(
-            text.contains(&format!("format {found}")) && text.contains("speaks 9"),
+            text.contains(&format!("format {found}")) && text.contains("speaks 10"),
             "{text}"
         );
     }

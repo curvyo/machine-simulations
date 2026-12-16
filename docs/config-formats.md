@@ -244,21 +244,19 @@ pty = false
 open_to_network = false
 ```
 
-| Key | Flag | Meaning |
-|---|---|---|
-| `config` | `--config` | The configuration folder. In the file: relative to the file; default `config` of the working directory. |
-| `machine` | `--machine` | A machine file stem or `db:<id>` (spec 95sn). |
-| `tools` | `--tools` | A tool library name. |
-| `material` | `--material` | A material name. |
-| `job` | `--job` | A job of `<config>/jobs/`. Its machine, tools, material, plate and setter positions, stock and work zero are used; `--machine`, `--tools` and `--material` (and their keys) win over the job's names. `confirm` and `mount` are ignored by `machsim-ctl` (it answers every tool change with `~`). |
-| `controller` | `--controller` | `grblhal` (default), `fluidnc`, `linuxcnc`, `g2core`. A sender needs grblhal or fluidnc. |
-| `speed` | `--speed` | 0 or more; the server's default is 1, `machsim-ctl`'s 0. FluidNC and g2core run at 0 only, LinuxCNC at 1 only. |
-| `settings` | `--setup` | Strings `$<n>=<value>` (`n` 0 to 65535, the value non-empty and printable, each `n` once), sent to the firmware before any sender can connect. A setting the firmware rejects stops the run with `<scenario>:<line>:<column>: the firmware rejected ...`. |
-| `program` | `--gcode` | A G-code file the server sends (`machsim-server` with grblhal, linuxcnc, fluidnc or g2core). |
-| `recording` | `--events` | A recorded event file the server plays. `machsim-ctl run` refuses it: it runs a firmware, a recording is for `machsim-server`. |
-| `[sender] tcp` | `--tcp` | The sender's TCP address (`5000` or `addr:port`; port 0 is a free one). Without `tcp` and `pty` the address is `127.0.0.1:0`; with `pty` alone there is no TCP port. |
-| `[sender] pty` | `--pty` | A serial device (pty) as well. |
-| `[sender] open_to_network` | `--open-to-network` | Allows a `tcp` address that is not loopback (Frage mea6: an address alone is refused). |
+- `config` (flag `--config`): The configuration folder. In the file: relative to the file; default `config` of the working directory.
+- `machine` (flag `--machine`): A machine file stem or `db:<id>` (spec 95sn).
+- `tools` (flag `--tools`): A tool library name.
+- `material` (flag `--material`): A material name.
+- `job` (flag `--job`): A job of `<config>/jobs/`. Its machine, tools, material, plate and setter positions, stock and work zero are used; `--machine`, `--tools` and `--material` (and their keys) win over the job's names. `confirm` and `mount` are ignored by `machsim-ctl` (it answers every tool change with `~`).
+- `controller` (flag `--controller`): `grblhal` (default), `fluidnc`, `linuxcnc`, `g2core`. A sender needs grblhal or fluidnc.
+- `speed` (flag `--speed`): 0 or more; the server's default is 1, `machsim-ctl`'s 0. FluidNC and g2core run at 0 only, LinuxCNC at 1 only.
+- `settings` (flag `--setup`): Strings `$<n>=<value>` (`n` 0 to 65535, the value non-empty and printable, each `n` once), sent to the firmware before any sender can connect. A setting the firmware rejects stops the run with `<scenario>:<line>:<column>: the firmware rejected ...`.
+- `program` (flag `--gcode`): A G-code file the server sends (`machsim-server` with grblhal, linuxcnc, fluidnc or g2core).
+- `recording` (flag `--events`): A recorded event file the server plays. `machsim-ctl run` refuses it: it runs a firmware, a recording is for `machsim-server`.
+- `[sender] tcp` (flag `--tcp`): The sender's TCP address (`5000` or `addr:port`; port 0 is a free one). Without `tcp` and `pty` the address is `127.0.0.1:0`; with `pty` alone there is no TCP port.
+- `[sender] pty` (flag `--pty`): A serial device (pty) as well.
+- `[sender] open_to_network` (flag `--open-to-network`): Allows a `tcp` address that is not loopback (Frage mea6: an address alone is refused).
 
 `program` and `recording` are one source each, and so is the `[sender]` table: two of them are an error at the later one.
 A bare name (no `/`) in `program` or `recording` is a name in `<config>/programs/`; any other path is relative to the

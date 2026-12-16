@@ -39,7 +39,7 @@ fn c20_a_format_6_hello_fails_naming_both_versions() {
     let line = encode_server(&hello).replace(r#""format_version":10"#, r#""format_version":7"#);
     let error = decode_server(1, &line).unwrap_err().to_string();
     assert!(
-        error.contains("format 7") && error.contains("speaks 9"),
+        error.contains("format 7") && error.contains("speaks 10"),
         "{error}"
     );
 }

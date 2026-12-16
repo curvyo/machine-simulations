@@ -425,7 +425,7 @@ fn c4_the_machine_flag_wins_over_the_job_and_the_rest_comes_from_it() {
 fn c5_without_a_job_the_values_come_from_the_files() {
     let (dir, config) = config_copy("hzak-a-c5-nojob");
     let (_server, _client, hello) = connected(&dir, &config, &[]);
-    assert_eq!(hello["format_version"], json!(9));
+    assert_eq!(hello["format_version"], json!(10));
     assert!(
         hello["job"]["name"].is_null(),
         "name: {}",
@@ -1065,7 +1065,7 @@ fn edge_a_client_with_stream_format_5_gets_a_decode_error_naming_7_and_5() {
         Err(error) => error.to_string(),
         Ok(_) => panic!("a format 5 Hello decoded"),
     };
-    assert!(message.contains('9') && message.contains('5'), "{message}");
+    assert!(message.contains("10") && message.contains('5'), "{message}");
 }
 
 #[test]
