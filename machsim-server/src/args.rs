@@ -2,8 +2,11 @@
 
 use std::path::PathBuf;
 
+use machsim_core::open::no_sender_reason;
 use machsim_core::stock::{StockBox, Tool};
-use machsim_core::stream::{ConfigNames, Pace, RunInfo, SenderRequest, Source};
+use machsim_core::stream::{
+    ConfigNames, ControllerId, Pace, PaceKind, RunInfo, SenderRequest, Source,
+};
 use machsim_core::{Degrees, Mm, ToolNumber};
 
 use crate::setup::Request;
@@ -196,17 +199,16 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
 /// The time factor of a controller that has no real-time pacing (FluidNC and g2core run on a simulated clock): 0, and a
 /// `--speed` that asks for another one is an error.
 fn fixed_speed(controller: Controller, speed: f64, speed_given: bool) -> Result<f64, String> {
-    let name = match controller {
-        Controller::Fluidnc => "fluidnc",
-        Controller::G2core => "g2core",
-        Controller::Grblhal | Controller::Linuxcnc => return Ok(speed),
-    };
+    if ControllerId::from(controller).pace() != PaceKind::FastOnly {
+        return Ok(speed);
+    }
+    let name = controller.name();
     if speed_given && speed != 0.0 {
         return Err(format!(
             "--speed must be 0 with --controller {name}: {name} runs on a simulated clock and has no real-time pacing"
         ));
     }
-    Ok(0.0)
+    Ok(speed_for(controller, Pace::Fast))
 }
 
 /// What `Hello.run` says for the run the flags name; `None` for the idle server.
@@ -280,18 +282,38 @@ fn sender_ports(
             ));
         }
     }
-    let tcp = match tcp_text {
-        Some(text) => Some(
-            machsim_firmware_io::checked_address(text, open_to_network)
-                .map_err(|error| format!("--tcp {error}"))?,
-        ),
-        None if pty => None,
-        None => Some(std::net::SocketAddr::from((
+    let tcp =
+        tcp_address(tcp_text, pty, open_to_network).map_err(|error| format!("--tcp {error}"))?;
+    Ok(SenderPorts { tcp, pty })
+}
+
+/// The TCP address of the sender ports for a text (`--tcp`, or the `tcp` of an `Open`): the checked address, none with a
+/// pty alone, else `127.0.0.1` with a free port. The one rule of the flags and of `Open`.
+///
+/// # Errors
+/// The text is no address, or not a loopback one without `open_to_network`.
+pub(crate) fn tcp_address(
+    text: Option<&str>,
+    pty: bool,
+    open_to_network: bool,
+) -> Result<Option<std::net::SocketAddr>, machsim_firmware_io::Error> {
+    match text {
+        Some(text) => machsim_firmware_io::checked_address(text, open_to_network).map(Some),
+        None if pty => Ok(None),
+        None => Ok(Some(std::net::SocketAddr::from((
             std::net::Ipv4Addr::LOCALHOST,
             0,
-        ))),
-    };
-    Ok(SenderPorts { tcp, pty })
+        )))),
+    }
+}
+
+/// The time factor a controller runs with for a pace: real time only where the controller has it and the pace asks for it.
+pub(crate) fn speed_for(controller: Controller, pace: Pace) -> f64 {
+    match ControllerId::from(controller).pace() {
+        PaceKind::Free if pace == Pace::RealTime => 1.0,
+        PaceKind::RealTimeOnly => 1.0,
+        PaceKind::Free | PaceKind::FastOnly => 0.0,
+    }
 }
 
 /// The sender source; LinuxCNC and g2core have none.
@@ -302,9 +324,18 @@ fn sender_input(
     ports: SenderPorts,
 ) -> Result<Input, String> {
     match controller {
-        Controller::Linuxcnc => Err("the sender source works with grblhal and fluidnc; LinuxCNC's linuxcncrsh port: machsim-ctl run --controller linuxcnc".to_owned()),
-        Controller::G2core => Err("g2core runs a G-code file to its end; no sender can connect".to_owned()),
-        Controller::Grblhal | Controller::Fluidnc => Ok(Input::Sender { controller, firmware, speed, ports }),
+        Controller::Linuxcnc | Controller::G2core => {
+            // invariant: both are controllers without a sender, the core names why
+            Err(no_sender_reason(controller.into())
+                .unwrap_or_default()
+                .to_owned())
+        }
+        Controller::Grblhal | Controller::Fluidnc => Ok(Input::Sender {
+            controller,
+            firmware,
+            speed,
+            ports,
+        }),
     }
 }
 

@@ -5,15 +5,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use machsim_core::EventFile;
 use machsim_core::open::{OpenField, Play, check_shape, open_error};
 use machsim_core::stream::{
-    ClientMessage, ControllerId, LiveState, Pace, PaceKind, RunInfo, SenderRequest, ServerMessage,
+    ClientMessage, ControllerId, LiveState, Pace, RunInfo, SenderRequest, ServerMessage,
     Source as RunSource,
 };
-use machsim_firmware_io::{Ports, PortsConfig, checked_address, network_warning};
+use machsim_firmware_io::{Ports, PortsConfig};
 
-use crate::args::Controller;
+use crate::args::{Controller, speed_for, tcp_address};
 use crate::change::choose;
 use crate::controllers;
 use crate::files::PROGRAMS;
@@ -119,11 +118,15 @@ fn request_for(base: &Request, wanted: &Wanted<'_>) -> Result<Request, String> {
         crate::files::read_job(&request.dir, name)
             .map_err(|text| open_error(OpenField::Job, &text))?;
         request.names.job = Some(name.to_owned());
+        // Explicit names of an earlier `Configure` would win over the job's own: the file is loaded as it is.
+        (request.names.tools, request.names.material) = (None, None);
         request.names.machine = machine;
         request.job = None;
         request.saved = None;
     } else {
-        choose(&mut request, [&machine, &None, &None], None)
+        // The machine already in use is no change: the job's values stay.
+        let changed = (request.names.machine.as_deref() != Some(wanted.machine)).then_some(machine);
+        choose(&mut request, [&changed.flatten(), &None, &None], None)
             .map_err(|text| open_error(OpenField::Job, &text))?;
     }
     request.run = Some(RunInfo {
@@ -178,23 +181,14 @@ fn resolve(dir: &Path, name: &str, field: OpenField) -> Result<PathBuf, String> 
 /// The recorded source of `file`, paused at 0 on the new setup.
 fn recorded(file: Option<&Path>, request: Request, setup: &Setup) -> Result<Source, String> {
     let file = file.ok_or_else(|| open_error(OpenField::Recording, "no file"))?;
-    let EventFile { program, events } = crate::load(file)
+    let recorded = Recorded::from_file(file, request, setup)
         .map_err(|error| open_error(OpenField::Recording, &format!("{error:#}")))?;
-    let playback = setup
-        .recorded(&events, program.as_ref())
-        .map_err(|text| open_error(OpenField::Recording, &format!("{}: {text}", file.display())))?;
-    let recorded = Recorded::new(events, program, request, playback);
     Ok(Source::Recorded(Box::new(recorded)))
 }
 
 /// The firmware of a live run for `controller` and what the pace comes to.
 fn launch(host: &Host, controller: ControllerId, pace: Pace) -> Launch {
     let controller = Controller::from(controller);
-    let speed = match controller.into_id().pace() {
-        PaceKind::Free if pace == Pace::RealTime => 1.0,
-        PaceKind::RealTimeOnly => 1.0,
-        PaceKind::Free | PaceKind::FastOnly => 0.0,
-    };
     Launch {
         controller,
         firmware: host
@@ -202,13 +196,7 @@ fn launch(host: &Host, controller: ControllerId, pace: Pace) -> Launch {
             .as_ref()
             .filter(|(given, _)| *given == controller)
             .map(|(_, path)| path.clone()),
-        speed,
-    }
-}
-
-impl Controller {
-    fn into_id(self) -> ControllerId {
-        self.into()
+        speed: speed_for(controller, pace),
     }
 }
 
@@ -252,58 +240,56 @@ fn sender(
         .map_err(|error| open_error(OpenField::Controller, &error.to_string()))?;
     check_firmware(launch.controller, launch.firmware.as_deref())
         .map_err(|error| open_error(OpenField::Controller, &error.to_string()))?;
-    let tcp = match asked
-        .tcp
-        .as_deref()
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-    {
-        Some(text) => Some(
-            checked_address(text, asked.open_to_network)
-                .map_err(|error| open_error(OpenField::Sender, &error.to_string()))?,
-        ),
-        None if asked.pty => None,
-        None => Some(std::net::SocketAddr::from((
-            std::net::Ipv4Addr::LOCALHOST,
-            0,
-        ))),
-    };
-    let config = PortsConfig {
-        tcp,
-        pty: asked.pty,
-    };
-    let ports = match reusable(old, &config) {
-        Some(ports) => {
-            // The old sender source holds the very address: its firmware goes first, the bound ports stay.
-            old.shutdown();
-            ports
-        }
-        None => Arc::new(
-            Ports::bind(&config)
-                .map_err(|error| open_error(OpenField::Sender, &error.to_string()))?,
-        ),
-    };
-    if ports.network()
-        && let Some(address) = ports.tcp()
-    {
-        eprintln!("machsim-server: {}", network_warning(&address.to_string()));
-    }
-    ports.starting();
-    let live =
-        LiveSource::new_sender(launch, request, setup, Arc::clone(&ports)).map_err(|error| {
-            ports.detach();
-            open_error(OpenField::Sender, &format!("{error:#}"))
-        })?;
-    drop(ports.announce(&mut std::io::stdout()));
+    let tcp = tcp_address(
+        asked
+            .tcp
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty()),
+        asked.pty,
+        asked.open_to_network,
+    )
+    .map_err(|error| open_error(OpenField::Sender, &error.to_string()))?;
+    let ports = ports_for(
+        old,
+        &PortsConfig {
+            tcp,
+            pty: asked.pty,
+        },
+    )
+    .map_err(|error| open_error(OpenField::Sender, &error.to_string()))?;
+    let live = LiveSource::start_sender(launch, &ports, request, setup)
+        .map_err(|error| open_error(OpenField::Sender, &format!("{error:#}")))?;
     Ok(Source::Live(Box::new(live)))
 }
 
-/// The ports of the old source when it is a sender source on the same fixed address with the same pty choice.
-fn reusable(old: &Source, config: &PortsConfig) -> Option<Arc<Ports>> {
-    let Source::Live(live) = old else { return None };
-    let ports = live.ports()?;
-    let same = ports.tcp() == config.tcp
-        && config.tcp.is_some_and(|address| address.port() != 0)
-        && ports.pty().is_some() == config.pty;
-    same.then(|| Arc::clone(ports))
+/// The ports the new sender source listens on. An address the old sender source holds is taken over: with the same pty
+/// choice its bound ports stay (the old firmware is powered off by the replace, once the new one is on), otherwise they
+/// are closed and bound again. Anything else is bound new.
+fn ports_for(old: &Source, config: &PortsConfig) -> Result<Arc<Ports>, machsim_firmware_io::Error> {
+    let held = match old {
+        Source::Live(live) => live.ports().filter(|ports| {
+            ports.tcp() == config.tcp && config.tcp.is_some_and(|address| address.port() != 0)
+        }),
+        _ => None,
+    };
+    let Some(held) = held else {
+        return Ports::bind(config).map(Arc::new);
+    };
+    if held.pty().is_some() == config.pty {
+        return Ok(Arc::clone(held));
+    }
+    old.shutdown();
+    held.close();
+    // The listener ends within a moment of `close`.
+    let mut tries = 0;
+    loop {
+        match Ports::bind(config) {
+            Err(machsim_firmware_io::Error::SenderPortTaken(_)) if tries < 50 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            bound => return bound.map(Arc::new),
+        }
+    }
 }

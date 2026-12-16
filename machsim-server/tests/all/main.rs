@@ -26,6 +26,7 @@ mod lifeline_s9ke;
 mod lines_8s5x;
 mod live;
 mod live_hzak;
+mod open_review_s9ke;
 mod probe_n030;
 mod process;
 #[path = "../../../tests/support/reap.rs"]

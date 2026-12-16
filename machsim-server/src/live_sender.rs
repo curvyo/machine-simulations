@@ -165,7 +165,7 @@ pub(crate) fn start_and_work(
     let mut simulator = match start_firmware((controller, firmware), speed, plan, events) {
         Ok(simulator) => simulator,
         Err(error) => {
-            ports.detach();
+            ports.abandon_start();
             return Err(error);
         }
     };
@@ -187,7 +187,7 @@ pub(crate) fn start_and_work(
     simulator.flush_events();
     let stopped = simulator.stop(STOP_WAIT);
     // Power off: the TCP senders are disconnected, the ports stay bound.
-    ports.detach();
+    ports.detach_from(&simulator);
     stopped?;
     result
 }

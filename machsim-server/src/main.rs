@@ -103,13 +103,7 @@ fn execute(args: &Args) -> Result<()> {
     let setup = Setup::load(&args.request).map_err(anyhow::Error::msg)?;
     let (bound, source) = match &args.input {
         Input::Events(file) => {
-            let EventFile { program, events } = load(file)?;
-            let playback = setup
-                .recorded(&events, program.as_ref())
-                .map_err(|error| anyhow::anyhow!("{}: {error}", file.display()))?;
-            let mut request = args.request.clone();
-            request.saved.clone_from(&setup.saved);
-            let recorded = Recorded::new(events, program, request, playback);
+            let recorded = Recorded::from_file(file, args.request.clone(), &setup)?;
             (socket::bind(&path)?, Source::Recorded(Box::new(recorded)))
         }
         Input::Live {
@@ -193,7 +187,7 @@ fn execute(args: &Args) -> Result<()> {
     Ok(())
 }
 
-/// Binds the sender ports, powers the controller on, and tells where a sender connects once the setup lines are answered.
+/// Binds the sender ports and starts the sender source on them.
 fn start_sender(
     launch: Launch,
     wanted: &args::SenderPorts,
@@ -204,21 +198,7 @@ fn start_sender(
         tcp: wanted.tcp,
         pty: wanted.pty,
     })?;
-    if ports.network()
-        && let Some(address) = ports.tcp()
-    {
-        eprintln!(
-            "machsim-server: {}",
-            machsim_firmware_io::network_warning(&address.to_string())
-        );
-    }
-    // The first firmware starts now: a sender that connects to the bound port meanwhile waits for it.
-    ports.starting();
-    let live = LiveSource::new_sender(launch, request, setup, Arc::new(ports))?;
-    if let Some(ports) = live.ports() {
-        ports.announce(&mut std::io::stdout())?;
-    }
-    Ok(live)
+    LiveSource::start_sender(launch, &Arc::new(ports), request, setup)
 }
 
 /// Waits briefly for the sessions to end (they watch `stop`) and stops the live source's firmware before the process
