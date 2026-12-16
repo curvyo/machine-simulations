@@ -1,0 +1,8 @@
+format_version = 1
+
+# A run on the 10 W diode laser (spec qrdr part B, criterion 9).
+config = "../../../config"
+job = "laser-demo"
+controller = "grblhal"
+speed = 1.0
+settings = ["$110=5000"]

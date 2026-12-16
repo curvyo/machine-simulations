@@ -170,6 +170,9 @@ status report (that report is the cross-check of epic criterion 1). Wire form an
    `grbl.on_spindle_programmed` instead.
    *(2026-12-14: cause found and fix decided in [ADR dnm7](dnm7-laser-model-and-power-from-the-firmware.md): the driver's
    `spindle_update_caps` call is commented out, so the active spindle keeps its boot range; the tap gains the `Q` event.)*
+   *(2026-12-16: closed, built by spec qrdr parts A and B: `firmware-patches/grblhal-sim-event-tap.patch` enables
+   `spindle_update_caps`, so `$30`, `$31` and `$32` take effect without a restart, and writes `M <on> <ccw> <S>` with three
+   decimals and `Q <S> <duty> <period>` from the PWM path; `M3 S12000` after `$30=24000` gives `M 1 0 12000.000`.)*
 4. QEMU is unverified on this host and needs packages the customer installs. LinuxCNC works (table above).
 
 ## Spike 2: more controllers (2026-12-12, issue #9)

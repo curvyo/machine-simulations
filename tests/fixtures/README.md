@@ -5,7 +5,7 @@ Recorded once by the spike of issue #2 (branch `spike/firmware-tap`, `spike/READ
 
 - Simulator: [grblHAL Simulator](https://github.com/grblHAL/Simulator) `63fd410`, core `ed377fe`, with
   `firmware-patches/grblhal-sim-event-tap.patch` (the spike's `-E` tap, unchanged).
-- Event line: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <rpm>`, `<tick> C <flood> <mist>`,
+- Event line: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <S>` (S with up to three decimals since spec qrdr: `12000.000`; the recorded files below keep their whole numbers and parse the same), `<tick> Q <S> <duty> <period>` (the power the stepper applies from the start of a segment, spec qrdr; none of the recorded files below has it), `<tick> C <flood> <mist>`,
   `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50; none of the fixtures below has it), `<tick> P <0|1>` (probe input, spec n030; only the tool-length fixtures have it), `<tick> L <line>` (program line, spec 8s5x; only `3axis-lines` has it) and `0 G <n> <text>` (line `n` of the program, tick 0 before every other event; only `3axis-lines` has it); 16 MHz tick; bit 0 = X, 1 = Y, 2 = Z; direction bit set = negative.
 - Expected values in the tests are written by hand from the spike's `summary.txt` and the `?` replies
   in the `*.transcript.txt` files here (default machine: 250 steps/mm).
@@ -196,3 +196,16 @@ recorded runs of the same names without stock, `fast-a-cut` is `fast-a` with the
 | `scenarios/*.toml` | Spec kthx part A: `settings.toml` (the job `probe-demo` and three axis speeds) and one file per scenario error of criteria 2 and 3 (`bad-*.toml`), the line and column of the error written by hand in `machsim-ctl/tests/acceptance_kthx.rs` and `machsim-core/tests/all/scenario_kthx.rs`. |
 | `scenarios/golden-*.toml` | Spec 2vw2 part C: the text `scenario_toml` writes (`--print-scenario`, `SaveSetup`) for a sender with a tcp address and a pty, a pty alone, a program, a recording and the idle setup, byte for byte (`machsim-core/tests/all/scenario_2vw2.rs`). Rewrite them with `MACHSIM_WRITE_FIXTURES=1` on `c36_the_printed_text_of_each_shape_is_its_golden_file` when the writer changes on purpose. |
 | `dump-3axis.json` | The end dump of `grblhal-3axis.nc` on the built grblHAL with `scenarios/settings.toml` and `--tcp 49713` (kthx criterion 8, byte for byte). Rewrite it with `MACHSIM_WRITE_FIXTURES=1` on the ignored test `c08_the_dump_of_the_spike_on_the_built_simulator_is_the_fixture` when the format version changes. |
+
+## Laser (spec qrdr parts A and B), recorded 2026-12-16
+
+grblHAL Simulator `63fd410`, core `ed377fe`, with the tap patch of this repository (the PWM path: `Q` events, `M` with three
+decimals, `spindle_update_caps`), run with `machsim-ctl run --scenario tests/fixtures/scenarios/laser.toml --gcode <program>
+--speed 0 --rebased <file> --dump <file>` (job `laser-demo`: `diode-laser-10w` with `$32=1`, `$30=1000`, `$31=0` and `$110=5000`
+sent first). Rebased (gap 1 s). Replaced by hand with this README updated, never by a test.
+
+| Fixture | G-code input | Expected |
+|---|---|---|
+| `laser-mode.nc` | the program of qrdr criterion 2 (no recording: the real-firmware tests run it) | `Q 500.000 100 200` before the first step of `G1 X1`; `M 1 0 250.000` after its last step; `Q 0.000` before `G0 X3`; `M 1 1 0.000` for `M4 S800` |
+| `laser-square.events.txt.gz` | `config/programs/laser-square.nc` | 145 000 steps (X and Y only), 58.9 s; `M4 S500` square 5.0 to 24.9 s (the power rises to 500.000 and falls at the corners), beam off 24.9 to 29.8 s, `M3 S500` diagonal 29.75 to 37.06 s, beam off to 41.09 s, `M3 S1000` line from 41.09 s; no `Q 0.000` after the last `G1` (`M5` switches the output off at 47.07 s); no warning |
+| `laser-cnc-program.nc`, `laser-cnc-program.events.txt.gz` | a mill program on a laser: `M3 S300`, `G1 X30`, `T2 M6`, `G0 Z5`, `G1 X50` | `T 2` at 5.83 s (`tool_change_on_laser`), the first Z step at 6.83 s (`z_without_axis`), `Q 300.000 60 200` while `G1` is lit; the dump's `warnings` list both once |

@@ -56,6 +56,9 @@ idle_since = 0.0
 inbuf = b""
 spindle = (0, 0, 0)
 spindle_on = False  # M3 until M5 or a soft reset
+spindle_ccw = 0  # M4
+programmed_s = 0.0  # the S word in effect
+last_q = None  # the S of the last Q line, in thousandths (spec qrdr)
 line_number = 0  # the N word of the line being executed, 0 for none
 line_written = 0  # the number of the last L line
 run_until = 0.0  # `Run` is reported until this monotonic time (`(run <seconds>)`)
@@ -69,7 +72,35 @@ settings = {
     0: "5.0", 1: "25", 2: "0", 3: "0", 4: "7", 5: "0", 6: "0", 9: "1", 10: "511", 100: "250.00000", 101: "250.00000",
     102: "250.00000", 110: "500.000", 111: "500.000", 112: "500.000", 120: "10.000", 121: "10.000", 122: "10.000",
     130: "200.000", 131: "200.000", 132: "200.000", 341: "0",
+    30: "1000.000", 31: "0.000", 32: "0", 33: "5000.000",
 }
+
+
+def thousandths(value):
+    """S as the tap writes it: three decimals, from an integer count of thousandths."""
+    return f"{value // 1000}.{value % 1000:03d}"
+
+
+def setting(number):
+    return float(settings[number])
+
+
+def applied_s(value):
+    """S in thousandths, clamped to `$31..$30` as the firmware clamps it."""
+    return round(max(0.0, min(value, setting(30))) * 1000)
+
+
+def laser_mode():
+    return settings[32] == "1"
+
+
+def emit_q(thousands):
+    """A `Q` line for the S in thousandths; the duty is S / $30 of the 200 counts a 1 MHz timer has at $33=5000."""
+    global last_q
+    if thousands != last_q:
+        last_q = thousands
+        duty = round(thousands / 1000 / setting(30) * 200)
+        emit(f"Q {thousandths(thousands)} {duty} 200")
 
 
 def emit(text):
@@ -85,24 +116,37 @@ def busy():
         emit("I 0")
 
 
-def move(target):
+def move(target, lit):
+    """Steps to `target`. In laser mode a lit move (G1 with the spindle on) starts at its S with a `Q` line before the first
+    step and ends at 0 after the last one; with M4 the power rises with the speed, imitated by a quarter of S at the start
+    and half of it from the middle of the move on (the real firmware ramps it with the acceleration); other moves (G0)
+    run at 0."""
     global tick, line_written
+    deltas = [round(target[axis] * PER_MM) - pos[axis] for axis in range(3)]
+    total, done = sum(abs(delta) for delta in deltas), 0
+    power = applied_s(programmed_s) if lit and spindle_on and laser_mode() else 0
     for axis in range(3):
-        delta = round(target[axis] * PER_MM) - pos[axis]
-        for _ in range(abs(delta)):
+        for _ in range(abs(deltas[axis])):
             busy()
             tick += STEP_TICKS
+            if laser_mode() and done == 0:
+                emit_q(power // 4 if spindle_ccw else power)
+            elif laser_mode() and spindle_ccw and done == total // 2:
+                emit_q(power // 2)
             if line_number != line_written:
                 line_written = line_number
                 emit(f"L {line_number}")
-            emit(f"S {1 << axis} {(1 << axis) if delta < 0 else 0}")
-            pos[axis] += 1 if delta > 0 else -1
+            emit(f"S {1 << axis} {(1 << axis) if deltas[axis] < 0 else 0}")
+            pos[axis] += 1 if deltas[axis] > 0 else -1
+            done += 1
+    if laser_mode() and total:
+        emit_q(0)
 
 
 def run_line(line):
     """Executes one G-code line and returns the reply text."""
     global tick, state, tool_wanted, line_number, run_until, relative, tool, probe_result, spindle_on
-    global feed_given, m0_pending
+    global feed_given, m0_pending, spindle_ccw, programmed_s
     received.write(line + "\n")
     received.flush()
     if "(die)" in line:
@@ -146,7 +190,7 @@ def run_line(line):
         for i, axis in enumerate("XYZ"):
             if axis in words:
                 target[i] = (target[i] if relative else 0.0) + words[axis][0]
-        move(target)
+        move(target, 1 in gs)
         if 38 in gs:
             # No contact: the move ends where it ends, the probe fails and the firmware raises ALARM:5.
             probe_result = ([p / PER_MM for p in pos], 0)
@@ -154,6 +198,10 @@ def run_line(line):
             emit("A 5")
             x, y, z = probe_result[0]
             return f"ALARM:5\r\n[PRB:{x:.3f},{y:.3f},{z:.3f}:0]\r\nok\r\n"
+    if "S" in words:
+        programmed_s = words["S"][0]
+        if spindle_on and not ms and 0 not in gs and 1 not in gs:  # an S of its own: the firmware applies it at once
+            emit(f"M 1 {spindle_ccw} {thousandths(applied_s(programmed_s))}")
     for m in ms:
         if m == 61:
             tool = int(words.get("Q", [0])[0])
@@ -165,9 +213,12 @@ def run_line(line):
             state = "Hold:0"
             m0_pending = True
             return ""  # the reply comes with the cycle start
-        elif m in (3, 5):
-            spindle_on = m == 3
-            emit(f"M {1 if m == 3 else 0} 0 {int(words.get('S', [0])[0]) if m == 3 else 0}")
+        elif m in (3, 4, 5):
+            spindle_on = m != 5
+            spindle_ccw = 1 if m == 4 else 0
+            # In laser mode the power is 0 until a move lights it (M4: always 0 here, as in the firmware).
+            shown = 0 if m == 5 or laser_mode() else applied_s(programmed_s)
+            emit(f"M {1 if spindle_on else 0} {spindle_ccw} {thousandths(shown)}")
         elif m in (8, 9):
             emit(f"C {1 if m == 8 else 0} 0")
     return "ok\r\n"
@@ -257,7 +308,7 @@ while True:
             received.flush()
             if spindle_on:  # like grblHAL: a soft reset switches the spindle off
                 spindle_on = False
-                emit("M 0 0 0")
+                emit("M 0 0 0.000")
             run_until = 0.0
             inbuf = b""
         elif byte == 0x06:

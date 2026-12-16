@@ -1,5 +1,5 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..c1dce75 100644
+index 246471e..50b7552 100644
 --- a/src/driver.c
 +++ b/src/driver.c
 @@ -32,6 +32,262 @@
@@ -284,7 +284,7 @@ index 246471e..c1dce75 100644
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -267,6 +535,8 @@ probe_state_t probeGetState (void)
+@@ -267,34 +535,56 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -293,23 +293,71 @@ index 246471e..c1dce75 100644
  
      state.triggered ^= probe_invert;
  
-@@ -276,6 +546,7 @@ probe_state_t probeGetState (void)
+     return state;
+ }
+ 
++// Spec qrdr part A (ADR dnm7): S is written with three decimals, as an integer count of thousandths, so that equal runs give
++// equal text. The PWM value of this driver is S in thousandths: the simulator has no timer, so the value the core hands to
++// update_pwm is the power itself, and the duty and period a 1 MHz timer would get from $33 to $36 ride along in the Q event.
++static spindle_pwm_t sim_spindle_pwm;
++_Static_assert(sizeof(uint_fast16_t) >= 4, "S in thousandths (24000000 at $30=24000) does not fit uint_fast16_t");
++
++static uint_fast16_t s_thousandths (float rpm)
++{
++    return rpm > 0.0f ? (uint_fast16_t)lroundf(rpm * 1000.0f) : 0;
++}
++
  // Start or stop spindle
  static void spindleSetState (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
-+    EVENT("M %u %u %.0f", (unsigned)state.on, (unsigned)state.ccw, rpm);
++    uint_fast16_t s = s_thousandths(rpm);
++
++    EVENT("M %u %u %u.%03u", (unsigned)state.on, (unsigned)state.ccw, (unsigned)(s / 1000), (unsigned)(s % 1000));
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
  
-@@ -294,6 +565,7 @@ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
+ // Variable spindle control functions
+ 
+ // Sets spindle speed
++// Called by the stepper interrupt at the start of the segment the value belongs to (and with the off value when the segment
++// buffer runs empty, which is S 0).
+ static void spindle_set_speed (spindle_ptrs_t *spindle, uint_fast16_t pwm_value)
+ {
++    uint_fast16_t s = pwm_value == spindle->pwm_off_value ? 0 : pwm_value;
++    uint_fast16_t duty = sim_spindle_pwm.compute_value ? sim_spindle_pwm.compute_value(&sim_spindle_pwm, (float)s / 1000.0f, false) : 0;
++
++    EVENT("Q %u.%03u %u %u", (unsigned)(s / 1000), (unsigned)(s % 1000), (unsigned)duty, (unsigned)sim_spindle_pwm.period);
+ }
+ 
+ static uint_fast16_t spindleGetPWM (spindle_ptrs_t *spindle, float rpm)
+ {
+-    return 0; //spindle_compute_pwm_value(&spindle_pwm, rpm, false);
++    return s_thousandths(rpm);
+ }
+ 
  // Start or stop spindle
  static void spindleSetStateVariable (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
  {
-+    EVENT("M %u %u %.0f", (unsigned)state.on, (unsigned)state.ccw, rpm);
-     mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
+-    mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
++    spindleSetState(spindle, state, rpm);
  }
  
-@@ -323,6 +595,7 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+ // Returns spindle state in a spindle_state_t variable
+@@ -312,17 +602,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+     if(spindle == NULL)
+         return false;
+ 
+-	static spindle_pwm_t spindle_pwm;
+-
+-	spindle_precompute_pwm_values(spindle, &spindle_pwm, &settings.pwm_spindle, 1000000);
++	spindle_precompute_pwm_values(spindle, &sim_spindle_pwm, &settings.pwm_spindle, 1000000);
+ 
+-//    spindle_update_caps(spindle, spindle->cap.variable ? &spindle_pwm : NULL);
++    // Spec qrdr part A: $30, $31 and $32 take effect without a restart (ADR aafb open problem 3).
++    spindle_update_caps(spindle, spindle->cap.variable ? &sim_spindle_pwm : NULL);
+ 
+     return true;
+ }
  
  static void coolantSetState (coolant_state_t mode)
  {
@@ -317,7 +365,7 @@ index 246471e..c1dce75 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -444,6 +717,17 @@ __attribute__((weak)) void board_init (void)
+@@ -444,6 +734,17 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
@@ -335,7 +383,7 @@ index 246471e..c1dce75 100644
      mcu_reset();
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
-@@ -460,6 +744,20 @@ bool driver_init ()
+@@ -460,6 +761,20 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -356,7 +404,7 @@ index 246471e..c1dce75 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -561,6 +859,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +876,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
