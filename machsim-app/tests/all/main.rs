@@ -27,6 +27,7 @@ mod probe_n030;
 mod readout;
 #[path = "../../../tests/support/reap.rs"]
 mod reap;
+mod save_setup_2vw2;
 mod scene;
 mod screenshot;
 mod sender_2vw2;

@@ -266,8 +266,9 @@ fn script(
                 .1
                 .0
                 .push(JobIntent::Setup(SetupIntent::Named(name)));
+            selection.1.0.push(JobIntent::Setup(SetupIntent::Keep));
             job.waiting = Some((
-                std::time::Instant::now() + std::time::Duration::from_millis(800),
+                std::time::Instant::now() + std::time::Duration::from_millis(2500),
                 Wait::Time,
             ));
         }
