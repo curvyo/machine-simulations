@@ -163,6 +163,30 @@ A TCP address that is not loopback (`0.0.0.0:5000`, the address of your network 
 `machsim-ctl run --tcp` follows the same rule. The step-by-step guide for connector tests:
 [Testing a sender](docs/guides/testing-a-sender.md#watching-the-sender-in-the-app).
 
+### 4c. Start the server alone (every flag, or one file)
+
+You do not need the app to start a sender setup. Either give every parameter on the command line:
+
+```bash
+target/release/machsim-server --machine db:sienci-longmill-mk2-30x30 --tools probe-tools --material pine \
+  --controller grblhal --tcp 127.0.0.1:5000
+```
+
+or put the same parameters into one TOML file (`config/scenarios/longmill-sender.toml` is an example) and start from it:
+
+```bash
+target/release/machsim-server --scenario config/scenarios/longmill-sender.toml
+```
+
+Then connect the Curvyo connector (or `nc 127.0.0.1 5000`, ioSender, UGS) to the address, and optionally start
+`target/release/machsim-app` to watch. Flags win over the file (`--scenario x.toml --machine hobby-router`),
+`--print-scenario` writes the effective setup as a file and exits (`machsim-server <flags> --print-scenario > my.toml`), and
+the app's **Save setup as file** (Job tab, Files; Ctrl+Alt+S) writes the setup of the run it shows to
+`config/scenarios/<name>.toml` and prints the command to start it. All keys and flags:
+[Scenario](docs/config-formats.md#scenario-specs-kthx-and-2vw2). A file with an error is refused with
+`<file>:<line>:<column>: <message>`; a TCP address that is not loopback needs `open_to_network = true` under `[sender]`
+(or `--open-to-network`).
+
 ### 5. The 3D view
 
 | Input | Does |

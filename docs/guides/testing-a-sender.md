@@ -12,7 +12,7 @@ tcp 127.0.0.1:41233
 control /tmp/m.sock
 ```
 
-- The scenario file (format: [`docs/config-formats.md`](../config-formats.md#scenario-spec-kthx)) names a job and the
+- The scenario file (format: [`docs/config-formats.md`](../config-formats.md#scenario-specs-kthx-and-2vw2)) names a job and the
   `$<n>=<value>` settings. They are sent before the first line is printed, so the first `$$` of the test already shows
   them (`$110=5000.000`).
 - `machsim-ctl dump --control /tmp/m.sock` prints the state as one JSON line while the test runs: position, time,
@@ -55,3 +55,22 @@ machsim-app          # second terminal: the Connect strip, the Received log, the
   path), with a fresh stock.
 - A sender that leaves while the machine still moves does not end the run; the next one is let in and the log goes on.
 - Non-loopback addresses need `--open-to-network` (also for `machsim-ctl run --tcp`); the server prints the warning once.
+
+## The same setup from one file
+
+Spec [2vw2](../../specs/2vw2-sender-mode-and-server-file/specification.md), part C. The flags above can live in a scenario
+file ([format](../config-formats.md#scenario-specs-kthx-and-2vw2)); the app is then only for watching:
+
+```text
+machsim-server --scenario config/scenarios/longmill-sender.toml
+tcp 127.0.0.1:5000
+machsim-server --scenario config/scenarios/longmill-sender.toml --machine hobby-router   # flags win
+machsim-server --live --machine probe-router --tcp 127.0.0.1:5000 --print-scenario       # the flags as a file
+```
+
+- `machsim-ctl run --scenario` reads the same file (its `recording` is refused: `machsim-ctl runs a firmware; a recording is
+  for machsim-server`); `--print-scenario` prints the same text in both.
+- The app's **Save setup as file** (Job tab, Files; Ctrl+Alt+S) writes the setup of the run it shows to
+  `<config>/scenarios/<name>.toml` and shows the line `machsim-server --scenario <path>` to copy.
+- A file with an error is refused before anything starts: `<file>:<line>:<column>: <message>`; a non-loopback `tcp` needs
+  `open_to_network = true` under `[sender]`.
