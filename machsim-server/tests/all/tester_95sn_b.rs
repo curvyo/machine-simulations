@@ -223,16 +223,8 @@ fn c13_configure_switches_between_database_and_files_and_refuses_bad_names_and_l
         "the run restarts"
     );
 
-    for (machine, words) in [
-        (
-            "db:nothing-here",
-            vec!["db:nothing-here is not in the machine database snapshot"],
-        ),
-        (
-            "db:xtool-d1-pro",
-            vec!["db:xtool-d1-pro is a laser", "issue #71"],
-        ),
-    ] {
+    {
+        let machine = "db:nothing-here";
         client.send(&ClientMessage::Configure {
             job: None,
             machine: Some(machine.to_owned()),
@@ -243,9 +235,10 @@ fn c13_configure_switches_between_database_and_files_and_refuses_bad_names_and_l
             panic!("{machine}: not an Error");
         };
         assert_eq!(code, ErrorCode::Config, "{machine}");
-        for word in words {
-            assert!(text.contains(word), "{machine}: {text}");
-        }
+        assert!(
+            text.contains("db:nothing-here is not in the machine database snapshot"),
+            "{machine}: {text}"
+        );
     }
 
     // Back to a machine file: no facts. Then the database again.
@@ -432,13 +425,6 @@ fn c18_bad_database_names_exit_non_zero_and_start_nothing() {
     let ev = events();
     let cases: Vec<(&str, Vec<&str>, Vec<&str>)> = vec![
         (
-            "t95-c18a",
-            vec!["--events", &ev, "--machine", "db:xtool-d1-pro"],
-            vec![
-                "db:xtool-d1-pro is a laser; laser machines run once laser support is built (issue #71)",
-            ],
-        ),
-        (
             "t95-c18b",
             vec!["--events", &ev, "--machine", "db:nothing-here"],
             vec!["db:nothing-here is not in the machine database snapshot"],
@@ -548,7 +534,7 @@ fn c20_the_hello_with_and_without_facts_round_trips_and_a_format_6_hello_is_refu
         else {
             panic!("{name}: not a Hello");
         };
-        assert_eq!(*format_version, 10, "{name}");
+        assert_eq!(*format_version, 11, "{name}");
         let again = encode_server(&message);
         assert!(!again.contains('\n'), "{name}: one line");
         assert_eq!(
@@ -564,11 +550,11 @@ fn c20_the_hello_with_and_without_facts_round_trips_and_a_format_6_hello_is_refu
         } else {
             assert!(machine_facts.is_some(), "{name}: the facts are there");
         }
-        let old = raw.replacen("\"format_version\":10", "\"format_version\":7", 1);
+        let old = raw.replacen("\"format_version\":11", "\"format_version\":7", 1);
         assert_ne!(old, raw, "{name}: the line has the format number");
         let error = decode_server(1, &old).expect_err("a format 7 Hello is refused");
         let text = error.to_string();
-        assert!(text.contains('7') && text.contains("10"), "{name}: {text}");
+        assert!(text.contains('7') && text.contains("11"), "{name}: {text}");
         drop(server.child.kill());
     }
 }

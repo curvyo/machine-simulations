@@ -95,7 +95,22 @@ pub fn available(dir: &Path) -> Available {
         materials: stems(&dir.join(Kind::Material.folder())),
         jobs: stems(&dir.join(Kind::Job.folder())),
         scenarios: stems(&dir.join(SCENARIOS)),
+        laser_machines: laser_machines(&dir.join(Kind::Machine.folder())),
     }
+}
+
+/// The machine files of `folder` that are lasers; a file that cannot be read counts as a mill (the open reports it).
+fn laser_machines(folder: &Path) -> Vec<String> {
+    stems(folder)
+        .into_iter()
+        .filter(|stem| {
+            let file = format!("{stem}.toml");
+            std::fs::read_to_string(folder.join(&file))
+                .ok()
+                .and_then(|text| machsim_core::config::parse_machine(&file, &text).ok())
+                .is_some_and(|config| config.machine.laser().is_some())
+        })
+        .collect()
 }
 
 /// The files of `<dir>/programs/` (not those of subfolders), sorted into G-code and recordings; none for a missing folder.

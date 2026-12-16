@@ -23,6 +23,7 @@ mod dependencies;
 mod hold_hzak;
 mod idle_s9ke;
 mod job_hzak;
+mod laser_qrdr;
 mod lifeline_s9ke;
 mod lines_8s5x;
 mod live;
