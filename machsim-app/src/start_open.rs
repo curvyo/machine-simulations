@@ -3,10 +3,8 @@
 //!
 //! Pure, like [`crate::start_screen`].
 
-use std::net::{IpAddr, SocketAddr};
-
 use machsim_core::catalog::ControllerKind;
-use machsim_core::open::OpenField;
+use machsim_core::open::{OpenField, listen_address, no_sender_reason};
 use machsim_core::recent::RecentSetup;
 use machsim_core::stream::{ClientMessage, ControllerId, Pace, PaceKind, SenderRequest};
 
@@ -59,17 +57,6 @@ pub struct PlayRow {
     pub tooltip: Option<String>,
     /// It is the chosen one.
     pub selected: bool,
-}
-
-/// The text of the sender row of a controller that has none.
-fn no_sender(id: ControllerId) -> &'static str {
-    match id {
-        ControllerId::Linuxcnc => {
-            "the sender source works with grblhal and fluidnc; LinuxCNC's linuxcncrsh port: machsim-ctl run --controller linuxcnc"
-        }
-        ControllerId::G2core => "g2core runs a G-code file to its end; no sender can connect",
-        _ => "this controller has no sender port",
-    }
 }
 
 impl StartScreen {
@@ -151,7 +138,7 @@ impl StartScreen {
                     play: Play::Sender,
                     label: "Nothing: a sender connects".to_owned(),
                     enabled: id.sender(),
-                    tooltip: (!id.sender()).then(|| no_sender(id).to_owned()),
+                    tooltip: no_sender_reason(id).map(str::to_owned),
                     selected: self.play == Play::Sender,
                 }];
                 out.extend(programs.gcode.iter().map(|name| self.file_row(name)));
@@ -226,6 +213,24 @@ impl StartScreen {
         }
     }
 
+    /// What is missing for Open, as the tooltip of the disabled button; `None` while it is enabled.
+    #[must_use]
+    pub fn open_blocker(&self, sim: &Sim) -> Option<String> {
+        if self.can_open(sim) {
+            return None;
+        }
+        Some(match self.choice {
+            _ if self.machine.is_none() => "choose a machine".to_owned(),
+            _ if !self.machine_ok(sim) => "this machine cannot be opened: see its row".to_owned(),
+            None => "choose a controller, or Recording".to_owned(),
+            Some(Choice::Controller(_)) if self.sender_chosen() => {
+                self.tcp_problem().unwrap_or_default()
+            }
+            Some(Choice::Recording) => "choose a recording".to_owned(),
+            Some(Choice::Controller(_)) => "choose a program".to_owned(),
+        })
+    }
+
     /// The sender request the fields make.
     fn sender_request(&self) -> SenderRequest {
         SenderRequest {
@@ -260,7 +265,7 @@ impl StartScreen {
                     program: if sender.is_some() { None } else { self.file() },
                     recording: None,
                     sender,
-                    pace: (id == ControllerId::Grblhal).then_some(self.pace),
+                    pace: self.pace_is_free(sim).then_some(self.pace),
                     job: None,
                 }
             }
@@ -372,24 +377,10 @@ pub fn tcp_problem(text: &str, network: bool) -> Option<String> {
     if text.is_empty() {
         return None;
     }
-    let Some(ip) = listen_ip(text) else {
+    let Some(address) = listen_address(text) else {
         return Some("not a port, <ip>:<port>, [<ipv6>]:<port> or localhost:<port>".to_owned());
     };
-    (!ip.is_loopback() && !network).then(|| NOT_LOOPBACK.to_owned())
-}
-
-/// The address a listen text names: a port alone is on loopback.
-fn listen_ip(text: &str) -> Option<IpAddr> {
-    if text.parse::<u16>().is_ok() {
-        return Some(IpAddr::from([127, 0, 0, 1]));
-    }
-    if let Ok(address) = text.parse::<SocketAddr>() {
-        return Some(address.ip());
-    }
-    let (host, port) = text.rsplit_once(':')?;
-    port.parse::<u16>().ok()?;
-    host.eq_ignore_ascii_case("localhost")
-        .then(|| IpAddr::from([127, 0, 0, 1]))
+    (!address.ip().is_loopback() && !network).then(|| NOT_LOOPBACK.to_owned())
 }
 
 /// What a recent setup lacks on this server, as the tooltip of its disabled row; `None` when it can be opened.
@@ -485,8 +476,8 @@ pub fn recent_open(setup: &RecentSetup) -> ClientMessage {
     }
 }
 
-/// The wire pace for a controller: only grblHAL gets one.
+/// The wire pace for a controller: only a controller whose pace is free gets one.
 #[must_use]
 pub fn pace_for(id: ControllerId, pace: Pace) -> Option<Pace> {
-    (id == ControllerId::Grblhal).then_some(pace)
+    (id.pace() == PaceKind::Free).then_some(pace)
 }

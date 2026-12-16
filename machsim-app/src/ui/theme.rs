@@ -335,6 +335,24 @@ pub const RADIO_INSET: f32 = SPACE_S + 6.0;
 pub const CHECK_BOX: f32 = 12.0;
 /// See [`RADIO_INSET`].
 pub const CHECK_INSET: f32 = 3.0;
+/// The name line of a Recent row.
+pub const RECENT_NAME: f32 = 16.0;
+/// The column header row of the machine list.
+pub const LIST_HEADER: f32 = 18.0;
+/// The narrowest name column of the machine list.
+pub const NAME_MIN: f32 = 80.0;
+/// The width of the Vendor and the Controller filter drop-downs.
+pub const VENDOR_FILTER: f32 = 130.0;
+/// See [`VENDOR_FILTER`].
+pub const CONTROLLER_FILTER: f32 = 90.0;
+/// A radio button: the radius of its circle and of its dot, and the room the label starts after its centre.
+pub const RADIO_RADIUS: f32 = 5.5;
+/// See [`RADIO_RADIUS`].
+pub const RADIO_DOT: f32 = 3.0;
+/// See [`RADIO_RADIUS`].
+pub const RADIO_LABEL: f32 = 12.0;
+/// The width of the state text at the right of a radio row.
+pub const RADIO_STATE: f32 = 84.0;
 /// The name of the chosen machine in the details.
 pub const TITLE: f32 = 15.0;
 /// A row of the Recent column: the name and two wrapped lines.

@@ -150,6 +150,12 @@ pub fn run(config: AppConfig) -> AppExit {
         primary_window: Some(Window {
             title: "Machine Simulations".to_owned(),
             resolution: config.window.unwrap_or((1280, 800)).into(),
+            // The start screen's columns have fixed parts and no scrolling across: below this they would be cut off.
+            resize_constraints: WindowResizeConstraints {
+                min_width: 1100.0,
+                min_height: 640.0,
+                ..default()
+            },
             ..default()
         }),
         ..default()

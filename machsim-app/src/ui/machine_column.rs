@@ -122,7 +122,7 @@ fn vendor_menu(ui: &mut egui::Ui, all: &[Row], screen: &mut StartScreen) {
     };
     egui::ComboBox::from_id_salt("start-vendor")
         .selected_text(text)
-        .width(130.0)
+        .width(theme::VENDOR_FILTER)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
             for (vendor, count) in vendors(all, &screen.search, &screen.filters) {
@@ -146,7 +146,7 @@ fn controller_menu(ui: &mut egui::Ui, screen: &mut StartScreen) {
     };
     egui::ComboBox::from_id_salt("start-controller-filter")
         .selected_text(text)
-        .width(90.0)
+        .width(theme::CONTROLLER_FILTER)
         .show_ui(ui, |ui| {
             for (value, name) in [
                 (None, "Any"),
@@ -272,8 +272,10 @@ fn empty(ui: &mut egui::Ui, screen: &mut StartScreen) {
 }
 
 fn columns_header(ui: &mut egui::Ui) {
-    let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), theme::LIST_HEADER),
+        egui::Sense::hover(),
+    );
     let widths = widths(rect.width());
     let mut x = rect.left() + theme::SPACE_S;
     for (name, width, right) in [
@@ -298,7 +300,7 @@ fn columns_header(ui: &mut egui::Ui) {
 /// The name column takes what the others leave.
 fn widths(total: f32) -> (f32, f32, f32, f32, f32) {
     let rest = total - VENDOR - KIND - CONTROLLER - AREA - 2.0 * theme::SPACE_S;
-    (rest.max(80.0), VENDOR, KIND, CONTROLLER, AREA)
+    (rest.max(theme::NAME_MIN), VENDOR, KIND, CONTROLLER, AREA)
 }
 
 fn machine_row(
@@ -306,8 +308,9 @@ fn machine_row(
     row: &Row,
     (selected, bold, bad): (bool, bool, bool),
 ) -> egui::Response {
+    // Not focusable: the list is one stop of the Tab order.
     let sense = if row.runnable {
-        egui::Sense::click()
+        egui::Sense::CLICK
     } else {
         egui::Sense::hover()
     };
@@ -332,6 +335,20 @@ fn machine_row(
     } else {
         theme::TEXT_DISABLED
     };
+    row_cells(ui, row, rect, (colour, bold));
+    match (&row.why_not, row.runnable) {
+        (Some(why), false) => response.on_hover_text(why),
+        _ => response,
+    }
+}
+
+/// The texts of a machine row in their columns.
+fn row_cells(
+    ui: &mut egui::Ui,
+    row: &Row,
+    rect: egui::Rect,
+    (colour, bold): (theme::Colour, bool),
+) {
     let widths = widths(rect.width());
     let mut x = rect.left() + theme::SPACE_S;
     let texts = [
@@ -360,10 +377,6 @@ fn machine_row(
         );
         text_cell(ui, cell, text, right);
         x += width;
-    }
-    match (&row.why_not, row.runnable) {
-        (Some(why), false) => response.on_hover_text(why),
-        _ => response,
     }
 }
 

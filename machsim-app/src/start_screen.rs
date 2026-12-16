@@ -74,6 +74,9 @@ pub struct StartScreen {
     pub recent_row: Option<usize>,
     /// Enter opens the selected recent setup (the recent list has the focus).
     pub recent_focus: bool,
+    /// The recent list is to get the keyboard focus: asked of egui each frame until it has it (a screen that was just
+    /// prepared).
+    pub recent_ask: bool,
     /// An `Open` was sent and has not been answered.
     pub opening: bool,
     /// The last refusal, until the next change.
@@ -101,6 +104,7 @@ impl Default for StartScreen {
             recent: Vec::new(),
             recent_row: None,
             recent_focus: false,
+            recent_ask: false,
             opening: false,
             refused: None,
             pending: None,
@@ -226,12 +230,14 @@ impl StartScreen {
         self.refused = None;
         self.opening = false;
         self.select_recent(0);
+        self.recent_ask = self.recent_row.is_some();
     }
 
     /// The screen is closed; the next opening prepares it again.
     pub fn close(&mut self) {
         self.shown = false;
         self.fresh = false;
+        self.recent_ask = false;
         self.opening = false;
     }
 
@@ -259,7 +265,8 @@ impl StartScreen {
             let listed = sim.start.programs.gcode.contains(name)
                 || sim.start.programs.recordings.contains(name);
             if !listed {
-                self.path.clone_from(name);
+                // A server started with flags names the file as it was typed; an `Open` wants an absolute path.
+                self.path = absolute(name);
                 self.play = Play::Nothing;
             }
         }
@@ -274,4 +281,17 @@ impl StartScreen {
             .cloned()
             .collect()
     }
+}
+
+/// `name` as an absolute path: a file the server does not list is a path relative to the folder the app (and so the server it
+/// started) runs in.
+fn absolute(name: &str) -> String {
+    let path = std::path::Path::new(name);
+    if path.is_absolute() {
+        return name.to_owned();
+    }
+    std::env::current_dir().map_or_else(
+        |_| name.to_owned(),
+        |dir| dir.join(path).display().to_string(),
+    )
 }

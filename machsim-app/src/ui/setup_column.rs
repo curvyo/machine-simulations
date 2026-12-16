@@ -189,6 +189,20 @@ fn pace_row(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen, rows: &[Cont
     });
 }
 
+/// The circle of a radio button, with its dot when it is the chosen one.
+fn radio_glyph(ui: &egui::Ui, centre: egui::Pos2, selected: bool, enabled: bool) {
+    let (ring, dot) = if enabled {
+        (theme::TEXT_SECONDARY, theme::ACCENT)
+    } else {
+        (theme::TEXT_DISABLED, theme::TEXT_DISABLED)
+    };
+    ui.painter()
+        .circle_stroke(centre, theme::RADIO_RADIUS, egui::Stroke::new(1.3, ring));
+    if selected {
+        ui.painter().circle_filled(centre, theme::RADIO_DOT, dot);
+    }
+}
+
 /// A radio row: the circle, the label, the state at the right in the small secondary text.
 fn radio_row(
     ui: &mut egui::Ui,
@@ -198,8 +212,9 @@ fn radio_row(
     enabled: bool,
     tooltip: Option<&str>,
 ) -> bool {
+    // Not focusable: the list is one stop of the Tab order.
     let sense = if enabled {
-        egui::Sense::click()
+        egui::Sense::CLICK
     } else {
         egui::Sense::hover()
     };
@@ -214,32 +229,10 @@ fn radio_row(
         theme::TEXT_DISABLED
     };
     let centre = rect.left_center() + egui::vec2(theme::RADIO_INSET, 0.0);
-    ui.painter().circle_stroke(
-        centre,
-        5.5,
-        egui::Stroke::new(
-            1.3,
-            if enabled {
-                theme::TEXT_SECONDARY
-            } else {
-                theme::TEXT_DISABLED
-            },
-        ),
-    );
-    if selected {
-        ui.painter().circle_filled(
-            centre,
-            3.0,
-            if enabled {
-                theme::ACCENT
-            } else {
-                theme::TEXT_DISABLED
-            },
-        );
-    }
-    let state_width = state.map_or(0.0, |_| 84.0);
+    radio_glyph(ui, centre, selected, enabled);
+    let state_width = state.map_or(0.0, |_| theme::RADIO_STATE);
     let text = egui::Rect::from_min_max(
-        egui::pos2(centre.x + 12.0, rect.min.y),
+        egui::pos2(centre.x + theme::RADIO_LABEL, rect.min.y),
         egui::pos2(rect.max.x - state_width - theme::SPACE_XS, rect.max.y),
     );
     text_cell(ui, text, egui::RichText::new(label).color(colour), false);
@@ -329,7 +322,7 @@ fn move_play(screen: &mut StartScreen, rows: &[PlayRow], delta: i32) {
 
 fn play_row(ui: &mut egui::Ui, row: &PlayRow) -> bool {
     let sense = if row.enabled {
-        egui::Sense::click()
+        egui::Sense::CLICK
     } else {
         egui::Sense::hover()
     };

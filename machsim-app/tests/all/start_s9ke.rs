@@ -697,6 +697,136 @@ fn c33_the_hello_with_a_run_closes_the_screen_and_remembers_the_setup() {
     assert_eq!(machsim_app::recent_file::load(&file).len(), 1);
 }
 
+/// The job the `Hello` of the new run names is part of the remembered setup (an `Open` from the form sends none).
+#[test]
+fn c33_the_job_the_new_run_has_is_remembered_with_the_setup() {
+    let (mut h, file) = harness();
+    h.event(NetEvent::Connected);
+    h.feed(idle_hello());
+    h.feed(catalog_message());
+    {
+        let sim_snapshot = sim_idle();
+        let mut screen = h.app.world_mut().resource_mut::<StartScreen>();
+        screen.select_machine("atc-router", &sim_snapshot);
+        screen.choose(Choice::Recording, &sim_snapshot);
+        screen.choose_file("3axis-lines.events.txt.gz");
+    }
+    h.app
+        .world_mut()
+        .resource_mut::<Intents>()
+        .0
+        .push(Intent::OpenSetup);
+    h.app.update();
+    let mut answer = with_run(
+        Some(RunInfo {
+            source: Source::Recorded,
+            controller: None,
+            program: None,
+            recording: Some("3axis-lines.events.txt.gz".to_owned()),
+            pace: Pace::RealTime,
+            sender: None,
+        }),
+        Source::Recorded,
+    );
+    if let ServerMessage::Hello { job, .. } = &mut answer {
+        job.name = Some("probe-demo".to_owned());
+    }
+    h.feed(answer);
+    let screen = h.app.world().resource::<StartScreen>();
+    assert_eq!(screen.recent[0].job.as_deref(), Some("probe-demo"));
+    assert_eq!(
+        machsim_app::recent_file::load(&file)[0].job.as_deref(),
+        Some("probe-demo")
+    );
+}
+
+/// `Error running` answers an `Open` too: the button must not stay on Opening.
+#[test]
+fn c33_error_running_ends_the_opening_state_with_its_text() {
+    let (mut h, _) = harness();
+    h.event(NetEvent::Connected);
+    h.feed(idle_hello());
+    h.feed(catalog_message());
+    {
+        let sim_snapshot = sim_idle();
+        let mut screen = h.app.world_mut().resource_mut::<StartScreen>();
+        screen.select_machine(LONGMILL, &sim_snapshot);
+        screen.choose_file("plate-at-job.nc");
+        screen.shown = true;
+    }
+    h.app
+        .world_mut()
+        .resource_mut::<Intents>()
+        .0
+        .push(Intent::OpenSetup);
+    h.app.update();
+    assert!(h.app.world().resource::<StartScreen>().opening);
+    h.feed(ServerMessage::Error {
+        code: ErrorCode::Running,
+        text: "stop the run to change the setup".to_owned(),
+    });
+    let screen = h.app.world().resource::<StartScreen>();
+    assert!(!screen.opening && screen.shown);
+    assert_eq!(
+        screen.refused.as_ref().map(|r| r.text.as_str()),
+        Some("stop the run to change the setup")
+    );
+}
+
+/// A restarted idle server is asked for the setup it had.
+#[test]
+fn a_restarted_idle_server_gets_the_last_open_again() {
+    let (mut h, _) = harness();
+    let open = ClientMessage::Open {
+        machine: "hobby-router".to_owned(),
+        controller: Some(ControllerId::Grblhal),
+        program: Some("plate-at-job.nc".to_owned()),
+        recording: None,
+        sender: None,
+        pace: Some(Pace::RealTime),
+        job: None,
+    };
+    {
+        let mut last = h
+            .app
+            .world_mut()
+            .resource_mut::<machsim_app::start_plugin::LastOpen>();
+        last.message = Some(open.clone());
+        last.resend = true;
+    }
+    h.event(NetEvent::Connected);
+    h.feed(idle_hello());
+    assert_eq!(h.sent(), [open]);
+    let screen = h.app.world().resource::<StartScreen>();
+    assert!(screen.opening && screen.shown);
+}
+
+/// The path of a run the server was started with flags for is one an `Open` takes.
+#[test]
+fn prefill_makes_a_relative_path_absolute() {
+    let sim = sim_idle();
+    let mut screen = StartScreen::default();
+    let run = RunInfo {
+        source: Source::Recorded,
+        controller: None,
+        program: None,
+        recording: Some("tests/fixtures/3axis-lines.events.txt.gz".to_owned()),
+        pace: Pace::RealTime,
+        sender: None,
+    };
+    screen.prefill(&run, Some("atc-router"), &sim);
+    assert!(
+        std::path::Path::new(&screen.path).is_absolute(),
+        "{}",
+        screen.path
+    );
+    assert!(
+        screen
+            .path
+            .ends_with("tests/fixtures/3axis-lines.events.txt.gz")
+    );
+}
+
 // ---- 34: recent setups --------------------------------------------------------------------------------------------------------
 
 fn recent(machine: &str, program: &str, at: i64) -> RecentSetup {

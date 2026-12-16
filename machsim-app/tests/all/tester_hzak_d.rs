@@ -175,18 +175,33 @@ fn c40_no_panel_outside_the_theme_names_a_colour_or_a_font_size() {
                 "shrink2(",
                 "desired_width(",
                 "Vec2::splat(",
+                ".width(",
             ] {
                 let mut rest = line;
                 while let Some(at) = rest.find(call) {
                     rest = &rest[at + call.len()..];
                     // Halving and doubling (`/ 2.0`, `* 2.0`) is arithmetic on a named size, not a size.
                     // `desired_width(ui.available_width() - 64.0)` nests a call: look at the rest of the line.
-                    let args = rest
-                        .split(if call == "desired_width(" { ';' } else { ')' })
-                        .next()
-                        .unwrap_or("")
-                        .replace("/ 2.0", "")
-                        .replace("* 2.0", "");
+                    // The arguments run to the bracket that closes the call, nested calls (`inner.width()`) included.
+                    let args = if call == "desired_width(" {
+                        rest.split(';').next().unwrap_or("")
+                    } else {
+                        let mut depth = 1_usize;
+                        let end = rest
+                            .char_indices()
+                            .find(|(_, c)| {
+                                match c {
+                                    '(' => depth += 1,
+                                    ')' => depth -= 1,
+                                    _ => {}
+                                }
+                                depth == 0
+                            })
+                            .map_or(rest.len(), |(at, _)| at);
+                        &rest[..end]
+                    }
+                    .replace("/ 2.0", "")
+                    .replace("* 2.0", "");
                     let literal = args
                         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
                         .any(|t| {

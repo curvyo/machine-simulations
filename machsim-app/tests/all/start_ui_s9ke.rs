@@ -126,7 +126,8 @@ fn run(
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(size.0, size.1))),
             ..RawInput::default()
         };
-        input.time = Some(f64::from(frame) * 0.1);
+        // The clock goes on across calls: two clicks in two calls are close in time.
+        input.time = Some(ctx.input(|input| input.time) + 0.05 + f64::from(frame) * 0.05);
         if frame == 0 {
             input.events.clone_from(&events);
         }
@@ -533,4 +534,176 @@ fn c35_escape_empties_the_search_and_enter_asks_to_open() {
         1,
     );
     assert_eq!(asked, [Intent::OpenRecent(0)]);
+}
+
+// ---- review findings on the start screen ---------------------------------------------------------------------------
+
+/// A screen that was just prepared for an idle server: the first recent setup is selected and Enter reopens it with
+/// its job, with no click and no focus request of the test.
+#[test]
+fn enter_on_a_fresh_screen_opens_the_first_recent_setup() {
+    let sim = sim_with(&[ControllerId::Grblhal]);
+    let mut screen = StartScreen::default();
+    screen.shown = true;
+    screen.recent = vec![recent("hobby-router", "plate-at-job.nc", 1)];
+    screen.prepare();
+    let ctx = context();
+    run(&ctx, &sim, &mut screen, Vec::new(), (1280.0, 800.0), 3);
+    let (_, asked, _) = run(
+        &ctx,
+        &sim,
+        &mut screen,
+        key(Key::Enter, Modifiers::NONE),
+        (1280.0, 800.0),
+        1,
+    );
+    assert_eq!(asked, [Intent::OpenRecent(0)]);
+}
+
+fn click_at(at: Pos2) -> Vec<Event> {
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    vec![Event::PointerMoved(at), button(true), button(false)]
+}
+
+/// The centre of the text `words` on the screen.
+fn centre_of(texts: &[Text], words: &str) -> Pos2 {
+    texts
+        .iter()
+        .find(|text| text.words == words)
+        .unwrap_or_else(|| panic!("no text {words:?}"))
+        .rect
+        .center()
+}
+
+/// A click on the words of a row is a click on the row (the labels do not take it), and a double click opens it.
+#[test]
+fn a_click_on_the_words_of_a_row_selects_it_and_a_double_click_on_a_recent_setup_opens_it() {
+    let sim = sim_with(&[ControllerId::Grblhal]);
+    let mut screen = StartScreen::default();
+    screen.shown = true;
+    screen.recent = vec![recent("hobby-router", "plate-at-job.nc", 1)];
+    let ctx = context();
+    let (shown, ..) = run(&ctx, &sim, &mut screen, Vec::new(), (1280.0, 800.0), 3);
+    let machine = words(&shown)
+        .into_iter()
+        .find(|text| text.contains("LongMill"))
+        .expect("the LongMill row")
+        .to_owned();
+    run(
+        &ctx,
+        &sim,
+        &mut screen,
+        click_at(centre_of(&shown, &machine)),
+        (1280.0, 800.0),
+        2,
+    );
+    assert_eq!(
+        screen.machine.as_deref(),
+        Some("db:sienci-longmill-mk2-30x30")
+    );
+    // Time passes, so that the earlier click is neither a double nor a triple click with the next ones.
+    run(&ctx, &sim, &mut screen, Vec::new(), (1280.0, 800.0), 20);
+    let name = centre_of(&shown, "hobby-router");
+    run(&ctx, &sim, &mut screen, click_at(name), (1280.0, 800.0), 2);
+    assert_eq!(screen.recent_row, Some(0), "one click selects");
+    let (_, asked, _) = run(&ctx, &sim, &mut screen, click_at(name), (1280.0, 800.0), 1);
+    assert_eq!(asked, [Intent::OpenRecent(0)], "the second click opens");
+}
+
+/// A list is one stop of the Tab order, whatever the number of its rows.
+#[test]
+fn the_rows_of_the_lists_are_no_stops_of_the_tab_order() {
+    let sim = sim_with(&ControllerId::ALL);
+    let mut screen = StartScreen::default();
+    screen.shown = true;
+    screen.recent = vec![
+        recent("hobby-router", "plate-at-job.nc", 1),
+        recent("probe-router", "plate-at-job.nc", 0),
+    ];
+    screen.select_machine("hobby-router", &sim);
+    screen.choose(Choice::Controller(ControllerId::Grblhal), &sim);
+    screen.choose_file("m0-change.nc");
+    let ctx = context();
+    run(&ctx, &sim, &mut screen, Vec::new(), (1280.0, 800.0), 3);
+    let mut presses = std::collections::HashMap::new();
+    for press in 0..40 {
+        run(
+            &ctx,
+            &sim,
+            &mut screen,
+            key(Key::Tab, Modifiers::NONE),
+            (1280.0, 800.0),
+            1,
+        );
+        let focused = ctx.memory(egui::Memory::focused);
+        for name in machsim_app::start_plugin::TAB_ORDER {
+            if Some(start::id(name)) == focused {
+                presses.entry(name).or_insert(press);
+            }
+        }
+    }
+    // Between the controller list and the play list is the Pace control; a stop per row would be five or more.
+    for (pair, most) in [
+        (("start-machines", "start-controllers"), 2),
+        (("start-controllers", "start-play"), 4),
+    ] {
+        let (a, b) = (presses[pair.0], presses[pair.1]);
+        assert!(b - a <= most, "{pair:?}: {} presses in between", b - a);
+    }
+    assert!(
+        presses["start-play"] < presses["start-open"]
+            && presses["start-open"] - presses["start-play"] <= 12,
+        "{presses:?}"
+    );
+}
+
+/// Esc in a field leaves the field, not the screen.
+#[test]
+fn escape_in_a_text_field_does_not_close_the_screen() {
+    let mut sim = sim_with(&[ControllerId::Grblhal]);
+    sim.info.as_mut().unwrap().source = Source::Recorded;
+    let mut screen = StartScreen::default();
+    screen.shown = true;
+    screen.select_machine("hobby-router", &sim);
+    screen.choose(Choice::Controller(ControllerId::Grblhal), &sim);
+    let ctx = context();
+    run(&ctx, &sim, &mut screen, Vec::new(), (1280.0, 800.0), 3);
+    ctx.memory_mut(|memory| memory.request_focus(start::id("start-path")));
+    run(&ctx, &sim, &mut screen, Vec::new(), (1280.0, 800.0), 2);
+    run(
+        &ctx,
+        &sim,
+        &mut screen,
+        key(Key::Escape, Modifiers::NONE),
+        (1280.0, 800.0),
+        1,
+    );
+    assert!(screen.shown, "the field took the Esc");
+}
+
+/// A disabled Open says what is missing.
+#[test]
+fn a_disabled_open_names_what_is_missing() {
+    let sim = sim_with(&[ControllerId::Grblhal]);
+    let mut screen = StartScreen::default();
+    screen.shown = true;
+    assert_eq!(
+        screen.open_blocker(&sim).as_deref(),
+        Some("choose a machine")
+    );
+    screen.select_machine("hobby-router", &sim);
+    let text = screen.open_blocker(&sim).unwrap();
+    assert!(text.contains("controller"), "{text}");
+    screen.choose(Choice::Controller(ControllerId::Grblhal), &sim);
+    assert_eq!(
+        screen.open_blocker(&sim).as_deref(),
+        Some("choose a program")
+    );
+    screen.choose_file("m0-change.nc");
+    assert_eq!(screen.open_blocker(&sim), None);
 }
