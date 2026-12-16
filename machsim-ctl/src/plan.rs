@@ -86,7 +86,9 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         .as_ref()
         .map_or_else(Vec::new, |(_, _, lines)| lines.clone());
     let mut setup = db_lines;
+    // Setup lines of a laser go to grblHAL only (spec qrdr, Setup lines).
     if db.is_none()
+        && run.controller == Controller::Grblhal
         && let Some(laser) = files
             .config
             .as_ref()
@@ -372,5 +374,19 @@ mod tests {
         let first: Vec<&str> = plan.setup.iter().map(String::as_str).take(3).collect();
         assert_eq!(first, ["$110=5000", "$111=4000", "$112=3000"]);
         assert_eq!(plan.setup.last().map(String::as_str), Some("$110=4000"));
+    }
+
+    #[test]
+    fn a_laser_machine_gets_its_dollar_lines_on_grblhal_only() {
+        let grbl = plan(&["--machine", "diode-laser-10w"]).unwrap();
+        assert!(grbl.setup.iter().any(|line| line == "$32=1"), "{:?}", grbl.setup);
+        for controller in ["fluidnc", "linuxcnc"] {
+            let other = plan(&["--machine", "diode-laser-10w", "--controller", controller]).unwrap();
+            assert!(
+                other.setup.iter().all(|line| !line.starts_with('$')),
+                "{controller}: {:?}",
+                other.setup
+            );
+        }
     }
 }
