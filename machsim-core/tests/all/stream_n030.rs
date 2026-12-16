@@ -85,7 +85,7 @@ fn c16_a_hello_of_format_1_to_4_names_the_supported_and_the_found_version() {
             StreamError::Version {
                 line: 2,
                 found,
-                supported: 9
+                supported: 10
             }
         );
     }

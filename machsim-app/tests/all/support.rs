@@ -83,7 +83,7 @@ pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> Ser
         programs: machsim_core::stream::Programs::default(),
         job: machsim_core::job::JobInfo::default(),
         live: None,
-        format_version: 9,
+        format_version: 10,
         source,
         machine: MachineInfo {
             name: "generic-3axis".to_owned(),

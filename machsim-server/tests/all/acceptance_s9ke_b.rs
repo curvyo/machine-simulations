@@ -286,10 +286,10 @@ fn c13_idle_server_hello_catalog_and_unsupported_run_messages() {
 /// server carries the stream format of this build. The byte comparison with format 7 needs format 7 golden bytes, which
 /// the repository does not hold; that part is reported as not covered.
 #[test]
-fn c14_hello_of_the_idle_server_is_format_9() {
+fn c14_hello_of_the_idle_server_is_format_10() {
     let idle = Idle::start("s9b-c14", &[]);
     let hello = idle.stream().hello();
-    assert_eq!(hello["format_version"], 9, "{hello}");
+    assert_eq!(hello["format_version"], 10, "{hello}");
 }
 
 /// Criterion 15 (the part a built lookup shows): each controller of `Hello.controllers` has the pace and the setup flag the
