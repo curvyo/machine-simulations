@@ -109,6 +109,8 @@ pub struct Playback {
     change_next: usize,
     /// Changes before this index have sent their warnings (once per playback, also across seeks).
     warned: usize,
+    /// The laser warnings sent so far (`z_without_axis`, `tool_change_on_laser`): each once per run, not again after a seek.
+    laser_warned: [bool; 2],
     /// The firmware time of the last pushed live event (before the changer's delay).
     raw_last: Option<Ns>,
     /// What `Hello` says about the configuration.
@@ -193,6 +195,7 @@ impl Playback {
             changes: Vec::new(),
             change_next: 0,
             warned: 0,
+            laser_warned: [false; 2],
             raw_last: None,
             config: HelloConfig::default(),
             program: None,

@@ -1,6 +1,6 @@
 //! The state stream's message types, re-exported from one module per group.
 //!
-//! Spec b9zd; `format_version` 2 adds the stock, spec m585; 3 the configuration and the tool changer, spec ed3f; 4 the probes, the gauge lengths and `Probe`, spec n030; 5 the program, `Line` and `SeekLine`, spec 8s5x; 6 the job, `SetJob`, `SaveJob`, `NewJob`, the live state and the holds, spec hzak; 7 `Catalog` and `Hello.machine_facts`, spec 95sn; 8 `Hello.sender`, `Sender`, `SenderLine`, `SenderAnswer`, `Mount` and the `feed_hold` reason, spec 2vw2 ; 9 `Source::None`, `Hello.run`, `Hello.controllers`, `Hello.programs` and `Open`, spec s9ke part B; 10 `SaveSetup`, `SetupSaved` and `Available.scenarios`, spec 2vw2 part C (the number is the next free one at merge, `specs/README.md`).
+//! Spec b9zd; `format_version` 2 adds the stock, spec m585; 3 the configuration and the tool changer, spec ed3f; 4 the probes, the gauge lengths and `Probe`, spec n030; 5 the program, `Line` and `SeekLine`, spec 8s5x; 6 the job, `SetJob`, `SaveJob`, `NewJob`, the live state and the holds, spec hzak; 7 `Catalog` and `Hello.machine_facts`, spec 95sn; 8 `Hello.sender`, `Sender`, `SenderLine`, `SenderAnswer`, `Mount` and the `feed_hold` reason, spec 2vw2 ; 9 `Source::None`, `Hello.run`, `Hello.controllers`, `Hello.programs` and `Open`, spec s9ke part B; 10 `SaveSetup`, `SetupSaved` and `Available.scenarios`, spec 2vw2 part C; 11 `Spindle.s` in thousandths, `Power`, `MachineInfo.kind`, `laser` and `phantom_z`, `Available.laser_machines` and the warnings `z_without_axis` and `tool_change_on_laser`, spec qrdr parts A and B (the number is the next free one at merge, `specs/README.md`).
 //!
 //! One JSON object per line, every object has `"t"` (its type). Pure functions: bytes and sockets
 //! belong to the callers.
@@ -43,4 +43,4 @@ pub use tool::{ToolInfo, ToolShape};
 pub use warning::{WarningCode, WarningLine};
 
 /// The stream format this build speaks; any change of encoding or field raises it.
-pub const FORMAT_VERSION: u32 = 10;
+pub const FORMAT_VERSION: u32 = 11;

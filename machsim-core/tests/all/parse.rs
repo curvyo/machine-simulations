@@ -1,7 +1,7 @@
 //! Criteria 2, 3 and 4: the event-file parser.
 
 use machsim_core::{
-    AxisMask, ClockRate, FirmwareEvent, Ns, ParseError, ParseErrorKind, Rpm, ToolNumber,
+    AxisMask, ClockRate, FirmwareEvent, Ns, ParseError, ParseErrorKind, SpindleS, ToolNumber,
     parse_events,
 };
 
@@ -36,13 +36,13 @@ fn c2_spindle_coolant_and_tool_lines() {
                 at: Ns(1000),
                 on: true,
                 ccw: false,
-                rpm: Rpm(12000)
+                s: SpindleS::whole(12000)
             },
             FirmwareEvent::Spindle {
                 at: Ns(2000),
                 on: true,
                 ccw: true,
-                rpm: Rpm(0)
+                s: SpindleS::whole(0)
             },
             FirmwareEvent::Coolant {
                 at: Ns(3000),

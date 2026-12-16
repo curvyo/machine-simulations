@@ -10,7 +10,7 @@ use machsim_core::playback::Playback;
 use machsim_core::probe::ContactModel;
 use machsim_core::stock::{DEFAULT_CELL, Stock, StockBox, Tool};
 use machsim_core::stream::{ClientMessage, ErrorCode, HoldReason, ServerMessage, SpeedFactor};
-use machsim_core::{FirmwareEvent, Machine, Mm, Ns, Rpm, Run, ToolNumber};
+use machsim_core::{FirmwareEvent, Machine, Mm, Ns, Run, SpindleS, ToolNumber};
 
 use crate::support::{polyline_events, step};
 
@@ -31,7 +31,7 @@ fn events() -> Vec<FirmwareEvent> {
             at: Ns(0),
             on: true,
             ccw: false,
-            rpm: Rpm(12_000),
+            s: SpindleS::whole(12_000),
         },
         tool_changed(S, 1),
         step(2 * S, 0b001, 0),

@@ -36,6 +36,7 @@ mod fixtures;
 mod golden_m585;
 mod idle_marker;
 mod job_hzak;
+mod laser_qrdr;
 mod lines_8s5x;
 mod live_grblhal;
 mod live_setup_hzak;

@@ -98,6 +98,8 @@ pub struct StockRun {
     stock: Stock,
     tools: ToolTable,
     state: MachineState,
+    /// A laser's sheet is not cut by the tool path (the dose map of spec qrdr part C does that).
+    cuts: bool,
     per_mm: [Option<StepsPerMm>; 3],
     spacing: f64,
     deviation: f64,
@@ -138,6 +140,7 @@ impl StockRun {
         let cell = stock.cell().0;
         StockRun {
             state: MachineState::new(machine),
+            cuts: machine.laser().is_none(),
             per_mm,
             spacing: cell / 2.0,
             deviation: cell * DEVIATION_PER_CELL,
@@ -195,6 +198,9 @@ impl StockRun {
         let was_on = self.state.spindle().on;
         let old_tool = self.state.tool();
         self.state.apply(event)?;
+        if !self.cuts {
+            return Ok(());
+        }
         let on = self.state.spindle().on;
         match event {
             FirmwareEvent::Step { .. } if on => self.step(),

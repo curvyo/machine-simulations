@@ -56,7 +56,7 @@ pub fn polyline_events(points: &[[f64; 3]], tool: u32) -> Vec<FirmwareEvent> {
             at: Ns(0),
             on: true,
             ccw: false,
-            rpm: machsim_core::Rpm(12_000),
+            s: machsim_core::SpindleS::whole(12_000),
         },
     ];
     let mut at = 0_u64;

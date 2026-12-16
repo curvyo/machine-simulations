@@ -5,7 +5,7 @@ use crate::cut::StockRun;
 use crate::stock::{CellRect, Stock};
 
 use super::SAMPLE_NS;
-use crate::stream::ServerMessage;
+use crate::stream::{ServerMessage, WarningCode};
 use crate::{FirmwareEvent, Mm, Ns};
 
 use super::{Last, Playback};
@@ -72,11 +72,16 @@ impl Playback {
                 self.stock_next = self.next;
             }
             match event {
-                FirmwareEvent::Spindle { at, on, ccw, rpm } => out.push(ServerMessage::Spindle {
+                FirmwareEvent::Spindle { at, on, ccw, s } => out.push(ServerMessage::Spindle {
                     at_ns: at,
                     on,
                     ccw,
-                    rpm,
+                    s,
+                }),
+                FirmwareEvent::Power { at, s, .. } => out.push(ServerMessage::Power {
+                    at_ns: at,
+                    s,
+                    watts: self.machine.laser().map(|laser| laser.watts(s)),
                 }),
                 FirmwareEvent::Coolant { at, flood, mist } => out.push(ServerMessage::Coolant {
                     at_ns: at,
@@ -84,6 +89,9 @@ impl Playback {
                     mist,
                 }),
                 FirmwareEvent::ToolChanged { at, tool } => {
+                    if self.machine.laser().is_some() {
+                        self.warn_once(1, at, out);
+                    }
                     let programmed = self
                         .changes
                         .binary_search_by_key(&index, |change| change.event)
@@ -104,8 +112,12 @@ impl Playback {
                         out.push(ServerMessage::Line { at_ns: at, line });
                     }
                 }
-                FirmwareEvent::Step { .. }
-                | FirmwareEvent::Alarm { .. }
+                FirmwareEvent::Step { at, axes, .. } => {
+                    if axes.axes().any(|axis| self.machine.is_phantom(axis)) {
+                        self.warn_once(0, at, out);
+                    }
+                }
+                FirmwareEvent::Alarm { .. }
                 | FirmwareEvent::FaultPoint { .. }
                 | FirmwareEvent::Idle { .. } => {}
             }
@@ -125,6 +137,29 @@ impl Playback {
             }
         }
         self.announce_changes(stop, true, out_of_travel, out);
+    }
+
+    /// The laser warning `which` (0 `z_without_axis`, 1 `tool_change_on_laser`), the first time only.
+    fn warn_once(&mut self, which: usize, at: Ns, out: &mut Vec<ServerMessage>) {
+        if std::mem::replace(&mut self.laser_warned[which], true) {
+            return;
+        }
+        let (code, text) = if which == 0 {
+            (
+                WarningCode::ZWithoutAxis,
+                "The program moves Z, but this laser has no Z axis; Z moves are not shown.",
+            )
+        } else {
+            (
+                WarningCode::ToolChangeOnLaser,
+                "The program changes the tool, but this machine is a laser; there is no tool to change.",
+            )
+        };
+        out.push(ServerMessage::Warning {
+            at_ns: at,
+            code,
+            text: text.to_owned(),
+        });
     }
 
     /// The changes that begin before `until` (or at it, if `inclusive`): `ToolChange` while playing (none for a change

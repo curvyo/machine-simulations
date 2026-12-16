@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::stock::{Stock, StockBox};
-use crate::{Axis, Machine, Mm};
+use crate::{Axis, LaserSpec, Machine, MachineKind, Mm};
 
 /// The travel of one axis.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -21,6 +21,15 @@ pub struct MachineInfo {
     pub name: String,
     /// Travel per axis in the order X, Y, Z, ...
     pub axes: Vec<AxisTravel>,
+    /// Mill or laser (spec qrdr).
+    #[serde(default)]
+    pub kind: MachineKind,
+    /// The laser head; `null` for a mill.
+    #[serde(default)]
+    pub laser: Option<LaserSpec>,
+    /// The machine has no Z of its own (a laser without `[axis.z]`): the Z travel in `axes` is not one.
+    #[serde(default)]
+    pub phantom_z: bool,
 }
 
 impl From<&Machine> for MachineInfo {
@@ -36,6 +45,13 @@ impl From<&Machine> for MachineInfo {
         MachineInfo {
             name: machine.name().to_owned(),
             axes,
+            kind: if machine.laser().is_some() {
+                MachineKind::Laser
+            } else {
+                MachineKind::Mill
+            },
+            laser: machine.laser().cloned(),
+            phantom_z: machine.is_phantom(Axis(2)),
         }
     }
 }

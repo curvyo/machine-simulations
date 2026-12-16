@@ -59,6 +59,7 @@ fn hello() -> ServerMessage {
     let config = machsim_core::playback::HelloConfig {
         job: job(),
         available: machsim_core::stream::Available {
+            laser_machines: Vec::new(),
             jobs: vec!["my-sign".to_owned(), "pine-sign".to_owned()],
             ..machsim_core::stream::Available::default()
         },
@@ -170,10 +171,10 @@ fn c6_every_format_6_message_round_trips_as_one_line() {
 
 #[test]
 fn c6_a_format_5_hello_fails_naming_6_and_5() {
-    let line = encode_server(&hello()).replace(r#""format_version":10"#, r#""format_version":5"#);
+    let line = encode_server(&hello()).replace(r#""format_version":11"#, r#""format_version":5"#);
     let error = decode_server(1, &line).unwrap_err().to_string();
     assert!(
-        error.contains("format 5") && error.contains("speaks 10"),
+        error.contains("format 5") && error.contains("speaks 11"),
         "{error}"
     );
 }
@@ -287,7 +288,7 @@ fn format_5_scenarios() -> Vec<(&'static str, Playback)> {
             at: Ns(0),
             on: true,
             ccw: false,
-            rpm: machsim_core::Rpm(12_000),
+            s: machsim_core::SpindleS::whole(12_000),
         },
         step(S, 0b001, 0),
         tool_changed(5 * S, 2),

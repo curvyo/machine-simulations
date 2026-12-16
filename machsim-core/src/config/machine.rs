@@ -4,11 +4,12 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use toml::Spanned;
 
+use super::laser::{RawLaser, kind_of, laser_of};
 use super::{ConfigError, Source};
 use crate::changer::{Changer, ChangerKind, Rack, Slot};
 use crate::job::Point;
 use crate::probe::{DISC_RADIUS_MAX, PlateSpec, ToolSetter};
-use crate::{AxisConfig, Machine, Mm, Ns, StepsPerMm, ToolNumber};
+use crate::{AxisConfig, Machine, MachineKind, Mm, Ns, StepsPerMm, ToolNumber};
 
 /// Limits of the machine file (Proposal, spec ed3f): steps per mm, travel and rack coordinates (mm), change time (s).
 const STEPS_PER_MM_MAX: f64 = 100_000.0;
@@ -67,10 +68,12 @@ struct RawMachine {
     #[serde(rename = "format_version")]
     _format_version: IgnoredAny,
     name: String,
+    kind: Option<Spanned<String>>,
     axis: RawAxes,
+    laser: Option<Spanned<RawLaser>>,
     changer: Option<Spanned<RawChanger>>,
-    tool_setter: Option<RawSetter>,
-    touch_plate: Option<RawPlate>,
+    tool_setter: Option<Spanned<RawSetter>>,
+    touch_plate: Option<Spanned<RawPlate>>,
 }
 
 #[derive(Deserialize)]
@@ -97,7 +100,8 @@ struct RawPlate {
 struct RawAxes {
     x: RawAxis,
     y: RawAxis,
-    z: RawAxis,
+    /// Only a laser may leave it out (a laser without a focus axis).
+    z: Option<RawAxis>,
 }
 
 #[derive(Deserialize)]
@@ -135,26 +139,37 @@ struct RawSlot {
 pub fn parse_machine(file: &str, text: &str) -> Result<MachineConfig, ConfigError> {
     let source = Source::new(file, text);
     let raw: RawMachine = source.parse()?;
-    let axes = [&raw.axis.x, &raw.axis.y, &raw.axis.z]
+    let kind = kind_of(&source, raw.kind.as_ref())?;
+    check_kind(&source, &raw, kind)?;
+    let axes = [Some(&raw.axis.x), Some(&raw.axis.y), raw.axis.z.as_ref()]
         .into_iter()
+        .flatten()
         .map(|axis| axis_config(&source, axis))
         .collect::<Result<Vec<_>, _>>()?;
+    let laser = raw
+        .laser
+        .as_ref()
+        .map(|laser| laser_of(&source, laser.get_ref()))
+        .transpose()?;
     let changer = match &raw.changer {
         None => Changer::default(),
         Some(changer) => changer_of(&source, changer)?,
     };
     // invariant: the axes were checked above with the same rules as `Machine::new`.
-    let machine = Machine::new(raw.name, axes.clone())
+    let mut machine = Machine::new(raw.name, axes.clone())
         .map_err(|error| source.error(&(0..0), error.to_string()))?;
+    if let Some(laser) = laser {
+        machine = machine.with_laser(laser).with_phantom_z();
+    }
     let setter = raw
         .tool_setter
         .as_ref()
-        .map(|setter| setter_of(&source, setter, &axes))
+        .map(|setter| setter_of(&source, setter.get_ref(), &axes))
         .transpose()?;
     let plate = raw
         .touch_plate
         .as_ref()
-        .map(|plate| plate_of(&source, plate))
+        .map(|plate| plate_of(&source, plate.get_ref()))
         .transpose()?;
     Ok(MachineConfig {
         machine,
@@ -162,6 +177,37 @@ pub fn parse_machine(file: &str, text: &str) -> Result<MachineConfig, ConfigErro
         setter,
         plate,
     })
+}
+
+/// What only one kind of machine has: `[laser]` is a laser's, the changer, setter and plate and the Z axis are a mill's
+/// (a laser may leave out Z).
+fn check_kind(source: &Source<'_>, raw: &RawMachine, kind: MachineKind) -> Result<(), ConfigError> {
+    match (kind, &raw.laser) {
+        (MachineKind::Laser, None) => {
+            let at = raw.kind.as_ref().map_or(0..0, Spanned::span);
+            return Err(source.error(&at, "missing table `[laser]` for kind = \"laser\""));
+        }
+        (MachineKind::Mill, Some(laser)) => {
+            return Err(source.error(&laser.span(), "`[laser]` is only for kind = \"laser\""));
+        }
+        _ => {}
+    }
+    if kind == MachineKind::Laser {
+        let only_mill = [
+            ("[changer]", raw.changer.as_ref().map(Spanned::span)),
+            ("[tool_setter]", raw.tool_setter.as_ref().map(Spanned::span)),
+            ("[touch_plate]", raw.touch_plate.as_ref().map(Spanned::span)),
+        ];
+        if let Some((key, Some(span))) = only_mill.into_iter().find(|(_, span)| span.is_some()) {
+            return Err(source.error(&span, format!("`{key}` is only for kind = \"mill\"")));
+        }
+    } else if raw.axis.z.is_none() {
+        return Err(source.error(
+            &(0..0),
+            "missing table `[axis.z]` (only a laser may leave out Z)",
+        ));
+    }
+    Ok(())
 }
 
 fn setter_of(

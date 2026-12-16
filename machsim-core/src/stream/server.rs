@@ -11,7 +11,7 @@ use super::{HoldReason, LiveState};
 use crate::catalog::{CatalogEntry, MachineFacts, SnapshotInfo};
 use crate::job::JobInfo;
 use crate::probe::Probes;
-use crate::{Axis, Mm, Ns, Rpm, ToolNumber, Um};
+use crate::{Axis, Mm, Ns, SpindleS, ToolNumber, Um};
 
 /// The end of the `Error save` text that answers `SaveSetup { replace: false }` for a file that exists (spec 2vw2, part C).
 pub const SETUP_EXISTS: &str = "the file exists";
@@ -141,8 +141,17 @@ pub enum ServerMessage {
         on: bool,
         /// Counter-clockwise.
         ccw: bool,
-        /// Programmed speed.
-        rpm: Rpm,
+        /// S as the firmware applies it, in thousandths.
+        s: SpindleS,
+    },
+    /// The power changed while the output state did not (the firmware's `Q` event).
+    Power {
+        /// When.
+        at_ns: Ns,
+        /// S as the firmware applies it, in thousandths.
+        s: SpindleS,
+        /// The watts of that S on a laser machine (its power curve); `null` on a mill.
+        watts: Option<f64>,
     },
     /// The coolant outputs changed.
     Coolant {

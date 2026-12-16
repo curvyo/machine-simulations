@@ -16,6 +16,10 @@ pub enum WarningCode {
     PlateWithoutStock,
     /// The stock's footprint leaves the travel on at least one axis (spec hzak).
     StockOutsideTravel,
+    /// A laser without a Z axis stepped Z (spec qrdr); the steps are not shown. Once per run.
+    ZWithoutAxis,
+    /// The program changed the tool on a laser (spec qrdr). Once per run.
+    ToolChangeOnLaser,
 }
 
 /// A warning about the configuration, sent in `Hello`.

@@ -30,7 +30,7 @@ use machsim_core::stream::{
     ToolInfo, ToolShape, decode_server, encode_server,
 };
 use machsim_core::{
-    AxisConfig, AxisMask, ClockRate, Degrees, FirmwareEvent, Machine, Mm, Ns, Rpm, StepsPerMm,
+    AxisConfig, AxisMask, ClockRate, Degrees, FirmwareEvent, Machine, Mm, Ns, SpindleS, StepsPerMm,
     ToolNumber, Um, parse_events,
 };
 
@@ -141,7 +141,7 @@ impl Program {
             at,
             on,
             ccw: false,
-            rpm: Rpm(12_000),
+            s: SpindleS::whole(12_000),
         });
     }
 
@@ -1217,6 +1217,9 @@ fn hello(format_version: u32, stock: Option<StockInfo>) -> ServerMessage {
         format_version,
         source: Source::Recorded,
         machine: MachineInfo {
+            kind: machsim_core::MachineKind::Mill,
+            laser: None,
+            phantom_z: false,
             name: "generic-3axis".to_owned(),
             axes: vec![
                 AxisTravel {
@@ -1282,8 +1285,8 @@ fn delta(at: u64, i0: u32, j0: u32, w: u32, h: u32, values: Vec<i32>) -> ServerM
 #[test]
 fn c12_hello_and_stock_delta_round_trip_as_one_line() {
     let messages = [
-        hello(10, Some(stock_info(200, 120))),
-        hello(10, None),
+        hello(11, Some(stock_info(200, 120))),
+        hello(11, None),
         delta(5, 3, 4, 2, 2, vec![-1, 0, -2000, -3]),
         ServerMessage::Reset { at_ns: Ns(0) },
     ];
@@ -1307,7 +1310,7 @@ fn c12_hello_of_format_1_is_a_version_error_naming_both() {
         } => {
             assert_eq!(line, 3);
             assert_eq!(found, 1);
-            assert_eq!(supported, 10);
+            assert_eq!(supported, 11);
         }
         other @ StreamError::Line { .. } => panic!("expected a version error, got {other}"),
     }
@@ -1323,7 +1326,7 @@ fn c12_delta_with_wrong_length_is_an_error_naming_the_line() {
 #[test]
 fn c12_delta_outside_the_hello_grid_is_an_error_naming_the_line() {
     let mut decoder = ServerDecoder::new();
-    let hello_line = encode_server(&hello(10, Some(stock_info(200, 120))));
+    let hello_line = encode_server(&hello(11, Some(stock_info(200, 120))));
     assert!(decoder.decode(1, &hello_line).unwrap().is_some());
     let inside = encode_server(&delta(5, 198, 118, 2, 2, vec![0, 0, 0, 0]));
     assert!(decoder.decode(2, &inside).is_ok());

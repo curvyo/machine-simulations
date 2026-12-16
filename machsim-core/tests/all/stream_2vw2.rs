@@ -115,10 +115,10 @@ fn c19_a_run_without_a_sender_has_no_sender_key_and_keeps_its_controls() {
 #[test]
 fn c19_a_format_7_hello_fails_naming_both_numbers() {
     let hello = Playback::live(Machine::generic_3axis()).hello();
-    let line = encode_server(&hello).replace(r#""format_version":10"#, r#""format_version":7"#);
+    let line = encode_server(&hello).replace(r#""format_version":11"#, r#""format_version":7"#);
     let error = decode_server(1, &line).unwrap_err().to_string();
     assert!(
-        error.contains("format 7") && error.contains("speaks 10"),
+        error.contains("format 7") && error.contains("speaks 11"),
         "{error}"
     );
 }

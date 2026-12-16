@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::{Axis, FirmwareEvent, Machine, MachineState, Mm, Ns};
+use crate::{Axis, FirmwareEvent, Machine, MachineState, Mm, Ns, SpindleS};
 
 /// The format name and version of the dump; removing a key or changing its meaning bumps the version.
 pub const FORMAT: &str = "machsim-dump";
@@ -107,7 +107,19 @@ struct Axes<T> {
 struct SpindleOut {
     on: bool,
     ccw: bool,
-    rpm: u32,
+    /// The S in effect (the latest `M` or `Q`), a whole number when it is one, else with up to three decimals.
+    #[serde(serialize_with = "s_number")]
+    rpm: SpindleS,
+}
+
+// serde hands a field to `serialize_with` by reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn s_number<S: serde::Serializer>(s: &SpindleS, out: S) -> Result<S::Ok, S::Error> {
+    if s.0.is_multiple_of(1000) {
+        out.serialize_u32(s.0 / 1000)
+    } else {
+        out.serialize_f64(s.as_f64())
+    }
 }
 
 #[derive(Serialize)]
@@ -119,7 +131,8 @@ struct CoolantOut {
 #[derive(Serialize)]
 struct WarningOut {
     kind: &'static str,
-    axis: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    axis: Option<String>,
     time_ns: u64,
 }
 
@@ -286,7 +299,7 @@ pub fn build(input: &Input<'_>) -> Dump {
         spindle: SpindleOut {
             on: spindle.on,
             ccw: spindle.ccw,
-            rpm: spindle.rpm.0,
+            rpm: spindle.s,
         },
         coolant: CoolantOut {
             flood: coolant.flood,
@@ -308,12 +321,33 @@ fn replay(
 ) -> (MachineState, Vec<WarningOut>, Vec<AlarmOut>) {
     let mut state = MachineState::new(machine);
     let mut outside = vec![false; machine.axis_count()];
+    let (mut z_warned, mut tool_warned) = (false, false);
     let (mut warnings, mut alarms) = (Vec::new(), Vec::new());
     for event in events {
         if let FirmwareEvent::Alarm { at, code } = *event {
             alarms.push(AlarmOut {
                 code,
                 time_ns: at.0,
+            });
+        }
+        if let FirmwareEvent::Step { axes, .. } = *event
+            && axes.axes().any(|axis| machine.is_phantom(axis))
+            && !std::mem::replace(&mut z_warned, true)
+        {
+            warnings.push(WarningOut {
+                kind: "z_without_axis",
+                axis: Some("z".to_owned()),
+                time_ns: event.at().0,
+            });
+        }
+        if matches!(event, FirmwareEvent::ToolChanged { .. })
+            && machine.laser().is_some()
+            && !std::mem::replace(&mut tool_warned, true)
+        {
+            warnings.push(WarningOut {
+                kind: "tool_change_on_laser",
+                axis: None,
+                time_ns: event.at().0,
             });
         }
         // A step on an axis the machine lacks is left out: the dump shows what the machine can place.
@@ -327,7 +361,7 @@ fn replay(
                 if now && !was {
                     warnings.push(WarningOut {
                         kind: "out_of_travel",
-                        axis: axis_name(axis),
+                        axis: Some(axis_name(axis)),
                         time_ns: event.at().0,
                     });
                 }

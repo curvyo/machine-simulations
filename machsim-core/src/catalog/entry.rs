@@ -33,7 +33,7 @@ pub struct Watts(pub f64);
 #[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
 pub struct Nanometres(pub f64);
 
-/// A spindle speed in revolutions per minute; fractions are allowed, so not [`crate::Rpm`], which counts whole ones.
+/// A spindle speed in revolutions per minute; fractions are allowed, so not [`crate::SpindleS`] (thousandths of S).
 #[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
 pub struct SpindleRpm(pub f64);
 
