@@ -37,7 +37,13 @@ pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, stock: &StockView, chosen: Opti
     theme::separator(ui);
     if let Some(line) = laser {
         // A laser has no spindle, coolant, tool or stock to cut: one line for the beam and one for the air.
-        ui.label(egui::RichText::new(line));
+        // Room for two lines: a long value (S with decimals during a ramp) wraps without moving the rows below.
+        let height = ui.text_style_height(&egui::TextStyle::Body) * 2.0;
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), height),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| ui.label(egui::RichText::new(line)),
+        );
         if let Some(air) = readout::air_assist(sim) {
             ui.label(egui::RichText::new(air));
         }

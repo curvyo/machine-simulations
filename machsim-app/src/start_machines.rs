@@ -360,11 +360,27 @@ fn detail_of(fact: &FactRow, label: String, value: String) -> Detail {
     }
 }
 
+/// The keys of the laser facts of a catalog entry.
+const LASER_KEYS: [&str; 4] = ["optical_power_w", "wavelength_nm", "s_max", "air_assist"];
+
 /// The rows of an entry's facts: the work area as one row, equal X and Y rates as one, the rest as the catalog gives them.
 fn fact_rows(facts: &[FactRow]) -> Vec<Detail> {
     let find = |key: &str| facts.iter().find(|fact| fact.key == key);
     let mut out = Vec::new();
-    for fact in facts {
+    // What the entry says about its laser (power, S max, air assist) comes right after the work area: the details list shows
+    // few rows and these are what a laser buyer looks for.
+    let laser_key = |fact: &&FactRow| LASER_KEYS.contains(&fact.key.as_str());
+    let ordered: Vec<&FactRow> = facts
+        .iter()
+        .filter(|fact| fact.key == "travel_x")
+        .chain(facts.iter().filter(laser_key))
+        .chain(
+            facts
+                .iter()
+                .filter(|fact| fact.key != "travel_x" && !laser_key(fact)),
+        )
+        .collect();
+    for fact in ordered {
         match fact.key.as_str() {
             "travel_x" => {
                 if let Some(y) = find("travel_y") {
@@ -447,6 +463,7 @@ fn file_details(row: &Row, sim: &Sim) -> Details {
         && info.config.machine.as_deref() == Some(row.id.as_str())
         && info.travel.len() >= 3
     {
+        // A laser without a Z axis has a phantom third axis with no travel: no row for it.
         let span = |axis: usize| info.travel[axis].1 - info.travel[axis].0;
         rows.insert(
             0,
@@ -455,7 +472,29 @@ fn file_details(row: &Row, sim: &Sim) -> Details {
                 format!("{} x {} mm", number(span(0)), number(span(1))),
             ),
         );
-        rows.push(file("Z travel", format!("{} mm", number(span(2)))));
+        if !info.phantom_z {
+            rows.push(file("Z travel", format!("{} mm", number(span(2)))));
+        }
+        if let Some(laser) = &info.laser {
+            let tagged = |label: &str, assumed: bool, value: String| {
+                let mut detail = file(label, value);
+                if assumed {
+                    detail.tag = Tag::Assumed;
+                }
+                detail
+            };
+            rows.push(tagged(
+                "Laser power",
+                false,
+                format!("{} W", number(laser.power_w.0)),
+            ));
+            rows.push(tagged("S max", laser.s_max_assumed, number(laser.s_max.0)));
+            rows.push(tagged(
+                "Air assist",
+                laser.air_assist_assumed,
+                if laser.air_assist { "yes" } else { "no" }.to_owned(),
+            ));
+        }
     }
     Details {
         caption: format!("{} \u{b7} {} \u{b7} file", row.vendor, row.kind_text()),

@@ -59,7 +59,11 @@ pub fn laser_rows(sim: &Sim) -> Vec<(&'static str, String, bool)> {
     let Some(laser) = &info.laser else {
         return Vec::new();
     };
-    let assumed = |key: &str| info.laser_assumed.iter().any(|name| name == key);
+    let assumed = |key: &str| {
+        info.laser_assumed.iter().any(|name| name == key)
+            || (key == "s_max" && laser.s_max_assumed)
+            || (key == "air_assist" && laser.air_assist_assumed)
+    };
     let curve = laser.curve.as_ref().map_or_else(
         || "linear".to_owned(),
         |points| format!("{} points", points.len()),
@@ -67,10 +71,10 @@ pub fn laser_rows(sim: &Sim) -> Vec<(&'static str, String, bool)> {
     vec![
         (
             "Power",
-            format!("{} W", format_mm(laser.power_w)),
+            format!("{} W", format_mm(laser.power_w.0)),
             assumed("optical_power_w"),
         ),
-        ("S max", format_mm(laser.s_max), assumed("s_max")),
+        ("S max", format_mm(laser.s_max.0), assumed("s_max")),
         ("Curve", curve, false),
         (
             "Air assist",

@@ -71,56 +71,7 @@ impl Playback {
                 let _ = run.apply(&event);
                 self.stock_next = self.next;
             }
-            match event {
-                FirmwareEvent::Spindle { at, on, ccw, s } => out.push(ServerMessage::Spindle {
-                    at_ns: at,
-                    on,
-                    ccw,
-                    s,
-                }),
-                FirmwareEvent::Power { at, s, .. } => out.push(ServerMessage::Power {
-                    at_ns: at,
-                    s,
-                    watts: self.machine.laser().map(|laser| laser.watts(s)),
-                }),
-                FirmwareEvent::Coolant { at, flood, mist } => out.push(ServerMessage::Coolant {
-                    at_ns: at,
-                    flood,
-                    mist,
-                }),
-                FirmwareEvent::ToolChanged { at, tool } => {
-                    if self.machine.laser().is_some() {
-                        self.warn_once(1, at, out);
-                    }
-                    let programmed = self
-                        .changes
-                        .binary_search_by_key(&index, |change| change.event)
-                        .ok()
-                        .and_then(|found| self.changes[found].programmed);
-                    out.push(ServerMessage::Tool {
-                        at_ns: at,
-                        tool,
-                        programmed,
-                    });
-                }
-                FirmwareEvent::Probe { at, triggered } => out.push(ServerMessage::Probe {
-                    at_ns: at,
-                    triggered,
-                }),
-                FirmwareEvent::Line { at, line } => {
-                    if !self.quiet_lines {
-                        out.push(ServerMessage::Line { at_ns: at, line });
-                    }
-                }
-                FirmwareEvent::Step { at, axes, .. } => {
-                    if axes.axes().any(|axis| self.machine.is_phantom(axis)) {
-                        self.warn_once(0, at, out);
-                    }
-                }
-                FirmwareEvent::Alarm { .. }
-                | FirmwareEvent::FaultPoint { .. }
-                | FirmwareEvent::Idle { .. } => {}
-            }
+            self.announce_event(index, event, out);
             // invariant: every step's axes were checked against the machine when the events came in.
             if let Ok(reports) = self.state.apply(&event)
                 && out_of_travel
@@ -137,6 +88,60 @@ impl Playback {
             }
         }
         self.announce_changes(stop, true, out_of_travel, out);
+    }
+
+    /// The message of one firmware event, and the laser warnings it raises.
+    fn announce_event(&mut self, index: usize, event: FirmwareEvent, out: &mut Vec<ServerMessage>) {
+        match event {
+            FirmwareEvent::Spindle { at, on, ccw, s } => out.push(ServerMessage::Spindle {
+                at_ns: at,
+                on,
+                ccw,
+                s,
+            }),
+            FirmwareEvent::Power { at, s, .. } => out.push(ServerMessage::Power {
+                at_ns: at,
+                s,
+                watts: self.machine.laser().map(|laser| laser.watts(s)),
+            }),
+            FirmwareEvent::Coolant { at, flood, mist } => out.push(ServerMessage::Coolant {
+                at_ns: at,
+                flood,
+                mist,
+            }),
+            FirmwareEvent::ToolChanged { at, tool } => {
+                if self.machine.laser().is_some() {
+                    self.warn_once(1, at, out);
+                }
+                let programmed = self
+                    .changes
+                    .binary_search_by_key(&index, |change| change.event)
+                    .ok()
+                    .and_then(|found| self.changes[found].programmed);
+                out.push(ServerMessage::Tool {
+                    at_ns: at,
+                    tool,
+                    programmed,
+                });
+            }
+            FirmwareEvent::Probe { at, triggered } => out.push(ServerMessage::Probe {
+                at_ns: at,
+                triggered,
+            }),
+            FirmwareEvent::Line { at, line } => {
+                if !self.quiet_lines {
+                    out.push(ServerMessage::Line { at_ns: at, line });
+                }
+            }
+            FirmwareEvent::Step { at, axes, .. } => {
+                if axes.axes().any(|axis| self.machine.is_phantom(axis)) {
+                    self.warn_once(0, at, out);
+                }
+            }
+            FirmwareEvent::Alarm { .. }
+            | FirmwareEvent::FaultPoint { .. }
+            | FirmwareEvent::Idle { .. } => {}
+        }
     }
 
     /// The laser warning `which` (0 `z_without_axis`, 1 `tool_change_on_laser`), the first time only.

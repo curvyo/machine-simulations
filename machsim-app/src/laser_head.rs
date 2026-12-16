@@ -91,6 +91,16 @@ pub fn beam_length(tip_z: f32, sheet_top: f32) -> f32 {
     (tip_z - sheet_top).max(0.0)
 }
 
+/// The shortest beam that is drawn (mm): a lit beam is visible also with the tip at or below the sheet's top, as on a laser with a
+/// Z axis whose tapped Z is 0 or lower.
+pub const BEAM_MIN_LENGTH: f32 = 1.0;
+
+/// The length of the drawn beam: [`beam_length`], at least [`BEAM_MIN_LENGTH`].
+#[must_use]
+pub fn drawn_beam_length(tip_z: f32, sheet_top: f32) -> f32 {
+    beam_length(tip_z, sheet_top).max(BEAM_MIN_LENGTH)
+}
+
 /// Whether the air ring is drawn: M8 is on and the machine has air assist.
 #[must_use]
 pub fn air_ring(sim: &Sim) -> bool {

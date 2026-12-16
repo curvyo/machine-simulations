@@ -8,7 +8,7 @@ use super::facts::Facts;
 use super::wire::{ControllerKind, FactRow, Kind, MachineFacts};
 use crate::changer::Changer;
 use crate::config::MachineConfig;
-use crate::{AxisConfig, FeedRate, Machine, MachineError, Mm, StepsPerMm};
+use crate::{AxisConfig, FeedRate, Machine, MachineError, Mm, SScale, StepsPerMm, Watts};
 
 /// An acceleration in mm/s².
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
@@ -30,9 +30,9 @@ pub const LASER_Z_TRAVEL: Mm = Mm(50.0);
 pub const MILL_Z_TRAVEL: Mm = Mm(50.0);
 
 /// The optical power of a laser whose entry states none, W (spec qrdr).
-pub const LASER_POWER_W: f64 = 10.0;
+pub const LASER_POWER_W: Watts = Watts(10.0);
 /// The S of full power (`$30`) of a laser whose entry states none (grblHAL's default).
-pub const LASER_S_MAX: f64 = 1000.0;
+pub const LASER_S_MAX: SScale = SScale(1000.0);
 /// Whether a laser whose entry states nothing has air assist.
 pub const LASER_AIR_ASSIST: bool = false;
 

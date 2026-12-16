@@ -7,8 +7,8 @@ use machsim_core::stream::{
     ClientMessage, FORMAT_VERSION, MachineInfo, ServerMessage, SpeedFactor, WarningCode,
 };
 use machsim_core::{
-    AxisMask, ClockRate, FirmwareEvent, LaserSpec, Machine, MachineKind, Mm, Ns, ParseErrorKind,
-    Run, SpindleS, parse_events,
+    AxisMask, ClockRate, CurvePoint, FirmwareEvent, LaserSpec, Machine, MachineKind, Mm, Ns,
+    ParseErrorKind, Run, SScale, SpindleS, Watts, parse_events,
 };
 
 use crate::support::{fixture, step};
@@ -121,7 +121,7 @@ fn c7_the_shipped_diode_laser_loads_as_a_laser_without_z() {
             laser.curve.as_ref(),
             laser.air_assist
         ),
-        (10.0, 1000.0, None, true)
+        (Watts(10.0), SScale(1000.0), None, true)
     );
     let axis = |index: u8| machine.axis(machsim_core::Axis(index)).unwrap();
     assert_eq!(
@@ -243,21 +243,23 @@ fn c8_the_valid_laser_file_loads_with_its_curve() {
 
 fn spec(curve: Option<Vec<[f64; 2]>>) -> LaserSpec {
     LaserSpec {
-        power_w: 10.0,
-        s_max: 1000.0,
-        curve,
+        power_w: Watts(10.0),
+        s_max: SScale(1000.0),
+        curve: curve.map(|points| points.into_iter().map(CurvePoint::from).collect()),
         air_assist: false,
+        s_max_assumed: false,
+        air_assist_assumed: false,
     }
 }
 
 #[test]
 fn c15_watts_follow_the_curve_or_the_line() {
     let linear = spec(None);
-    assert_eq!(linear.watts(SpindleS::whole(500)), 5.0);
-    assert_eq!(linear.watts(SpindleS(0)), 0.0);
+    assert_eq!(linear.watts(SpindleS::whole(500)), Watts(5.0));
+    assert_eq!(linear.watts(SpindleS(0)), Watts(0.0));
     assert_eq!(
         linear.watts(SpindleS::whole(2000)),
-        10.0,
+        Watts(10.0),
         "above s_max counts as s_max"
     );
     let curve = spec(Some(vec![
@@ -266,10 +268,10 @@ fn c15_watts_follow_the_curve_or_the_line() {
         [500.0, 6.0],
         [1000.0, 10.0],
     ]));
-    assert_eq!(curve.watts(SpindleS::whole(100)), 0.5);
-    assert_eq!(curve.watts(SpindleS::whole(300)), 3.25);
-    assert_eq!(curve.watts(SpindleS::whole(750)), 8.0);
-    assert_eq!(curve.watts(SpindleS::whole(1000)), 10.0);
+    assert_eq!(curve.watts(SpindleS::whole(100)), Watts(0.5));
+    assert_eq!(curve.watts(SpindleS::whole(300)), Watts(3.25));
+    assert_eq!(curve.watts(SpindleS::whole(750)), Watts(8.0));
+    assert_eq!(curve.watts(SpindleS::whole(1000)), Watts(10.0));
     assert!((linear.fraction(SpindleS::whole(500)) - 0.5).abs() < 1e-9);
 }
 
@@ -277,7 +279,7 @@ fn c15_watts_follow_the_curve_or_the_line() {
 fn c9_the_setup_lines_put_grblhal_in_laser_mode() {
     assert_eq!(spec(None).setup_lines(), ["$32=1", "$30=1000", "$31=0"]);
     let big = LaserSpec {
-        s_max: 24_000.0,
+        s_max: SScale(24_000.0),
         ..spec(None)
     };
     assert_eq!(big.setup_lines()[1], "$30=24000");
@@ -364,7 +366,7 @@ fn c13_power_messages_carry_the_watts_of_s() {
         q(4_000_000, 0),
     ]);
     let messages = play(&mut playback);
-    let power: Vec<(SpindleS, Option<f64>)> = messages
+    let power: Vec<(SpindleS, Option<Watts>)> = messages
         .iter()
         .filter_map(|m| match m {
             ServerMessage::Power { s, watts, .. } => Some((*s, *watts)),
@@ -373,7 +375,10 @@ fn c13_power_messages_carry_the_watts_of_s() {
         .collect();
     assert_eq!(
         power,
-        [(SpindleS::whole(500), Some(5.0)), (SpindleS(0), Some(0.0))]
+        [
+            (SpindleS::whole(500), Some(Watts(5.0))),
+            (SpindleS(0), Some(Watts(0.0)))
+        ]
     );
 }
 
@@ -383,7 +388,7 @@ fn stream_format_11_names_the_laser_messages() {
     let message = ServerMessage::Power {
         at_ns: Ns(5),
         s: SpindleS(500_000),
-        watts: Some(5.0),
+        watts: Some(Watts(5.0)),
     };
     let line = machsim_core::stream::encode_server(&message);
     assert!(
@@ -422,7 +427,7 @@ fn c17_a_database_laser_runs_as_a_laser_with_assumed_values_where_the_entry_is_s
     let laser = falcon.config.machine.laser().unwrap();
     assert_eq!(
         (laser.power_w, laser.s_max, laser.air_assist),
-        (40.0, 1000.0, true)
+        (Watts(40.0), SScale(1000.0), true)
     );
     assert_eq!(
         origin_of(&falcon, "optical_power_w"),
@@ -451,7 +456,7 @@ fn c17_a_database_laser_runs_as_a_laser_with_assumed_values_where_the_entry_is_s
     let laser = xtool.config.machine.laser().unwrap();
     assert_eq!(
         (laser.power_w, laser.s_max, laser.air_assist),
-        (10.0, 1000.0, false)
+        (Watts(10.0), SScale(1000.0), false)
     );
     assert_eq!(
         origin_of(&xtool, "optical_power_w"),
@@ -476,4 +481,16 @@ fn c17_a_database_laser_runs_as_a_laser_with_assumed_values_where_the_entry_is_s
         .find(|e| e.id == "db:creality-falcon2-40w")
         .unwrap();
     assert!(entry.runnable && entry.why_not.is_none());
+}
+
+#[test]
+fn c16_laser_keys_a_file_leaves_out_are_listed_as_defaulted() {
+    let (name, text) = shipped("diode-laser-10w");
+    let stated = parse_machine(&name, &text).unwrap().machine;
+    let laser = stated.laser().unwrap();
+    assert!(!laser.s_max_assumed && !laser.air_assist_assumed);
+    let text = text.replace("s_max = 1000\nair_assist = true\n", "");
+    let left_out = parse_machine(&name, &text).unwrap().machine;
+    let laser = left_out.laser().unwrap();
+    assert!(laser.s_max_assumed && laser.air_assist_assumed);
 }

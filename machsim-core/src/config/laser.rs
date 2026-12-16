@@ -5,7 +5,7 @@ use toml::Spanned;
 
 use super::{ConfigError, Source};
 use crate::laser::{CURVE_POINTS, POWER_W_MAX, S_MAX_RANGE};
-use crate::{LaserSpec, MachineKind};
+use crate::{CurvePoint, LaserSpec, MachineKind, SScale, Watts};
 
 /// Two S values within this are the same S (a curve's last point is `s_max`).
 const S_TOLERANCE: f64 = 1e-9;
@@ -48,8 +48,10 @@ pub(super) fn laser_of(source: &Source<'_>, raw: &RawLaser) -> Result<LaserSpec,
         None => None,
     };
     Ok(LaserSpec {
-        power_w,
-        s_max,
+        s_max_assumed: raw.s_max.is_none(),
+        air_assist_assumed: raw.air_assist.is_none(),
+        power_w: Watts(power_w),
+        s_max: SScale(s_max),
         curve,
         air_assist: raw.air_assist.unwrap_or(false),
     })
@@ -60,7 +62,7 @@ fn curve_of(
     curve: &Spanned<Vec<[f64; 2]>>,
     power_w: f64,
     s_max: f64,
-) -> Result<Vec<[f64; 2]>, ConfigError> {
+) -> Result<Vec<CurvePoint>, ConfigError> {
     let points = curve.get_ref();
     let bad = |message: String| source.error(&curve.span(), format!("`curve` {message}"));
     if !(CURVE_POINTS.0..=CURVE_POINTS.1).contains(&points.len()) {
@@ -106,5 +108,5 @@ fn curve_of(
     {
         return Err(bad(format!("has a W outside 0 to `power_w` ({power_w} W)")));
     }
-    Ok(points.clone())
+    Ok(points.iter().copied().map(CurvePoint::from).collect())
 }

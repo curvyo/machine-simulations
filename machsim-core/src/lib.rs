@@ -28,13 +28,13 @@ pub mod stream;
 mod units;
 
 pub use event::FirmwareEvent;
-pub use laser::{LaserSpec, MachineKind};
+pub use laser::{CurvePoint, LaserSpec, MachineKind};
 pub use machine::{AxisConfig, Machine, MachineError};
 pub use parse::{EventFile, ParseError, ParseErrorKind, parse_event_file, parse_events};
 pub use program::Program;
 pub use run::{Run, RunError};
 pub use state::{ApplyError, CoolantState, MachineState, OutOfTravel, SpindleState};
 pub use units::{
-    Axis, AxisMask, ClockRate, Degrees, FeedRate, MAX_AXES, Mm, Mm3, Ns, SpindleS, SpindleSError,
-    SpindleSpeed, Steps, StepsPerMm, Ticks, ToolNumber, Um,
+    Axis, AxisMask, ClockRate, Degrees, FeedRate, MAX_AXES, Mm, Mm3, Ns, SScale, SpindleS,
+    SpindleSError, SpindleSpeed, Steps, StepsPerMm, Ticks, ToolNumber, Um, Watts,
 };

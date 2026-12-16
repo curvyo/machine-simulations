@@ -3,13 +3,12 @@
 use toml::de::{DeTable, DeValue};
 
 use super::Reader;
-use crate::Mm;
 use crate::catalog::entry::{
     CncValues, ConnectionValues, LaserValues, Nanometres, Sourced, SpindleRpm, ToolChangeValues,
-    Watts,
 };
 use crate::catalog::values::{above_zero, find, number, numbers, one_of, truth};
 use crate::catalog::wire::Kind;
+use crate::{Mm, SScale, Watts};
 
 impl Reader<'_> {
     #[allow(clippy::type_complexity)]
@@ -52,7 +51,9 @@ impl Reader<'_> {
                 wavelength_nm: self.optional((t, "wavelength_nm"), "laser", |v| {
                     above_zero(v, "a number").map(Nanometres)
                 }),
-                s_max: self.optional((t, "s_max"), "laser", |v| above_zero(v, "a number")),
+                s_max: self.optional((t, "s_max"), "laser", |v| {
+                    above_zero(v, "a number").map(SScale)
+                }),
                 air_assist: self.optional((t, "air_assist"), "laser", truth),
             });
         let cnc = cnc

@@ -174,8 +174,8 @@ fn update_beam(
         .grid
         .as_ref()
         .map_or(0.0, |grid| grid.bounds().top_z.0 as f32);
-    let length = laser_head::beam_length(tip_z, top);
-    let lit = if strength > 0.0 && length > 0.0 {
+    let length = laser_head::drawn_beam_length(tip_z, top);
+    let lit = if strength > 0.0 {
         Visibility::Inherited
     } else {
         Visibility::Hidden

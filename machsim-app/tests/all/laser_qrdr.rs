@@ -5,7 +5,7 @@ use machsim_app::laser_head::{self, Solid};
 use machsim_app::readout;
 use machsim_app::scene::{Head, Machine};
 use machsim_core::stream::{AxisTravel, ServerMessage, Source};
-use machsim_core::{LaserSpec, MachineKind, Mm, Ns, SpindleS};
+use machsim_core::{CurvePoint, LaserSpec, MachineKind, Mm, Ns, SScale, SpindleS, Watts};
 
 use crate::support::{Harness, hello, position};
 
@@ -31,10 +31,12 @@ fn laser_hello(spec: LaserSpec, with_z: bool) -> ServerMessage {
 
 fn diode(air: bool) -> LaserSpec {
     LaserSpec {
-        power_w: 10.0,
-        s_max: 1000.0,
+        power_w: Watts(10.0),
+        s_max: SScale(1000.0),
         curve: None,
         air_assist: air,
+        s_max_assumed: false,
+        air_assist_assumed: false,
     }
 }
 
@@ -101,27 +103,27 @@ fn c13_the_beam_is_on_exactly_while_the_output_is_on_and_s_is_above_0() {
     h.feed(ServerMessage::Power {
         at_ns: Ns(2),
         s: SpindleS::whole(500),
-        watts: Some(5.0),
+        watts: Some(Watts(5.0)),
     });
     assert!((laser_head::beam_strength(h.sim()) - 0.5).abs() < 0.001);
     h.feed(ServerMessage::Power {
         at_ns: Ns(3),
         s: SpindleS(250_125),
-        watts: Some(2.5),
+        watts: Some(Watts(2.5)),
     });
     assert!((laser_head::beam_strength(h.sim()) - 0.250_125).abs() < 0.001);
     // G0: the firmware writes Q 0.
     h.feed(ServerMessage::Power {
         at_ns: Ns(4),
         s: SpindleS(0),
-        watts: Some(0.0),
+        watts: Some(Watts(0.0)),
     });
     assert_eq!(laser_head::beam_strength(h.sim()), 0.0);
     // M5.
     h.feed(ServerMessage::Power {
         at_ns: Ns(5),
         s: SpindleS::whole(1000),
-        watts: Some(10.0),
+        watts: Some(Watts(10.0)),
     });
     assert!((laser_head::beam_strength(h.sim()) - 1.0).abs() < 0.001);
     h.feed(spindle(false, false, SpindleS(0)));
@@ -205,7 +207,11 @@ fn c15_the_readout_line_names_the_mode_s_the_share_and_the_watts() {
 #[test]
 fn c15_a_curve_gives_the_watts_of_its_points() {
     let spec = LaserSpec {
-        curve: Some(vec![[0.0, 0.0], [100.0, 0.5], [500.0, 6.0], [1000.0, 10.0]]),
+        curve: Some(
+            [[0.0, 0.0], [100.0, 0.5], [500.0, 6.0], [1000.0, 10.0]]
+                .map(CurvePoint::from)
+                .to_vec(),
+        ),
         ..diode(false)
     };
     let mut h = Harness::new();
@@ -277,4 +283,18 @@ fn a_laser_machine_file_is_a_laser_row_of_the_picker() {
     assert_eq!(kind("diode-laser-10w"), machsim_core::catalog::Kind::Laser);
     assert_eq!(kind("hobby-router"), machsim_core::catalog::Kind::Cnc);
     assert!(rows.iter().all(|row| row.runnable));
+}
+
+#[test]
+fn c13_a_lit_beam_is_drawn_also_with_the_tip_at_or_below_the_sheet() {
+    // A laser with a Z axis has its tip at Z <= 0 and the fallback sheet top is 0: the beam is still visible.
+    assert_eq!(
+        laser_head::drawn_beam_length(0.0, 0.0),
+        laser_head::BEAM_MIN_LENGTH
+    );
+    assert_eq!(
+        laser_head::drawn_beam_length(-3.0, 0.0),
+        laser_head::BEAM_MIN_LENGTH
+    );
+    assert_eq!(laser_head::drawn_beam_length(5.0, 0.0), 5.0);
 }

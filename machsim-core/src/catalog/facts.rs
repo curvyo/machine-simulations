@@ -6,7 +6,7 @@ use super::map::{
     MAX_RATE_XY, MAX_RATE_Z, MILL_Z_TRAVEL, STEPS_PER_MM,
 };
 use super::wire::{FactRow, Kind, Origin};
-use crate::{LaserSpec, Mm};
+use crate::{LaserSpec, Mm, SScale, Watts};
 
 /// The text of a value that is not stated.
 const NOT_STATED: &str = "not stated";
@@ -110,15 +110,15 @@ impl<'a> Facts<'a> {
             .and_then(|l| l.optical_power_w.as_ref())
         {
             Some(stated) => Pick::of(stated, stated.value.0),
-            None => Pick::Assumed(LASER_POWER_W, "LASER_POWER_W"),
+            None => Pick::Assumed(LASER_POWER_W.0, "LASER_POWER_W"),
         }
     }
 
     /// The S of full power: the entry's, else [`LASER_S_MAX`].
     fn laser_s_max(&self) -> Pick<'a> {
         match self.entry.laser.as_ref().and_then(|l| l.s_max.as_ref()) {
-            Some(stated) => Pick::of(stated, stated.value),
-            None => Pick::Assumed(LASER_S_MAX, "LASER_S_MAX"),
+            Some(stated) => Pick::of(stated, stated.value.0),
+            None => Pick::Assumed(LASER_S_MAX.0, "LASER_S_MAX"),
         }
     }
 
@@ -138,10 +138,12 @@ impl<'a> Facts<'a> {
     /// The laser head of a laser entry (linear power curve).
     pub(super) fn laser_spec(&self) -> LaserSpec {
         LaserSpec {
-            power_w: self.laser_power().value(),
-            s_max: self.laser_s_max().value(),
+            power_w: Watts(self.laser_power().value()),
+            s_max: SScale(self.laser_s_max().value()),
             curve: None,
             air_assist: self.laser_air_assist().0,
+            s_max_assumed: false,
+            air_assist_assumed: false,
         }
     }
 

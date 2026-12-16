@@ -1,7 +1,7 @@
 //! One entry of the machine database as schema 1 states it: every value with the source and place it comes from.
 
 use super::wire::{ControllerKind, Kind};
-use crate::{FeedRate, Mm};
+use crate::{FeedRate, Mm, SScale, Watts};
 
 /// A document an entry's values come from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,10 +25,6 @@ pub struct Sourced<T> {
     pub at: String,
 }
 
-/// An optical power in watts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
-pub struct Watts(pub f64);
-
 /// A wavelength in nanometres.
 #[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
 pub struct Nanometres(pub f64);
@@ -45,7 +41,7 @@ pub struct LaserValues {
     /// Wavelength in nanometres.
     pub wavelength_nm: Option<Sourced<Nanometres>>,
     /// `$30`: the S value of full power.
-    pub s_max: Option<Sourced<f64>>,
+    pub s_max: Option<Sourced<SScale>>,
     /// Air assist fitted.
     pub air_assist: Option<Sourced<bool>>,
 }
