@@ -446,6 +446,28 @@ fn c30_the_details_name_the_values_with_their_provenance() {
     assert_eq!(shown.caption, "Local file \u{b7} CNC \u{b7} file");
 }
 
+#[test]
+fn c17_the_laser_facts_of_a_catalog_laser_are_within_the_rows_the_details_list_shows() {
+    let sim = sim_idle();
+    let falcon = rows(&sim)
+        .into_iter()
+        .find(|row| row.id == "db:creality-falcon2-22w")
+        .unwrap();
+    let shown = details(&falcon, &sim);
+    let first: Vec<&str> = shown
+        .rows
+        .iter()
+        .take(6)
+        .map(|row| row.label.as_str())
+        .collect();
+    for label in ["Laser power", "S max", "Air assist"] {
+        assert!(
+            first.contains(&label),
+            "{label} is below the fold: {first:?}"
+        );
+    }
+}
+
 // ---- 31 and 32: controller, pace, play ---------------------------------------------------------------------------------------
 
 #[test]

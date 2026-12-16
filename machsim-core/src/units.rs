@@ -1,5 +1,19 @@
 //! Unit newtypes and the conversion from firmware clock ticks to simulated nanoseconds.
 
+/// An optical power in watts.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
+#[serde(transparent)]
+pub struct Watts(pub f64);
+
+/// S on the firmware's own scale as a decimal number (`$30` and the S of a power curve), never watts.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
+#[serde(transparent)]
+pub struct SScale(pub f64);
+
 /// The most axes a step event can address (grblHAL: eight).
 pub const MAX_AXES: u8 = 8;
 

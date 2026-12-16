@@ -49,3 +49,8 @@ Dated notes (2026-12-14, architect, Proposal; each reversible in one PR):
   set the firmware (ed3f known limit).
 - **Out-of-repo controllers.** LinuxCNC and FluidNC get `Q` from their existing taps later (ADR dnm7 Consequences); until
   then a laser machine with `--controller linuxcnc` or `fluidnc` runs with `M` events only, and `by_s` stays empty.
+- **Criterion 6 as written cannot be met (lead proposal, 2026-12-16).** It compares the patched simulator with an unpatched one,
+  but the tap patch already on `main` costs 0.36 s against 0.23 s unpatched on `grblhal-3axis.nc` (implementer, median of 7), so
+  every build with a tap fails "within 5 percent of unpatched", and no unpatched build is in the checkout. Proposed wording: the
+  new patch's CPU time is within 5 percent of `main`'s tap (0.358 s against 0.369 s measured), and the base cost of the tap is
+  its own issue. The ignored test `c06_the_patch_changes_no_motion` checks what is checkable until the customer decides.

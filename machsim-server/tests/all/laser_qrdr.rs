@@ -3,8 +3,8 @@
 
 use std::time::{Duration, Instant};
 
-use machsim_core::MachineKind;
 use machsim_core::stream::{ClientMessage, ServerMessage};
+use machsim_core::{MachineKind, SScale, Watts};
 
 use crate::support::{Client, Server, fixture, root, scratch, stand_in};
 
@@ -65,7 +65,7 @@ fn c07_hello_names_the_laser_and_each_machine_files_kind() {
     let laser = machine.laser.expect("the laser head");
     assert_eq!(
         (laser.power_w, laser.s_max, laser.air_assist),
-        (10.0, 1000.0, true)
+        (Watts(10.0), SScale(1000.0), true)
     );
     assert!(laser.curve.is_none());
     assert!(machine.phantom_z);
@@ -164,20 +164,23 @@ fn c09_a_real_laser_run_streams_the_power_with_its_watts() {
             "laser-demo",
         ],
     );
-    let power: Vec<(u32, Option<f64>)> = out
+    let power: Vec<(u32, Option<Watts>)> = out
         .iter()
         .filter_map(|m| match m {
             ServerMessage::Power { s, watts, .. } => Some((s.0, *watts)),
             _ => None,
         })
         .collect();
-    assert!(power.contains(&(500_000, Some(5.0))), "M3 S500: {power:?}");
     assert!(
-        power.contains(&(1_000_000, Some(10.0))),
+        power.contains(&(500_000, Some(Watts(5.0)))),
+        "M3 S500: {power:?}"
+    );
+    assert!(
+        power.contains(&(1_000_000, Some(Watts(10.0)))),
         "M3 S1000: {power:?}"
     );
     assert!(
-        power.contains(&(0, Some(0.0))),
+        power.contains(&(0, Some(Watts(0.0)))),
         "the beam goes off: {power:?}"
     );
     assert!(
@@ -211,7 +214,7 @@ fn c13_a_live_laser_run_on_the_stand_in_streams_the_power_with_its_watts_and_no_
     let _ = hello_and_next(&mut client);
     client.send(&ClientMessage::Start);
     let out = client.until_ended();
-    let power: Vec<(u32, Option<f64>)> = out
+    let power: Vec<(u32, Option<Watts>)> = out
         .iter()
         .filter_map(|m| match m {
             ServerMessage::Power { s, watts, .. } => Some((s.0, *watts)),
@@ -220,9 +223,9 @@ fn c13_a_live_laser_run_on_the_stand_in_streams_the_power_with_its_watts_and_no_
         .collect();
     // The stand-in imitates what the firmware does in laser mode (`$32=1` was sent first): M3 S500 lights the line at
     // S500, M3 S1000 at S1000, and a move that is not lit ends at 0.
-    assert!(power.contains(&(500_000, Some(5.0))), "{power:?}");
-    assert!(power.contains(&(1_000_000, Some(10.0))), "{power:?}");
-    assert!(power.contains(&(0, Some(0.0))), "{power:?}");
+    assert!(power.contains(&(500_000, Some(Watts(5.0)))), "{power:?}");
+    assert!(power.contains(&(1_000_000, Some(Watts(10.0)))), "{power:?}");
+    assert!(power.contains(&(0, Some(Watts(0.0)))), "{power:?}");
     assert!(
         !out.iter()
             .any(|m| matches!(m, ServerMessage::Warning { .. })),

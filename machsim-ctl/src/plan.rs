@@ -86,15 +86,11 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         .as_ref()
         .map_or_else(Vec::new, |(_, _, lines)| lines.clone());
     let mut setup = db_lines;
-    // Setup lines of a laser go to grblHAL only (spec qrdr, Setup lines).
-    if db.is_none()
-        && run.controller == Controller::Grblhal
-        && let Some(laser) = files
-            .config
-            .as_ref()
-            .and_then(|(_, config)| config.machine.laser())
-    {
-        setup.extend(laser.setup_lines());
+    if db.is_none() {
+        setup.extend(laser_lines(
+            run,
+            files.config.as_ref().map(|(_, config)| &config.machine),
+        ));
     }
     setup.extend(setup_lines(run, scenario.as_ref(), values.as_ref(), &stock));
     let rules = files.config.as_ref().and_then(|(file, config)| {
@@ -114,6 +110,14 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         job: scenario.and_then(|scenario| scenario.job.map(|(name, _)| name)),
         db: db.map(|(name, _, lines)| DbMachine { name, lines }),
     })
+}
+
+/// The `$` lines of a machine file's laser; they go to grblHAL only (spec qrdr, Setup lines).
+fn laser_lines(run: &Run, machine: Option<&Machine>) -> Vec<String> {
+    match machine.and_then(Machine::laser) {
+        Some(laser) if run.controller == Controller::Grblhal => laser.setup_lines(),
+        _ => Vec::new(),
+    }
 }
 
 /// The machine, tool library and material names: the flag, else the job's, else none (then the built-ins apply).
@@ -379,9 +383,14 @@ mod tests {
     #[test]
     fn a_laser_machine_gets_its_dollar_lines_on_grblhal_only() {
         let grbl = plan(&["--machine", "diode-laser-10w"]).unwrap();
-        assert!(grbl.setup.iter().any(|line| line == "$32=1"), "{:?}", grbl.setup);
+        assert!(
+            grbl.setup.iter().any(|line| line == "$32=1"),
+            "{:?}",
+            grbl.setup
+        );
         for controller in ["fluidnc", "linuxcnc"] {
-            let other = plan(&["--machine", "diode-laser-10w", "--controller", controller]).unwrap();
+            let other =
+                plan(&["--machine", "diode-laser-10w", "--controller", controller]).unwrap();
             assert!(
                 other.setup.iter().all(|line| !line.starts_with('$')),
                 "{controller}: {:?}",

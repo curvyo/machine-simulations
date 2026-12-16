@@ -74,7 +74,7 @@ pub fn laser(sim: &Sim) -> Option<String> {
         "Laser {} \u{b7} S{s} \u{b7} {:.0} % \u{b7} {:.1} W",
         if ccw { "M4" } else { "M3" },
         spec.fraction(s) * 100.0,
-        spec.watts(s),
+        spec.watts(s).0,
     ))
 }
 

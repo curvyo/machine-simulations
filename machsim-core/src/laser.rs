@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::SpindleS;
+use crate::{SScale, SpindleS, Watts};
 
 /// The largest optical power a machine file may state (W).
 pub const POWER_W_MAX: f64 = 500.0;
@@ -11,44 +11,78 @@ pub const S_MAX_RANGE: (f64, f64) = (1.0, 100_000.0);
 /// The number of points a `curve` may have.
 pub const CURVE_POINTS: (usize, usize) = (2, 64);
 
+/// One point of a power curve: the S and the optical watts it gives. In files and on the wire it is the pair `[S, W]`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "[f64; 2]", into = "[f64; 2]")]
+pub struct CurvePoint {
+    /// S on the firmware's scale.
+    pub s: SScale,
+    /// The optical power at that S.
+    pub w: Watts,
+}
+
+impl From<[f64; 2]> for CurvePoint {
+    fn from([s, w]: [f64; 2]) -> Self {
+        CurvePoint {
+            s: SScale(s),
+            w: Watts(w),
+        }
+    }
+}
+
+impl From<CurvePoint> for [f64; 2] {
+    fn from(point: CurvePoint) -> Self {
+        [point.s.0, point.w.0]
+    }
+}
+
 /// What the machine file's `[laser]` says; the head of a laser machine.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LaserSpec {
-    /// Optical watts at `s_max`.
-    pub power_w: f64,
+    /// Optical power at `s_max`.
+    pub power_w: Watts,
     /// The S that means full power (`$30`).
-    pub s_max: f64,
-    /// Pairs `[S, W]`, S ascending from 0 to `s_max`, W not decreasing from 0 to `power_w`; `None` is linear.
+    pub s_max: SScale,
+    /// S ascending from 0 to `s_max`, W not decreasing from 0 to `power_w`; `None` is linear.
     #[serde(default)]
-    pub curve: Option<Vec<[f64; 2]>>,
+    pub curve: Option<Vec<CurvePoint>>,
     /// M8 (flood) is air assist.
     #[serde(default)]
     pub air_assist: bool,
+    /// The machine file left `s_max` out and the simulator filled it in; the app tags it `assumed`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub s_max_assumed: bool,
+    /// The machine file left `air_assist` out and the simulator filled it in; the app tags it `assumed`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub air_assist_assumed: bool,
 }
 
 impl LaserSpec {
-    /// The optical watts of `s`: the curve between its points, or linear; S above `s_max` counts as `s_max`.
+    /// The optical power of `s`: the curve between its points, or linear; S above `s_max` counts as `s_max`.
     #[must_use]
-    pub fn watts(&self, s: SpindleS) -> f64 {
-        let s = s.as_f64().clamp(0.0, self.s_max);
+    pub fn watts(&self, s: SpindleS) -> Watts {
+        let s = s.as_f64().clamp(0.0, self.s_max.0);
         let Some(curve) = &self.curve else {
-            return self.power_w * s / self.s_max;
+            return Watts(self.power_w.0 * s / self.s_max.0);
         };
-        let upper = curve.partition_point(|point| point[0] < s);
-        match (
+        let upper = curve.partition_point(|point| point.s.0 < s);
+        let watts = match (
             upper.checked_sub(1).and_then(|i| curve.get(i)),
             curve.get(upper),
         ) {
-            (Some(&[s0, w0]), Some(&[s1, w1])) if s1 > s0 => w0 + (w1 - w0) * (s - s0) / (s1 - s0),
-            (_, Some(&[_, w])) | (Some(&[_, w]), None) => w,
+            (Some(low), Some(high)) if high.s.0 > low.s.0 => {
+                low.w.0 + (high.w.0 - low.w.0) * (s - low.s.0) / (high.s.0 - low.s.0)
+            }
+            (_, Some(point)) | (Some(point), None) => point.w.0,
             (None, None) => 0.0,
-        }
+        };
+        Watts(watts)
     }
 
     /// S as a share of `s_max`, 0 to 1.
     #[must_use]
     pub fn fraction(&self, s: SpindleS) -> f64 {
-        (s.as_f64() / self.s_max).clamp(0.0, 1.0)
+        (s.as_f64() / self.s_max.0).clamp(0.0, 1.0)
     }
 
     /// The lines that make grblHAL a laser: laser mode, S of full power, S of no power.
@@ -56,7 +90,7 @@ impl LaserSpec {
     pub fn setup_lines(&self) -> Vec<String> {
         vec![
             "$32=1".to_owned(),
-            format!("$30={}", self.s_max),
+            format!("$30={}", self.s_max.0),
             "$31=0".to_owned(),
         ]
     }

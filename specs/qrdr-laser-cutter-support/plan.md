@@ -57,3 +57,7 @@ built here. Frage zne9: default A (it only decides part C). Stream format 11 (10
   from `Hello.machine_facts`): the file does not say which keys it left out.
 - `Hello` now resets the readout's spindle and coolant (a new run starts with everything off).
 - The Tools tab is hidden on a laser (spec criterion 11: no tool section).
+- Size rules (CLAUDE.md section 5), review of 2026-12-16: `apply_until` and `plan_of` were split again (`announce_event`,
+  `laser_lines`) and stay under about 60 lines. `machsim-app/src/model.rs` was 531 lines before this branch and is 543 now; it is
+  the one place that folds every stream message into the `Sim`, so its size is the message list's. Not split here; part C's
+  new messages are the moment to move the laser folding into its own module (a note for the lead).
