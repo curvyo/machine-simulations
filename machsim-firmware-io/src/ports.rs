@@ -2,7 +2,7 @@
 //! once and outlive one firmware process (spec 2vw2, ADR 0nvx).
 
 use std::io::Write;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -47,16 +47,7 @@ pub(crate) type Target = Arc<Mutex<Slot>>;
 /// # Errors
 /// [`Error::BadAddress`] for anything else.
 pub fn listen_address(text: &str) -> Result<SocketAddr, Error> {
-    let bad = || Error::BadAddress(text.to_owned());
-    let text = text.trim();
-    if let Ok(port) = text.parse::<u16>() {
-        return Ok(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port));
-    }
-    if let Some(port) = text.strip_prefix("localhost:") {
-        let port = port.parse::<u16>().map_err(|_| bad())?;
-        return Ok(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port));
-    }
-    text.parse::<SocketAddr>().map_err(|_| bad())
+    machsim_core::open::listen_address(text).ok_or_else(|| Error::BadAddress(text.to_owned()))
 }
 
 /// [`listen_address`] and the loopback rule: an address that is not loopback (`127.0.0.0/8`, `::1`) needs `open_to_network`
@@ -122,6 +113,12 @@ impl Ports {
         Ok(ports)
     }
 
+    /// Stops listening: the listeners end within a moment and the address can be bound again. A firmware the ports
+    /// point at keeps its senders until it is powered off.
+    pub fn close(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
     /// The bound TCP address.
     #[must_use]
     pub fn tcp(&self) -> Option<SocketAddr> {
@@ -178,6 +175,43 @@ impl Ports {
         }
         if let Some(shared) = shared {
             shared.disconnect_all();
+        }
+    }
+
+    /// Power off of `simulator`: its TCP senders are disconnected, and the ports stop pointing at it. When they point at a
+    /// later firmware already (an `Open` took the ports over), that one stays attached.
+    pub fn detach_from(&self, simulator: &Simulator) {
+        let own = simulator.shared();
+        let parked = {
+            let mut slot = lock(&self.target);
+            if slot
+                .shared
+                .as_ref()
+                .is_some_and(|now| Arc::ptr_eq(now, &own))
+            {
+                slot.shared = None;
+                slot.starting = false;
+                std::mem::take(&mut slot.parked)
+            } else {
+                Vec::new()
+            }
+        };
+        for stream in parked {
+            tell_off(stream);
+        }
+        own.disconnect_all();
+    }
+
+    /// A start that failed: the senders that wait for it are told the controller is off. A firmware the ports point at
+    /// stays attached.
+    pub fn abandon_start(&self) {
+        let parked = {
+            let mut slot = lock(&self.target);
+            slot.starting = false;
+            std::mem::take(&mut slot.parked)
+        };
+        for stream in parked {
+            tell_off(stream);
         }
     }
 
@@ -323,6 +357,8 @@ pub(crate) fn spawn_pty(target: &Target, stop: &Arc<AtomicBool>) -> Result<PathB
 
 #[cfg(test)]
 mod tests {
+    use std::net::{IpAddr, Ipv4Addr};
+
     use super::*;
 
     #[test]
