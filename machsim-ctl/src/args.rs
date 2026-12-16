@@ -222,8 +222,12 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<Run, String> {
     }
     run.given.tcp.clone_from(&tcp_text);
     if let Some(text) = tcp_text {
-        let address = machsim_firmware_io::checked_address(&text, run.open_to_network)
-            .map_err(|error| format!("--tcp {error}"))?;
+        // With a scenario file the file may grant `open_to_network`: `scenario_apply` checks the address then.
+        let address = machsim_firmware_io::checked_address(
+            &text,
+            run.open_to_network || run.scenario.is_some(),
+        )
+        .map_err(|error| format!("--tcp {error}"))?;
         run.tcp = Some(address);
     }
     check(&run, have_events, speed_given)?;

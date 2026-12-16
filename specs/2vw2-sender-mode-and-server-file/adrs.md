@@ -85,3 +85,17 @@ No new ADR file: no new crate, platform, licence, simulation model or firmware r
   is off" only when no firmware starts. At most 32 TCP senders are kept; a newer one takes the place of the oldest that has
   written nothing, and a sender that cannot be written to for 5 s is disconnected.
 
+- **Lead note 2026-12-16 (Proposal): a bare name stays a name when printed (criteria 36 and 38).** Criterion 36 makes "file
+  paths" absolute; a bare `program` or `recording` is a name in `<config>/programs/` (s9ke), not a path, so
+  `--print-scenario` and `SaveSetup` keep it bare and the server resolves it when the setup starts (criterion 38). The
+  printed file stays valid when the config folder moves, and an app-opened program (`Open` gives names) is saved as the name
+  the user picked. A path given by a flag is made absolute against the current folder, and `Hello.run.program` and
+  `.recording` say that absolute path, so flags and their printed file give the same `Hello` (criterion 36). Test
+  `c38_a_bare_program_name_resolves_to_config_programs` checks the name and the resolved program instead of an absolute path.
+- **Lead note 2026-12-16 (Proposal): "Replace?" is the app's question.** `SaveSetup { name }` has no replace flag, as `SaveJob`
+  (hzak) has none: the server writes what it is asked to write, and the app asks before sending for a name its list holds.
+  A file that appeared after the app's last `Hello` is replaced without a question; a flag would be a wire change nobody
+  asked for, and the same window exists for jobs. If it matters later, `SaveSetup { name, replace }` with the answer
+  `Error save` for an existing file without `replace` is one stream-format change.
+- **Lead note 2026-12-16 (Proposal): faults and the server.** `machsim-server` refuses a `[[fault]]` table with "faults are
+  for machsim-ctl run" (`parse_server_scenario`); the core reader and `machsim-ctl` keep the unknown-key error until kthx part B.

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use anyhow::{Result, bail};
 use machsim_core::config::{
     EffectiveSource, FlagPorts, Flags, Overlaid, is_bare_name, overlay, parse_scenario,
-    scenario_toml,
+    scenario_toml, speed_in_force,
 };
 
 use crate::args::{Controller, Run};
@@ -109,6 +109,13 @@ pub fn apply(run: &Run) -> Result<Run> {
         }
         _ => {}
     }
+    if run.gcode.is_some()
+        && let Some(text) = &run.given.tcp
+    {
+        // A program replaces the file's sender, so the file's `open_to_network` does not count.
+        machsim_firmware_io::checked_address(text, run.open_to_network)
+            .map_err(|error| anyhow::anyhow!("--tcp {error}"))?;
+    }
     Ok(out)
 }
 
@@ -117,5 +124,9 @@ pub fn apply(run: &Run) -> Result<Run> {
 /// # Errors
 /// As [`apply`] for the file.
 pub fn printed(run: &Run) -> Result<String> {
-    Ok(scenario_toml(&lay(run)?.setup))
+    // The same checks as a run, so that a setup that would not start is not printed either.
+    apply(run)?;
+    let mut setup = lay(run)?.setup;
+    setup.speed = speed_in_force(setup.controller, setup.speed);
+    Ok(scenario_toml(&setup))
 }

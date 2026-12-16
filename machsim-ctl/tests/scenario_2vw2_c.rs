@@ -123,3 +123,69 @@ fn c37_print_scenario_writes_the_server_text_for_the_same_keys() {
         "{text}"
     );
 }
+
+#[test]
+fn c35_the_files_open_to_network_grants_a_tcp_address_of_the_flags() {
+    let dir = scratch("open-file");
+    let file = dir.join("s.toml");
+    std::fs::write(
+        &file,
+        "format_version = 1\n\n[sender]\nopen_to_network = true\n",
+    )
+    .unwrap();
+    let out = ctl(&[
+        "run",
+        "--scenario",
+        file.to_str().unwrap(),
+        "--events",
+        dir.join("out.txt").to_str().unwrap(),
+        "--tcp",
+        "0.0.0.0:5000",
+        "--print-scenario",
+    ]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("tcp = \"0.0.0.0:5000\""), "{text}");
+    assert!(text.contains("open_to_network = true"), "{text}");
+    // Without the file's key the address is still refused.
+    std::fs::write(&file, "format_version = 1\n").unwrap();
+    let out = ctl(&[
+        "run",
+        "--scenario",
+        file.to_str().unwrap(),
+        "--events",
+        dir.join("out.txt").to_str().unwrap(),
+        "--tcp",
+        "0.0.0.0:5000",
+        "--print-scenario",
+    ]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not a loopback address"));
+}
+
+#[test]
+fn c36_a_linuxcnc_setup_prints_the_speed_it_runs_at() {
+    let dir = scratch("linuxcnc-speed");
+    let out = ctl(&[
+        "run",
+        "--controller",
+        "linuxcnc",
+        "--events",
+        dir.join("out.txt").to_str().unwrap(),
+        "--print-scenario",
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("controller = \"linuxcnc\"\nspeed = 1.0\n"),
+        "{text}"
+    );
+}
