@@ -12,13 +12,6 @@ use crate::start_screen::{Choice, Play, StartScreen};
 use machsim_core::open::OpenField;
 use machsim_core::stream::Pace;
 
-/// A row of the details.
-const DETAIL_ROW: f32 = 20.0;
-/// The width of the tag at the right of a detail row.
-const TAG: f32 = 68.0;
-/// The width of a detail's label.
-const LABEL: f32 = 72.0;
-
 /// Draws the column inside a scroll area, so that a long list never pushes Open away.
 pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
     egui::ScrollArea::vertical()
@@ -56,7 +49,7 @@ fn machine_details(ui: &mut egui::Ui, sim: &Sim, screen: &StartScreen) {
     let visible = if screen.sender_chosen() { 4.0 } else { 6.0 };
     egui::ScrollArea::vertical()
         .id_salt("start-detail-scroll")
-        .max_height(DETAIL_ROW * visible)
+        .max_height(theme::DETAIL_ROW * visible)
         .auto_shrink([false, true])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -68,11 +61,14 @@ fn machine_details(ui: &mut egui::Ui, sim: &Sim, screen: &StartScreen) {
 
 fn detail_row(ui: &mut egui::Ui, detail: &Detail) {
     let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), DETAIL_ROW),
+        egui::vec2(ui.available_width(), theme::DETAIL_ROW),
         egui::Sense::hover(),
     );
-    let label = egui::Rect::from_min_size(rect.min, egui::vec2(LABEL, rect.height()));
-    let tag = egui::Rect::from_min_max(egui::pos2(rect.max.x - TAG, rect.min.y), rect.max);
+    let label = egui::Rect::from_min_size(rect.min, egui::vec2(theme::DETAIL_LABEL, rect.height()));
+    let tag = egui::Rect::from_min_max(
+        egui::pos2(rect.max.x - theme::DETAIL_TAG, rect.min.y),
+        rect.max,
+    );
     let value = egui::Rect::from_min_max(
         egui::pos2(label.max.x + theme::SPACE_XS, rect.min.y),
         egui::pos2(tag.min.x - theme::SPACE_XS, rect.max.y),

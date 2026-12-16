@@ -9,12 +9,6 @@ use crate::start_machines::{KindFilter, Row, header, kind_counts, rows, vendors,
 use crate::start_screen::StartScreen;
 use machsim_core::catalog::ControllerKind;
 
-/// Widths of the columns of a row that are not the name: vendor, kind, controller, area.
-const VENDOR: f32 = 110.0;
-const KIND: f32 = 48.0;
-const CONTROLLER: f32 = 64.0;
-const AREA: f32 = 96.0;
-
 /// Draws the column: search and count, filters, the table.
 pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
     let all = rows(sim);
@@ -280,10 +274,10 @@ fn columns_header(ui: &mut egui::Ui) {
     let mut x = rect.left() + theme::SPACE_S;
     for (name, width, right) in [
         ("Name", widths.0, false),
-        ("Vendor", VENDOR, false),
-        ("Kind", KIND, false),
-        ("Ctrl", CONTROLLER, false),
-        ("Area", AREA, true),
+        ("Vendor", theme::COL_VENDOR, false),
+        ("Kind", theme::COL_KIND, false),
+        ("Ctrl", theme::COL_CONTROLLER, false),
+        ("Area", theme::COL_AREA, true),
     ] {
         let cell =
             egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(width, rect.height()));
@@ -299,8 +293,19 @@ fn columns_header(ui: &mut egui::Ui) {
 
 /// The name column takes what the others leave.
 fn widths(total: f32) -> (f32, f32, f32, f32, f32) {
-    let rest = total - VENDOR - KIND - CONTROLLER - AREA - 2.0 * theme::SPACE_S;
-    (rest.max(theme::NAME_MIN), VENDOR, KIND, CONTROLLER, AREA)
+    let rest = total
+        - theme::COL_VENDOR
+        - theme::COL_KIND
+        - theme::COL_CONTROLLER
+        - theme::COL_AREA
+        - 2.0 * theme::SPACE_S;
+    (
+        rest.max(theme::NAME_MIN),
+        theme::COL_VENDOR,
+        theme::COL_KIND,
+        theme::COL_CONTROLLER,
+        theme::COL_AREA,
+    )
 }
 
 fn machine_row(
@@ -354,21 +359,25 @@ fn row_cells(
     let texts = [
         (widths.0, name_text(&row.name, colour, bold), false),
         (
-            VENDOR,
+            theme::COL_VENDOR,
             egui::RichText::new(row.vendor.clone()).color(colour),
             false,
         ),
         (
-            KIND,
+            theme::COL_KIND,
             egui::RichText::new(row.kind_text()).color(colour),
             false,
         ),
         (
-            CONTROLLER,
+            theme::COL_CONTROLLER,
             egui::RichText::new(row.controller_text()).color(colour),
             false,
         ),
-        (AREA, theme::mono(row.area_text()).color(colour), true),
+        (
+            theme::COL_AREA,
+            theme::mono(row.area_text()).color(colour),
+            true,
+        ),
     ];
     for (width, text, right) in texts {
         let cell = egui::Rect::from_min_size(
