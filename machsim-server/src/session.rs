@@ -25,6 +25,24 @@ pub struct Recorded {
 }
 
 impl Recorded {
+    /// The recorded source of `file` on `setup`, paused at 0. The one load of the flag and of `Open`.
+    ///
+    /// # Errors
+    /// The file cannot be read or does not fit the configuration.
+    pub fn from_file(
+        file: &std::path::Path,
+        request: Request,
+        setup: &crate::setup::Setup,
+    ) -> anyhow::Result<Recorded> {
+        let machsim_core::EventFile { program, events } = crate::load(file)?;
+        let playback = setup
+            .recorded(&events, program.as_ref())
+            .map_err(|error| anyhow::anyhow!("{}: {error}", file.display()))?;
+        let mut request = request;
+        request.saved.clone_from(&setup.saved);
+        Ok(Recorded::new(events, program, request, playback))
+    }
+
     pub fn new(
         events: Vec<FirmwareEvent>,
         program: Option<Program>,

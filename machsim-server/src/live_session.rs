@@ -220,7 +220,6 @@ impl Follow {
         out
     }
 
-    /// `Open` while the run runs or holds is refused (nothing else is checked first).
     /// A message that changes the job.
     fn change(&mut self, source: &LiveSource, message: &ClientMessage) -> Vec<ServerMessage> {
         let saving = matches!(message, ClientMessage::SaveJob { .. });
@@ -243,12 +242,6 @@ impl Follow {
         }
         out
     }
-}
-
-/// `Open` while the run runs or holds is refused (nothing else is checked first).
-fn open_refused(source: &LiveSource) -> Option<Vec<ServerMessage>> {
-    matches!(source.state(), LiveState::Running | LiveState::Held)
-        .then(|| error(ErrorCode::Running, "stop the run to change the setup"))
 }
 
 /// Follows a live run for one client; returns when it leaves, a write fails or `stop` is set.
@@ -323,13 +316,10 @@ pub fn live(
         }
         match conn.inbox.recv_timeout(LIVE_POLL) {
             Ok(Inbound::Message(message @ ClientMessage::Open { .. })) => {
-                if let Some(out) = open_refused(source) {
-                    conn.send(&out)?;
-                } else {
-                    match host.open(&message) {
-                        Ok(()) => return Ok(Outcome::Switched),
-                        Err(out) => conn.send(&out)?,
-                    }
+                // `Open` while the run runs or holds is refused by `host.open`.
+                match host.open(&message) {
+                    Ok(()) => return Ok(Outcome::Switched),
+                    Err(out) => conn.send(&out)?,
                 }
             }
             Ok(Inbound::Message(ClientMessage::Start)) => conn.send(&follow.start(source))?,

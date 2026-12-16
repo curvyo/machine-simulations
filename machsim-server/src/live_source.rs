@@ -12,7 +12,7 @@ use machsim_core::playback::Playback;
 use machsim_core::stream::{
     ClientMessage, ErrorCode, LiveState, SenderInfo, SenderPeer, ServerMessage,
 };
-use machsim_firmware_io::Ports;
+use machsim_firmware_io::{Ports, network_warning};
 
 use crate::args::Controller;
 use crate::change::{self, Current, Run};
@@ -158,6 +158,30 @@ impl LiveSource {
         })
     }
 
+    /// Powers a sender source on `ports`: the network warning, the controller on with the setup of `request` (senders that
+    /// connect meanwhile wait for it) and the `tcp` / `pty` lines announced once it answers. The one start of the flags
+    /// and of `Open`; a start that fails leaves a firmware the ports point at attached.
+    ///
+    /// # Errors
+    /// The source cannot be made or powered on, or the announcement cannot be written.
+    pub fn start_sender(
+        launch: Launch,
+        ports: &Arc<Ports>,
+        request: Request,
+        setup: &Setup,
+    ) -> Result<LiveSource> {
+        if ports.network()
+            && let Some(address) = ports.tcp()
+        {
+            eprintln!("machsim-server: {}", network_warning(&address.to_string()));
+        }
+        ports.starting();
+        let live = LiveSource::new_sender(launch, request, setup, Arc::clone(ports))
+            .inspect_err(|_| ports.abandon_start())?;
+        ports.announce(&mut std::io::stdout())?;
+        Ok(live)
+    }
+
     /// The sender ports as `main` announces them.
     pub fn ports(&self) -> Option<&Arc<Ports>> {
         self.ports.as_ref()
@@ -225,11 +249,9 @@ impl LiveSource {
     /// Powers the controller off for good, whatever else still holds the source: a session that is stuck writing to a
     /// client that does not read must not keep the firmware alive when the server ends.
     pub fn shutdown(&self) {
+        // The firmware's own power off disconnects its senders; ports an `Open` took over stay with the new run.
         let run = self.inner().run.take();
         drop(run);
-        if let Some(ports) = &self.ports {
-            ports.detach();
-        }
     }
 
     /// Starts a run from the job as it is now: the rule file and the setup lines are made from it. Returns the

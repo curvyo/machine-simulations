@@ -143,10 +143,7 @@ impl Live {
     ) -> Result<Live> {
         check_rules(launch.controller, plan.probe_rules.as_ref())?;
         let controller = launch.controller;
-        let workdir =
-            std::env::temp_dir().join(format!("machsim-server-{}-{number}", std::process::id()));
-        drop(std::fs::remove_dir_all(&workdir));
-        std::fs::create_dir_all(&workdir).context("cannot create a working directory")?;
+        let workdir = claim_workdir(number)?;
         let events = workdir.join("events.txt");
         let (firmware, speed) = (launch.firmware.clone(), launch.speed);
         let (gcode, program) = (gcode.to_path_buf(), program.to_owned());
@@ -215,10 +212,7 @@ impl Live {
     ) -> Result<Live> {
         check_rules(launch.controller, plan.probe_rules.as_ref())?;
         let controller = launch.controller;
-        let workdir =
-            std::env::temp_dir().join(format!("machsim-server-{}-{number}", std::process::id()));
-        drop(std::fs::remove_dir_all(&workdir));
-        std::fs::create_dir_all(&workdir).context("cannot create a working directory")?;
+        let workdir = claim_workdir(number)?;
         let events = workdir.join("events.txt");
         let (firmware, speed) = (launch.firmware.clone(), launch.speed);
         let stop = Arc::new(AtomicBool::new(false));
@@ -376,7 +370,36 @@ impl Drop for Live {
     fn drop(&mut self) {
         self.stop();
         drop(std::fs::remove_dir_all(&self.workdir));
+        release_workdir(&self.workdir);
     }
+}
+
+/// The working directories of the runs of this process that are alive: an `Open` on a sender address builds the new
+/// run while the old one still runs, and both are "run 1" of their source.
+static WORKDIRS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// A new empty working directory for run `number`: `machsim-server-<pid>-<number>`, with a `-<k>` appended when another
+/// run of this process holds that name.
+fn claim_workdir(number: u64) -> Result<PathBuf> {
+    let base = std::env::temp_dir().join(format!("machsim-server-{}-{number}", std::process::id()));
+    let mut held = WORKDIRS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let workdir = std::iter::once(base.clone())
+        .chain((1_u32..10_000).map(|k| base.with_extension(k.to_string())))
+        .find(|candidate| !held.contains(candidate))
+        .unwrap_or(base);
+    drop(std::fs::remove_dir_all(&workdir));
+    std::fs::create_dir_all(&workdir).context("cannot create a working directory")?;
+    held.push(workdir.clone());
+    Ok(workdir)
+}
+
+fn release_workdir(workdir: &Path) {
+    WORKDIRS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .retain(|held| held != workdir);
 }
 
 pub(crate) fn lock(log: &Mutex<Log>) -> MutexGuard<'_, Log> {
