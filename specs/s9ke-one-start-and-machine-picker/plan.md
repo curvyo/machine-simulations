@@ -55,11 +55,17 @@ recorded fixtures; Unix socket paths short), `machsim-app/tests/all/start_s9ke.r
 - The job is not chosen on the start screen (spec: a job other than through a recent setup is out); a recent setup keeps its
   job and `Open` sends it.
 - `Open` after which the server has a live setup sends `LiveState setup` after `Hello` (the criteria say it follows).
-- A sender `Open` on the address the old sender source holds takes its ports over (the old firmware goes first); any other
-  one binds new ports before the old run ends, so a refusal changes nothing.
+- A sender `Open` on the address the old sender source holds takes its ports over: with the same pty choice the bound ports
+  stay, the new firmware starts while the old one still runs (each run has its own working folder) and the old one is
+  powered off by the replace, so a refusal changes nothing. Any other address is bound new before the old run ends.
 - Stream numbers: `Hello.run.pace` is `real_time` for a recording (no pace there).
 - `machsim-ctl run` still refuses a catalog machine on another controller; `machsim-server` runs it (Frage z7h6, A). The two
   tests of 95sn criterion 18 that asserted the server's refusal were removed; `z7h6_a_catalog_machine_runs_on_another_...`
   replaces them.
 - Screenshots of the No server and the Server stopped card (criterion 36) are those of part A (`--screenshot-card`).
 - Modules over 500 lines: `machsim-app/src/model.rs` (was 521, now a few lines more, the folded stream).
+- Functions over ~60 lines and modules over ~500 lines that remain (2026-12-16, review): `machsim-server/src/args.rs`
+  `parse` (the flag table is one `match`; its size is the number of flags, a split would only move arms), `machsim-server/src/setup.rs`
+  (510 lines, the request, its loading and the values of one setup; no second responsibility to cut off), `machsim-app/src/model.rs`
+  (the folded stream, see above). `execute` and `live` no longer grow: the recorded load, the sender start and the `Open`
+  refusal are shared with the flags path.
