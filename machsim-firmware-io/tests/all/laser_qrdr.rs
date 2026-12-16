@@ -92,7 +92,7 @@ fn c02_laser_mode_writes_the_power_the_stepper_applies() {
         events
             .iter()
             .position(|(_, t, r)| t == tag && r == rest)
-            .unwrap_or_else(|| panic!("no `{tag} {rest}` in {events:?}"))
+            .unwrap_or_else(|| panic!("no `{tag} {rest}` in the run"))
     };
     // 250 steps per mm: G1 X1 is steps 1 to 250, G1 X2 251 to 500, G0 X3 501 to 750, G1 X4 751 to 1000, G1 X5 to 1250.
     let q500 = &events[find("Q", "500.000 100 200")];
@@ -130,11 +130,11 @@ fn c02_laser_mode_writes_the_power_the_stepper_applies() {
     let during_x5 = qs(1001, 1250);
     assert!(during_x5.iter().all(|s| s.0 < 400_000), "{during_x5:?}");
     // A Q 0.000 follows the last step of G1 X5, and M5 gives M 0 0 0.000.
-    let last = events.last().unwrap();
+    let last = events.iter().rfind(|(_, tag, _)| tag != "I").unwrap();
     assert_eq!(
         (last.1.as_str(), last.2.as_str()),
         ("M", "0 0 0.000"),
-        "{events:?}"
+        "the last event of the run"
     );
     assert!(
         events
@@ -167,14 +167,85 @@ fn c03_two_runs_have_the_same_power_lines_in_the_rebased_files() {
     let a = power_lines(&laser_run("qrdr-c3a"));
     let b = power_lines(&laser_run("qrdr-c3b"));
     assert_ne!(a.len(), 0);
-    assert_eq!(a, b, "the same S and Q lines, ticks included");
+    let first_difference = a.iter().zip(&b).position(|(x, y)| x != y);
+    assert_eq!(
+        first_difference, None,
+        "the same S and Q lines, ticks included"
+    );
+    assert_eq!(a.len(), b.len());
 }
 
 #[test]
-fn rebasing_moves_a_q_line_in_an_idle_group_like_an_m_line() {
-    let text = "16 S 1 0\n32 I 1\n40 Q 5.000 1 2\n48 M 1 0 7.500\n1000 S 1 0\n";
+fn rebasing_puts_a_q_line_of_an_idle_group_on_the_tick_of_the_step_it_precedes() {
+    // An M line of the group goes to the tick of the event before it; the Q line, written by the stepper, to its step.
+    let text = "16 S 1 0\n32 I 1\n40 M 1 0 7.500\n44 Q 5.000 1 2\n1000 S 1 0\n";
     assert_eq!(
         rebase_idle(text, 16).unwrap(),
-        "16 S 1 0\n16 Q 5.000 1 2\n16 M 1 0 7.500\n32 S 1 0\n"
+        "16 S 1 0\n16 M 1 0 7.500\n32 Q 5.000 1 2\n32 S 1 0\n"
     );
+}
+
+/// CPU time (user plus system) of the children of this test process that have been waited for, from `/proc/self/stat`.
+fn child_cpu() -> Duration {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+    let fields: Vec<u64> = stat[stat.rfind(')').unwrap() + 2..]
+        .split(' ')
+        .skip(1)
+        .take(16)
+        .filter_map(|f| f.parse().ok())
+        .collect();
+    Duration::from_millis((fields[12] + fields[13]) * 10)
+}
+
+/// Runs the simulator on a program from stdin as fast as possible and returns its CPU time and its block file (the planner's
+/// blocks: a changed motion changes it).
+fn run_from_stdin(binary: &std::path::Path, tap: bool, name: &str) -> (Duration, Vec<u8>) {
+    let dir = scratch(name);
+    let program: String = std::fs::read_to_string(root().join("tests/fixtures/grblhal-3axis.nc"))
+        .unwrap()
+        .lines()
+        .filter(|line| !line.contains("M6"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(dir.join("program.nc"), program).unwrap();
+    let mut command = std::process::Command::new(binary);
+    command
+        .args(["-t", "0", "-b"])
+        .arg(dir.join("blocks.txt"))
+        .current_dir(&dir)
+        .stdin(std::fs::File::open(dir.join("program.nc")).unwrap())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    if tap {
+        command.arg("-E").arg(dir.join("events.txt"));
+    }
+    let before = child_cpu();
+    command.status().unwrap();
+    (
+        child_cpu() - before,
+        std::fs::read(dir.join("blocks.txt")).unwrap(),
+    )
+}
+
+#[test]
+#[ignore = "needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c06_the_patch_changes_no_motion() {
+    let patched = locate(None).unwrap();
+    let (cpu_plain, blocks_plain) = run_from_stdin(&patched, false, "qrdr-c6a");
+    let (cpu_tap, blocks_tap) = run_from_stdin(&patched, true, "qrdr-c6b");
+    assert!(
+        blocks_plain.len() > 1000,
+        "the planner's blocks were written"
+    );
+    assert!(blocks_plain == blocks_tap, "the tap changes no block");
+    eprintln!("patched, no tap: {cpu_plain:?}; with the tap: {cpu_tap:?}");
+    // An unpatched build (the pinned commit without the patch), when the machine has one: the same blocks, and its CPU time.
+    if let Some(unpatched) = std::env::var_os("MACHSIM_UNPATCHED_SIM") {
+        let (cpu, blocks) = run_from_stdin(std::path::Path::new(&unpatched), false, "qrdr-c6c");
+        assert!(
+            blocks_plain == blocks,
+            "the patch changes the planner's blocks"
+        );
+        eprintln!("unpatched: {cpu:?}");
+    }
 }

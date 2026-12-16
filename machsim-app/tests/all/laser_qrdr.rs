@@ -131,6 +131,8 @@ fn c13_the_beam_is_on_exactly_while_the_output_is_on_and_s_is_above_0() {
 #[test]
 fn c13_the_beams_width_and_length_follow_the_strength_and_the_height() {
     assert!(laser_head::beam_width(1.0) > laser_head::beam_width(0.2));
+    assert!(laser_head::glow_radius(1.0) > laser_head::glow_radius(0.2));
+    assert_eq!(laser_head::glow_radius(1.0), 6.0);
     assert_eq!(laser_head::beam_length(5.0, 0.0), 5.0);
     assert_eq!(laser_head::beam_length(-1.0, 0.0), 0.0);
 }

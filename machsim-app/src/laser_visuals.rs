@@ -88,7 +88,6 @@ fn sync_head(
     let glow = |materials: &mut Assets<StandardMaterial>, base: Color| {
         materials.add(StandardMaterial {
             base_color: base,
-            emissive: LinearRgba::BLACK,
             unlit: true,
             alpha_mode: AlphaMode::Blend,
             ..default()
@@ -134,7 +133,8 @@ fn sync_head(
             .spawn((
                 LaserPart,
                 Glow,
-                Mesh3d(meshes.add(Cylinder::new(3.0, 0.2))),
+                // A unit-radius disc, scaled to the glow's radius.
+                Mesh3d(meshes.add(Cylinder::new(1.0, 0.2))),
                 MeshMaterial3d(beam_material),
                 Transform::default().with_rotation(upright),
                 Visibility::Hidden,
@@ -184,8 +184,7 @@ fn update_beam(
         && let Some(mut material) = materials.get_mut(handle)
     {
         // Opacity and brightness grow with the strength; the colour is the token's.
-        material.base_color = colour(theme::BEAM, 0.35 + 0.65 * strength);
-        material.emissive = LinearRgba::from(colour(theme::BEAM, 1.0)) * (0.5 + 3.5 * strength);
+        material.base_color = colour(theme::BEAM, 0.55 + 0.45 * strength);
     }
     {
         let mut beam = parts.p0();
@@ -199,7 +198,8 @@ fn update_beam(
         let mut glow = parts.p1();
         let (transform, visibility) = &mut *glow;
         transform.translation.z = -length;
-        transform.scale = Vec3::splat(0.5 + strength);
+        let radius = laser_head::glow_radius(strength);
+        transform.scale = Vec3::new(radius, 1.0, radius);
         **visibility = lit;
     }
     **parts.p2() = if laser_head::air_ring(&sim) {
