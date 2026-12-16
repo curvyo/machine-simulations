@@ -222,3 +222,10 @@ The start screen is fully usable without a mouse in the Tab order above; focus r
 least 24 px high; the disabled laser rows and controllers have tooltips; no text explains how to operate the screen (the
 tags, states and button labels name things only); nothing clipped at 1280 x 800 with the longest catalog name (shortened
 with an ellipsis in the list, full in the details); contrast per hzak criterion 41, `assumed` in `warn` on `bg.panel` 8.4:1.
+
+## Responsive layout (2026-12-16, lead proposal)
+
+Decision: the start screen is specified for 1280 x 800 and up (design-system.md). Below that there is no adaptive layout:
+the columns keep fixed parts and the filter rows do not wrap. The window itself cannot be made smaller than 1100 wide
+(`machsim-app/src/lib.rs`, `min_width`, adrs.md "A minimum window size"); the 1100-1280 range is not a reviewed target.
+Accepted scope, not a defect.
