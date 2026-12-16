@@ -24,8 +24,48 @@ impl Controller {
     }
 }
 
-#[derive(Debug)]
+/// The flags that have a default, as given (spec 2vw2 part C): the scenario file fills in what no flag said.
+#[derive(Clone, Debug, Default)]
+pub struct Given {
+    /// `--print-scenario`: write the effective setup and exit.
+    pub print_scenario: bool,
+    /// `--config`.
+    pub config: Option<String>,
+    /// `--controller`.
+    pub controller: Option<Controller>,
+    /// `--speed`.
+    pub speed: Option<f64>,
+    /// `--tcp` as typed.
+    pub tcp: Option<String>,
+}
+
+impl From<Controller> for machsim_core::stream::ControllerId {
+    fn from(controller: Controller) -> Self {
+        match controller {
+            Controller::Grblhal => Self::Grblhal,
+            Controller::Linuxcnc => Self::Linuxcnc,
+            Controller::Fluidnc => Self::Fluidnc,
+            Controller::G2core => Self::G2core,
+        }
+    }
+}
+
+impl From<machsim_core::stream::ControllerId> for Controller {
+    fn from(id: machsim_core::stream::ControllerId) -> Self {
+        use machsim_core::stream::ControllerId;
+        match id {
+            ControllerId::Grblhal => Self::Grblhal,
+            ControllerId::Linuxcnc => Self::Linuxcnc,
+            ControllerId::Fluidnc => Self::Fluidnc,
+            ControllerId::G2core => Self::G2core,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Run {
+    /// The flags the scenario file may fill in.
+    pub given: Given,
     pub controller: Controller,
     pub gcode: Option<PathBuf>,
     pub events: PathBuf,
@@ -76,7 +116,7 @@ pub enum Command {
 
 pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port|addr:port>] [--pty] [--open-to-network] [--controller grblhal|linuxcnc|fluidnc|g2core] [--gcode <file>] [--firmware <path>] [--tap <file>] [--raw <dir>] [--speed <factor>] \
 [--setup <line>]... [--exit-when-idle] [--idle-gap <seconds>] [--rebased <file>] \
-[--config <dir>] [--machine <name>] [--tools <name>] [--material <name>] [--scenario <file>] [--dump <file>] [--control <path>]
+[--config <dir>] [--machine <name>] [--tools <name>] [--material <name>] [--scenario <file>] [--print-scenario] [--dump <file>] [--control <path>]
        machsim-ctl dump --control <path>
        machsim-ctl machines";
 
@@ -112,6 +152,7 @@ fn parse_dump(mut args: impl Iterator<Item = String>) -> Result<Command, String>
 
 fn parse_run(mut args: impl Iterator<Item = String>) -> Result<Run, String> {
     let mut run = Run {
+        given: Given::default(),
         controller: Controller::Grblhal,
         gcode: None,
         events: PathBuf::new(),
@@ -145,22 +186,31 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<Run, String> {
                 have_events = true;
             }
             "--tcp" => tcp_text = Some(value("--tcp")?),
+            "--print-scenario" => run.given.print_scenario = true,
             "--pty" => run.pty = true,
             "--open-to-network" => run.open_to_network = true,
-            "--controller" => run.controller = controller_named(&value("--controller")?)?,
+            "--controller" => {
+                run.controller = controller_named(&value("--controller")?)?;
+                run.given.controller = Some(run.controller);
+            }
             "--gcode" => run.gcode = Some(PathBuf::from(value("--gcode")?)),
             "--firmware" => run.firmware = Some(PathBuf::from(value("--firmware")?)),
             "--tap" => run.tap = Some(PathBuf::from(value("--tap")?)),
             "--raw" => run.raw = Some(PathBuf::from(value("--raw")?)),
             "--speed" => {
                 run.speed = non_negative(&value("--speed")?, "--speed")?;
+                run.given.speed = Some(run.speed);
                 speed_given = true;
             }
             "--setup" => run.setup.push(value("--setup")?),
             "--exit-when-idle" => run.exit_when_idle = true,
             "--idle-gap" => run.idle_gap = non_negative(&value("--idle-gap")?, "--idle-gap")?,
             "--rebased" => run.rebased = Some(PathBuf::from(value("--rebased")?)),
-            "--config" => run.config = PathBuf::from(value("--config")?),
+            "--config" => {
+                let text = value("--config")?;
+                run.config = PathBuf::from(&text);
+                run.given.config = Some(text);
+            }
             "--machine" => run.machine = Some(value("--machine")?),
             "--tools" => run.tools = Some(value("--tools")?),
             "--material" => run.material = Some(value("--material")?),
@@ -170,6 +220,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<Run, String> {
             other => return Err(format!("unknown argument `{other}`; {USAGE}")),
         }
     }
+    run.given.tcp.clone_from(&tcp_text);
     if let Some(text) = tcp_text {
         let address = machsim_firmware_io::checked_address(&text, run.open_to_network)
             .map_err(|error| format!("--tcp {error}"))?;
@@ -201,9 +252,17 @@ fn controller_named(text: &str) -> Result<Controller, String> {
     }
 }
 
+/// The checks again, for the setup the scenario file made of the flags.
+///
+/// # Errors
+/// A combination that cannot run together, as `parse` words it.
+pub fn recheck(run: &Run) -> Result<(), String> {
+    check(run, true, run.given.speed.is_some())
+}
+
 /// Refuses the flag combinations that cannot run together.
 fn check(run: &Run, have_events: bool, speed_given: bool) -> Result<(), String> {
-    if !have_events {
+    if !have_events && !run.given.print_scenario {
         return Err(format!("--events is required; {USAGE}"));
     }
     if run.controller == Controller::Linuxcnc {

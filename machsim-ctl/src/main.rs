@@ -4,6 +4,7 @@ mod args;
 mod control;
 mod dump;
 mod plan;
+mod scenario_apply;
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -43,7 +44,7 @@ fn main() -> ExitCode {
         }
     };
     let result = match command {
-        Command::Run(run) => execute(&run),
+        Command::Run(run) => run_command(&run),
         Command::Machines => machines(),
         Command::Dump { control } => control::dump_of(&control).map(|line| println!("{line}")),
     };
@@ -54,6 +55,18 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `run`: with `--print-scenario` the effective setup is written and nothing starts; otherwise the scenario file is laid
+/// under the flags and the run starts.
+fn run_command(run: &Run) -> Result<()> {
+    if run.given.print_scenario {
+        print!("{}", scenario_apply::printed(run)?);
+        return Ok(());
+    }
+    let run = scenario_apply::apply(run)?;
+    args::recheck(&run).map_err(anyhow::Error::msg)?;
+    execute(&run)
 }
 
 /// Prints the machine database's machines: `db:<id>`, kind, controller, work area, and the snapshot.
