@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 
-use machsim_core::config::{EffectiveSender, EffectiveSource, is_bare_name};
 use machsim_core::open::no_sender_reason;
 use machsim_core::stock::{StockBox, Tool};
 use machsim_core::stream::{
@@ -10,7 +9,7 @@ use machsim_core::stream::{
 };
 use machsim_core::{Degrees, Mm, ToolNumber};
 
-use crate::scenario_args::{Laid, lay, printed};
+use crate::scenario_args::{Laid, Sourced, lay, not_printed, printed, source_of};
 use crate::setup::Request;
 
 /// Which firmware a live run uses.
@@ -119,10 +118,10 @@ pub(crate) struct Given {
 
 /// What `--scenario` and `--print-scenario` came to, besides the setup itself.
 pub(crate) struct Extras {
-    stock: Option<StockBox>,
-    cell: Option<Mm>,
-    no_stock: bool,
-    tools: Vec<(ToolNumber, Tool)>,
+    pub(crate) stock: Option<StockBox>,
+    pub(crate) cell: Option<Mm>,
+    pub(crate) no_stock: bool,
+    pub(crate) tools: Vec<(ToolNumber, Tool)>,
 }
 
 /// Parses the arguments after the program name.
@@ -242,106 +241,6 @@ fn build(
     })
 }
 
-/// The input of the effective source with what `Hello.run` says of it.
-struct Sourced {
-    input: Input,
-    events_text: Option<String>,
-    gcode_text: Option<String>,
-    sender: Option<SenderRequest>,
-}
-
-/// The input of the effective source, and what `Hello.run` says of it: the program or recording as the flag gave it, or
-/// as the file names it (a bare name stays a name in `programs/`).
-fn source_of(
-    laid: &Laid,
-    given: &Given,
-    dir: &std::path::Path,
-    controller: Controller,
-    firmware: Option<PathBuf>,
-    speed: f64,
-) -> Result<Sourced, String> {
-    let path_of = |flag: &Option<String>, text: &str| match flag {
-        Some(flag) => PathBuf::from(flag),
-        None if is_bare_name(text) => dir.join("programs").join(text),
-        None => PathBuf::from(text),
-    };
-    let shown = |flag: &Option<String>, text: &str| flag.clone().unwrap_or_else(|| text.to_owned());
-    let none = |input| Sourced {
-        input,
-        events_text: None,
-        gcode_text: None,
-        sender: None,
-    };
-    Ok(match &laid.overlaid.setup.source {
-        None => none(Input::Idle),
-        Some(EffectiveSource::Recording(text)) => Sourced {
-            events_text: Some(shown(&given.events, text)),
-            ..none(Input::Events(path_of(&given.events, text)))
-        },
-        Some(EffectiveSource::Program(text)) => Sourced {
-            gcode_text: Some(shown(&given.gcode, text)),
-            ..none(Input::Live {
-                controller,
-                gcode: path_of(&given.gcode, text),
-                firmware,
-                speed,
-            })
-        },
-        Some(EffectiveSource::Sender(sender)) => {
-            let ports = ports_of(laid, sender)?;
-            Sourced {
-                sender: Some(SenderRequest {
-                    tcp: sender.tcp.clone(),
-                    pty: sender.pty,
-                    open_to_network: sender.open_to_network,
-                }),
-                ..none(sender_input(controller, firmware, speed, ports)?)
-            }
-        }
-    })
-}
-
-/// The sender ports of an effective sender; an address that comes from the file is refused with the file's place.
-fn ports_of(laid: &Laid, sender: &EffectiveSender) -> Result<SenderPorts, String> {
-    let tcp = tcp_address(sender.tcp.as_deref(), sender.pty, sender.open_to_network);
-    let tcp = match (tcp, laid.overlaid.tcp_at, &laid.file) {
-        (Err(error), Some((line, column)), Some(file)) => {
-            return Err(match error {
-                machsim_firmware_io::Error::NotLoopback(address) => format!(
-                    "{file}:{line}:{column}: tcp {address} is not a loopback address; add open_to_network = true under [sender] (or --open-to-network) to let other computers connect"
-                ),
-                other => format!("{file}:{line}:{column}: tcp {other}"),
-            });
-        }
-        (tcp, ..) => tcp.map_err(|error| format!("--tcp {error}"))?,
-    };
-    Ok(SenderPorts {
-        tcp,
-        pty: sender.pty,
-    })
-}
-
-/// The flags that no scenario key holds, named when the setup is printed.
-fn not_printed(extras: &Extras, other_setup: &[String]) -> Vec<String> {
-    let mut notes = Vec::new();
-    for (flag, given) in [
-        ("--stock", extras.stock.is_some()),
-        ("--cell", extras.cell.is_some()),
-        ("--no-stock", extras.no_stock),
-        ("--tool", !extras.tools.is_empty()),
-    ] {
-        if given {
-            notes.push(format!("{flag} is not printed: a scenario has no key for it (a job holds the stock and the tools)"));
-        }
-    }
-    for line in other_setup {
-        notes.push(format!(
-            "--setup `{line}` is not printed: a scenario's settings are $<n>=<value> lines"
-        ));
-    }
-    notes
-}
-
 /// The time factor of a controller that has no real-time pacing (FluidNC and g2core run on a simulated clock): 0, and a
 /// `--speed` that asks for another one is an error.
 fn fixed_speed(controller: Controller, speed: f64, speed_given: bool) -> Result<f64, String> {
@@ -434,7 +333,7 @@ pub(crate) fn speed_for(controller: Controller, pace: Pace) -> f64 {
 }
 
 /// The sender source; LinuxCNC and g2core have none.
-fn sender_input(
+pub(crate) fn sender_input(
     controller: Controller,
     firmware: Option<PathBuf>,
     speed: f64,
