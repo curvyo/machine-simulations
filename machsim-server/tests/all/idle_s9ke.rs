@@ -335,11 +335,17 @@ fn reference_lines() -> Vec<String> {
     lines
 }
 
-/// The `Hello` without what differs by design: `run` (the file as given) and the controls of nothing.
+/// The `Hello` without what differs by design: `run` (the file as given), the controls of nothing, and `controllers`
+/// (the idle server of these tests has the stand-in as its grblHAL, the reference server has what is built, which on
+/// the CI runner is nothing).
 fn neutral(message: &ServerMessage) -> String {
     let mut message = message.clone();
-    if let ServerMessage::Hello { run, .. } = &mut message {
+    if let ServerMessage::Hello {
+        run, controllers, ..
+    } = &mut message
+    {
         *run = None;
+        controllers.clear();
     }
     machsim_core::stream::encode_server(&message)
 }
