@@ -44,6 +44,11 @@ fn texts(output: &egui::FullOutput) -> Vec<Text> {
 }
 
 fn sim_with(controllers_built: &[ControllerId]) -> Sim {
+    sim_with_catalog(controllers_built, true)
+}
+
+/// [`sim_with`] with only the three entries of the criterion's tests when `three`, else the whole catalog of the snapshot.
+fn sim_with_catalog(controllers_built: &[ControllerId], three: bool) -> Sim {
     let mut message = hello(Source::None, None, &[]);
     if let ServerMessage::Hello {
         available,
@@ -101,7 +106,7 @@ fn sim_with(controllers_built: &[ControllerId]) -> Sim {
             snapshot,
             entries: entries
                 .into_iter()
-                .filter(|e| wanted.contains(&e.id.as_str()))
+                .filter(|e| !three || wanted.contains(&e.id.as_str()))
                 .collect(),
         }),
         &mut trail,
@@ -618,7 +623,8 @@ fn a_click_on_the_words_of_a_row_selects_it_and_a_double_click_on_a_recent_setup
 /// A list is one stop of the Tab order, whatever the number of its rows.
 #[test]
 fn the_rows_of_the_lists_are_no_stops_of_the_tab_order() {
-    let sim = sim_with(&ControllerId::ALL);
+    // The whole catalog (23 entries), not the three of the other tests: a stop per row would show here.
+    let sim = sim_with_catalog(&ControllerId::ALL, false);
     let mut screen = StartScreen::default();
     screen.shown = true;
     screen.recent = vec![
