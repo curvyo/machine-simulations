@@ -198,8 +198,14 @@ fn firmware_children(server: &Server) -> usize {
     String::from_utf8_lossy(&out.stdout).lines().count()
 }
 
+/// Whether something accepts a TCP connection on `address`.
+fn answers(address: &str) -> bool {
+    let socket: std::net::SocketAddr = address.parse().unwrap();
+    std::net::TcpStream::connect_timeout(&socket, std::time::Duration::from_secs(2)).is_ok()
+}
+
 #[test]
-fn an_open_that_changes_the_pty_choice_and_cannot_bind_leaves_the_old_firmware_on() {
+fn an_open_that_changes_the_pty_choice_keeps_the_port_and_a_refused_one_leaves_the_run_whole() {
     let mut server = idle("s9r-pty-fail");
     let mut client = server.connect();
     client.read();
@@ -207,35 +213,22 @@ fn an_open_that_changes_the_pty_choice_and_cannot_bind_leaves_the_old_firmware_o
     client.send(&open_sender("hobby-router", &address, false, None));
     setup(&mut client);
     assert_eq!(firmware_children(&server), 1);
-    // Someone else takes the address the moment the server lets go of it, and keeps it past the server's patience.
-    let (done, stop) = {
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let flag = std::sync::Arc::clone(&stop);
-        let address = address.clone();
-        let thread = std::thread::spawn(move || {
-            let listener = loop {
-                if let Ok(listener) = std::net::TcpListener::bind(&address) {
-                    break listener;
-                }
-            };
-            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            drop(listener);
-        });
-        (thread, stop)
-    };
-    client.send(&open_sender("hobby-router", &address, true, None));
+    assert!(answers(&address));
+    // A refused Open that asks for the other pty choice on the held address (s9ke criterion 19, 2vw2 criterion 27).
+    client.send(&open_sender("no-such-machine", &address, true, None));
     let out = setup(&mut client);
-    stop.store(true, std::sync::atomic::Ordering::Relaxed);
-    done.join().unwrap();
     assert!(
         matches!(out.last(), Some(ServerMessage::Error { .. })),
         "{out:?}"
     );
-    assert_eq!(
-        firmware_children(&server),
-        1,
-        "a refused Open leaves the run on (s9ke criterion 19)"
+    assert_eq!(firmware_children(&server), 1, "the run stays on");
+    assert!(
+        answers(&address),
+        "the port still answers after the refusal"
     );
+    // A retry with the other pty choice succeeds and the port answers.
+    client.send(&open_sender("hobby-router", &address, true, None));
+    setup(&mut client);
+    assert!(answers(&address), "the port answers after the retry");
+    assert_eq!(firmware_children(&server), 1);
 }
