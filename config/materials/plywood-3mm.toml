@@ -1,0 +1,12 @@
+format_version = 1
+name = "Plywood 3 mm"
+color = "#d9b98c"
+
+# The sheet in machine coordinates (mm); its top is at Z 0. A laser does not cut it with the tool path; the sheet is drawn flat.
+[stock]
+x0 = 0
+y0 = 0
+x1 = 300
+y1 = 200
+thickness = 3
+cell = 0.15

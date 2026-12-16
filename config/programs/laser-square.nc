@@ -1,0 +1,19 @@
+(A 40 mm square at M4 S500, a diagonal at M3 S500 and a line at M3 S1000; the head travels with the beam off between them)
+G21 G90 G94
+M8
+M4 S500
+G0 X20 Y20
+G1 X60 Y20 F600
+G1 X60 Y60
+G1 X20 Y60
+G1 X20 Y20
+G0 X80 Y20
+M3 S500
+G1 X120 Y60 F600
+G0 X80 Y80
+M3 S1000
+G1 X120 Y80
+M5
+M9
+G0 X0 Y0
+M30

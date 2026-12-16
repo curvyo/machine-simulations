@@ -1,0 +1,15 @@
+format_version = 1
+
+# A 300 x 200 x 3 mm sheet of plywood on the 10 W diode laser; work zero at the machine origin.
+machine = "diode-laser-10w"
+material = "plywood-3mm"
+
+[stock]
+x = 0
+y = 0
+length = 300
+width = 200
+thickness = 3
+
+[origin]
+anchor = "machine"

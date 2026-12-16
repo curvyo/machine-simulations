@@ -228,10 +228,34 @@ touch plate and the tool setter; see [`docs/config-formats.md`](docs/config-form
 A tool change (`M6 T2`) in the program swaps the tool after the machine's change time; on an ATC
 machine the view shows the rack and the slot in use.
 
+### 6b. Test a laser cutter
+
+A laser machine is a machine file with `kind = "laser"` and a `[laser]` table (power, `S` of full power, an optional power curve,
+air assist), or any laser of the machine database (`db:<id>`, listed on the start screen with the kind Laser). On the real grblHAL
+it runs in laser mode: the server sends `$32=1`, `$30=<s max>`, `$31=0` before the job's lines, and the view shows what the
+firmware really does with `S`.
+
+1. `target/release/machsim-app`, **Start server**, pick `Diode laser 10 W` (or a laser from the catalog), the controller
+   grblHAL and **Nothing: a sender connects**, then **Open**. (From the command line:
+   `machsim-server --scenario config/scenarios/laser-sender.toml`.)
+2. Connect the Curvyo connector (or any G-code sender) to the address in the Connect strip (`127.0.0.1:5000` in the scenario).
+3. The head (a dark box with a nozzle, no tool) moves; the beam is drawn only while the output is on and `S` is above 0, and
+   its strength is `S` / `S max`. In `M3` the beam is lit during `G1` moves and off during `G0`; in `M4` the power follows the
+   speed, so it rises in the first and last millimetres of a move. `M8` lights a cyan air ring when the machine has air assist.
+4. The readout shows `Laser M4 · S500 · 50 % · 5.0 W` (the power of the curve) and `Air assist on`.
+
+To try it from a file: open `laser-square.nc` (a square at `M4 S500`, a diagonal at `M3 S500` and a line at `M3 S1000`) with the machine
+`diode-laser-10w`, or `machsim-ctl run --scenario tests/fixtures/scenarios/laser.toml --gcode config/programs/laser-square.nc`.
+A tool change (`T2 M6`) on a laser gives one warning (`tool_change_on_laser`) and no tool is drawn; a program that moves Z on a laser
+without a Z axis gives one `z_without_axis` warning. The sheet is drawn flat for now: marks, engraving and cut-through (the dose
+map) and framing hints are later parts of spec
+[qrdr](specs/qrdr-laser-cutter-support/specification.md). The keys of the laser file are in
+[`docs/config-formats.md`](docs/config-formats.md).
+
 ### Limits today
 
 Four controllers (`--controller grblhal|linuxcnc|fluidnc|g2core`; guides: [LinuxCNC](docs/guides/linuxcnc.md), [FluidNC](docs/guides/fluidnc.md), [g2core](docs/guides/g2core.md); FluidNC and g2core have no `G81` drill cycle, g2core runs a file to its end and has no interactive front end), 3 axes, heightmap stock (no undercuts), no probing with timed
-inputs, spindle speed is not taken from the firmware. See the open
+inputs, the laser's sheet is not marked or cut yet (spec qrdr parts C and D). See the open
 [issues](https://github.com/curvyo/machine-simulations/issues).
 
 ### Wishes and bugs

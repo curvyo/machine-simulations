@@ -1,0 +1,20 @@
+format_version = 1
+name = "Diode laser 10 W"
+kind = "laser"
+
+# A 400 x 400 mm diode laser without a focus axis, 250 steps/mm on X and Y (grblHAL's $100 and $101 must say the same).
+[axis.x]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 400
+
+[axis.y]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 400
+
+# 10 optical watts at S 1000 ($30), linear in S, with air assist on M8.
+[laser]
+power_w = 10
+s_max = 1000
+air_assist = true

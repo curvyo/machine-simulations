@@ -74,3 +74,19 @@ machsim-server --live --machine probe-router --tcp 127.0.0.1:5000 --print-scenar
   `<config>/scenarios/<name>.toml` and shows the line `machsim-server --scenario <path>` to copy.
 - A file with an error is refused before anything starts: `<file>:<line>:<column>: <message>`; a non-loopback `tcp` needs
   `open_to_network = true` under `[sender]`.
+
+## A laser cutter
+
+Spec [qrdr](../../specs/qrdr-laser-cutter-support/specification.md), parts A and B. A laser machine (a machine file with
+`kind = "laser"`, or a laser of the machine database) runs the same way; the server sends `$32=1`, `$30=<s max>`, `$31=0` to
+grblHAL first, so the sender sees laser mode (`M3` and `M4` power from `S`, power 0 outside `G1`, `G2` and `G3`).
+
+```text
+machsim-server --scenario config/scenarios/laser-sender.toml
+tcp 127.0.0.1:5000
+```
+
+The app shows the head, the beam while the output is on and `S` is above 0 (its strength is `S` / `S max`) and the line
+`Laser M4 · S500 · 50 % · 5.0 W`. The event file has `Q <S> <duty> <period>` for every change of power the firmware applies,
+so a test of the sender's power values can read them from the state dump (`spindle.rpm` is the S in effect) or from the
+event file. See [`docs/config-formats.md`](../config-formats.md) for the keys of the laser file.
