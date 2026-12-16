@@ -18,6 +18,7 @@
     clippy::too_many_lines
 )]
 
+mod acceptance_2vw2_c;
 mod acceptance_b9zd;
 mod acceptance_ed3f;
 mod acceptance_m585;
