@@ -129,6 +129,9 @@ fn request_for(base: &Request, wanted: &Wanted<'_>) -> Result<Request, String> {
         choose(&mut request, [&changed.flatten(), &None, &None], None)
             .map_err(|text| open_error(OpenField::Job, &text))?;
     }
+    if let Some(id) = wanted.controller {
+        request.speed = speed_for(Controller::from(id), wanted.pace);
+    }
     request.run = Some(RunInfo {
         source: if wanted.recording.is_some() {
             RunSource::Recorded

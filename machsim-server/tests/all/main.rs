@@ -35,6 +35,7 @@ mod reap;
 mod recorded;
 mod rejection_95sn;
 mod review_2vw2;
+mod save_setup_2vw2_c;
 mod scenario_2vw2_c;
 mod sender_2vw2;
 mod sender_2vw2_nightly;
