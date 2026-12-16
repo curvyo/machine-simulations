@@ -298,3 +298,87 @@ fn c13_a_lit_beam_is_drawn_also_with_the_tip_at_or_below_the_sheet() {
     );
     assert_eq!(laser_head::drawn_beam_length(5.0, 0.0), 5.0);
 }
+
+/// A laser `Hello` that runs the machine file `diode-laser-10w` and lists it, so the picker's file details describe it.
+fn running_laser_file(spec: LaserSpec, with_z: bool) -> Harness {
+    let mut message = laser_hello(spec, with_z);
+    let ServerMessage::Hello {
+        config, available, ..
+    } = &mut message
+    else {
+        unreachable!()
+    };
+    config.machine = Some("diode-laser-10w".to_owned());
+    available.machines = vec!["diode-laser-10w".to_owned()];
+    available.laser_machines = vec!["diode-laser-10w".to_owned()];
+    let mut h = Harness::new();
+    h.feed(message);
+    h
+}
+
+fn file_details(h: &Harness) -> machsim_app::start_machines::Details {
+    let sim = h.sim();
+    let row = machsim_app::start_machines::rows(sim)
+        .into_iter()
+        .find(|row| row.id == "diode-laser-10w")
+        .unwrap();
+    machsim_app::start_machines::details(&row, sim)
+}
+
+fn file_detail_rows(h: &Harness) -> Vec<String> {
+    file_details(h)
+        .rows
+        .into_iter()
+        .map(|detail| format!("{}={}", detail.label, detail.value))
+        .collect()
+}
+
+#[test]
+fn a_local_laser_file_without_z_lists_no_z_travel_but_its_laser_rows() {
+    let rows = file_detail_rows(&running_laser_file(diode(true), false));
+    assert!(
+        !rows.iter().any(|row| row.starts_with("Z travel")),
+        "a phantom Z has no travel row: {rows:?}"
+    );
+    for row in [
+        "Work area=400 x 400 mm",
+        "Laser power=10 W",
+        "S max=1000",
+        "Air assist=yes",
+    ] {
+        assert!(rows.contains(&row.to_owned()), "{row} missing: {rows:?}");
+    }
+}
+
+#[test]
+fn a_local_laser_file_with_a_focus_axis_lists_its_z_travel() {
+    let rows = file_detail_rows(&running_laser_file(diode(false), true));
+    assert!(
+        rows.contains(&"Z travel=50 mm".to_owned()),
+        "a focus axis has a travel row: {rows:?}"
+    );
+    assert!(rows.contains(&"Air assist=no".to_owned()), "{rows:?}");
+}
+
+#[test]
+fn a_file_laser_that_leaves_s_max_and_air_assist_out_tags_them_assumed() {
+    use machsim_app::start_machines::Tag;
+    let spec = LaserSpec {
+        s_max_assumed: true,
+        air_assist_assumed: true,
+        ..diode(false)
+    };
+    let shown = file_details(&running_laser_file(spec, false));
+    let tag = |label: &str| {
+        shown
+            .rows
+            .iter()
+            .find(|d| d.label == label)
+            .unwrap()
+            .tag
+            .clone()
+    };
+    assert_eq!(tag("S max"), Tag::Assumed);
+    assert_eq!(tag("Air assist"), Tag::Assumed);
+    assert_eq!(tag("Laser power"), Tag::File);
+}

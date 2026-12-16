@@ -240,8 +240,15 @@ fn c06_the_patch_changes_no_motion() {
     assert!(blocks_plain == blocks_tap, "the tap changes no block");
     eprintln!("patched, no tap: {cpu_plain:?}; with the tap: {cpu_tap:?}");
     // An unpatched build (the pinned commit without the patch), when the machine has one: the same blocks, and its CPU time.
-    if let Some(unpatched) = std::env::var_os("MACHSIM_UNPATCHED_SIM") {
-        let (cpu, blocks) = run_from_stdin(std::path::Path::new(&unpatched), false, "qrdr-c6c");
+    // `MACHSIM_UNPATCHED_SIM` names it; else `firmware/grblhal-sim-unpatched/build/grblHAL_sim` (gitignored: a copy of the checkout
+    // reset to the pinned commit and built as scripts/build_grblhal.sh builds). The 5 percent CPU bound of criterion 6 is not
+    // asserted: the tap itself costs more than that (adrs.md, lead proposal 2026-12-16), so it waits for the customer's decision.
+    let default = root().join("firmware/grblhal-sim-unpatched/build/grblHAL_sim");
+    let unpatched = std::env::var_os("MACHSIM_UNPATCHED_SIM")
+        .map(std::path::PathBuf::from)
+        .or_else(|| default.exists().then_some(default));
+    if let Some(unpatched) = unpatched {
+        let (cpu, blocks) = run_from_stdin(&unpatched, false, "qrdr-c6c");
         assert!(
             blocks_plain == blocks,
             "the patch changes the planner's blocks"
