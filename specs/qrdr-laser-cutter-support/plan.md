@@ -46,7 +46,7 @@ built here. Frage zne9: default A (it only decides part C). Stream format 11 (10
   it), and the new patch costs the same as the old one (0.358 s against 0.369 s without the tap, 0.412 s against 0.408 s with it). The
   ignored test `c06_the_patch_changes_no_motion` checks what is checkable: the planner's block file is byte for byte the same with
   the tap on and off and, with `MACHSIM_UNPATCHED_SIM` set to an unpatched build, the same as the unpatched simulator's; it prints
-  the CPU times. The cause of the base cost is not looked for here (a note for the lead).
+  the CPU times (2026-12-16, re-measured with an unpatched build in `firmware/grblhal-sim-unpatched`, which the test now finds by itself: blocks identical; 140 ms unpatched against 490 ms patched without and 580 ms with the tap, one run each, so the 5 percent bound is still far off and still waits for the customer's decision). The cause of the base cost is not looked for here (a note for the lead).
 - `Power { at_ns, s, watts }` is part of the stream from this build (the spec places it in part C), because the readout and the beam
   need every power change; `watts` is `null` on a mill.
 - `config/machines/diode-laser-curve.toml` ships now (the spec lists it with the presets of part C): the documented key `curve`
