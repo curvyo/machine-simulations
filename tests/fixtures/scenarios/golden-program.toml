@@ -1,0 +1,5 @@
+format_version = 1
+config = "/work/repo/config"
+controller = "linuxcnc"
+speed = 1.0
+program = "/work/repo/parts/a b.nc"

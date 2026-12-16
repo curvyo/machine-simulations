@@ -283,7 +283,8 @@ What the firmware is sent before a sender can connect, in this order, each line 
 for `start_tool`, `G10 L2 P1 X Y Z` for a work zero that is not the machine origin). `machsim-ctl` prints `tcp ...`,
 `pty ...` and `control ...` only after that. `machsim-ctl run` with a scenario works with `--controller grblhal` only;
 with another controller `--scenario`, `--dump` and `--control` are refused. A `[[fault]]` table (spec kthx part B) is an
-unknown key until that part is built, in both binaries.
+unknown key in `machsim-ctl run` until that part is built; `machsim-server` refuses it for good with "faults are for
+machsim-ctl run".
 
 **Save setup as file.** The app's button (Job tab, Files) sends `SaveSetup { name }`; the server writes
 `<config>/scenarios/<name>.toml` with the text `--print-scenario` gives for the setup of the run, and answers

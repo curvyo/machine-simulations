@@ -14,10 +14,12 @@ mod tools;
 pub use job::{JobFile, JobKeys, job_toml, parse_job};
 pub use machine::{MachineConfig, Pad, parse_machine};
 pub use material::{Material, parse_material};
-pub use scenario::{At, SETTING_MAX, Scenario, ScenarioSource, SenderKeys, parse_scenario};
+pub use scenario::{
+    At, SETTING_MAX, Scenario, ScenarioSource, SenderKeys, parse_scenario, parse_server_scenario,
+};
 pub use scenario_out::{
     DEFAULT_CONFIG, DEFAULT_TCP, Effective, EffectiveSender, EffectiveSource, FlagPorts, Flags,
-    Overlaid, absolute, is_bare_name, overlay, scenario_toml,
+    Overlaid, absolute, is_bare_name, is_setting, overlay, scenario_toml, speed_in_force,
 };
 pub use tools::{ToolLibrary, parse_tools};
 

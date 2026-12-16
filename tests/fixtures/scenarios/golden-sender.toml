@@ -1,0 +1,14 @@
+format_version = 1
+config = "/work/repo/config"
+machine = "probe-router"
+tools = "probe-tools"
+material = "pine-probe"
+job = "probe-demo"
+controller = "grblhal"
+speed = 0.25
+settings = ["$110=5000", "$111=4000"]
+
+[sender]
+tcp = "127.0.0.1:5000"
+pty = true
+open_to_network = false

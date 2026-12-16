@@ -1,0 +1,4 @@
+format_version = 1
+config = "/work/repo/conf"
+controller = "grblhal"
+speed = 0.0
