@@ -27,6 +27,11 @@ pub fn id(name: &str) -> egui::Id {
     egui::Id::new(name)
 }
 
+/// Where the frame before keeps whether a text field other than the search has the keyboard.
+fn editing_key() -> egui::Id {
+    id("start-editing")
+}
+
 /// Draws the screen when it is shown; returns the sheet's rectangle.
 pub fn show(
     ctx: &egui::Context,
@@ -51,7 +56,11 @@ pub fn show(
         egui::pos2(viewport.center().x - size.x / 2.0, viewport.min.y + top),
         size,
     );
-    let mut enter = false;
+    // Read before the sheet is drawn: a drop-down that Esc closes must not close the screen too. egui drops the focus of a
+    // text field at the start of the frame the Esc arrives in, so whether a field (other than the search) had it comes
+    // from the frame before.
+    let escape_is_theirs = egui::Popup::is_any_open(ctx)
+        || ctx.data(|data| data.get_temp(editing_key()).unwrap_or(false));
     egui::Area::new("start-sheet".into())
         .order(egui::Order::Foreground)
         .fixed_pos(rect.min)
@@ -64,20 +73,19 @@ pub fn show(
                     ui.set_min_size(size);
                     ui.set_max_size(size);
                     ui.spacing_mut().item_spacing = theme::ITEM_SPACING;
-                    sheet(ui, sim, screen, ask, &mut enter);
+                    // A label on a row would take the click and the hover of the row.
+                    ui.style_mut().interaction.selectable_labels = false;
+                    sheet(ui, sim, screen, ask);
                 });
         });
-    keys(ctx, sim, screen, ask, enter);
+    keys(ctx, sim, screen, ask, escape_is_theirs);
+    let editing = ctx.egui_wants_keyboard_input()
+        && ctx.memory(egui::Memory::focused) != Some(id("start-search"));
+    ctx.data_mut(|data| data.insert_temp(editing_key(), editing));
     Some(rect)
 }
 
-fn sheet(
-    ui: &mut egui::Ui,
-    sim: &Sim,
-    screen: &mut StartScreen,
-    ask: &mut impl FnMut(Intent),
-    enter: &mut bool,
-) {
+fn sheet(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen, ask: &mut impl FnMut(Intent)) {
     let full = ui.max_rect();
     let header = egui::Rect::from_min_size(
         full.min,
@@ -115,7 +123,7 @@ fn sheet(
         ui,
         footer.shrink2(egui::vec2(theme::SPACE_M, theme::SPACE_XS)),
         |ui| {
-            foot(ui, sim, screen, ask, enter);
+            foot(ui, sim, screen, ask);
         },
     );
 }
@@ -195,81 +203,96 @@ fn recent_column(
     ui.label(theme::section("Recent"));
     ui.add_space(theme::SPACE_XS);
     let list_id = id("start-recent");
-    let mut top = None;
-    let mut bottom = None;
+    // A screen that was just prepared has the first recent setup selected and the focus: Enter reopens it.
+    if screen.recent_ask {
+        ui.memory_mut(|memory| memory.request_focus(list_id));
+    }
+    let mut extent = None::<(egui::Pos2, egui::Pos2)>;
     egui::ScrollArea::vertical()
         .id_salt("start-recent-scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for (index, setup) in screen.recent.clone().iter().enumerate() {
-                let missing = recent_missing(setup, sim);
-                let (name, line) = recent_lines(setup, sim);
-                let (rect, response) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), theme::RECENT_ROW),
-                    if missing.is_none() {
-                        egui::Sense::click()
-                    } else {
-                        egui::Sense::hover()
-                    },
-                );
-                top.get_or_insert(rect.min);
-                bottom = Some(rect.max);
-                let selected = screen.recent_row == Some(index);
-                if selected || response.hovered() && missing.is_none() {
-                    ui.painter().rect_filled(rect, 0.0, theme::BG_HOVER);
-                }
-                if selected {
-                    marker(ui, rect);
-                }
-                let (first, second) = if missing.is_some() {
-                    (theme::TEXT_DISABLED, theme::TEXT_DISABLED)
-                } else {
-                    (theme::TEXT, theme::TEXT_SECONDARY)
-                };
-                let inner = rect.shrink2(egui::vec2(theme::SPACE_S, theme::RECENT_PAD));
-                let upper = egui::Rect::from_min_size(inner.min, egui::vec2(inner.width(), 16.0));
-                let lower =
-                    egui::Rect::from_min_max(egui::pos2(inner.min.x, upper.max.y), inner.max);
-                text_cell(ui, upper, egui::RichText::new(name).color(first), false);
-                // The second line wraps (controller, file, date), as the sketch of the ux notes breaks it.
-                child(ui, lower, egui::Layout::top_down(egui::Align::Min))
-                    .add(egui::Label::new(theme::small(line).color(second)).wrap());
-                if let Some(why) = missing {
-                    response.on_hover_text(why);
-                } else if response.clicked() {
-                    screen.select_recent(index);
-                    if let Some(setup) = screen.recent.get(index).cloned() {
-                        screen.take_recent(&setup);
-                    }
-                    ui.memory_mut(|memory| memory.request_focus(list_id));
-                } else if response.double_clicked() {
-                    ask(Intent::OpenRecent(index));
-                }
+                let rect = recent_row(ui, sim, screen, ask, (index, setup));
+                extent = Some((extent.map_or(rect.min, |(top, _)| top), rect.max));
             }
         });
     // The list is one stop of the Tab order; Up and Down move its selection.
-    if let (Some(top), Some(bottom)) = (top, bottom) {
-        let rect = egui::Rect::from_min_max(top, bottom);
-        let (focused, delta) = focus_stop(ui, list_id, rect);
-        screen.recent_focus = focused;
-        if delta != 0 && !screen.recent.is_empty() {
-            let last = screen.recent.len() - 1;
-            let next = match (screen.recent_row, delta) {
-                (None, _) => 0,
-                (Some(row), d) if d > 0 => (row + 1).min(last),
-                (Some(row), _) => row.saturating_sub(1),
-            };
-            screen.select_recent(next);
-            if let Some(setup) = screen.recent.get(next).cloned()
-                && recent_missing(&setup, sim).is_none()
-            {
-                screen.take_recent(&setup);
-            }
+    let Some((top, bottom)) = extent else {
+        (screen.recent_focus, screen.recent_ask) = (false, false);
+        return;
+    };
+    let (focused, delta) = focus_stop(ui, list_id, egui::Rect::from_min_max(top, bottom));
+    screen.recent_focus = focused;
+    // egui gives the focus to a widget it has not seen yet in the next frame: ask until it is there.
+    screen.recent_ask &= !focused;
+    if delta != 0 && !screen.recent.is_empty() {
+        let last = screen.recent.len() - 1;
+        let next = match (screen.recent_row, delta) {
+            (None, _) => 0,
+            (Some(row), d) if d > 0 => (row + 1).min(last),
+            (Some(row), _) => row.saturating_sub(1),
+        };
+        screen.select_recent(next);
+        if let Some(setup) = screen.recent.get(next).cloned()
+            && recent_missing(&setup, sim).is_none()
+        {
+            screen.take_recent(&setup);
         }
-    } else {
-        screen.recent_focus = false;
     }
+}
+
+/// One recent setup: its name and the line under it; a click selects it, a double click opens it. Returns its rectangle.
+fn recent_row(
+    ui: &mut egui::Ui,
+    sim: &Sim,
+    screen: &mut StartScreen,
+    ask: &mut impl FnMut(Intent),
+    (index, setup): (usize, &machsim_core::recent::RecentSetup),
+) -> egui::Rect {
+    let missing = recent_missing(setup, sim);
+    let (name, line) = recent_lines(setup, sim);
+    // Not focusable: the list is one stop of the Tab order.
+    let sense = if missing.is_none() {
+        egui::Sense::CLICK
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), theme::RECENT_ROW), sense);
+    let selected = screen.recent_row == Some(index);
+    if selected || response.hovered() && missing.is_none() {
+        ui.painter().rect_filled(rect, 0.0, theme::BG_HOVER);
+    }
+    if selected {
+        marker(ui, rect);
+    }
+    let (first, second) = if missing.is_some() {
+        (theme::TEXT_DISABLED, theme::TEXT_DISABLED)
+    } else {
+        (theme::TEXT, theme::TEXT_SECONDARY)
+    };
+    let inner = rect.shrink2(egui::vec2(theme::SPACE_S, theme::RECENT_PAD));
+    let upper = egui::Rect::from_min_size(inner.min, egui::vec2(inner.width(), theme::RECENT_NAME));
+    let lower = egui::Rect::from_min_max(egui::pos2(inner.min.x, upper.max.y), inner.max);
+    text_cell(ui, upper, egui::RichText::new(name).color(first), false);
+    // The second line wraps (controller, file, date), as the sketch of the ux notes breaks it.
+    child(ui, lower, egui::Layout::top_down(egui::Align::Min))
+        .add(egui::Label::new(theme::small(line).color(second)).wrap());
+    if let Some(why) = missing {
+        response.on_hover_text(why);
+    } else if response.double_clicked() {
+        // The second click of a double click is a click too: this case comes first.
+        ask(Intent::OpenRecent(index));
+    } else if response.clicked() {
+        screen.select_recent(index);
+        if let Some(setup) = screen.recent.get(index).cloned() {
+            screen.take_recent(&setup);
+        }
+        ui.memory_mut(|memory| memory.request_focus(id("start-recent")));
+    }
+    rect
 }
 
 /// The accent bar at the left of a selected row.
@@ -332,74 +355,73 @@ pub(super) fn text_cell(ui: &mut egui::Ui, rect: egui::Rect, text: egui::RichTex
     child(ui, rect, layout).add(egui::Label::new(text).truncate());
 }
 
-fn foot(
-    ui: &mut egui::Ui,
-    sim: &Sim,
-    screen: &mut StartScreen,
-    ask: &mut impl FnMut(Intent),
-    enter: &mut bool,
-) {
+fn foot(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen, ask: &mut impl FnMut(Intent)) {
     if let Some(refused) = &screen.refused {
         ui.add(egui::Label::new(theme::coloured(refused.text.clone(), theme::ERROR)).truncate());
     } else {
         ui.add_space(theme::ROW / 2.0);
     }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        let can = screen.can_open(sim);
-        let label = if screen.opening { "Opening" } else { "Open" };
-        let (rect, button) = ui.allocate_exact_size(
-            egui::vec2(theme::OPEN_WIDTH, theme::ROW),
-            if can {
-                egui::Sense::click()
-            } else {
-                egui::Sense::hover()
-            },
-        );
-        // A button that was allocated has no id of ours: the stop of the Tab order is an interaction on its rectangle.
-        let button = if can {
-            ui.interact(rect, id("start-open"), egui::Sense::click())
-        } else {
-            button
-        };
-        let fill = match (can, button.is_pointer_button_down_on(), button.hovered()) {
-            (false, _, _) => theme::BG_RAISED,
-            (true, true, _) | (true, _, true) => theme::ACCENT_FILL_ACTIVE,
-            _ => theme::ACCENT_FILL,
-        };
-        ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(theme::RADIUS), fill);
-        ui.painter().text(
-            rect.left_center() + egui::vec2(theme::SPACE_M, 0.0),
-            egui::Align2::LEFT_CENTER,
-            label,
-            theme::font_body(),
-            if can {
-                theme::TEXT_ON_ACCENT
-            } else {
-                theme::TEXT_DISABLED
-            },
-        );
-        ui.painter().text(
-            rect.right_center() - egui::vec2(theme::SPACE_M, 0.0),
-            egui::Align2::RIGHT_CENTER,
-            "Enter",
-            theme::font_small(),
-            if can {
-                theme::TEXT_ON_ACCENT
-            } else {
-                theme::TEXT_DISABLED
-            },
-        );
-        if button.has_focus() {
-            theme::focus_ring(ui.painter(), rect);
-        }
-        if button.clicked() && can {
+        if open_button(ui, sim, screen) {
             ask(Intent::OpenSetup);
-            *enter = false;
         }
         ui.add_space(theme::SPACE_S);
         ui.add(egui::Label::new(theme::secondary(screen.summary(sim))).truncate());
     });
+}
+
+/// The Open button; true when it was clicked.
+fn open_button(ui: &mut egui::Ui, sim: &Sim, screen: &StartScreen) -> bool {
+    let can = screen.can_open(sim);
+    let label = if screen.opening { "Opening" } else { "Open" };
+    let (rect, button) = ui.allocate_exact_size(
+        egui::vec2(theme::OPEN_WIDTH, theme::ROW),
+        egui::Sense::hover(),
+    );
+    // The allocation has no id of ours and is no stop: the stop of the Tab order is an interaction on its rectangle.
+    let button = if can {
+        ui.interact(rect, id("start-open"), egui::Sense::click())
+    } else {
+        button
+    };
+    let fill = match (can, button.is_pointer_button_down_on(), button.hovered()) {
+        (false, _, _) => theme::BG_RAISED,
+        (true, true, _) | (true, _, true) => theme::ACCENT_FILL_ACTIVE,
+        _ => theme::ACCENT_FILL,
+    };
+    let text = if can {
+        theme::TEXT_ON_ACCENT
+    } else {
+        theme::TEXT_DISABLED
+    };
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::same(theme::RADIUS), fill);
+    ui.painter().text(
+        rect.left_center() + egui::vec2(theme::SPACE_M, 0.0),
+        egui::Align2::LEFT_CENTER,
+        label,
+        theme::font_body(),
+        text,
+    );
+    ui.painter().text(
+        rect.right_center() - egui::vec2(theme::SPACE_M, 0.0),
+        egui::Align2::RIGHT_CENTER,
+        "Enter",
+        theme::font_small(),
+        text,
+    );
+    if button.has_focus() {
+        theme::focus_ring(ui.painter(), rect);
+    }
+    if !can
+        && !screen.opening
+        && let Some(why) = screen.open_blocker(sim)
+    {
+        // A disabled control says why.
+        button.on_hover_text(why);
+        return false;
+    }
+    button.clicked() && can
 }
 
 /// Esc, `/` and Enter, which no widget owns.
@@ -408,7 +430,7 @@ fn keys(
     sim: &Sim,
     screen: &mut StartScreen,
     ask: &mut impl FnMut(Intent),
-    _enter: bool,
+    escape_is_theirs: bool,
 ) {
     let (escape, enter, slash) = ctx.input(|input| {
         (
@@ -434,7 +456,7 @@ fn keys(
     if slash && !typing_elsewhere {
         ctx.memory_mut(|memory| memory.request_focus(self::id("start-search")));
     }
-    if escape {
+    if escape && !escape_is_theirs {
         if screen.search.is_empty() {
             let has_run = sim
                 .info

@@ -13,6 +13,7 @@ use crate::net::Target;
 use crate::scene::apply_intents;
 use crate::server_host::Host;
 use crate::server_state::{self, Card, ServerNote};
+use crate::start_plugin::LastOpen;
 
 /// How often the link looks for a server the app started: it is expected within a moment.
 pub const OWNED_RETRY: Duration = Duration::from_millis(50);
@@ -62,6 +63,7 @@ pub(crate) fn serve_intents(
     mut sim: ResMut<Sim>,
     mut intents: ResMut<Intents>,
     mut drawer: ResMut<LogDrawer>,
+    mut last: Option<ResMut<LastOpen>>,
     mut reported: Local<bool>,
 ) {
     let mine = |intent: &Intent| matches!(intent, Intent::ToggleLog | Intent::ServerPrimary);
@@ -73,7 +75,13 @@ pub(crate) fn serve_intents(
     for intent in asked {
         match intent {
             Intent::ToggleLog => drawer.shown = !drawer.shown,
-            Intent::ServerPrimary => primary(host.as_deref(), target.as_deref(), &mut sim),
+            Intent::ServerPrimary => {
+                let restarted = primary(host.as_deref(), target.as_deref(), &mut sim);
+                // An idle server that comes back is asked for the setup it had.
+                if let (true, Some(last)) = (restarted, last.as_mut()) {
+                    last.resend = last.message.is_some();
+                }
+            }
             _ => {}
         }
     }
@@ -108,21 +116,22 @@ fn report_format_message(sim: &Sim, reported: &mut bool) {
     *reported = unsupported;
 }
 
-/// Start server on the No server card, Restart server on the Server stopped card.
-fn primary(host: Option<&ServerHost>, target: Option<&LinkTarget>, sim: &mut Sim) {
+/// Start server on the No server card, Restart server on the Server stopped card; true when it restarted a server.
+fn primary(host: Option<&ServerHost>, target: Option<&LinkTarget>, sim: &mut Sim) -> bool {
     let (Some(host), Some(card)) = (host, server_state::card(sim)) else {
-        return;
+        return false;
     };
     let mut host = host.lock();
+    let restart = matches!(card, Card::Stopped { .. });
     match card {
         Card::NoServer { can_start: true } => host.start(),
         Card::Stopped { .. } => host.restart(),
-        Card::NoServer { can_start: false } | Card::Starting => return,
+        Card::NoServer { can_start: false } | Card::Starting => return false,
     }
     sim.server = host.note.clone();
     if matches!(host.note, ServerNote::Missing(_)) {
         // Nothing started: the link keeps looking where it looked.
-        return;
+        return false;
     }
     let socket = host.socket();
     sim.socket.clone_from(&socket);
@@ -134,6 +143,7 @@ fn primary(host: Option<&ServerHost>, target: Option<&LinkTarget>, sim: &mut Sim
         config.socket = socket;
         config.retry = OWNED_RETRY;
     }
+    restart
 }
 
 /// How often the watcher looks at the SIGTERM flag.

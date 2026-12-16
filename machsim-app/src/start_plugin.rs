@@ -19,6 +19,15 @@ use crate::start_screen::StartScreen;
 #[derive(Resource, Clone, Debug, Default)]
 pub struct RecentPath(pub Option<PathBuf>);
 
+/// The last `Open` this app sent, for a server that is restarted idle.
+#[derive(Resource, Debug, Default)]
+pub struct LastOpen {
+    /// The message.
+    pub message: Option<ClientMessage>,
+    /// The next `Hello` of an idle server is answered with it (the app restarted the server).
+    pub resend: bool,
+}
+
 /// The keys of the start screen, with when each acts. A test lists them for duplicates (spec 8s5x criterion 23).
 pub const START_KEYS: [(&str, &str); 12] = [
     (
@@ -72,6 +81,7 @@ impl Plugin for StartPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<StartScreen>()
             .init_resource::<RecentPath>()
+            .init_resource::<LastOpen>()
             .add_systems(
                 Update,
                 (
@@ -103,7 +113,9 @@ fn start_sync(
     sim: Res<Sim>,
     mut screen: ResMut<StartScreen>,
     path: Res<RecentPath>,
-    mut seen: Local<(u32, u32, bool)>,
+    mut last: ResMut<LastOpen>,
+    outbox: Res<Outbox>,
+    mut seen: Local<(u32, u32, bool, u32)>,
 ) {
     if !seen.2 {
         seen.2 = true;
@@ -123,19 +135,41 @@ fn start_sync(
             screen.refuse(&text);
         }
     }
+    if sim.start.running_errors != seen.3 {
+        seen.3 = sim.start.running_errors;
+        // The server refuses an `Open` while a live run runs or holds: the button must not stay on "Opening".
+        if screen.opening
+            && let Some(text) = sim.start.running_error.clone()
+        {
+            screen.refuse(&text);
+        }
+    }
     if sim.hello_serial == seen.0 {
         return;
     }
     seen.0 = sim.hello_serial;
     if has_run(&sim) {
+        last.resend = false;
         if screen.opening {
-            if let (Some(setup), Some(file)) = (screen.pending.take(), &path.0) {
+            // The job the new run has (the one kept, or the one the recent setup names) is part of the setup.
+            let job = sim.job.name.clone();
+            let pending = screen.pending.take().map(|setup| RecentSetup {
+                job: setup.job.or(job),
+                ..setup
+            });
+            if let (Some(setup), Some(file)) = (pending.clone(), &path.0) {
                 screen.recent = recent_file::push(file, &screen.recent, setup);
-            } else if let Some(setup) = screen.pending.take() {
+            } else if let Some(setup) = pending {
                 screen.recent = machsim_core::recent::remember(&screen.recent, setup);
             }
             screen.close();
         }
+    } else if let (true, Some(message)) = (last.resend, last.message.clone()) {
+        // The server was restarted and is idle: it gets the setup it had.
+        last.resend = false;
+        screen.shown = true;
+        screen.pending = None;
+        screen.opening = outbox.0.send(message).is_ok();
     } else {
         screen.shown = true;
         screen.opening = false;
@@ -156,6 +190,7 @@ fn start_intents(
     sim: Res<Sim>,
     mut screen: ResMut<StartScreen>,
     outbox: Res<Outbox>,
+    mut last: ResMut<LastOpen>,
 ) {
     let mine = |intent: &Intent| {
         matches!(
@@ -170,17 +205,17 @@ fn start_intents(
             Intent::ServerPrimary if screen.shown => {
                 intents.0.retain(|other| *other != Intent::ServerPrimary);
                 let first = screen.recent_focus.then_some(screen.recent_row).flatten();
-                send(&sim, &mut screen, &outbox, first);
+                send(&sim, &mut screen, &outbox, &mut last, first);
             }
             Intent::OpenSetup => {
                 intents.0.retain(|other| *other != Intent::OpenSetup);
-                send(&sim, &mut screen, &outbox, None);
+                send(&sim, &mut screen, &outbox, &mut last, None);
             }
             Intent::OpenRecent(index) => {
                 intents
                     .0
                     .retain(|other| !matches!(other, Intent::OpenRecent(_)));
-                send(&sim, &mut screen, &outbox, Some(index));
+                send(&sim, &mut screen, &outbox, &mut last, Some(index));
             }
             Intent::ToggleStart => {
                 intents.0.retain(|other| *other != Intent::ToggleStart);
@@ -213,7 +248,13 @@ fn toggle(sim: &Sim, screen: &mut StartScreen) {
 }
 
 /// Sends the `Open` of the form, or of recent setup `recent`; the button reads Opening until the answer.
-fn send(sim: &Sim, screen: &mut StartScreen, outbox: &Outbox, recent: Option<usize>) {
+fn send(
+    sim: &Sim,
+    screen: &mut StartScreen,
+    outbox: &Outbox,
+    last: &mut LastOpen,
+    recent: Option<usize>,
+) {
     if screen.opening || !screen.shown {
         return;
     }
@@ -234,7 +275,8 @@ fn send(sim: &Sim, screen: &mut StartScreen, outbox: &Outbox, recent: Option<usi
         let setup = StartScreen::setup_of(&message, None, now);
         (message, setup)
     };
-    if outbox.0.send(message).is_ok() {
+    if outbox.0.send(message.clone()).is_ok() {
+        last.message = Some(message);
         screen.opening = true;
         screen.refused = None;
         screen.pending = setup;

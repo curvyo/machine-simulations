@@ -29,6 +29,10 @@ pub struct StartData {
     pub open_error: Option<String>,
     /// Counts the `Error open` answers, so that the screen notices a new one.
     pub open_errors: u32,
+    /// The latest `Error running` text: the answer to an `Open` while a live run runs or holds.
+    pub running_error: Option<String>,
+    /// Counts the `Error running` answers.
+    pub running_errors: u32,
 }
 
 impl StartData {
@@ -62,6 +66,15 @@ impl StartData {
                 self.open_error = Some(text.clone());
                 self.open_errors += 1;
                 true
+            }
+            // Other parts of the app show it as well; the screen only needs to know that an `Open` came back.
+            ServerMessage::Error {
+                code: machsim_core::stream::ErrorCode::Running,
+                text,
+            } => {
+                self.running_error = Some(text.clone());
+                self.running_errors += 1;
+                false
             }
             _ => false,
         }
