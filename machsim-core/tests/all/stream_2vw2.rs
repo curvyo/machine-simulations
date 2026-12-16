@@ -127,10 +127,25 @@ fn c19_a_format_7_hello_fails_naming_both_numbers() {
 fn c39_save_setup_and_setup_saved_round_trip_as_one_line_each() {
     let message = ClientMessage::SaveSetup {
         name: "longmill-sender".to_owned(),
+        replace: true,
     };
     let line = encode_client(&message);
-    assert_eq!(line, r#"{"t":"SaveSetup","name":"longmill-sender"}"#);
+    assert_eq!(
+        line,
+        r#"{"t":"SaveSetup","name":"longmill-sender","replace":true}"#
+    );
     assert_eq!(decode_client(1, &line).unwrap().unwrap(), message);
+    // A line without `replace` (an older client of format 10) refuses to overwrite.
+    let bare = decode_client(1, r#"{"t":"SaveSetup","name":"x"}"#)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        bare,
+        ClientMessage::SaveSetup {
+            name: "x".to_owned(),
+            replace: false
+        }
+    );
     let line = round_trip(&ServerMessage::SetupSaved {
         path: "/c/scenarios/longmill-sender.toml".to_owned(),
         scenarios: vec!["longmill-sender".to_owned()],

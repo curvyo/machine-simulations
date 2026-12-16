@@ -35,6 +35,8 @@ pub struct StartData {
     pub running_errors: u32,
     /// The file of the latest `SetupSaved` and how many came (spec 2vw2 part C).
     pub saved: Option<(u32, String)>,
+    /// How many `Error save` answers said that the setup file exists (`SaveSetup` without `replace`).
+    pub setup_exists: u32,
     /// The names in `scenarios/` as the latest `SetupSaved` told them; they are newer than `Hello.available`.
     pub scenarios: Vec<String>,
 }
@@ -78,6 +80,13 @@ impl StartData {
             } => {
                 self.open_error = Some(text.clone());
                 self.open_errors += 1;
+                true
+            }
+            ServerMessage::Error {
+                code: machsim_core::stream::ErrorCode::Save,
+                text,
+            } if text.ends_with(machsim_core::stream::SETUP_EXISTS) => {
+                self.setup_exists += 1;
                 true
             }
             ServerMessage::SetupSaved { path, scenarios } => {

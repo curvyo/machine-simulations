@@ -17,6 +17,7 @@ pub fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(
             .saved
             .as_ref()
             .map(|(n, path)| (*n, path.as_str())),
+        sim.start.setup_exists,
         now,
     );
     let enabled = crate::setup_save::can_save(sim);

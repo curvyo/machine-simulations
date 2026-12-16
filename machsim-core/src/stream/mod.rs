@@ -36,7 +36,7 @@ pub use machine::{AxisTravel, MachineInfo, StockInfo};
 pub use program::{PROGRAM_CHUNK, ProgramInfo};
 pub use run::{ControllerId, ControllerInfo, Pace, PaceKind, Programs, RunInfo, SenderRequest};
 pub use sender::{SenderInfo, SenderPeer, SenderVia};
-pub use server::ServerMessage;
+pub use server::{SETUP_EXISTS, ServerMessage};
 pub use source::Source;
 pub use speed::SpeedFactor;
 pub use tool::{ToolInfo, ToolShape};

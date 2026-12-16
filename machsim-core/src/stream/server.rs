@@ -13,6 +13,9 @@ use crate::job::JobInfo;
 use crate::probe::Probes;
 use crate::{Axis, Mm, Ns, Rpm, ToolNumber, Um};
 
+/// The end of the `Error save` text that answers `SaveSetup { replace: false }` for a file that exists (spec 2vw2, part C).
+pub const SETUP_EXISTS: &str = "the file exists";
+
 /// A message from the server to the client.
 // `Hello` is large (format 3 added the configuration); it is sent once per connection and every message is encoded
 // and dropped right after it is made, so boxing its fields would only cost readability at every construction site.

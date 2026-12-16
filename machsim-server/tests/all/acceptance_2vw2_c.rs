@@ -501,7 +501,7 @@ fn c39_a_second_save_of_a_name_replaces_the_file_once_the_app_asked() {
     srv.tcp();
     let mut stream = srv.stream();
     stream.hello();
-    stream.send_raw(r#"{"t":"SaveSetup","name":"longmill-sender"}"#);
+    stream.send_raw(r#"{"t":"SaveSetup","name":"longmill-sender","replace":true}"#);
     let saved = stream.find(Duration::from_secs(20), |v| {
         v["t"] == "SetupSaved" || v["t"] == "Error"
     });
