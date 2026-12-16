@@ -88,6 +88,25 @@ struct RawSender {
     open_to_network: Option<Spanned<Value>>,
 }
 
+/// The one key `machsim-server` looks for before the full read: a `[[fault]]` table.
+#[derive(Deserialize)]
+struct Faults {
+    fault: Option<Spanned<Value>>,
+}
+
+/// [`parse_scenario`] for a program that has no fault script (`machsim-server`): a `[[fault]]` table is an error that
+/// says where faults go.
+///
+/// # Errors
+/// As [`parse_scenario`], and the `fault` key with "faults are for machsim-ctl run".
+pub fn parse_server_scenario(file: &str, text: &str) -> Result<Scenario, ConfigError> {
+    let source = Source::new(file, text);
+    if let Ok(Faults { fault: Some(fault) }) = source.parse::<Faults>() {
+        return Err(source.error(&fault.span(), "faults are for machsim-ctl run"));
+    }
+    parse_scenario(file, text)
+}
+
 /// Reads a scenario; `file` is the name the errors carry. The files the names point to are not looked up here.
 ///
 /// # Errors

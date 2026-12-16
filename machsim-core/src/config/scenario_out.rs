@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 use super::CONFIG_FORMAT_VERSION;
 use super::scenario::{At, Scenario, ScenarioSource};
-use crate::stream::ControllerId;
+use crate::stream::{ControllerId, PaceKind};
 
 /// The built-in config folder, relative to the current directory.
 pub const DEFAULT_CONFIG: &str = "config";
@@ -140,6 +140,23 @@ pub fn absolute(base: &Path, text: &str) -> String {
 #[must_use]
 pub fn is_bare_name(text: &str) -> bool {
     !text.contains(['/', '\\'])
+}
+
+/// Whether `line` is a `$<n>=<value>` setting, which a scenario can hold (any other `--setup` line is only sent).
+#[must_use]
+pub fn is_setting(line: &str) -> bool {
+    setting_number(line).is_some()
+}
+
+/// The speed a controller really runs at when `speed` is asked for: real time only (LinuxCNC) is 1, a simulated clock
+/// (FluidNC, g2core) is 0, any other controller keeps `speed`.
+#[must_use]
+pub fn speed_in_force(controller: ControllerId, speed: f64) -> f64 {
+    match controller.pace() {
+        PaceKind::RealTimeOnly => 1.0,
+        PaceKind::FastOnly => 0.0,
+        PaceKind::Free => speed,
+    }
 }
 
 /// The number of a `$<n>=<value>` line.

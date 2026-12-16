@@ -289,4 +289,72 @@ mod overlay {
         );
         assert!(parse_scenario("p.toml", &text).is_ok());
     }
+
+    /// The printed text of each shape is the fixture `scenarios/golden-<name>.toml` byte for byte (rewrite them with
+    /// `MACHSIM_WRITE_FIXTURES=1`), and each reads back to the same text.
+    #[test]
+    fn c36_the_printed_text_of_each_shape_is_its_golden_file() {
+        let sender = |tcp: Option<&str>, pty: bool| Flags {
+            machine: Some("probe-router".to_owned()),
+            tools: Some("probe-tools".to_owned()),
+            material: Some("pine-probe".to_owned()),
+            job: Some("probe-demo".to_owned()),
+            controller: Some(ControllerId::Grblhal),
+            speed: Some(0.25),
+            setup: vec!["$110=5000".to_owned(), "$111=4000".to_owned()],
+            sender: Some(FlagPorts {
+                tcp: tcp.map(str::to_owned),
+                pty,
+            }),
+            default_speed: 1.0,
+            ..Flags::default()
+        };
+        let cases = [
+            ("sender", sender(Some("127.0.0.1:5000"), true)),
+            ("pty", sender(None, true)),
+            (
+                "program",
+                Flags {
+                    controller: Some(ControllerId::Linuxcnc),
+                    program: Some("parts/a b.nc".to_owned()),
+                    default_speed: 1.0,
+                    ..Flags::default()
+                },
+            ),
+            (
+                "recording",
+                Flags {
+                    recording: Some("../runs/\"x\".gz".to_owned()),
+                    default_speed: 1.0,
+                    ..Flags::default()
+                },
+            ),
+            (
+                "idle",
+                Flags {
+                    config: Some("conf".to_owned()),
+                    default_speed: 0.0,
+                    ..Flags::default()
+                },
+            ),
+        ];
+        for (name, flags) in cases {
+            let text = scenario_toml(&overlay(None, &flags, Path::new(CWD)).unwrap().setup);
+            let path = crate::support::fixture_dir()
+                .join("scenarios")
+                .join(format!("golden-{name}.toml"));
+            if std::env::var_os("MACHSIM_WRITE_FIXTURES").is_some() {
+                std::fs::write(&path, &text).unwrap();
+            }
+            assert_eq!(text, std::fs::read_to_string(&path).unwrap(), "{name}");
+            let again = parse_scenario("g.toml", &text).unwrap();
+            let second = overlay(
+                Some((Path::new("/elsewhere/g.toml"), &again)),
+                &Flags::default(),
+                Path::new("/other"),
+            )
+            .unwrap();
+            assert_eq!(scenario_toml(&second.setup), text, "{name}");
+        }
+    }
 }

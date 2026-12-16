@@ -1,0 +1,5 @@
+format_version = 1
+config = "/work/repo/config"
+controller = "grblhal"
+speed = 1.0
+recording = "/work/runs/\"x\".gz"
