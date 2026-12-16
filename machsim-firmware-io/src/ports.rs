@@ -87,7 +87,19 @@ pub struct Ports {
     tcp: Option<SocketAddr>,
     pty: Option<PathBuf>,
     target: Target,
-    stop: Arc<AtomicBool>,
+    /// Ends the TCP listener when the last [`Ports`] that shares it is dropped (or on [`Ports::close`]).
+    tcp_stop: Arc<StopOnDrop>,
+    /// Ends the pty bridge of this value.
+    pty_stop: Arc<AtomicBool>,
+}
+
+/// A stop flag that is set when its last owner lets go.
+struct StopOnDrop(Arc<AtomicBool>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
 }
 
 impl Ports {
@@ -102,13 +114,34 @@ impl Ports {
             tcp: None,
             pty: None,
             target: Arc::clone(&target),
-            stop: Arc::clone(&stop),
+            tcp_stop: Arc::new(StopOnDrop(Arc::clone(&stop))),
+            pty_stop: Arc::new(AtomicBool::new(false)),
         };
         if let Some(wanted) = config.tcp {
             ports.tcp = Some(spawn_tcp(wanted, &target, &stop)?);
         }
         if config.pty {
-            ports.pty = Some(spawn_pty(&target, &stop)?);
+            ports.pty = Some(spawn_pty(&target, &ports.pty_stop)?);
+        }
+        Ok(ports)
+    }
+
+    /// The same TCP listener and firmware target with the pty switched on or off. The TCP port is never closed or bound
+    /// again, so a failure (no pty can be opened) leaves `self` as it was; the listener ends when the last of the two
+    /// values is dropped, the pty of a value when that value is.
+    ///
+    /// # Errors
+    /// [`Error::Pty`] when no pty can be opened.
+    pub fn with_pty(&self, pty: bool) -> Result<Ports, Error> {
+        let mut ports = Ports {
+            tcp: self.tcp,
+            pty: None,
+            target: Arc::clone(&self.target),
+            tcp_stop: Arc::clone(&self.tcp_stop),
+            pty_stop: Arc::new(AtomicBool::new(false)),
+        };
+        if pty {
+            ports.pty = Some(spawn_pty(&ports.target, &ports.pty_stop)?);
         }
         Ok(ports)
     }
@@ -116,7 +149,8 @@ impl Ports {
     /// Stops listening: the listeners end within a moment and the address can be bound again. A firmware the ports
     /// point at keeps its senders until it is powered off.
     pub fn close(&self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.tcp_stop.0.store(true, Ordering::Relaxed);
+        self.pty_stop.store(true, Ordering::Relaxed);
     }
 
     /// The bound TCP address.
@@ -232,7 +266,7 @@ impl Ports {
 
 impl Drop for Ports {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.pty_stop.store(true, Ordering::Relaxed);
     }
 }
 
@@ -360,6 +394,24 @@ mod tests {
     use std::net::{IpAddr, Ipv4Addr};
 
     use super::*;
+
+    #[test]
+    fn switching_the_pty_keeps_the_tcp_listener_until_the_last_value_is_dropped() {
+        let tcp = Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+        let first = Ports::bind(&PortsConfig { tcp, pty: false }).unwrap();
+        let address = first.tcp().unwrap();
+        let second = first.with_pty(true).unwrap();
+        assert!(second.pty().is_some() && second.tcp() == Some(address));
+        drop(first);
+        assert!(std::net::TcpStream::connect(address).is_ok());
+        drop(second);
+        let mut tries = 0;
+        while std::net::TcpStream::connect(address).is_ok() && tries < 100 {
+            tries += 1;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(std::net::TcpStream::connect(address).is_err());
+    }
 
     #[test]
     fn the_forms_of_a_listen_address() {

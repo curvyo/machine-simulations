@@ -264,8 +264,9 @@ fn sender(
 }
 
 /// The ports the new sender source listens on. An address the old sender source holds is taken over: with the same pty
-/// choice its bound ports stay (the old firmware is powered off by the replace, once the new one is on), otherwise they
-/// are closed and bound again (a bind that fails leaves the old firmware on, but its ports are gone). Anything else is bound new.
+/// choice its bound ports stay (the old firmware is powered off by the replace, once the new one is on), otherwise the
+/// listener stays and only the pty is switched (a pty that cannot be opened leaves the old run untouched). Anything else
+/// is bound new.
 fn ports_for(old: &Source, config: &PortsConfig) -> Result<Arc<Ports>, machsim_firmware_io::Error> {
     let held = match old {
         Source::Live(live) => live.ports().filter(|ports| {
@@ -279,18 +280,6 @@ fn ports_for(old: &Source, config: &PortsConfig) -> Result<Arc<Ports>, machsim_f
     if held.pty().is_some() == config.pty {
         return Ok(Arc::clone(held));
     }
-    // The old firmware is powered off by the replace, once the new one is on; a bind that fails leaves it on (without
-    // its ports: they are closed for good).
-    held.close();
-    // The listener ends within a moment of `close`.
-    let mut tries = 0;
-    loop {
-        match Ports::bind(config) {
-            Err(machsim_firmware_io::Error::SenderPortTaken(_)) if tries < 50 => {
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            bound => return bound.map(Arc::new),
-        }
-    }
+    // Only the pty changes: the TCP listener stays bound, so a pty that cannot be opened leaves the old run as it was.
+    held.with_pty(config.pty).map(Arc::new)
 }
