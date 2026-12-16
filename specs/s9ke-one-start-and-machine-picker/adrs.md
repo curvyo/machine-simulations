@@ -96,3 +96,24 @@ stream format of this part B moves to 9 now that 2vw2 part A has taken 8 (issue 
 - **Left open on purpose (2026-12-15, implementer):** a server that is Running with an unsupported format shows the
   message but no card and no Restart (a card needs a UX decision; the fix is a matching binary and a new app start); the
   stop after the 15 s limit waits up to 1 s inside one frame, only for a server that never answered.
+
+## Lead proposals, 2026-12-16 (part B, tester and review findings)
+
+- **One start for flags and `Open` (Proposal).** The sender start (network warning, `starting`, controller on, announce), the
+  recorded load, the TCP default and the speed a pace comes to are one function each in the server, used by the flags and by
+  `Open`; the sender-less texts, the listen-address rule and the pace of a controller are in `machsim-core` and used by the
+  app too (the app links core only, ADR 0nvx). An `Open` with a blank `tcp` still means "default address"; `--tcp ''` stays a
+  bad address (a flag has no "not given" spelling).
+- **Taking an address over (Proposal; amends the dated note "takes the ports over").** With the same pty choice the bound ports
+  stay and the new firmware starts while the old one runs; only then does the replace power the old one off. A firmware that
+  cannot start leaves the old run and its port as they were. With another pty choice the old listener must be closed to bind
+  the address again, so there the old firmware is powered off first; a refusal after that point (the firmware does not start)
+  leaves the old run without its port. This is the one case where "a refused `Open` changes nothing" does not hold; the
+  checks that can refuse (setup, rules, firmware file, address) all come before it.
+- **A path from a started server (Proposal).** A server started with `--events` or `--gcode` names the file as typed (spec
+  s9ke part A); `Open` takes an absolute path or a name in `programs/`. The app makes such a path absolute against its own
+  folder when it fills the screen (the server it started runs there); for another server the refusal says what is wrong.
+- **The Open an app restarts a server with (Proposal).** The app keeps the last `Open` it sent; Restart server on an idle
+  server sends it again once the new server answers. Unsaved job edits are not part of an `Open` and are not restored.
+- **A minimum window size (Proposal).** The sheet's columns have fixed parts and no horizontal scroll; the window cannot be
+  made smaller than 1100 x 640.
