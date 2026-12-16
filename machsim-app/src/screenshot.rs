@@ -75,6 +75,8 @@ impl ScreenshotJob {
                     | JobStep::OpenPicker
                     | JobStep::Pick(_)
                     | JobStep::Continue(_)
+                    | JobStep::SetupRow
+                    | JobStep::SaveSetup(_)
             )
         })
     }
@@ -253,6 +255,22 @@ fn script(
                 Wait::Time,
             ));
         }
+        JobStep::SetupRow => selection
+            .1
+            .0
+            .push(JobIntent::Setup(crate::setup_save::SetupIntent::Open)),
+        JobStep::SaveSetup(name) => {
+            use crate::setup_save::SetupIntent;
+            selection.1.0.push(JobIntent::Setup(SetupIntent::Open));
+            selection
+                .1
+                .0
+                .push(JobIntent::Setup(SetupIntent::Named(name)));
+            job.waiting = Some((
+                std::time::Instant::now() + std::time::Duration::from_millis(800),
+                Wait::Time,
+            ));
+        }
         JobStep::StartTool(tool) => {
             selection.1.0.push(JobIntent::StartTool(tool));
             job.waiting = Some((
@@ -347,7 +365,9 @@ fn run_steps(
             | JobStep::OpenPicker
             | JobStep::Pick(_)
             | JobStep::Continue(_)
-            | JobStep::StartTool(_) => {}
+            | JobStep::StartTool(_)
+            | JobStep::SetupRow
+            | JobStep::SaveSetup(_) => {}
         }
     }
     if changed {

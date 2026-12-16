@@ -26,6 +26,8 @@ pub(super) fn show(
         reload(ui, enabled, ask);
         status_line(ui, sim);
     });
+    // Outside the collapsing section: Ctrl+Alt+S must show its row whether the section is open or not.
+    super::setup_save::show(ui, sim, job, ask_job);
     warnings(ui, sim);
 }
 

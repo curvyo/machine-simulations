@@ -45,6 +45,7 @@ pub mod server_log;
 pub mod server_plugin;
 pub mod server_state;
 pub mod setup_panel;
+pub mod setup_save;
 pub mod start_data;
 pub mod start_machines;
 pub mod start_open;

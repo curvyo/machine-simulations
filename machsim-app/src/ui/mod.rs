@@ -16,6 +16,7 @@ pub mod received;
 pub mod server;
 mod setup;
 mod setup_column;
+mod setup_save;
 pub mod start;
 mod stock_overlay;
 pub mod strip;
