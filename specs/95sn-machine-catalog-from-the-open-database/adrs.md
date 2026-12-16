@@ -55,12 +55,12 @@ against ed3f, hzak and kthx. Proposal; each point reversible in one PR. The othe
   `Hello.machine_facts`); needs 1. (3) s9ke part A (one command, `--exit-on-stdin-eof`; no stream change); needs nothing new and
   may move earlier. (4) s9ke part B (idle server, `Open`, stream 8, the start screen, which is also 95sn part C); needs 2 and hzak
   part D. (5) s9ke part C (switching, the Files button); needs 4. (6) qrdr part A (the `Q` event, decimal S; stream 9, the
-  `Spindle` value changes). (7) qrdr part B (laser machine, catalog laser rows, `runnable` true); needs 2, and 4 for the picker
+  `Spindle` value changes; 2026-12-16: built as stream 11, 9 and 10 went to s9ke and 2vw2 part C). (7) qrdr part B (laser machine, catalog laser rows, `runnable` true); needs 2, and 4 for the picker
   rows. (8) qrdr parts C and D. qrdr part A needs none of the others and may move, then the numbers move with it (next point).
 - **Stream `format_version`: next free at merge.** A spec's number is not fixed when it is written: the first part of a spec that
   changes the stream sets `FORMAT_VERSION` to the number on `main` plus one when it merges; later parts of the same spec add to
   that number as long as no other spec's bump merged in between, else they bump again. With the order above: 95sn 7, s9ke 8,
-  qrdr 9. Criteria that name a version ("a format 6 `Hello` fails") mean "the previous number". Rule also in
+  qrdr 9 (2026-12-16: qrdr took 11). Criteria that name a version ("a format 6 `Hello` fails") mean "the previous number". Rule also in
   [specs/README.md](../README.md).
 - **Machine names: one string.** A machine is named by a string everywhere: a machine file's stem or `db:<id>`. This holds for
   `--machine`, `Configure.machine`, the job file's `machine` key, s9ke's `Open.machine` (no `{ file }` / `{ catalog }` objects),

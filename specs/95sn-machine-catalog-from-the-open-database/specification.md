@@ -6,6 +6,10 @@ Origin: Customer (issue #70, 2026-12-15); the `db:` names, the assumed values, t
 the picker layout are Proposals
 
 Issue: https://github.com/curvyo/machine-simulations/issues/70. Laser entries run only with issue #71 (laser support).
+*(2026-12-16: qrdr parts A and B are built on branch `issue-71ab-laser-machine`: a laser entry is `runnable`, `resolve` and
+`machsim-ctl machines` no longer refuse or mark it ("needs issue #71" and the refusal text of the criteria below are
+history), and `optical_power_w`, `s_max` and `air_assist` rows are `assumed` where the entry is silent instead of
+`unstated` (qrdr criterion 17); the wavelength stays `unstated`.)*
 Decisions: [adrs.md](adrs.md), ADR [9vs7](../../docs/adr/9vs7-machine-catalog-from-the-open-machine-database.md).
 Cross-spec note (architect, 2026-12-14): build order, stream numbers, machine names, key owners, the catalog API and the laser
 flow shared with [s9ke](../s9ke-one-start-and-machine-picker/specification.md) (#69) and

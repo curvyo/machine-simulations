@@ -9,6 +9,9 @@ Issue: https://github.com/curvyo/machine-simulations/issues/69. Epic: [mw9q](../
 Depends on (Done): [b9zd](../b9zd-server-and-3d-view/specification.md) (server, app, socket, reconnect),
 [ed3f](../ed3f-configuration-files-and-tool-changer/specification.md) (config files, `Configure`),
 [hzak](../hzak-job-setup-in-the-app/specification.md) parts A to C (jobs, live Setup state, Start/Stop, stream format 6).
+*(2026-12-16: qrdr parts A and B are built: a laser entry is `runnable` with `why_not` null, so its row is enabled by the
+picker as it is without an app change, and `Hello.available.laser_machines` puts each machine file's kind in the Kind filter,
+so a laser file counts as Laser; the criteria below that say "a laser until qrdr part B" are history.)*
 Depends on (open): hzak part D (theme tokens, tabs; parts B and C of this spec use them); issue #70, "the machine catalog"
 (catalog entries in the picker; without it the picker lists the local machine files only); issue #71 (laser machines; until
 then laser entries are listed but cannot be chosen).

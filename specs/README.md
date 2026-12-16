@@ -26,6 +26,9 @@ changes the stream sets `FORMAT_VERSION` in `machsim-core/src/stream/mod.rs` to 
 otherwise they bump again. A spec names its planned number and the order it assumes; criteria like "a format 6 `Hello`
 fails" mean the previous number.
 
+2026-12-16: the stream numbers taken so far: 7 (95sn), 8 (2vw2 part A), 9 (s9ke part B), 10 (2vw2 part C), 11 (qrdr parts A
+and B: `Spindle.s` in thousandths, `Power`, `MachineInfo.kind`, `laser` and `phantom_z`, `Available.laser_machines`).
+
 ## Specification template
 
 ```text

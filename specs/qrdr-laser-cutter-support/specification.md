@@ -1,6 +1,6 @@
 # Laser cutter support: real power from the firmware, a laser machine, a dose map, framing and hints
 
-Status: Ready (parts A, B, C, D open; Frage zne9 open with default A)
+Status: In progress (parts A and B)
 Priority: Must
 Origin: Customer (issue #71, 2026-12-15; issue #56 points 4 and 5, filed by the Curvyo lead session); the file keys, the
 material numbers, the dump key, the warnings and the drawing are Proposals
@@ -16,8 +16,8 @@ Depends on: [ed3f](../ed3f-configuration-files-and-tool-changer/specification.md
 does not. Spec [s9ke](../s9ke-one-start-and-machine-picker/specification.md) (issue #69) enables laser rows in its picker once
 part B is merged: its picker reads the `Catalog` entry's `runnable`, which part B sets, so s9ke needs no change then.
 Cross-spec note (architect, 2026-12-14): the shared build order, stream numbers, key owners, catalog API and the laser flow are
-in [95sn's adrs.md](../95sn-machine-catalog-from-the-open-database/adrs.md) ("Cross-spec note"). Changed here: stream format 9
-(after 95sn's 7 and s9ke's 8, taken at merge); catalog `kind = "cnc"` is the machine kind `mill`; the laser rows also go into
+in [95sn's adrs.md](../95sn-machine-catalog-from-the-open-database/adrs.md) ("Cross-spec note"). Changed here: stream format 11
+(2026-12-16: planned as 9; 95sn took 7, 2vw2 8 and 10, s9ke 9; the next free number at merge); catalog `kind = "cnc"` is the machine kind `mill`; the laser rows also go into
 `Catalog` `facts`; `Hello` names each machine file's `kind` for s9ke's Kind filter; the setup lines go to grblHAL only; the
 Laser section's tag is `assumed`.
 
@@ -110,7 +110,7 @@ In:
   `time_ns`, `energy_j`), `travel` (the box `{ x0, y0, x1, y1 }` of all positions reached with the beam off, or null),
   `marked` (the box of cells at or above `mark`, or null), `cut_area_mm2` (cut-through cells x cell area, 0.001). The
   dump's `spindle.rpm` is the S in effect (0.001).
-- **Stream** (`format_version` 9 as planned, after 95sn's 7 and s9ke's 8; the next free number at merge,
+- **Stream** (`format_version` 11 (2026-12-16; planned as 9, after 95sn's 7 and s9ke's 8); the next free number at merge,
   [specs/README.md](../README.md); part A takes it, since the `Spindle` value becomes thousandths): the machine's `kind` and
   `[laser]` and the material's `[laser]` in `Hello`, each machine file's `kind` in `Hello.available` (so s9ke's Kind filter
   sorts files; until then a file counts as CNC), the

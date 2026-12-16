@@ -38,12 +38,14 @@ mill) and the default stock (X 0..100, Y 0..60, 20 mm thick, cells of 0.15 mm, i
 | `name` | string | | Shown in the app's status. |
 | `axis.x` | table | required | The X axis (`[axis.x]`); `axis.y` and `axis.z` alike. |
 | `axis.y` | table | required | The Y axis. |
-| `axis.z` | table | required | The Z axis. |
+| `axis.z` | table | required for a mill; a laser may leave it out | The Z axis. |
+| `kind` | string | `"mill"` (default), `"laser"` | What the machine is (spec qrdr). A laser has `[laser]` and no `[changer]`, `[tool_setter]` or `[touch_plate]`; a mill has no `[laser]`. |
+| `laser` | table | required for `kind = "laser"` | The laser head (`[laser]`), see below. |
 | `steps_per_mm` | number | above 0, at most 100 000 | Motor steps per mm. Must match the firmware's `$100..$102`; a mismatch is not detected. |
 | `travel_min` | number | -100 000 to 100 000 mm | Lowest position of the axis. |
 | `travel_max` | number | -100 000 to 100 000 mm, above `travel_min` | Highest position of the axis. |
-| `changer` | table | optional | The tool changer (`[changer]`); without it: manual, no wait. |
-| `kind` | string | `"manual"` (default), `"magazine"` | How tools are changed. |
+| `changer` | table | optional (mills) | The tool changer (`[changer]`); without it: manual, no wait. |
+| `kind` (in `[changer]`) | string | `"manual"` (default), `"magazine"` | How tools are changed. |
 | `change_time_s` | number | 0 to 600 s; default 0 for manual, required for magazine | How long the machine stands still per tool change (simulated time). |
 | `rack_x` | number | -100 000 to 100 000 mm; magazine only, required | X of slot 1 in the view. |
 | `rack_y` | number | -100 000 to 100 000 mm; magazine only, required | Y of every slot. |
@@ -90,6 +92,59 @@ pitch = 50
 [[changer.slot]]
 slot = 1
 tool = 1
+```
+
+### Laser (spec qrdr, parts A and B)
+
+A laser machine is the same gantry with a laser head instead of the cutter: `kind = "laser"` and a `[laser]` table.
+
+| Key (`[laser]`) | Type | Range | Meaning |
+|---|---|---|---|
+| `power_w` | number | above 0, at most 500 W; required | Optical watts at `s_max`. |
+| `s_max` | number | 1 to 100 000; default 1000 | The S that means full power (`$30`). |
+| `curve` | array of `[S, W]` | 2 to 64 pairs; S strictly ascending from 0 to `s_max`, W from 0 to `power_w` and not decreasing | The watts of S between the points (piecewise linear); without it W = `power_w` x S / `s_max`. |
+| `air_assist` | boolean | default `false` | M8 (flood) is air assist; the view draws a ring and the readout says "Air assist on". |
+
+A laser may leave out `[axis.z]`: the head hovers 5 mm over the sheet, the firmware's Z steps are not drawn and the run
+gives one `z_without_axis` warning. A laser with `[axis.z]` is a focus axis: the head moves with it. A laser with
+`[changer]`, `[tool_setter]` or `[touch_plate]`, and a mill with `[laser]`, is an error naming the key. A `T` event on a
+laser (a program with `T2 M6`) gives one `tool_change_on_laser` warning; no tool is drawn.
+
+**Setup lines.** On grblHAL a laser run sends `$32=1`, `$30=<s_max>`, `$31=0` first: after the lines of a database entry (if
+any) and before the scenario's settings, the job's lines and `--setup`, so those can override them (`machsim-ctl run` and
+every live Start of `machsim-server`). Other controllers get no `$` lines. A database entry of kind `laser` is a laser: its
+`optical_power_w`, `s_max` and `air_assist` come from the entry, else from the assumed constants `LASER_POWER_W` 10,
+`LASER_S_MAX` 1000, `LASER_AIR_ASSIST` false.
+
+**Power in the event file.** The patched grblHAL writes the power it applies: `<tick> Q <S> <duty> <period>` at every
+change of S by the stepper (laser mode `$32=1`, `M4` scaling with speed, the beam off at the end of a move) and `M <on> <ccw> <S>`
+for the output state; S has up to three decimals (`12000.000`), `<duty>` and `<period>` are the counts of a 1 MHz PWM timer
+for `$33` to `$36`. The power in effect is the S of the latest `M` or `Q`; the beam is on when the last `M` says on and
+that S is above 0. `$30`, `$31` and `$32` take effect without a restart.
+
+Simplifications: the readout and the view show S, its share of `s_max` and the watts of the curve; the sheet is drawn flat
+and is not marked, engraved or cut yet (the dose map is part C of the spec); the beam is a vertical line from the nozzle to
+the sheet, lit while the output is on and S is above 0.
+
+```toml
+format_version = 1
+name = "Diode laser 10 W"
+kind = "laser"
+
+[axis.x]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 400
+
+[axis.y]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 400
+
+[laser]
+power_w = 10
+s_max = 1000
+air_assist = true
 ```
 
 A tool change: when the firmware reports `T <n>` (grblHAL `M6`, `$341=0`, the sender's `~`) at time t, the machine
@@ -311,8 +366,8 @@ meaning bumps it. The keys:
 - `steps`: `{ x, y, z }`: net signed steps counted from the tapped step events
 - `position`: `{ x, y, z }`: the machine position computed from those steps by `machsim-core`, not the firmware's `MPos`
 - `tool`: the tool number of the last `T` event, or `null`
-- `spindle`, `coolant`: `{ on, ccw, rpm }`, `{ flood, mist }` after the last events
-- `warnings`: `{ kind: "out_of_travel", axis, time_ns }`, one per excursion out of the travel, in run order
+- `spindle`, `coolant`: `{ on, ccw, rpm }`, `{ flood, mist }` after the last events; `rpm` is the S of the last `M` or `Q` event (a whole number, else up to three decimals)
+- `warnings`: `{ kind: "out_of_travel", axis, time_ns }`, one per excursion out of the travel, in run order; on a laser also `{ kind: "z_without_axis", axis: "z", time_ns }` and `{ kind: "tool_change_on_laser", time_ns }`, each once
 - `firmware.status`: the full status report (`0x87`) as `raw` and parsed: `state` (`Idle`, `Alarm`, `Door:1`, ...), `mpos`, `wpos`, `wco` (each an array or `null`), `pins` (`Pn:` letters, `""` for none), `feed`, `speed`; `null` when it was not answered
 - `firmware.settings`: `{ read_at_ns, stale, values }`: the last `$$` reply, `values` maps the number to the value as the firmware printed it (`"110": "5000.000"`); `stale` is true when the machine was not idle and the values are from an earlier read (or never read: `read_at_ns` is `null`)
 - `firmware.offsets`: the last `$#` reply by name (`"G54": [x, y, z]`, `"TLO": [...]`, `"PRB": { "position": [...], "ok": true }`) and `raw`, the lines as printed; `null` when never read
@@ -396,8 +451,10 @@ settings beyond the twelve follow in number order), before every other setup lin
 **Controllers.** `grblhal` entries run on the grblHAL simulator, `grbl` entries run on it as the GRBL-family stand-in
 (the line protocol and the `$` numbers are the same). `machsim-ctl run` refuses another controller with
 `db:<id> runs on grblhal (controller <grbl|grblhal>), not <name>`; `machsim-server` runs the entry on any controller (spec
-s9ke, Frage z7h6 answered A): the twelve setup lines go to grblHAL only, another controller runs it as it runs a machine file. A laser is listed and refused until laser support
-(issue #71): `db:<id> is a laser; laser machines run once laser support is built (issue #71)`.
+s9ke, Frage z7h6 answered A): the twelve setup lines go to grblHAL only, another controller runs it as it runs a machine file. A laser entry is a laser machine (spec qrdr
+part B): `optical_power_w`, `s_max` and `air_assist` come from the entry (`vendor`) or are the assumed constants
+`LASER_POWER_W` (10 W), `LASER_S_MAX` (1000) and `LASER_AIR_ASSIST` (no); the travel and the Z of `LASER_Z_TRAVEL` as above;
+and `$32=1`, `$30`, `$31=0` follow the twelve lines.
 
 **Updating the snapshot.** `python3 -I scripts/sync_machine_database.py <commit-or-tag>` (needs the network and `git`)
 copies the entries, `SCHEMA.md`, `LICENSE` and the database's `scripts/check.py`, refuses a commit whose entries `check.py`
@@ -409,7 +466,7 @@ golden counts of `machsim-core/tests/all/catalog_95sn.rs` in the same change.
 
 `<config>/programs/` holds the files the start screen offers (`Hello.programs`): G-code `*.nc`, `*.ngc`, `*.gcode`, `*.tap`
 and recordings `*.events.txt`, `*.events.txt.gz`, sorted, only the folder's own files (not subfolders, no other
-extensions); a missing folder is an empty list. `config/programs/` ships `grblhal-3axis.nc`, `m0-change.nc`,
+extensions); a missing folder is an empty list. `config/programs/` ships `grblhal-3axis.nc`, `laser-square.nc`, `m0-change.nc`,
 `plate-at-job.nc` and the recordings `3axis-lines.events.txt.gz` and `3axis-fast-a.events.txt.gz`. An `Open` names a file of
 this folder by its name or any file by its absolute path (the socket is the user's own; a network transport would restrict
 this to names). `Hello.controllers` says for grblhal, linuxcnc, fluidnc and g2core whether the server finds the program now,
