@@ -39,6 +39,10 @@ pub const WARN: Colour = Colour::from_rgb(0xE5, 0xB3, 0x41);
 pub const ERROR: Colour = Colour::from_rgb(0xF2, 0x66, 0x6A);
 /// The fill of a primary button under the pointer or pressed (white on it is above 4.5 : 1).
 pub const ACCENT_FILL_ACTIVE: Colour = Colour::from_rgb(0x2A, 0x5F, 0xC4);
+/// The laser beam and its glow on the sheet in the 3D view (spec qrdr); a drawing colour, never text.
+pub const BEAM: Colour = Colour::from_rgb(0xFF, 0x3B, 0x30);
+/// The air-assist ring around the laser nozzle in the 3D view; a drawing colour, never text.
+pub const AIR: Colour = Colour::from_rgb(0x46, 0xC8, 0xE6);
 /// A line number in the G-code panel.
 pub const NUMBER: Colour = TEXT_SECONDARY;
 

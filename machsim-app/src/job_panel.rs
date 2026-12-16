@@ -39,6 +39,47 @@ pub fn entries(sim: &Sim) -> Vec<(String, bool)> {
         .collect()
 }
 
+/// The title of the stock section: the sheet on a laser, else the stock.
+#[must_use]
+pub fn stock_title(sim: &Sim) -> &'static str {
+    if crate::laser_head::is_laser(sim) {
+        "Sheet"
+    } else {
+        "Stock"
+    }
+}
+
+/// The rows of the Laser section: label, value and whether the machine file or the catalog entry leaves the value to the
+/// simulator (`assumed`). Empty on a mill.
+#[must_use]
+pub fn laser_rows(sim: &Sim) -> Vec<(&'static str, String, bool)> {
+    let Some(info) = &sim.info else {
+        return Vec::new();
+    };
+    let Some(laser) = &info.laser else {
+        return Vec::new();
+    };
+    let assumed = |key: &str| info.laser_assumed.iter().any(|name| name == key);
+    let curve = laser.curve.as_ref().map_or_else(
+        || "linear".to_owned(),
+        |points| format!("{} points", points.len()),
+    );
+    vec![
+        (
+            "Power",
+            format!("{} W", format_mm(laser.power_w)),
+            assumed("optical_power_w"),
+        ),
+        ("S max", format_mm(laser.s_max), assumed("s_max")),
+        ("Curve", curve, false),
+        (
+            "Air assist",
+            if laser.air_assist { "yes" } else { "no" }.to_owned(),
+            assumed("air_assist"),
+        ),
+    ]
+}
+
 /// The label of a stock field.
 #[must_use]
 pub fn label(field: StockField) -> &'static str {

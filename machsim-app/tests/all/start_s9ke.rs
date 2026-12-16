@@ -325,35 +325,28 @@ fn c28_the_filters_narrow_the_list_and_the_header_counts() {
 
 #[test]
 fn c29_a_row_with_runnable_false_is_disabled_with_its_why_not_and_a_runnable_one_is_not() {
+    // Spec qrdr part B: the laser entries of the catalog are runnable, so the same row is enabled with no app change.
     let sim = sim_idle();
     let all = rows(&sim);
     let falcon = all
         .iter()
         .find(|row| row.id == "db:creality-falcon2-22w")
         .unwrap();
-    assert!(!falcon.runnable);
-    assert!(
-        falcon
-            .why_not
-            .as_deref()
-            .is_some_and(|text| text.contains("laser")),
-        "{:?}",
-        falcon.why_not
-    );
-    // Kind Laser still lists it.
+    assert!(falcon.runnable);
+    assert_eq!(falcon.why_not, None);
+    // Kind Laser lists it.
     let laser = Filters {
         kind: KindFilter::Laser,
         ..Filters::default()
     };
     assert_eq!(visible(&all, "", &laser).len(), 1);
-    // A disabled row cannot be chosen: Open stays disabled.
     let mut screen = StartScreen::default();
     screen.select_machine(&falcon.id, &sim);
     screen.choose(Choice::Controller(ControllerId::Grblhal), &sim);
     screen.choose_file("grblhal-3axis.nc");
-    assert!(!screen.can_open(&sim));
-    // With runnable true (qrdr part B) the same row is enabled, with no app change.
-    let mut changed = sim_idle();
+    assert!(screen.can_open(&sim));
+    // An entry the server says cannot run is disabled with its `why_not`, and Open stays disabled.
+    let mut blocked = sim_idle();
     let mut trail = Trail::default();
     let ServerMessage::Catalog {
         snapshot,
@@ -363,18 +356,30 @@ fn c29_a_row_with_runnable_false_is_disabled_with_its_why_not_and_a_runnable_one
         panic!()
     };
     for entry in &mut entries {
-        entry.runnable = true;
-        entry.why_not = None;
+        if entry.id == "db:creality-falcon2-22w" {
+            entry.runnable = false;
+            entry.why_not = Some("db:creality-falcon2-22w cannot run here".to_owned());
+        }
     }
-    changed.apply(
+    blocked.apply(
         NetEvent::Message(ServerMessage::Catalog { snapshot, entries }),
         &mut trail,
     );
+    let all = rows(&blocked);
+    let falcon = all
+        .iter()
+        .find(|row| row.id == "db:creality-falcon2-22w")
+        .unwrap();
+    assert!(!falcon.runnable);
+    assert_eq!(
+        falcon.why_not.as_deref(),
+        Some("db:creality-falcon2-22w cannot run here")
+    );
     let mut screen = StartScreen::default();
-    screen.select_machine("db:creality-falcon2-22w", &changed);
-    screen.choose(Choice::Controller(ControllerId::Grblhal), &changed);
+    screen.select_machine(&falcon.id, &blocked);
+    screen.choose(Choice::Controller(ControllerId::Grblhal), &blocked);
     screen.choose_file("grblhal-3axis.nc");
-    assert!(screen.can_open(&changed));
+    assert!(!screen.can_open(&blocked));
 }
 
 // ---- 30: the details ---------------------------------------------------------------------------------------------------------
@@ -869,13 +874,13 @@ fn c34_a_recent_setup_that_is_not_in_the_servers_lists_is_disabled_with_what_is_
             .unwrap()
             .contains("scripts/build_fluidnc.sh")
     );
-    // A laser entry that cannot run yet.
-    assert!(
+    // A laser entry runs since spec qrdr part B.
+    assert_eq!(
         recent_missing(
             &recent("db:creality-falcon2-22w", "plate-at-job.nc", 1),
             &sim
-        )
-        .is_some()
+        ),
+        None
     );
 }
 

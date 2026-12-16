@@ -4,7 +4,7 @@ use machsim_app::model::Connection;
 use machsim_app::net::NetEvent;
 use machsim_app::readout;
 use machsim_core::stream::{ServerMessage, Source, SpeedFactor};
-use machsim_core::{Ns, Rpm, ToolNumber};
+use machsim_core::{Ns, SpindleS, ToolNumber};
 
 use crate::support::{Harness, hello, position, recorded_hello, state};
 
@@ -17,7 +17,7 @@ fn c23_the_readout_shows_axes_spindle_coolant_tool_and_time() {
         at_ns: Ns(1),
         on: true,
         ccw: false,
-        rpm: Rpm(12_000),
+        s: SpindleS::whole(12_000),
     });
     h.feed(ServerMessage::Coolant {
         at_ns: Ns(1),
@@ -41,14 +41,14 @@ fn c23_the_readout_shows_axes_spindle_coolant_tool_and_time() {
         at_ns: Ns(2),
         on: true,
         ccw: true,
-        rpm: Rpm(800),
+        s: SpindleS::whole(800),
     });
     assert_eq!(readout::spindle(h.sim()), "800 rpm ccw");
     h.feed(ServerMessage::Spindle {
         at_ns: Ns(3),
         on: false,
         ccw: false,
-        rpm: Rpm(0),
+        s: SpindleS::whole(0),
     });
     assert_eq!(readout::spindle(h.sim()), "off");
 }

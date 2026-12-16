@@ -22,6 +22,7 @@ mod cutter_issue32;
 mod gcode_8s5x;
 mod job_hzak;
 mod job_ui_hzak;
+mod laser_qrdr;
 mod live_hzak;
 mod probe_n030;
 mod readout;

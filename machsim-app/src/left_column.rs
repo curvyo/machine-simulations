@@ -65,7 +65,11 @@ impl LeftColumn {
     /// The tabs of this run, in order: the program's only when it has one.
     #[must_use]
     pub fn tabs(sim: &Sim) -> Vec<LeftTab> {
-        let mut tabs = vec![LeftTab::Job, LeftTab::Tools];
+        let mut tabs = vec![LeftTab::Job];
+        // A laser has no tools (spec qrdr criterion 11).
+        if !crate::laser_head::is_laser(sim) {
+            tabs.push(LeftTab::Tools);
+        }
         if GcodePanel::available(sim) {
             tabs.push(LeftTab::Gcode);
         }
@@ -75,11 +79,9 @@ impl LeftColumn {
     /// The tab that is drawn: the chosen one, or the Job tab when the chosen one is the program of a run without one.
     #[must_use]
     pub fn current(&self, sim: &Sim) -> LeftTab {
-        if self.tab == LeftTab::Gcode && !GcodePanel::available(sim) {
-            LeftTab::Job
-        } else {
-            self.tab
-        }
+        let missing = (self.tab == LeftTab::Gcode && !GcodePanel::available(sim))
+            || (self.tab == LeftTab::Tools && crate::laser_head::is_laser(sim));
+        if missing { LeftTab::Job } else { self.tab }
     }
 
     /// Whether the column is open and shows `tab`.
@@ -91,7 +93,9 @@ impl LeftColumn {
     /// The key of a tab: shows the tab, or hides the column when that tab is already shown. Nothing for the program of a
     /// run without one.
     pub fn press(&mut self, sim: &Sim, tab: LeftTab) {
-        if tab == LeftTab::Gcode && !GcodePanel::available(sim) {
+        if (tab == LeftTab::Gcode && !GcodePanel::available(sim))
+            || (tab == LeftTab::Tools && crate::laser_head::is_laser(sim))
+        {
             return;
         }
         if self.shows(sim, tab) {

@@ -626,7 +626,18 @@ fn shoot_sender(
     let mut server = crate::reap::Reaped(
         Command::new(root.join("target/debug/machsim-server"))
             .current_dir(&root)
-            .args(["--live", "--config", "config", "--machine", "probe-router"])
+            .args(["--live", "--config", "config"])
+            // A laser run names its machine itself (a flag or its job); the others run on the probe router.
+            .args(
+                if server_args
+                    .iter()
+                    .any(|arg| *arg == "--machine" || *arg == "--job")
+                {
+                    Vec::new()
+                } else {
+                    vec!["--machine", "probe-router"]
+                },
+            )
             .args(server_args)
             .args(stand_in_when_no_firmware(&root))
             .arg("--socket")
@@ -904,4 +915,122 @@ fn s9ke_c33_an_open_the_server_refuses_shows_its_text_above_the_button() {
         ],
         None,
     );
+}
+
+// ---- the laser (spec qrdr part B) ---------------------------------------------------------------------------------------------
+
+/// The server arguments of the laser fixture run: its recording on the demo job.
+const LASER_RUN: [&str; 6] = [
+    "--events",
+    "tests/fixtures/laser-square.events.txt.gz",
+    "--config",
+    "config",
+    "--job",
+    "laser-demo",
+];
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn qrdr_b_the_start_screen_with_a_catalog_laser_chosen_and_enabled() {
+    shoot_start(
+        "laser-start",
+        &[
+            "kind:laser",
+            "machine:db:creality-falcon2-40w",
+            "controller:grblhal",
+            "file:laser-square.nc",
+        ],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn qrdr_b_a_laser_run_shows_the_head_and_the_beam_while_it_burns() {
+    // 8 s: the `M4 S500` square at its plateau, S500 of 1000; 33 s: the `M3 S500` diagonal; 43 s: the `M3 S1000` line.
+    for (name, at) in [
+        ("laser-beam-m4", "8"),
+        ("laser-beam-m3-s500", "33"),
+        ("laser-beam-s1000", "43"),
+    ] {
+        let (pixels, channels, picture) = shoot(name, &LASER_RUN, &["--screenshot-at", at]);
+        // The beam and its glow are the token colour (1.0, 0.23, 0.19): red clearly above green and blue.
+        let beam = pixels
+            .chunks(channels)
+            .filter(|p| p[0] > 200 && p[1] < 120 && p[2] < 110)
+            .count();
+        assert!(beam >= 20, "{name}: {beam} beam-coloured pixels");
+        println!("picture: {}", picture.display());
+    }
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn qrdr_b_a_laser_run_draws_no_beam_while_the_head_travels() {
+    // 27 s: the `G0` between the square and the diagonal, `Q 0.000`.
+    let (pixels, channels, picture) = shoot("laser-travel", &LASER_RUN, &["--screenshot-at", "27"]);
+    let beam = pixels
+        .chunks(channels)
+        .filter(|p| p[0] > 200 && p[1] < 120 && p[2] < 110)
+        .count();
+    assert!(
+        beam < 20,
+        "{beam} beam-coloured pixels while the beam is off"
+    );
+    println!("picture: {}", picture.display());
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn qrdr_b_a_cnc_program_on_a_laser_gives_the_two_warnings() {
+    // 8 s: after the `T2 M6` (5.8 s) and the first Z step (6.8 s); the Job tab lists the warnings.
+    let picture = shoot(
+        "laser-warnings",
+        &[
+            "--events",
+            "tests/fixtures/laser-cnc-program.events.txt.gz",
+            "--config",
+            "config",
+            "--job",
+            "laser-demo",
+        ],
+        &["--screenshot-at", "8", "--screenshot-key", "p"],
+    )
+    .2;
+    println!("picture: {}", picture.display());
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn qrdr_b_a_sender_on_a_laser_fills_the_received_log_with_the_s_values() {
+    let script: SenderScript = Box::new(|address| {
+        drip(
+            &address,
+            &[
+                "G21",
+                "G90",
+                "M8",
+                "M4 S500",
+                "G0 X20 Y20",
+                "G1 X120 F600",
+                "M3 S250",
+                "G1 Y80",
+            ],
+            &[],
+        );
+    });
+    let picture = shoot_sender(
+        "laser-sender",
+        &[
+            "--job",
+            "laser-demo",
+            "--speed",
+            "1",
+            "--tcp",
+            "127.0.0.1:0",
+        ],
+        Some(script),
+        &["--screenshot-key", "g", "--screenshot-job", "wait:14"],
+    );
+    assert!(picture.metadata().unwrap().len() > 1000);
 }

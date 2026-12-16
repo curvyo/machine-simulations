@@ -375,22 +375,28 @@ fn sync_tool(
     mut materials: ResMut<Assets<StandardMaterial>>,
     shown: Res<ShownTool>,
     machine: Res<Machine>,
+    sim: Res<crate::model::Sim>,
     holders: (Single<Entity, With<Tool>>, Single<Entity, With<Head>>),
     solids: Query<Entity, With<ToolSolid>>,
-    mut drawn: Local<Option<(ShownTool, u32)>>,
+    mut drawn: Local<Option<(ShownTool, u32, bool)>>,
     mut cache: Local<Option<CutterMaterials>>,
 ) {
     let spindle = machine
         .0
         .as_ref()
         .map_or(DEFAULT_SPINDLE, |shape| shape.spindle);
-    let key = (*shown, spindle.to_bits());
+    let laser = crate::laser_head::is_laser(&sim);
+    let key = (*shown, spindle.to_bits(), laser);
     if drawn.as_ref() == Some(&key) {
         return;
     }
     *drawn = Some(key);
     for entity in &solids {
         commands.entity(entity).despawn();
+    }
+    // A laser has no tool, collet, nut or spindle nose; its head is `laser_visuals`'.
+    if laser {
+        return;
     }
     let colours = cache.get_or_insert_with(|| CutterMaterials {
         tool: metal(&mut materials, STEEL),

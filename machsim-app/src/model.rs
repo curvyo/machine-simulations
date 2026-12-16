@@ -7,7 +7,7 @@ use bevy::math::Vec3;
 use bevy::prelude::Resource;
 use machsim_core::job::JobInfo;
 use machsim_core::stream::{Control, ErrorCode, LiveState, ServerMessage, Source, SpeedFactor};
-use machsim_core::{Ns, Rpm, ToolNumber};
+use machsim_core::{Ns, SpindleS, ToolNumber};
 
 pub use crate::model_types::{
     ChangeShown, Connection, HoldShown, Info, ReceivedRow, SenderShown, WarningShown,
@@ -47,7 +47,7 @@ pub struct Sim {
     /// Tool position in mm.
     pub position: Vec3,
     /// Spindle on, counter-clockwise, rpm.
-    pub spindle: (bool, bool, Rpm),
+    pub spindle: (bool, bool, SpindleS),
     /// Flood and mist coolant.
     pub coolant: (bool, bool),
     /// Current tool number, if announced.
@@ -117,7 +117,7 @@ impl Sim {
             speed: SpeedFactor::Factor(1.0),
             at: Ns(0),
             position: Vec3::ZERO,
-            spindle: (false, false, Rpm(0)),
+            spindle: (false, false, SpindleS(0)),
             coolant: (false, false),
             tool: None,
             ended: false,
@@ -298,6 +298,7 @@ impl Sim {
             run,
             controllers,
             programs,
+            machine_facts,
             ..
         } = message
         else {
@@ -314,6 +315,8 @@ impl Sim {
         self.config_error = None;
         self.change = None;
         self.probe = false;
+        self.spindle = (false, false, SpindleS(0));
+        self.coolant = (false, false);
         // A live run that waits in Setup has the job's start tool in the spindle; a recorded one is told by a `Tool`.
         self.job = job;
         self.live = live;
@@ -342,6 +345,14 @@ impl Sim {
             source,
             machine: machine.name,
             travel: machine.axes.iter().map(|a| (a.min.0, a.max.0)).collect(),
+            laser: machine.laser,
+            phantom_z: machine.phantom_z,
+            laser_assumed: machine_facts
+                .into_iter()
+                .flat_map(|facts| facts.facts)
+                .filter(|row| row.origin == machsim_core::stream::Origin::Assumed)
+                .map(|row| row.key)
+                .collect(),
             duration: duration_ns,
             controls,
             tools,
@@ -436,7 +447,8 @@ impl Sim {
     /// Folds the spindle, coolant, tool, tool change, warning and error messages into the state.
     fn equipment(&mut self, message: ServerMessage) {
         match message {
-            ServerMessage::Spindle { on, ccw, rpm, .. } => self.spindle = (on, ccw, rpm),
+            ServerMessage::Spindle { on, ccw, s, .. } => self.spindle = (on, ccw, s),
+            ServerMessage::Power { s, .. } => self.spindle.2 = s,
             ServerMessage::Coolant { flood, mist, .. } => self.coolant = (flood, mist),
             ServerMessage::Tool {
                 tool, programmed, ..
