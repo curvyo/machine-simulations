@@ -44,6 +44,10 @@ pub enum JobStep {
     Continue(Option<u32>),
     /// Choose the tool in the spindle before the start.
     StartTool(u32),
+    /// Open the "Save setup as file" row (spec 2vw2 part C).
+    SetupRow,
+    /// Save the setup under this name, as the row would.
+    SaveSetup(String),
 }
 
 /// What a step of a script waits for.
@@ -99,6 +103,8 @@ pub fn job_step_named(text: &str) -> Option<JobStep> {
         Some(("pick", value)) => value.trim().parse().ok().map(JobStep::Pick),
         Some(("tool", value)) => value.trim().parse().ok().map(JobStep::StartTool),
         None if text == "stop" => Some(JobStep::Stop),
+        None if text == "setup-row" => Some(JobStep::SetupRow),
+        Some(("save-setup", name)) => Some(JobStep::SaveSetup(name.to_owned())),
         Some(("type", value)) => {
             let (key, typed) = value.split_once('=')?;
             let field = crate::job_edit::FIELDS

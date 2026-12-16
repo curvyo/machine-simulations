@@ -33,6 +33,10 @@ pub struct StartData {
     pub running_error: Option<String>,
     /// Counts the `Error running` answers.
     pub running_errors: u32,
+    /// The file of the latest `SetupSaved` and how many came (spec 2vw2 part C).
+    pub saved: Option<(u32, String)>,
+    /// The names in `scenarios/` as the latest `SetupSaved` told them; they are newer than `Hello.available`.
+    pub scenarios: Vec<String>,
 }
 
 impl StartData {
@@ -49,7 +53,16 @@ impl StartData {
         self.open_error = None;
     }
 
-    /// Folds `Catalog` and `Error open`; false for any other message.
+    /// Whether a setup `name` is saved: in `Hello.available` (`listed`) or in the latest `SetupSaved`.
+    #[must_use]
+    pub fn scenario_exists(&self, listed: &[String], name: &str) -> bool {
+        listed
+            .iter()
+            .chain(&self.scenarios)
+            .any(|other| other == name)
+    }
+
+    /// Folds `Catalog`, `Error open` and `SetupSaved`; false for any other message.
     pub fn message(&mut self, message: &ServerMessage) -> bool {
         match message {
             ServerMessage::Catalog { snapshot, entries } => {
@@ -65,6 +78,12 @@ impl StartData {
             } => {
                 self.open_error = Some(text.clone());
                 self.open_errors += 1;
+                true
+            }
+            ServerMessage::SetupSaved { path, scenarios } => {
+                let count = self.saved.as_ref().map_or(0, |(count, _)| *count) + 1;
+                self.saved = Some((count, path.clone()));
+                self.scenarios.clone_from(scenarios);
                 true
             }
             // Other parts of the app show it as well; the screen only needs to know that an `Open` came back.

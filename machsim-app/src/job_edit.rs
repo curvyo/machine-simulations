@@ -179,6 +179,8 @@ pub enum JobIntent {
     Discard,
     /// Cancel or Esc in the "Discard changes?" row.
     CancelDiscard,
+    /// "Save setup as file" (spec 2vw2 part C).
+    Setup(crate::setup_save::SetupIntent),
 }
 
 /// A request that would lose unsaved changes and waits for the answer.
@@ -218,6 +220,8 @@ pub struct JobUi {
     pub replace: Option<String>,
     /// The rule of the name field, shown only while the text breaks it.
     pub name_error: Option<String>,
+    /// The "Save setup as file" row and its result.
+    pub setup_save: crate::setup_save::SetupSave,
     /// What was sent last and no answer has changed yet; the next edit starts from it.
     optimistic: Option<JobValues>,
     /// `SetJob` messages sent whose answer (`Hello`, `Job` or `Error job`) has not come yet.
@@ -378,6 +382,16 @@ impl JobUi {
             JobIntent::CancelDiscard => {
                 self.discard = None;
                 Vec::new()
+            }
+            JobIntent::Setup(crate::setup_save::SetupIntent::Open)
+                if crate::setup_save::can_save(sim).is_err() =>
+            {
+                Vec::new()
+            }
+            JobIntent::Setup(intent) => {
+                let listed: &[String] = sim.info.as_ref().map_or(&[], |i| &i.available.scenarios);
+                self.setup_save
+                    .handle(intent, |name| sim.start.scenario_exists(listed, name))
             }
         }
     }

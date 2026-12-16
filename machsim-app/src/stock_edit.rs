@@ -393,16 +393,27 @@ pub fn job_keys(
     }
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
     for key in keys.get_just_pressed() {
         match (key, ctrl, shift) {
             (KeyCode::KeyZ, true, false) => intents.0.push(JobIntent::Undo),
             (KeyCode::KeyZ, true, true) | (KeyCode::KeyY, true, _) => {
                 intents.0.push(JobIntent::Redo);
             }
+            (KeyCode::KeyS, true, _) if alt => {
+                intents
+                    .0
+                    .push(JobIntent::Setup(crate::setup_save::SetupIntent::Open));
+            }
             (KeyCode::KeyS, true, false) => intents.0.push(JobIntent::Save),
             (KeyCode::KeyS, true, true) => intents.0.push(JobIntent::SaveAs),
             (KeyCode::Escape, ..) if picker.open => {}
-            (KeyCode::Escape, ..) => escape(&ui, &mut edit, &mut pads, &mut intents),
+            (KeyCode::Escape, ..) => {
+                intents
+                    .0
+                    .push(JobIntent::Setup(crate::setup_save::SetupIntent::Cancel));
+                escape(&ui, &mut edit, &mut pads, &mut intents);
+            }
             (KeyCode::ArrowUp | KeyCode::ArrowDown, false, _) if picking => {}
             (arrow, false, _) if edit.selected && editable => {
                 let step = if shift { 10.0 * NUDGE_MM } else { NUDGE_MM };
