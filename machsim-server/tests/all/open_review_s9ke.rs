@@ -188,3 +188,54 @@ fn open_with_a_job_loads_it_as_its_file_has_it_whatever_was_configured_before() 
     };
     assert_eq!(config.tools.as_deref(), Some("probe-tools"), "{config:?}");
 }
+
+/// The firmware processes that are children of the server.
+fn firmware_children(server: &Server) -> usize {
+    let out = std::process::Command::new("pgrep")
+        .args(["-P", &server.child.id().to_string()])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).lines().count()
+}
+
+#[test]
+fn an_open_that_changes_the_pty_choice_and_cannot_bind_leaves_the_old_firmware_on() {
+    let mut server = idle("s9r-pty-fail");
+    let mut client = server.connect();
+    client.read();
+    let address = format!("127.0.0.1:{}", free_port());
+    client.send(&open_sender("hobby-router", &address, false, None));
+    setup(&mut client);
+    assert_eq!(firmware_children(&server), 1);
+    // Someone else takes the address the moment the server lets go of it, and keeps it past the server's patience.
+    let (done, stop) = {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = std::sync::Arc::clone(&stop);
+        let address = address.clone();
+        let thread = std::thread::spawn(move || {
+            let listener = loop {
+                if let Ok(listener) = std::net::TcpListener::bind(&address) {
+                    break listener;
+                }
+            };
+            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            drop(listener);
+        });
+        (thread, stop)
+    };
+    client.send(&open_sender("hobby-router", &address, true, None));
+    let out = setup(&mut client);
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    done.join().unwrap();
+    assert!(
+        matches!(out.last(), Some(ServerMessage::Error { .. })),
+        "{out:?}"
+    );
+    assert_eq!(
+        firmware_children(&server),
+        1,
+        "a refused Open leaves the run on (s9ke criterion 19)"
+    );
+}

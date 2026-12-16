@@ -265,7 +265,7 @@ fn sender(
 
 /// The ports the new sender source listens on. An address the old sender source holds is taken over: with the same pty
 /// choice its bound ports stay (the old firmware is powered off by the replace, once the new one is on), otherwise they
-/// are closed and bound again. Anything else is bound new.
+/// are closed and bound again (a bind that fails leaves the old firmware on, but its ports are gone). Anything else is bound new.
 fn ports_for(old: &Source, config: &PortsConfig) -> Result<Arc<Ports>, machsim_firmware_io::Error> {
     let held = match old {
         Source::Live(live) => live.ports().filter(|ports| {
@@ -279,7 +279,8 @@ fn ports_for(old: &Source, config: &PortsConfig) -> Result<Arc<Ports>, machsim_f
     if held.pty().is_some() == config.pty {
         return Ok(Arc::clone(held));
     }
-    old.shutdown();
+    // The old firmware is powered off by the replace, once the new one is on; a bind that fails leaves it on (without
+    // its ports: they are closed for good).
     held.close();
     // The listener ends within a moment of `close`.
     let mut tries = 0;
