@@ -461,6 +461,21 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
+/// Width of the vendor column of a machine row on the start screen.
+pub const COL_VENDOR: f32 = 110.0;
+/// Width of the kind column of a machine row.
+pub const COL_KIND: f32 = 48.0;
+/// Width of the controller column of a machine row.
+pub const COL_CONTROLLER: f32 = 64.0;
+/// Width of the working-area column of a machine row.
+pub const COL_AREA: f32 = 96.0;
+/// Height of a row of the setup details.
+pub const DETAIL_ROW: f32 = 20.0;
+/// Width of the tag at the right of a detail row.
+pub const DETAIL_TAG: f32 = 68.0;
+/// Width of a detail's label.
+pub const DETAIL_LABEL: f32 = 72.0;
+
 #[cfg(test)]
 mod tests {
     use super::*;
