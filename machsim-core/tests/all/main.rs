@@ -65,6 +65,7 @@ mod tester_95sn_edges;
 mod tester_95sn_scripts;
 mod tester_hzak;
 mod tester_kthx_a;
+mod tester_qrdr_parse;
 mod tool_change_hzak;
 mod tool_length_n030;
 mod units;
