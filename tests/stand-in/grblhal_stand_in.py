@@ -58,6 +58,7 @@ spindle = (0, 0, 0)
 spindle_on = False  # M3 until M5 or a soft reset
 spindle_ccw = 0  # M4
 programmed_s = 0.0  # the S word in effect
+motion_g1 = False  # the modal motion is G1 (G0 modal: M3 power is 0, as the firmware's laser_disable)
 last_q = None  # the S of the last Q line, in thousandths (spec qrdr)
 line_number = 0  # the N word of the line being executed, 0 for none
 line_written = 0  # the number of the last L line
@@ -86,8 +87,13 @@ def setting(number):
 
 
 def applied_s(value):
-    """S in thousandths, clamped to `$31..$30` as the firmware clamps it."""
-    return round(max(0.0, min(value, setting(30))) * 1000)
+    """S in thousandths: 0 stays 0, any S above 0 is constrained to `$31..$30` as the firmware does."""
+    return 0 if value <= 0 else raised(round(min(value, setting(30)) * 1000))
+
+
+def raised(thousands):
+    """A power above 0 is never below `$31` (the firmware constrains the scaled M4 values too)."""
+    return 0 if thousands <= 0 else max(thousands, round(setting(31) * 1000))
 
 
 def laser_mode():
@@ -118,7 +124,7 @@ def busy():
 
 def move(target, lit):
     """Steps to `target`. In laser mode a lit move (G1 with the spindle on) starts at its S with a `Q` line before the first
-    step and ends at 0 after the last one; with M4 the power rises with the speed, imitated by a quarter of S at the start
+    step and ends at 0 after the last one in M4 (M3 keeps its power until the next block or M5); with M4 the power rises with the speed, imitated by a quarter of S at the start
     and half of it from the middle of the move on (the real firmware ramps it with the acceleration); other moves (G0)
     run at 0."""
     global tick, line_written
@@ -130,23 +136,23 @@ def move(target, lit):
             busy()
             tick += STEP_TICKS
             if laser_mode() and done == 0:
-                emit_q(power // 4 if spindle_ccw else power)
+                emit_q(raised(power // 4) if spindle_ccw else power)
             elif laser_mode() and spindle_ccw and done == total // 2:
-                emit_q(power // 2)
+                emit_q(raised(power // 2))
             if line_number != line_written:
                 line_written = line_number
                 emit(f"L {line_number}")
             emit(f"S {1 << axis} {(1 << axis) if deltas[axis] < 0 else 0}")
             pos[axis] += 1 if deltas[axis] > 0 else -1
             done += 1
-    if laser_mode() and total:
+    if laser_mode() and total and spindle_ccw:  # only rate-adjusted (M4) blocks end with the PWM off; M3 keeps its power
         emit_q(0)
 
 
 def run_line(line):
     """Executes one G-code line and returns the reply text."""
     global tick, state, tool_wanted, line_number, run_until, relative, tool, probe_result, spindle_on
-    global feed_given, m0_pending, spindle_ccw, programmed_s
+    global feed_given, m0_pending, spindle_ccw, programmed_s, motion_g1, last_q
     received.write(line + "\n")
     received.flush()
     if "(die)" in line:
@@ -185,6 +191,10 @@ def run_line(line):
         for i, axis in enumerate("XYZ"):
             if axis in words:
                 g54[i] = words[axis][0]
+    if "S" in words:  # an S word applies to its own block, also to a motion on the same line
+        programmed_s = words["S"][0]
+    if 0 in gs or 1 in gs:
+        motion_g1 = 1 in gs
     if 0 in gs or 1 in gs or 38 in gs:
         target = [pos[i] / PER_MM for i in range(3)]
         for i, axis in enumerate("XYZ"):
@@ -198,10 +208,10 @@ def run_line(line):
             emit("A 5")
             x, y, z = probe_result[0]
             return f"ALARM:5\r\n[PRB:{x:.3f},{y:.3f},{z:.3f}:0]\r\nok\r\n"
-    if "S" in words:
-        programmed_s = words["S"][0]
-        if spindle_on and not ms and 0 not in gs and 1 not in gs:  # an S of its own: the firmware applies it at once
-            emit(f"M 1 {spindle_ccw} {thousandths(applied_s(programmed_s))}")
+    if "S" in words and spindle_on and not ms and 0 not in gs and 1 not in gs:
+        # An S of its own: the firmware applies it at once; in laser mode it is 0 under M4 and while G0 is modal.
+        lit = not laser_mode() or (not spindle_ccw and motion_g1)
+        emit(f"M 1 {spindle_ccw} {thousandths(applied_s(programmed_s) if lit else 0)}")
     for m in ms:
         if m == 61:
             tool = int(words.get("Q", [0])[0])
@@ -219,6 +229,8 @@ def run_line(line):
             # In laser mode the power is 0 until a move lights it (M4: always 0 here, as in the firmware).
             shown = 0 if m == 5 or laser_mode() else applied_s(programmed_s)
             emit(f"M {1 if spindle_on else 0} {spindle_ccw} {thousandths(shown)}")
+            if m == 5:
+                last_q = 0  # the PWM is off; the next lit move writes its Q again
         elif m in (8, 9):
             emit(f"C {1 if m == 8 else 0} 0")
     return "ok\r\n"
