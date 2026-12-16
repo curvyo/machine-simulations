@@ -533,6 +533,7 @@ fn hello(format_version: u32) -> machsim_core::stream::ServerMessage {
         },
         available: Available {
             jobs: Vec::new(),
+            scenarios: Vec::new(),
             machines: vec!["probe-router".to_owned()],
             tools: vec!["probe-tools".to_owned()],
             materials: vec!["pine-probe".to_owned()],

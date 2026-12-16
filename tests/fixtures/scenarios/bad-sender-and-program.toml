@@ -1,0 +1,5 @@
+format_version = 1
+program = "plate-at-job.nc"
+
+[sender]
+pty = true

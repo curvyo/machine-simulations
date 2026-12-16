@@ -1,0 +1,16 @@
+format_version = 1
+
+# A sender run on the probe router: the connector connects to a free port on this computer (spec 2vw2, part C).
+config = "../../../config"
+machine = "probe-router"
+tools = "probe-tools"
+material = "pine-probe"
+job = "probe-demo"
+controller = "grblhal"
+speed = 1.0
+settings = ["$110=5000"]
+
+[sender]
+tcp = "127.0.0.1:0"
+pty = false
+open_to_network = false

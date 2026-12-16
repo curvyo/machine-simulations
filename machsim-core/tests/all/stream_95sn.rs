@@ -36,7 +36,7 @@ fn c20_catalog_and_hello_with_and_without_machine_facts_round_trip() {
 #[test]
 fn c20_a_format_6_hello_fails_naming_both_versions() {
     let hello = Playback::live(Machine::generic_3axis()).hello();
-    let line = encode_server(&hello).replace(r#""format_version":9"#, r#""format_version":7"#);
+    let line = encode_server(&hello).replace(r#""format_version":10"#, r#""format_version":7"#);
     let error = decode_server(1, &line).unwrap_err().to_string();
     assert!(
         error.contains("format 7") && error.contains("speaks 9"),

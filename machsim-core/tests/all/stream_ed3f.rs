@@ -48,6 +48,7 @@ fn full_hello(format_version: u32) -> ServerMessage {
         },
         available: Available {
             jobs: Vec::new(),
+            scenarios: Vec::new(),
             machines: vec!["atc-router".to_owned(), "hobby-router".to_owned()],
             tools: vec!["atc-tools".to_owned()],
             materials: Vec::new(),

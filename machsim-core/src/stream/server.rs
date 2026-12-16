@@ -223,6 +223,14 @@ pub enum ServerMessage {
         #[serde(default)]
         jobs: Vec<String>,
     },
+    /// `SaveSetup` wrote the file (spec 2vw2, part C).
+    SetupSaved {
+        /// The file, absolute.
+        path: String,
+        /// The names in `scenarios/`, sorted.
+        #[serde(default)]
+        scenarios: Vec<String>,
+    },
     /// The state of a live run changed (spec hzak, part B).
     LiveState {
         /// When.

@@ -111,6 +111,7 @@ impl Playback {
             | ClientMessage::Stop
             | ClientMessage::Continue { .. }
             | ClientMessage::Mount { .. }
+            | ClientMessage::SaveSetup { .. }
             | ClientMessage::Open { .. } => Playback::error(
                 ErrorCode::Unsupported,
                 "this run cannot be started or stopped; Open belongs to the server",

@@ -122,3 +122,21 @@ fn c19_a_format_7_hello_fails_naming_both_numbers() {
         "{error}"
     );
 }
+
+#[test]
+fn c39_save_setup_and_setup_saved_round_trip_as_one_line_each() {
+    let message = ClientMessage::SaveSetup {
+        name: "longmill-sender".to_owned(),
+    };
+    let line = encode_client(&message);
+    assert_eq!(line, r#"{"t":"SaveSetup","name":"longmill-sender"}"#);
+    assert_eq!(decode_client(1, &line).unwrap().unwrap(), message);
+    let line = round_trip(&ServerMessage::SetupSaved {
+        path: "/c/scenarios/longmill-sender.toml".to_owned(),
+        scenarios: vec!["longmill-sender".to_owned()],
+    });
+    assert_eq!(
+        line,
+        r#"{"t":"SetupSaved","path":"/c/scenarios/longmill-sender.toml","scenarios":["longmill-sender"]}"#
+    );
+}

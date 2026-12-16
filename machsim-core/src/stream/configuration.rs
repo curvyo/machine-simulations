@@ -31,6 +31,9 @@ pub struct Available {
     /// In `jobs/` (spec hzak).
     #[serde(default)]
     pub jobs: Vec<String>,
+    /// In `scenarios/` (spec 2vw2, part C): the setups saved from the app.
+    #[serde(default)]
+    pub scenarios: Vec<String>,
 }
 
 /// The tool changer as the client sees it.
