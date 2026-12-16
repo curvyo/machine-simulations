@@ -1,6 +1,6 @@
 # Sender mode in the server: an outside sender drives the firmware the app shows; the server's setup from one file
 
-Status: In progress (part C; part A Done, PR #77, the lead accepted the amended criteria 9 and 11, 2026-12-16; part B Done, PR #79, inside spec s9ke part B); Frage mea6 built with default A
+Status: Done (part A: PR #77, the lead accepted the amended criteria 9 and 11; part B: PR #79, inside spec s9ke part B; part C: PR #80, the `[[fault]]` clause of criterion 35 waits for issue #53); Frage mea6 built with default A
 Priority: Must
 Origin: Customer (issue #75, "needed now to test laser cutters and CNC machines with the connector and Curvyo"). Proposals:
 the controller is on as soon as the setup is opened, a job change before the first sender byte restarts the firmware, the
@@ -300,10 +300,14 @@ Part C: the server's setup from a file
 35. Given that file and `--machine hobby-router --tcp 127.0.0.1:0 --pty`, then the flags win (machine hobby-router, both
     ports); given `--gcode tests/fixtures/grblhal-3axis.nc`, then the source is that program and the file's `[sender]` is
     ignored; a `[[fault]]` table is refused by `machsim-server` with "faults are for machsim-ctl run".
+    (2026-12-16, lead: the `[[fault]]` clause waits for spec kthx part B, issue #53; until then `[[fault]]` is an unknown
+    key for both binaries.)
 36. Given `machsim-server <flags> --print-scenario`, then stdout is a valid scenario with every effective key (defaults
     `controller` and `speed` included, `config` and file paths absolute), no firmware starts and no socket is bound, exit 0;
     starting the server from that output gives the same `Hello` as the flags; printing from the printed file gives the same
     text byte for byte; `--stock` and the other stock flags are named on stderr as not printed.
+    (2026-12-16, lead, Proposal: a bare program or recording name of `<config>/programs/` stays a bare name in the
+    printed text and in `Hello.run`, so the file works with another config folder; every other path is absolute.)
 37. Given `machsim-ctl run --scenario tests/fixtures/scenarios/sender.toml --events out.txt`, then it runs with the file's
     machine, job, settings and ports; a file with `recording` is refused with "machsim-ctl runs a firmware; a recording is
     for machsim-server"; `machsim-ctl run ... --print-scenario` prints the same text as the server for the same keys (one
