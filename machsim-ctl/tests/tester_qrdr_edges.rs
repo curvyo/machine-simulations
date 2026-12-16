@@ -14,6 +14,7 @@
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::thread::sleep;
@@ -279,7 +280,12 @@ struct Sim(Child);
 
 impl Drop for Sim {
     fn drop(&mut self) {
-        let _ = self.0.kill();
+        // The command line starts the grblHAL Simulator as its child: kill the whole process group (see `process_group`
+        // at the spawns), or the simulator outlives the test.
+        let _ = Command::new("kill")
+            .arg("-KILL")
+            .arg(format!("-{}", self.0.id()))
+            .status();
         let _ = self.0.wait();
     }
 }
@@ -328,6 +334,7 @@ fn start_sender(dir: &Path) -> (Sim, PathBuf, u16) {
     let port = free_port();
     let events = dir.join("events.txt");
     let child = Command::new(env!("CARGO_BIN_EXE_machsim-ctl"))
+        .process_group(0)
         .arg("run")
         .arg("--events")
         .arg(&events)
@@ -550,6 +557,7 @@ fn edge_the_laser_scenario_file_sets_the_laser_lines_and_its_own_setting() {
     let scenario = write(&dir, "laser.toml", &absolute);
     let control = dir.join("control.sock");
     let mut child = Sim(Command::new(env!("CARGO_BIN_EXE_machsim-ctl"))
+        .process_group(0)
         .arg("run")
         .arg("--scenario")
         .arg(&scenario)
