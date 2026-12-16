@@ -289,7 +289,7 @@ fn c13_idle_server_hello_catalog_and_unsupported_run_messages() {
 fn c14_hello_of_the_idle_server_is_format_10() {
     let idle = Idle::start("s9b-c14", &[]);
     let hello = idle.stream().hello();
-    assert_eq!(hello["format_version"], 10, "{hello}");
+    assert_eq!(hello["format_version"], 11, "{hello}");
 }
 
 /// Criterion 15 (the part a built lookup shows): each controller of `Hello.controllers` has the pace and the setup flag the
@@ -329,7 +329,12 @@ fn c16_programs_lists_the_shipped_examples_sorted() {
     let hello = idle.stream().hello();
     assert_eq!(
         hello["programs"]["gcode"],
-        json!(["grblhal-3axis.nc", "m0-change.nc", "plate-at-job.nc"])
+        json!([
+            "grblhal-3axis.nc",
+            "laser-square.nc",
+            "m0-change.nc",
+            "plate-at-job.nc"
+        ])
     );
     assert_eq!(
         hello["programs"]["recordings"],
@@ -348,7 +353,12 @@ fn c16_subfolders_and_other_files_are_not_listed() {
     let hello = idle.stream().hello();
     assert_eq!(
         hello["programs"]["gcode"],
-        json!(["grblhal-3axis.nc", "m0-change.nc", "plate-at-job.nc"]),
+        json!([
+            "grblhal-3axis.nc",
+            "laser-square.nc",
+            "m0-change.nc",
+            "plate-at-job.nc"
+        ]),
         "{hello}"
     );
     assert_eq!(
@@ -457,11 +467,6 @@ fn refused_opens() -> Vec<(&'static str, Value, &'static [&'static str])> {
             "unknown db id",
             json!({"t": "Open", "machine": "db:nothing-here", "recording": LINES}),
             &["machine"],
-        ),
-        (
-            "laser entry before qrdr",
-            json!({"t": "Open", "machine": "db:xtool-d1-pro", "recording": LINES}),
-            &["machine", "laser"],
         ),
         (
             "missing program",
@@ -783,8 +788,8 @@ fn c23_catalog_machine_open_gives_its_id_and_its_travel() {
 // ---------------------------------------------------------------------------------------------------------------------
 // Edge tests (beyond the criteria), listed in the tester's brief.
 
-/// Edge: every CNC entry of the catalog opens as a recording with its id (its travel present); every laser entry is
-/// refused with `Error open`; a catalog CNC machine given a program without a controller is refused.
+/// Edge: every entry of the catalog, lasers included (spec qrdr part B), opens as a recording with its id (its travel
+/// present); a catalog machine given a program without a controller is refused.
 #[test]
 fn edge_every_catalog_entry_opens_or_is_refused_without_a_crash() {
     let idle = Idle::start("s9b-edge-cat", &[]);
@@ -795,17 +800,7 @@ fn edge_every_catalog_entry_opens_or_is_refused_without_a_crash() {
     assert_eq!(entries.len(), 23);
     for entry in entries {
         let id = entry["id"].as_str().unwrap().to_owned();
-        let kind = entry["kind"].as_str().unwrap().to_owned();
-        if kind == "laser" {
-            send(
-                &mut s,
-                &json!({"t": "Open", "machine": id, "recording": LINES}),
-            );
-            let answer = hello_or_error(&mut s);
-            assert_eq!(answer["t"], "Error", "laser {id} was accepted: {answer}");
-            assert_eq!(answer["code"], "open");
-            continue;
-        }
+        let _ = entry["kind"].as_str().unwrap().to_owned();
         send(
             &mut s,
             &json!({"t": "Open", "machine": id, "recording": LINES}),

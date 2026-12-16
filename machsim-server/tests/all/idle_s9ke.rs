@@ -141,7 +141,13 @@ fn c13_an_idle_server_says_source_none_and_has_no_controls_then_sends_the_catalo
     assert!(controls.is_empty());
     assert_eq!(
         available.machines,
-        ["atc-router", "hobby-router", "probe-router"]
+        [
+            "atc-router",
+            "diode-laser-10w",
+            "diode-laser-curve",
+            "hobby-router",
+            "probe-router"
+        ]
     );
     assert_eq!(
         controllers.iter().map(|c| c.name).collect::<Vec<_>>(),
@@ -149,7 +155,12 @@ fn c13_an_idle_server_says_source_none_and_has_no_controls_then_sends_the_catalo
     );
     assert_eq!(
         programs.gcode,
-        ["grblhal-3axis.nc", "m0-change.nc", "plate-at-job.nc"]
+        [
+            "grblhal-3axis.nc",
+            "laser-square.nc",
+            "m0-change.nc",
+            "plate-at-job.nc"
+        ]
     );
     assert!(matches!(client.read(), ServerMessage::Catalog { .. }));
 }
@@ -300,7 +311,12 @@ fn c16_the_shipped_programs_folder_lists_the_examples() {
     };
     assert_eq!(
         programs.gcode,
-        ["grblhal-3axis.nc", "m0-change.nc", "plate-at-job.nc"]
+        [
+            "grblhal-3axis.nc",
+            "laser-square.nc",
+            "m0-change.nc",
+            "plate-at-job.nc"
+        ]
     );
     assert_eq!(
         programs.recordings,
@@ -496,12 +512,6 @@ fn c19_a_refused_open_names_the_field_and_changes_nothing() {
         text.contains("is not in the machine database snapshot"),
         "{text}"
     );
-    let text = expect_refused(
-        &mut client,
-        &rec("db:xtool-d1-pro", "3axis-lines.events.txt.gz"),
-        "machine",
-    );
-    assert!(text.contains("is a laser"), "{text}");
     expect_refused(
         &mut client,
         &open_program("hobby-router", "missing.nc", None),

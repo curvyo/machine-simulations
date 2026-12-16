@@ -10,8 +10,6 @@ use machsim_core::stream::{ClientMessage, ErrorCode, ServerMessage};
 use crate::support::{Client, Server, fixture, root, scratch, stand_in};
 
 const UNKNOWN: &str = "db:nothing-here is not in the machine database snapshot (a8e705b, 2026-12-14); machsim-ctl machines lists the 23 machines";
-const LASER: &str =
-    "db:xtool-d1-pro is a laser; laser machines run once laser support is built (issue #71)";
 
 fn config_copy(name: &str) -> (PathBuf, PathBuf) {
     let dir = scratch(name);
@@ -159,18 +157,16 @@ fn c13_configure_takes_a_database_machine_and_refuses_unknown_ids_and_lasers() {
             .iter()
             .any(|m| matches!(m, ServerMessage::Catalog { .. }))
     );
-    for (name, text) in [("db:nothing-here", UNKNOWN), ("db:xtool-d1-pro", LASER)] {
-        client.send(&ClientMessage::Configure {
-            machine: Some(name.to_owned()),
-            tools: None,
-            material: None,
-            job: None,
-        });
-        let ServerMessage::Error { code, text: shown } = client.read() else {
-            panic!("no error for {name}");
-        };
-        assert_eq!((code, shown.as_str()), (ErrorCode::Config, text));
-    }
+    client.send(&ClientMessage::Configure {
+        machine: Some("db:nothing-here".to_owned()),
+        tools: None,
+        material: None,
+        job: None,
+    });
+    let ServerMessage::Error { code, text: shown } = client.read() else {
+        panic!("no error for db:nothing-here");
+    };
+    assert_eq!((code, shown.as_str()), (ErrorCode::Config, UNKNOWN));
     // the old machine keeps working
     client.max_and_play();
     assert!(matches!(
@@ -325,29 +321,18 @@ fn c15_start_sends_the_twelve_lines_first_then_the_hzak_setup_then_the_program()
 }
 
 #[test]
-fn c18_a_laser_and_an_unknown_id_start_nothing() {
+fn c18_an_unknown_id_starts_nothing() {
     let (_, config) = config_copy("95sn-c18");
     let events = fixture("3axis-lines.events.txt.gz");
-    let cases: [(Vec<&str>, &str); 2] = [
-        (
-            vec![
-                "--events",
-                events.to_str().unwrap(),
-                "--machine",
-                "db:xtool-d1-pro",
-            ],
-            LASER,
-        ),
-        (
-            vec![
-                "--events",
-                events.to_str().unwrap(),
-                "--machine",
-                "db:nothing-here",
-            ],
-            UNKNOWN,
-        ),
-    ];
+    let cases: [(Vec<&str>, &str); 1] = [(
+        vec![
+            "--events",
+            events.to_str().unwrap(),
+            "--machine",
+            "db:nothing-here",
+        ],
+        UNKNOWN,
+    )];
     for (index, (args, text)) in cases.into_iter().enumerate() {
         let dir = scratch(&format!("95sn-c18-{index}"));
         let mut all = args.clone();

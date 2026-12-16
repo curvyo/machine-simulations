@@ -303,6 +303,11 @@ impl LiveSource {
                 .db
                 .as_ref()
                 .map_or_else(Vec::new, |db| db.lines.clone());
+            if setup.db.is_none()
+                && let Some(laser) = setup.machine.laser()
+            {
+                lines.extend(laser.setup_lines());
+            }
             let mut job = setup_lines(&setup.values, setup.hello.job.origin_point);
             // `$341=0` first, then the scenario's settings, then the job's start lines.
             let start = job.split_off(1);

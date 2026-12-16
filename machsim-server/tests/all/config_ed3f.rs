@@ -116,7 +116,7 @@ fn c15_the_atc_example_names_its_files_and_delays_every_change_by_8_s() {
     else {
         panic!("not a Hello");
     };
-    assert_eq!(format_version, 10);
+    assert_eq!(format_version, 11);
     assert_eq!(
         (
             config.machine.as_deref(),
@@ -127,10 +127,19 @@ fn c15_the_atc_example_names_its_files_and_delays_every_change_by_8_s() {
     );
     assert_eq!(
         available.machines,
-        ["atc-router", "hobby-router", "probe-router"]
+        [
+            "atc-router",
+            "diode-laser-10w",
+            "diode-laser-curve",
+            "hobby-router",
+            "probe-router"
+        ]
     );
     assert_eq!(available.tools, ["atc-tools", "hobby-tools", "probe-tools"]);
-    assert_eq!(available.materials, ["acrylic", "pine", "pine-probe"]);
+    assert_eq!(
+        available.materials,
+        ["acrylic", "pine", "pine-probe", "plywood-3mm"]
+    );
     assert_eq!(machine.name, "ATC router");
     let travel: Vec<(f64, f64)> = machine.axes.iter().map(|a| (a.min.0, a.max.0)).collect();
     assert_eq!(travel, [(0.0, 600.0), (0.0, 400.0), (-120.0, 0.0)]);
@@ -273,7 +282,11 @@ fn c06_c17_a_missing_name_or_a_bad_file_ends_the_server_before_it_listens() {
     fails(
         "ed3f-c17-name",
         &["--config", config, "--machine", "laser"],
-        &["laser", "machines", "atc-router, hobby-router"],
+        &[
+            "laser",
+            "machines",
+            "atc-router, diode-laser-10w, diode-laser-curve, hobby-router",
+        ],
     );
     fails(
         "ed3f-c17-tools",
@@ -378,7 +391,8 @@ fn c18_configure_restarts_the_run_with_the_new_machine_and_a_bad_name_keeps_the_
     };
     assert_eq!(code, ErrorCode::Config);
     assert!(
-        text.contains("laser") && text.contains("atc-router, hobby-router"),
+        text.contains("laser")
+            && text.contains("atc-router, diode-laser-10w, diode-laser-curve, hobby-router"),
         "{text}"
     );
     client.send(&ClientMessage::Seek { at_ns: 0 });
