@@ -1,7 +1,6 @@
 //! Acceptance tests of spec 2vw2 part C for `machsim-server` (criteria 34 to 36, 38 to 40), written from the specification
 //! before the implementation was read. Black box: the binary with its flags and standard output, the stream as JSON lines,
-//! the docs as text. The firmware is the grblHAL stand-in. Criterion 35's `[[fault]]` clause is expected to FAIL: the
-//! implementer reports it is not met (faults are kthx part B). Criterion 39's app half is not tested here.
+//! the docs as text. The firmware is the grblHAL stand-in. Criterion 39's app half is not tested here.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -283,8 +282,7 @@ fn c35_a_program_flag_replaces_the_files_sender() {
     );
 }
 
-/// EXPECTED TO FAIL: the implementer reports this clause of criterion 35 as not met (`[[fault]]` stays an unknown key
-/// until kthx part B; the server does not print "faults are for machsim-ctl run").
+/// `machsim-server` has no fault script; `machsim-ctl run` stays on the unknown-key error until kthx part B.
 #[test]
 fn c35_a_fault_table_is_refused_by_the_server_with_the_fault_message() {
     let dir = scratch("c2c-35-fault");
@@ -419,13 +417,20 @@ fn c38_a_bare_program_name_resolves_to_config_programs() {
         &config.join("scenarios").join("x.toml"),
         "format_version = 1\nconfig = \"..\"\nprogram = \"plate-at-job.nc\"\n",
     );
+    // A bare name is a name, not a path: criterion 36 makes file paths absolute, criterion 38 resolves the name when the
+    // setup starts. So the printed text keeps the name (and reads back to itself), and the server runs the file of
+    // `config/programs/` (lead decision, adrs.md, 2026-12-16).
     let out = print(&dir, "p", &["--scenario", file.to_str().unwrap()]);
-    let want = fs::canonicalize(config.join("programs").join("plate-at-job.nc")).unwrap();
-    assert!(
-        out.contains(want.to_str().unwrap()),
-        "expected {} in {out}",
-        want.display()
-    );
+    assert!(out.contains("program = \"plate-at-job.nc\"\n"), "{out}");
+    let want = fs::read_to_string(config.join("programs").join("plate-at-job.nc"))
+        .unwrap()
+        .lines()
+        .count();
+    let srv = start(&dir, "s", &["--scenario", file.to_str().unwrap()]);
+    let mut stream = srv.stream();
+    let hello = stream.hello();
+    assert_eq!(hello["run"]["program"], "plate-at-job.nc", "{hello}");
+    assert_eq!(hello["program"]["lines"], want, "{hello}");
 }
 
 #[test]

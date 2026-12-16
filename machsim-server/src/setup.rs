@@ -48,6 +48,8 @@ pub struct Request {
     pub run: Option<RunInfo>,
     /// The `--firmware` of the server and the controller it is for; the lookup of `Hello.controllers` uses it.
     pub firmware: Option<(Controller, PathBuf)>,
+    /// The time factor the run has (1 real time, 0 as fast as possible); `SaveSetup` writes it as the scenario's `speed`.
+    pub speed: f64,
     /// The lines sent to the firmware after `$341=0` and before the job's start lines: the scenario's `settings` and
     /// `--setup` (spec 2vw2, part C).
     pub setup: Vec<String>,

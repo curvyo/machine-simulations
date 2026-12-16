@@ -170,7 +170,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
         return Err("--no-stock excludes --stock and --cell".to_owned());
     }
     let laid = lay(&given, scenario.as_deref())?;
-    let mut args = build(&laid, &given, firmware, extras)?;
+    let mut args = build(&laid, firmware, extras)?;
     args.socket = socket;
     args.exit_on_stdin_eof = exit_on_stdin_eof;
     if print {
@@ -180,12 +180,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
 }
 
 /// The setup the flags and the file come to, with the checks that name a flag.
-fn build(
-    laid: &Laid,
-    given: &Given,
-    firmware: Option<PathBuf>,
-    extras: Extras,
-) -> Result<Args, String> {
+fn build(laid: &Laid, firmware: Option<PathBuf>, extras: Extras) -> Result<Args, String> {
     let eff = &laid.overlaid.setup;
     let controller = Controller::from(eff.controller);
     let speed = fixed_speed(controller, eff.speed, laid.overlaid.explicit_speed)?;
@@ -204,7 +199,11 @@ fn build(
         events_text,
         gcode_text,
         sender,
-    } = source_of(laid, given, &dir, controller, firmware.clone(), speed)?;
+    } = source_of(laid, &dir, controller, firmware.clone(), speed)?;
+    let run_speed = match &input {
+        Input::Live { speed, .. } | Input::Sender { speed, .. } => *speed,
+        Input::Events(_) | Input::Idle => eff.speed,
+    };
     let run = run_info(
         &input,
         sender,
@@ -236,6 +235,7 @@ fn build(
             saved: None,
             run,
             firmware: firmware.map(|path| (controller, path)),
+            speed: run_speed,
             setup,
         },
     })

@@ -6,13 +6,12 @@
 use std::path::{Path, PathBuf};
 
 use machsim_core::config::{
-    Effective, EffectiveSender, EffectiveSource, Scenario, absolute, is_bare_name, parse_scenario,
-    scenario_toml,
+    Effective, EffectiveSender, EffectiveSource, Scenario, absolute, is_bare_name, is_setting,
+    parse_server_scenario, scenario_toml,
 };
 use machsim_core::job::{NAME_RULE, valid_name};
 use machsim_core::stream::{ControllerId, ErrorCode, ServerMessage};
 
-use crate::args::{Controller, speed_for};
 use crate::files::{SCENARIOS, available};
 use crate::setup::Request;
 
@@ -24,7 +23,7 @@ pub fn read(path: &Path) -> Result<(PathBuf, Scenario), String> {
     let file = path.display().to_string();
     let text = std::fs::read_to_string(path)
         .map_err(|error| format!("{file}: cannot read the scenario: {error}"))?;
-    let scenario = parse_scenario(&file, &text).map_err(|error| error.to_string())?;
+    let scenario = parse_server_scenario(&file, &text).map_err(|error| error.to_string())?;
     Ok((path.to_path_buf(), scenario))
 }
 
@@ -62,11 +61,11 @@ pub fn effective_of(request: &Request, cwd: &Path) -> Option<Effective> {
         material: request.names.material.clone(),
         job: request.names.job.clone(),
         controller,
-        speed: speed_for(Controller::from(controller), run.pace),
+        speed: request.speed,
         settings: request
             .setup
             .iter()
-            .filter(|line| line.starts_with('$'))
+            .filter(|line| is_setting(line))
             .cloned()
             .collect(),
         source,

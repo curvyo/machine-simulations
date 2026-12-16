@@ -107,9 +107,7 @@ fn check_flags(given: &Given) -> Result<(), String> {
 /// The text of `--print-scenario`: the effective setup with the speed the controller really runs at.
 pub(crate) fn printed(laid: &Laid, args: &Args) -> String {
     let mut setup = laid.overlaid.setup.clone();
-    if let Input::Live { speed, .. } | Input::Sender { speed, .. } = &args.input {
-        setup.speed = *speed;
-    }
+    setup.speed = args.request.speed;
     scenario_toml(&setup)
 }
 
@@ -121,22 +119,23 @@ pub(crate) struct Sourced {
     pub(crate) sender: Option<SenderRequest>,
 }
 
-/// The input of the effective source, and what `Hello.run` says of it: the program or recording as the flag gave it, or
-/// as the file names it (a bare name stays a name in `programs/`).
+/// The input of the effective source, and what `Hello.run` says of it: the program or recording as the effective setup
+/// has it: an absolute path, or a bare name of the file that stays a name in `programs/`.
 pub(crate) fn source_of(
     laid: &Laid,
-    given: &Given,
     dir: &std::path::Path,
     controller: Controller,
     firmware: Option<PathBuf>,
     speed: f64,
 ) -> Result<Sourced, String> {
-    let path_of = |flag: &Option<String>, text: &str| match flag {
-        Some(flag) => PathBuf::from(flag),
-        None if is_bare_name(text) => dir.join("programs").join(text),
-        None => PathBuf::from(text),
+    // A flag's text is already absolute here (the overlay made it so); a bare name is a name in `programs/`.
+    let path_of = |text: &str| {
+        if is_bare_name(text) {
+            dir.join("programs").join(text)
+        } else {
+            PathBuf::from(text)
+        }
     };
-    let shown = |flag: &Option<String>, text: &str| flag.clone().unwrap_or_else(|| text.to_owned());
     let none = |input| Sourced {
         input,
         events_text: None,
@@ -146,14 +145,14 @@ pub(crate) fn source_of(
     Ok(match &laid.overlaid.setup.source {
         None => none(Input::Idle),
         Some(EffectiveSource::Recording(text)) => Sourced {
-            events_text: Some(shown(&given.events, text)),
-            ..none(Input::Events(path_of(&given.events, text)))
+            events_text: Some(text.clone()),
+            ..none(Input::Events(path_of(text)))
         },
         Some(EffectiveSource::Program(text)) => Sourced {
-            gcode_text: Some(shown(&given.gcode, text)),
+            gcode_text: Some(text.clone()),
             ..none(Input::Live {
                 controller,
-                gcode: path_of(&given.gcode, text),
+                gcode: path_of(text),
                 firmware,
                 speed,
             })
