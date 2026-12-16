@@ -228,7 +228,11 @@ fn an_open_that_changes_the_pty_choice_keeps_the_port_and_a_refused_one_leaves_t
     );
     // A retry with the other pty choice succeeds and the port answers.
     client.send(&open_sender("hobby-router", &address, true, None));
-    setup(&mut client);
+    let out = setup(&mut client);
+    assert!(
+        !matches!(out.last(), Some(ServerMessage::Error { .. })),
+        "the retry succeeds: {out:?}"
+    );
     assert!(answers(&address), "the port answers after the retry");
     assert_eq!(firmware_children(&server), 1);
 }
