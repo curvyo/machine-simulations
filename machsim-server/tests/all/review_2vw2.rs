@@ -94,17 +94,18 @@ fn r03_a_rejected_setup_change_keeps_the_old_setup_and_the_controller_on() {
         .find(|v| v["t"] == "LiveState")
         .unwrap_or_else(|| panic!("no LiveState after the rejected change: {answer:?}"));
     assert_eq!(state["state"], "setup", "{answer:?}");
-    // The old setup is back: the controller answers a sender, and the job can be changed again.
-    let mut tx = Tx::connect(&addr);
-    tx.send("$I");
-    assert!(tx.reply()[0].starts_with("[VER:"));
-    drop(tx);
     client.send_raw(r#"{"t":"SetJob","job":{"anchor":"front-left"}}"#);
     let again = client.until(Duration::from_secs(40), |v| v["t"] == "LiveState");
     assert!(
         of_type(&again, "Error").is_empty(),
         "the job cannot be changed after the rejected change: {again:?}"
     );
+    // The controller is on and answers a sender. This comes after the job change on purpose: a line written by a sender
+    // makes the state `running` (spec 2vw2 B, `LiveState`), and `SetJob` is refused while it runs; before, whether the
+    // event had reached the log when `SetJob` arrived was a race (the test failed once in the full gate).
+    let mut tx = Tx::connect(&addr);
+    tx.send("$I");
+    assert!(tx.reply()[0].starts_with("[VER:"));
 }
 
 /// Criterion 4: neither binary binds a sender socket or opens a pty; both get them from `machsim-firmware-io`.

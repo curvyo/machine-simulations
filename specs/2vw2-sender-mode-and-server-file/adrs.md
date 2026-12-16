@@ -99,3 +99,9 @@ No new ADR file: no new crate, platform, licence, simulation model or firmware r
   `Error save` for an existing file without `replace` is one stream-format change.
 - **Lead note 2026-12-16 (Proposal): faults and the server.** `machsim-server` refuses a `[[fault]]` table with "faults are
   for machsim-ctl run" (`parse_server_scenario`); the core reader and `machsim-ctl` keep the unknown-key error until kthx part B.
+
+- **Lead note 2026-12-16 (Proposal, review of C): "Replace?" for a file that appeared after the last `Hello` stays open.**
+  Criterion 39's "an existing name asks Replace? first" holds for every name the app's `Available.scenarios` lists. A file
+  written by another process after the last `Hello` is replaced without the question: the app has no message that refreshes
+  the list, and both ways out (a refresh request, or `SaveSetup { name, replace }` answered `Error save` for an existing file)
+  are stream changes, which are the architect's and the customer's call. Not built; criterion 39 is a Should.
