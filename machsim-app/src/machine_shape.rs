@@ -94,6 +94,8 @@ pub struct MachineShape {
     pub floor: f32,
     /// What the shape was made from.
     pub input: ShapeInput,
+    /// A laser: the head is [`crate::laser_head`]'s, not a spindle's, and the cutter assembly is not drawn.
+    pub laser: bool,
 }
 
 /// The smallest box holding both.
@@ -254,7 +256,16 @@ impl MachineShape {
             table_top,
             floor: table.0.z,
             input,
+            laser: false,
         }
+    }
+
+    /// The same machine as a laser's: no spindle body or Z plate over the head (the laser head is drawn instead).
+    #[must_use]
+    pub fn for_laser(mut self) -> MachineShape {
+        self.laser = true;
+        self.head.clear();
+        self
     }
 
     /// Every part where it is with the tool tip at `tip`.
@@ -276,8 +287,13 @@ impl MachineShape {
         let mut bounds = self.input.travel;
         if !frame {
             let cutter = Holder::of(self.spindle);
-            let above = SHANK + cutter.height();
-            let side = Vec3::new(cutter.nose_radius, cutter.nose_radius, 0.0);
+            let (above, reach) = if self.laser {
+                let body = crate::laser_head::body();
+                (body.max().z + crate::laser_head::LIFT, body.size.x / 2.0)
+            } else {
+                (SHANK + cutter.height(), cutter.nose_radius)
+            };
+            let side = Vec3::new(reach, reach, 0.0);
             bounds = union(bounds, (min - side, max + side + Vec3::Z * above));
             for part in &self.base {
                 bounds = union(bounds, (part.min(), part.max()));

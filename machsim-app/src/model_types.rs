@@ -5,7 +5,7 @@ use machsim_core::stream::{
     Available, ChangerInfo, ConfigNames, Control, HoldReason, MaterialInfo, SenderPeer, Source,
     ToolInfo,
 };
-use machsim_core::{Ns, ToolNumber};
+use machsim_core::{LaserSpec, Ns, ToolNumber};
 
 /// Where the link to the server stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +34,12 @@ pub struct Info {
     pub machine: String,
     /// Travel per axis (min, max) in mm, X first.
     pub travel: Vec<(f64, f64)>,
+    /// The laser head; `None` for a mill (spec qrdr).
+    pub laser: Option<LaserSpec>,
+    /// The machine has no Z of its own: the Z travel in `travel` is not one.
+    pub phantom_z: bool,
+    /// The laser values (`optical_power_w`, `s_max`, `air_assist`) a database entry did not state: the simulator's own.
+    pub laser_assumed: Vec<String>,
     /// Length of a recorded run.
     pub duration: Option<Ns>,
     /// Control messages the source accepts.

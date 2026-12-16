@@ -25,7 +25,7 @@ pub struct Row {
     pub name: String,
     /// The maker, or [`LOCAL_FILE`].
     pub vendor: String,
-    /// Mill or laser; a file counts as a mill.
+    /// Mill or laser; a file is what `Hello.available.laser_machines` says.
     pub kind: Kind,
     /// The controller the catalog names; `None` for a file.
     pub controller: Option<ControllerKind>,
@@ -54,12 +54,12 @@ impl Row {
         }
     }
 
-    fn of_file(name: &str) -> Row {
+    fn of_file(name: &str, laser: bool) -> Row {
         Row {
             id: name.to_owned(),
             name: name.to_owned(),
             vendor: LOCAL_FILE.to_owned(),
-            kind: Kind::Cnc,
+            kind: if laser { Kind::Laser } else { Kind::Cnc },
             controller: None,
             area: None,
             runnable: true,
@@ -179,7 +179,7 @@ pub fn rows(sim: &Sim) -> Vec<Row> {
         info.available
             .machines
             .iter()
-            .map(|name| Row::of_file(name))
+            .map(|name| Row::of_file(name, info.available.laser_machines.contains(name)))
             .collect()
     });
     files.sort_by_key(|row| row.name.to_lowercase());

@@ -20,14 +20,41 @@ pub fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(
     if let Some(error) = &sim.save_error {
         ui.label(theme::coloured(error, ERROR));
     }
-    section(ui, "stock", "Stock", true, |ui| {
+    section(ui, "stock", job_panel::stock_title(sim), true, |ui| {
         stock_section(ui, sim, job, editable, ask);
     });
     super::probes::work_zero(ui, sim, editable, ask);
+    laser_section(ui, sim);
     super::probes::probes(ui, sim, job, editable, ask);
     if super::widgets::section_toggled(ui) {
         job.pending().into_iter().for_each(&mut *ask);
     }
+}
+
+/// The Laser section: the machine's power, `S` of full power, curve and air assist, read-only; a value the machine file or
+/// the catalog entry does not state is tagged `assumed`. Only on a laser.
+fn laser_section(ui: &mut egui::Ui, sim: &Sim) {
+    let rows = job_panel::laser_rows(sim);
+    if rows.is_empty() {
+        return;
+    }
+    section(ui, "laser", "Laser", true, |ui| {
+        for (label, value, assumed) in rows {
+            ui.horizontal(|ui| {
+                label_cell(
+                    ui,
+                    theme::LABEL_WIDTH,
+                    theme::secondary(label),
+                    egui::Sense::hover(),
+                );
+                ui.label(theme::mono(value));
+                if assumed {
+                    ui.label(theme::small("assumed"))
+                        .on_hover_text(crate::start_machines::ASSUMED_HINT);
+                }
+            });
+        }
+    });
 }
 
 /// The job choice with its New button.

@@ -16,7 +16,7 @@ use machsim_app::scene::{FrameShown, Machine, Tool as ToolEntity};
 use machsim_app::tool_shape::{SHANK, ShownTool, ToolDetail};
 use machsim_core::stock::{Tool, ToolKind};
 use machsim_core::stream::{ServerMessage, ToolInfo, ToolShape};
-use machsim_core::{Degrees, Mm, Ns, Rpm, ToolNumber};
+use machsim_core::{Degrees, Mm, Ns, SpindleS, ToolNumber};
 
 use crate::support::{Harness, default_stock_info, position, stock_hello};
 
@@ -319,7 +319,7 @@ fn spindle(on: bool, ccw: bool) -> ServerMessage {
         at_ns: Ns(1),
         on,
         ccw,
-        rpm: Rpm(18_000),
+        s: SpindleS::whole(18_000),
     }
 }
 

@@ -324,8 +324,9 @@ fn place_parts(
     mut carriage: Single<&mut Transform, (With<Carriage>, Without<Bridge>, Without<Head>)>,
     mut head: Single<&mut Transform, (With<Head>, Without<Bridge>, Without<Carriage>)>,
 ) {
-    // Each part is a child of the one before it, so its local offset is the difference.
-    let at = placement(sim.position);
+    // Each part is a child of the one before it, so its local offset is the difference. A laser head hovers `lift` over the
+    // sheet when the machine has no Z.
+    let at = placement(sim.position + Vec3::Z * crate::laser_head::lift(&sim));
     bridge.translation = at.bridge;
     carriage.translation = at.carriage - at.bridge;
     head.translation = at.head - at.carriage;
@@ -369,11 +370,16 @@ fn shape_on_hello(
         };
         Some((at(first), at(last)))
     });
-    machine.0 = Some(MachineShape::new(ShapeInput {
+    let shape = MachineShape::new(ShapeInput {
         travel: (min, max),
         stock: stock_box(&stock),
         rack,
-    }));
+    });
+    machine.0 = Some(if info.laser.is_some() {
+        shape.for_laser()
+    } else {
+        shape
+    });
 }
 
 /// While the camera follows the work, it frames the stock and the trail every frame.

@@ -25,10 +25,26 @@ fn row(ui: &mut egui::Ui, label: &str, value: egui::RichText) -> egui::Response 
 pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, stock: &StockView, chosen: Option<u32>) {
     ui.spacing_mut().item_spacing.y = theme::SPACE_XS;
     let [x, y, z] = readout::axes(sim);
-    for (name, value) in [("X", x), ("Y", y), ("Z", z)] {
+    let laser = readout::laser(sim);
+    let axes = if sim.info.as_ref().is_some_and(|info| info.phantom_z) {
+        &[("X", x), ("Y", y)][..]
+    } else {
+        &[("X", x), ("Y", y), ("Z", z)][..]
+    };
+    for (name, value) in axes {
         row(ui, name, theme::mono(format!("{value} mm")));
     }
     theme::separator(ui);
+    if let Some(line) = laser {
+        // A laser has no spindle, coolant, tool or stock to cut: one line for the beam and one for the air.
+        ui.label(egui::RichText::new(line));
+        if let Some(air) = readout::air_assist(sim) {
+            ui.label(egui::RichText::new(air));
+        }
+        row(ui, "Time", theme::mono(readout::time_line(sim)));
+        footer(ui, sim);
+        return;
+    }
     row(ui, "Spindle", egui::RichText::new(readout::spindle(sim)));
     row(ui, "Coolant", egui::RichText::new(readout::coolant(sim)));
     tool_rows(ui, sim, chosen);
@@ -39,6 +55,11 @@ pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, stock: &StockView, chosen: Opti
         None => (removed.clone(), removed.clone()),
     };
     row(ui, "Stock", egui::RichText::new(short)).on_hover_text(full);
+    footer(ui, sim);
+}
+
+/// The lines under the rows: the G-code line, the probe, the travel notes and a running change.
+fn footer(ui: &mut egui::Ui, sim: &Sim) {
     if let Some(line) = gcode_panel::readout_line(sim) {
         row_text(ui, &line);
     }

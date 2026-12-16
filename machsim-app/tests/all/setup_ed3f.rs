@@ -94,6 +94,7 @@ fn atc_hello(source: Source) -> ServerMessage {
             material: None,
         },
         available: Available {
+            laser_machines: Vec::new(),
             jobs: Vec::new(),
             scenarios: Vec::new(),
             machines: vec!["atc-router".to_owned(), "hobby-router".to_owned()],
@@ -460,11 +461,11 @@ fn c28_the_panels_keep_their_content_when_disconnected_and_the_next_hello_replac
     // Another format: the b9zd message, nothing more interpreted.
     h.event(NetEvent::Unsupported {
         found: 4,
-        supported: 10,
+        supported: 11,
     });
     assert_eq!(
         readout::status(h.sim()),
-        "stream format 4 not supported, this app speaks 10"
+        "stream format 4 not supported, this app speaks 11"
     );
 }
 

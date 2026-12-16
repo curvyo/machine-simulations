@@ -1,7 +1,7 @@
 //! The texts of the readout, status chip and timeline, as plain functions of the folded state.
 
+use machsim_core::Ns;
 use machsim_core::stream::{LiveState, Source, SpeedFactor};
-use machsim_core::{Ns, Rpm};
 
 use crate::model::{Connection, Sim};
 
@@ -47,14 +47,49 @@ pub fn axes(sim: &Sim) -> [String; 3] {
     ]
 }
 
-/// `off`, or `<rpm> rpm cw` / `ccw`.
+/// `off`, or `<rpm> rpm cw` / `ccw`; on a laser the laser line (spec qrdr criterion 15).
 #[must_use]
 pub fn spindle(sim: &Sim) -> String {
-    let (on, ccw, Rpm(rpm)) = sim.spindle;
+    if let Some(line) = laser(sim) {
+        return line;
+    }
+    let (on, ccw, rpm) = (sim.spindle.0, sim.spindle.1, sim.spindle.2.rounded());
     if on {
         format!("{rpm} rpm {}", if ccw { "ccw" } else { "cw" })
     } else {
         "off".to_owned()
+    }
+}
+
+/// A laser's line: `Laser off`, or `Laser M4 · S500 · 50 % · 5.0 W` (S to 0.001 with trailing zeros dropped, the share of
+/// `s_max`, the watts of the curve to 0.1 W). `None` on a mill.
+#[must_use]
+pub fn laser(sim: &Sim) -> Option<String> {
+    let spec = sim.info.as_ref()?.laser.as_ref()?;
+    let (on, ccw, s) = sim.spindle;
+    if !on {
+        return Some("Laser off".to_owned());
+    }
+    Some(format!(
+        "Laser {} \u{b7} S{s} \u{b7} {:.0} % \u{b7} {:.1} W",
+        if ccw { "M4" } else { "M3" },
+        spec.fraction(s) * 100.0,
+        spec.watts(s),
+    ))
+}
+
+/// What M8 and M7 are on a laser: `Air assist on` with air assist, else `Flood (no air assist)`; `None` while neither is
+/// on and on a mill.
+#[must_use]
+pub fn air_assist(sim: &Sim) -> Option<String> {
+    let spec = sim.info.as_ref()?.laser.as_ref()?;
+    let (flood, mist) = sim.coolant;
+    match (flood, mist) {
+        (true, _) if spec.air_assist => Some("Air assist on".to_owned()),
+        (true, false) => Some("Flood (no air assist)".to_owned()),
+        (true, true) => Some("Flood + mist (no air assist)".to_owned()),
+        (false, true) => Some("Mist (no air assist)".to_owned()),
+        (false, false) => None,
     }
 }
 

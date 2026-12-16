@@ -20,6 +20,8 @@ pub mod framing;
 pub mod gcode_panel;
 pub mod job_edit;
 pub mod job_panel;
+pub mod laser_head;
+mod laser_visuals;
 pub mod left_column;
 pub mod machine_shape;
 pub mod model;
@@ -178,6 +180,7 @@ pub fn run(config: AppConfig) -> AppExit {
     .add_plugins((
         ScenePlugin,
         visuals::VisualsPlugin,
+        laser_visuals::LaserVisualsPlugin,
         server_plugin::ServerPlugin,
         start_plugin::StartPlugin,
     ))

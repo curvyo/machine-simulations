@@ -83,9 +83,12 @@ pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> Ser
         programs: machsim_core::stream::Programs::default(),
         job: machsim_core::job::JobInfo::default(),
         live: None,
-        format_version: 10,
+        format_version: 11,
         source,
         machine: MachineInfo {
+            kind: machsim_core::MachineKind::Mill,
+            laser: None,
+            phantom_z: false,
             name: "generic-3axis".to_owned(),
             axes: [(0.0, 300.0), (0.0, 200.0), (-100.0, 0.0)]
                 .map(|(min, max)| AxisTravel {
