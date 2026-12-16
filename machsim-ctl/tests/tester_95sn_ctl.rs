@@ -332,11 +332,6 @@ fn c17_a_setting_the_firmware_rejects_stops_the_run_with_the_database_text_and_l
 fn c18_bad_names_and_the_refusals_exit_non_zero_and_start_nothing() {
     let cases: Vec<(&str, Vec<&str>, &str)> = vec![
         (
-            "c18a",
-            vec!["--machine", "db:xtool-d1-pro"],
-            "db:xtool-d1-pro is a laser; laser machines run once laser support is built (issue #71)",
-        ),
-        (
             "c18b",
             vec!["--machine", "db:nothing-here"],
             "db:nothing-here is not in the machine database snapshot",
@@ -432,7 +427,7 @@ fn c19_machines_lists_the_24_lines_with_the_examples_and_the_snapshot_line() {
         xtool.contains("laser")
             && xtool.contains("grbl (on grblhal)")
             && xtool.contains("430 x 400 mm")
-            && xtool.ends_with("needs issue #71"),
+            && xtool.ends_with("430 x 400 mm"),
         "{xtool}"
     );
     let grbl = lines
@@ -480,7 +475,9 @@ fn edge_a_job_naming_a_database_machine_sends_its_setup_lines() {
 }
 
 #[test]
-fn edge_b_a_machine_flag_wins_and_a_laser_job_is_refused() {
+fn edge_b_a_machine_flag_wins_over_the_machine_of_a_laser_job() {
+    // Spec qrdr part B: a job naming a laser runs; the machine flag still wins over the job's machine, so no laser line goes
+    // to the firmware when the flag names a mill.
     let dir = scratch("edge-laser-job");
     let config = dir.join("config");
     copy_dir(&root().join("config"), &config);
@@ -492,6 +489,7 @@ fn edge_b_a_machine_flag_wins_and_a_laser_job_is_refused() {
     let events = dir.join("e.txt");
     let scenario = dir.join("s.toml");
     std::fs::write(&scenario, "format_version = 1\njob = \"db-laser\"\n").unwrap();
+    let gcode = root().join("tests/fixtures/grblhal-3axis.nc");
     let (status, stderr) = run(
         &[
             "run",
@@ -503,11 +501,21 @@ fn edge_b_a_machine_flag_wins_and_a_laser_job_is_refused() {
             config.to_str().unwrap(),
             "--scenario",
             scenario.to_str().unwrap(),
-            "--exit-when-idle",
+            "--machine",
+            "db:sienci-altmill-4x8",
+            "--gcode",
+            gcode.to_str().unwrap(),
         ],
         WITHIN,
     );
-    assert!(!status.success(), "{stderr}");
-    assert!(stderr.contains("db:xtool-d1-pro is a laser"), "{stderr}");
+    assert!(status.success(), "{stderr}");
+    let mut received = events.as_os_str().to_owned();
+    received.push(".received");
+    let lines = std::fs::read_to_string(received).unwrap();
+    assert!(lines.contains("$132=210.000"), "the mill's lines: {lines}");
+    assert!(
+        !lines.contains("$32=1"),
+        "no laser mode for a mill: {lines}"
+    );
     assert_eq!(processes_in(&dir).trim(), "", "a process is left");
 }
