@@ -8,12 +8,17 @@ mod job;
 mod machine;
 mod material;
 mod scenario;
+mod scenario_out;
 mod tools;
 
 pub use job::{JobFile, JobKeys, job_toml, parse_job};
 pub use machine::{MachineConfig, Pad, parse_machine};
 pub use material::{Material, parse_material};
-pub use scenario::{SETTING_MAX, Scenario, parse_scenario};
+pub use scenario::{At, SETTING_MAX, Scenario, ScenarioSource, SenderKeys, parse_scenario};
+pub use scenario_out::{
+    DEFAULT_CONFIG, DEFAULT_TCP, Effective, EffectiveSender, EffectiveSource, FlagPorts, Flags,
+    Overlaid, absolute, is_bare_name, overlay, scenario_toml,
+};
 pub use tools::{ToolLibrary, parse_tools};
 
 use std::ops::Range;

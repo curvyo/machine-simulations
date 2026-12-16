@@ -95,6 +95,7 @@ fn atc_hello(source: Source) -> ServerMessage {
         },
         available: Available {
             jobs: Vec::new(),
+            scenarios: Vec::new(),
             machines: vec!["atc-router".to_owned(), "hobby-router".to_owned()],
             tools: vec!["atc-tools".to_owned(), "hobby-tools".to_owned()],
             materials: vec!["acrylic".to_owned(), "pine".to_owned()],

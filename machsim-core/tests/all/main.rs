@@ -44,6 +44,7 @@ mod playback;
 mod playback_m585;
 mod probe_n030;
 mod review_95sn;
+mod scenario_2vw2;
 mod scenario_kthx;
 mod scripts_95sn;
 mod stock;

@@ -56,6 +56,11 @@ pub enum ClientMessage {
         /// `a-z`, `0-9`, `-`, `_`, 1 to 64 characters, starting with a letter or digit.
         name: String,
     },
+    /// Write the setup of the run as `<config>/scenarios/<name>.toml` (spec 2vw2, part C); the answer is `SetupSaved`.
+    SaveSetup {
+        /// The job name rules: `a-z`, `0-9`, `-`, `_`, 1 to 64 characters, starting with a letter or digit.
+        name: String,
+    },
     /// Start a new, unsaved job from the current files.
     NewJob,
     /// Start a live run that waits in Setup (spec hzak, part B).
