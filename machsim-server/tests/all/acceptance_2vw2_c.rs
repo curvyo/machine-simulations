@@ -422,10 +422,14 @@ fn c38_a_bare_program_name_resolves_to_config_programs() {
     // `config/programs/` (lead decision, adrs.md, 2026-12-16).
     let out = print(&dir, "p", &["--scenario", file.to_str().unwrap()]);
     assert!(out.contains("program = \"plate-at-job.nc\"\n"), "{out}");
-    let want = fs::read_to_string(config.join("programs").join("plate-at-job.nc"))
-        .unwrap()
-        .lines()
-        .count();
+    // Make the file recognisable: only `config/programs/plate-at-job.nc` can have this many lines, so the count tells
+    // the resolved file apart from any other program of the config.
+    let want = 7;
+    fs::write(
+        config.join("programs").join("plate-at-job.nc"),
+        "G21\nG90\nG0 X1\nG1 X2 F100\nG1 X3\nG0 X0\nM30\n",
+    )
+    .unwrap();
     let srv = start(&dir, "s", &["--scenario", file.to_str().unwrap()]);
     let mut stream = srv.stream();
     let hello = stream.hello();
