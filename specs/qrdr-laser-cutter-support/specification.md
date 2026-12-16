@@ -55,7 +55,7 @@ long, and whether the frame enclosed the job. A mill's spindle shows the rpm the
 In:
 - **Tap and events** (ADR dnm7): `<tick> Q <S> <duty> <period>`; `M` and `Q` S with up to three decimals, held as an integer
   count of thousandths; the power in effect is the S of the latest `M` or `Q`; the beam is on when the last `M` says on and
-  that S is above 0. Rebasing moves `Q` like `M`.
+  that S is above 0. Rebasing moves `Q` like `M` (2026-12-16, as built: a `Q` in an idle group goes to the rebased tick of the first step after it, as `L` does, because the `M` line before it carries the host's latency and criterion 3 needs equal ticks; see plan.md).
 - **Counted time** (ADR dnm7): power-meter time and dose come only from the time between two consecutive steps of one busy
   stretch, split at `Q` events, at the power in effect at its start. Idle gaps and the time after an `M` event before the
   next step never count.

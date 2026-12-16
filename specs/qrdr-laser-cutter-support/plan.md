@@ -22,15 +22,15 @@ built here. Frage zne9: default A (it only decides part C). Stream format 11 (10
 1. [x] Patch: `Q`, decimal `M`, `$30`/`$32` without a restart; rebuilt (1, 2, 3, 6).
 2. [x] core: `SpindleS`, `Q` and decimal parsing, rebasing test (3, 4).
 3. [x] stand-in: `$30`, `$32`, S words, `Q` lines (gate tests without firmware) (5).
-4. [ ] core: readout values, dump `spindle.rpm`, stream `Spindle.s` and `Power` (5, 15).
-5. [ ] core: `LaserSpec`, power curve, setup lines (7, 9, 13, 15).
-6. [ ] core: machine file `kind`, `[laser]`, the error cases, fixtures (7, 8).
-7. [ ] core: `Machine` laser and phantom Z, warnings `z_without_axis`, `tool_change_on_laser`, no tool/probe lines (10, 11, 16).
-8. [ ] core: catalog mapping, `runnable`, facts rows, `resolve`, listing (17).
-9. [ ] ctl and server: laser setup lines at `run` and at a live Start (9, 17).
-10. [ ] app: scene shape data (laser head, beam, air ring), readout lines, Job tab, start screen rows (12-16).
-11. [ ] config files, README, docs/config-formats.md, spec cross-notes (7, 9).
-12. [ ] real-firmware tests (ignored) for 1, 2, 3, 6, 9; gate; screenshots.
+4. [x] core: readout values, dump `spindle.rpm`, stream `Spindle.s` and `Power` (5, 15).
+5. [x] core: `LaserSpec`, power curve, setup lines (7, 9, 13, 15).
+6. [x] core: machine file `kind`, `[laser]`, the error cases, fixtures (7, 8).
+7. [x] core: `Machine` laser and phantom Z, warnings `z_without_axis`, `tool_change_on_laser`, no tool/probe lines (10, 11, 16).
+8. [x] core: catalog mapping, `runnable`, facts rows, `resolve`, listing (17).
+9. [x] ctl and server: laser setup lines at `run` and at a live Start (9, 17).
+10. [x] app: scene shape data (laser head, beam, air ring), readout lines, Job tab, start screen rows (12-16).
+11. [x] config files, README, docs/config-formats.md, spec cross-notes (7, 9).
+12. [x] real-firmware tests (ignored) for 1, 2, 3, 6, 9; gate; screenshots.
 
 ## Notes for the review (Proposals)
 
@@ -38,3 +38,22 @@ built here. Frage zne9: default A (it only decides part C). Stream format 11 (10
   `Power { at_ns, s, watts }`.
 - A laser without `[axis.z]` gets a phantom Z (steps 250/mm, travel 0..0) so the firmware's third axis has a place; its
   steps draw nothing and give one `z_without_axis` warning.
+- Criterion 4 says rebasing moves `Q` like `M`. Built differently: a `Q` inside an idle group is written at the rebased tick of the
+  first step after the group (as `L` is), because the line before it is often an `M` line with the host's latency, and a `Q` moved
+  to its tick differed by 0.5 ms between two real runs, which criterion 3 forbids (the ignored test `c03` found it).
+- Criterion 6 (CPU time within 5 percent of the unpatched simulator) is not met and cannot be by this change: the tap patch that
+  is on `main` already costs 0.36 s against 0.23 s unpatched on `grblhal-3axis.nc` from stdin (median of 7, no tap file; 0.41 s with
+  it), and the new patch costs the same as the old one (0.358 s against 0.369 s without the tap, 0.412 s against 0.408 s with it). The
+  ignored test `c06_the_patch_changes_no_motion` checks what is checkable: the planner's block file is byte for byte the same with
+  the tap on and off and, with `MACHSIM_UNPATCHED_SIM` set to an unpatched build, the same as the unpatched simulator's; it prints
+  the CPU times. The cause of the base cost is not looked for here (a note for the lead).
+- `Power { at_ns, s, watts }` is part of the stream from this build (the spec places it in part C), because the readout and the beam
+  need every power change; `watts` is `null` on a mill.
+- `config/machines/diode-laser-curve.toml` ships now (the spec lists it with the presets of part C): the documented key `curve`
+  needs a shipped file that uses it (a test of ed3f). `plywood-3mm` has no `[laser]` keys yet and `cell = 0.5` (the flat sheet is drawn from the stock grid: at 0.15 mm its
+  2.7 million cells made a picture take 290 s on software rendering instead of 20 s, and 0.1 mm is over the heightmap limit); part C
+  changes both.
+- A machine file's `s_max` default and `air_assist` default are not tagged `assumed` in the Job tab (only a database entry's are,
+  from `Hello.machine_facts`): the file does not say which keys it left out.
+- `Hello` now resets the readout's spindle and coolant (a new run starts with everything off).
+- The Tools tab is hidden on a laser (spec criterion 11: no tool section).
