@@ -61,9 +61,7 @@ fn c19_machines_lists_the_snapshot() {
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 24);
     assert!(lines.contains(&"db:sienci-altmill-4x8 cnc grblhal 1265 x 2460 mm"));
-    assert!(
-        lines.contains(&"db:xtool-d1-pro laser grbl (on grblhal) 430 x 400 mm needs issue #71")
-    );
+    assert!(lines.contains(&"db:xtool-d1-pro laser grbl (on grblhal) 430 x 400 mm"));
     assert_eq!(
         lines[23],
         "snapshot a8e705b 2026-12-14: 23 machines, 14 cnc, 9 laser"
@@ -160,13 +158,9 @@ fn c17_a_rejected_line_stops_the_run_and_leaves_nothing_running() {
 }
 
 #[test]
-fn c18_a_laser_an_unknown_id_and_another_controller_start_nothing() {
+fn c18_an_unknown_id_and_another_controller_start_nothing() {
     let dir = scratch("c18");
     for (args, text) in [
-        (
-            vec!["--machine", "db:xtool-d1-pro"],
-            "db:xtool-d1-pro is a laser; laser machines run once laser support is built (issue #71)",
-        ),
         (
             vec!["--machine", "db:nothing-here"],
             "db:nothing-here is not in the machine database snapshot (a8e705b, 2026-12-14); machsim-ctl machines lists the 23 machines",

@@ -86,6 +86,14 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         .as_ref()
         .map_or_else(Vec::new, |(_, _, lines)| lines.clone());
     let mut setup = db_lines;
+    if db.is_none()
+        && let Some(laser) = files
+            .config
+            .as_ref()
+            .and_then(|(_, config)| config.machine.laser())
+    {
+        setup.extend(laser.setup_lines());
+    }
     setup.extend(setup_lines(run, scenario.as_ref(), values.as_ref(), &stock));
     let rules = files.config.as_ref().and_then(|(file, config)| {
         let (probes, _warnings) = probes_of(file, config, Some(stock.top_z));
