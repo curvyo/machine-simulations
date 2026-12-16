@@ -222,7 +222,7 @@ fn run_from_stdin(binary: &std::path::Path, tap: bool, name: &str) -> (Duration,
     let before = child_cpu();
     command.status().unwrap();
     (
-        child_cpu() - before,
+        child_cpu().saturating_sub(before),
         std::fs::read(dir.join("blocks.txt")).unwrap(),
     )
 }
