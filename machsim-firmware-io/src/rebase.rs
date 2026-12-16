@@ -25,7 +25,10 @@ struct Group {
 /// after the group moves with its first step. Time spent waiting for the sender or a tool change, and the host's
 /// delay before the first step, is what the gap replaces. A group still open at the end of the file ends there.
 /// A program line marker (`L`, spec 8s5x) belongs to the step it precedes: inside a group it is written at the
-/// rebased tick of the first step after the group, so that it stays on the tick of its step.
+/// rebased tick of the first step after the group, so that it stays on the tick of its step. A power change (`Q`, spec
+/// qrdr) is written by the stepper on the step clock and belongs to its step in the same way; moved like a spindle line
+/// it would take the host's latency of the line before it (measured: 0.5 ms between two runs), which spec qrdr
+/// criterion 3 forbids.
 ///
 /// # Errors
 /// A line without a numeric tick or tag, or an `I` line without 0 or 1.
@@ -60,7 +63,7 @@ pub fn rebase_idle(text: &str, gap: u64) -> Result<String, RebaseError> {
                 idle_marker(&mut group, tick, fields.next()).map_err(error)?;
                 continue;
             }
-            "L" if group.is_some() => {
+            "L" | "Q" if group.is_some() => {
                 markers.push(rest);
                 continue;
             }

@@ -944,40 +944,51 @@ fn qrdr_b_the_start_screen_with_a_catalog_laser_chosen_and_enabled() {
     );
 }
 
+/// A picture of the laser run at `at` seconds; the beam's colour (the `BEAM` token) is on screen when `lit`, and not when not.
+fn shoot_laser(name: &str, at: &str, lit: bool) {
+    let (pixels, channels, picture) = shoot(name, &LASER_RUN, &["--screenshot-at", at]);
+    // The beam and its glow are the token colour (1.0, 0.23, 0.19): red clearly above green and blue.
+    let beam = pixels
+        .chunks(channels)
+        .filter(|p| p[0] > 200 && p[1] < 120 && p[2] < 110)
+        .count();
+    if lit {
+        assert!(beam >= 20, "{name}: {beam} beam-coloured pixels");
+    } else {
+        assert!(
+            beam < 20,
+            "{name}: {beam} beam-coloured pixels while the beam is off"
+        );
+    }
+    println!("picture: {}", picture.display());
+}
+
 #[test]
 #[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
-fn qrdr_b_a_laser_run_shows_the_head_and_the_beam_while_it_burns() {
-    // 8 s: the `M4 S500` square at its plateau, S500 of 1000; 33 s: the `M3 S500` diagonal; 43 s: the `M3 S1000` line.
-    for (name, at) in [
-        ("laser-beam-m4", "8"),
-        ("laser-beam-m3-s500", "33"),
-        ("laser-beam-s1000", "43"),
-    ] {
-        let (pixels, channels, picture) = shoot(name, &LASER_RUN, &["--screenshot-at", at]);
-        // The beam and its glow are the token colour (1.0, 0.23, 0.19): red clearly above green and blue.
-        let beam = pixels
-            .chunks(channels)
-            .filter(|p| p[0] > 200 && p[1] < 120 && p[2] < 110)
-            .count();
-        assert!(beam >= 20, "{name}: {beam} beam-coloured pixels");
-        println!("picture: {}", picture.display());
-    }
+fn qrdr_b_a_laser_run_shows_the_beam_of_m4_s500_at_its_plateau() {
+    // 8 s: the `M4 S500` square at its plateau, S500 of 1000.
+    shoot_laser("laser-beam-m4", "8", true);
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn qrdr_b_a_laser_run_shows_the_beam_of_m3_s500_on_the_diagonal() {
+    // 33 s: the `M3 S500` diagonal, 50 percent.
+    shoot_laser("laser-beam-m3-s500", "33", true);
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn qrdr_b_a_laser_run_shows_the_beam_of_m3_s1000_at_full_power() {
+    // 43 s: the `M3 S1000` line, 100 percent.
+    shoot_laser("laser-beam-s1000", "43", true);
 }
 
 #[test]
 #[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
 fn qrdr_b_a_laser_run_draws_no_beam_while_the_head_travels() {
     // 27 s: the `G0` between the square and the diagonal, `Q 0.000`.
-    let (pixels, channels, picture) = shoot("laser-travel", &LASER_RUN, &["--screenshot-at", "27"]);
-    let beam = pixels
-        .chunks(channels)
-        .filter(|p| p[0] > 200 && p[1] < 120 && p[2] < 110)
-        .count();
-    assert!(
-        beam < 20,
-        "{beam} beam-coloured pixels while the beam is off"
-    );
-    println!("picture: {}", picture.display());
+    shoot_laser("laser-travel", "27", false);
 }
 
 #[test]
@@ -994,7 +1005,7 @@ fn qrdr_b_a_cnc_program_on_a_laser_gives_the_two_warnings() {
             "--job",
             "laser-demo",
         ],
-        &["--screenshot-at", "8", "--screenshot-key", "p"],
+        &["--screenshot-at", "8"],
     )
     .2;
     println!("picture: {}", picture.display());

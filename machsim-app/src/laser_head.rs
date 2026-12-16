@@ -29,7 +29,9 @@ pub const LIFT: f32 = 5.0;
 /// The air ring's radius and tube radius (mm).
 pub const RING: (f32, f32) = (6.0, 0.6);
 /// The beam's width at full power and at none (mm).
-pub const BEAM_WIDTH: (f32, f32) = (1.6, 0.4);
+pub const BEAM_WIDTH: (f32, f32) = (3.0, 0.8);
+/// The glow disc on the sheet: its radius at full power and the share of it at none (mm, factor).
+pub const GLOW: (f32, f32) = (6.0, 0.4);
 
 /// The body as a box above the nozzle, in the head's frame (origin: the nozzle tip).
 #[must_use]
@@ -75,6 +77,12 @@ pub fn beam_strength(sim: &Sim) -> f32 {
 #[must_use]
 pub fn beam_width(strength: f32) -> f32 {
     BEAM_WIDTH.0 * strength.clamp(0.0, 1.0) + BEAM_WIDTH.1 * (1.0 - strength.clamp(0.0, 1.0))
+}
+
+/// The glow's radius for a strength (mm).
+#[must_use]
+pub fn glow_radius(strength: f32) -> f32 {
+    GLOW.0 * (GLOW.1 + (1.0 - GLOW.1) * strength.clamp(0.0, 1.0))
 }
 
 /// The beam's length: from the nozzle tip down to the sheet's top (never negative).
