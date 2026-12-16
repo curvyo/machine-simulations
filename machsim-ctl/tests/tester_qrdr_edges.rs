@@ -496,7 +496,10 @@ fn edge_every_laser_catalog_entry_runs_with_the_laser_setup_lines() {
 #[ignore = "needs the built grblHAL Simulator (edge: FluidNC with a laser, the $ lines must not go to FluidNC)"]
 fn edge_fluidnc_with_a_laser_gets_no_dollar_lines_and_runs() {
     let dir = scratch("fluid-laser");
-    let program = root().join("tests/fixtures/laser-mode.nc");
+    // Not `laser-mode.nc`: it uses M4, which FluidNC's default config rejects with error:20 (no reversible spindle); that is
+    // the controller's own word set, not the setup lines under test. M3 is accepted.
+    let program = dir.join("program.nc");
+    std::fs::write(&program, "G21 G90 F600\nM3 S500\nG1 X1\nG4 P0.1\nM5\n").unwrap();
     let output = Command::new("timeout")
         .arg("900")
         .arg(env!("CARGO_BIN_EXE_machsim-ctl"))
