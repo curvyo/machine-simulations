@@ -170,8 +170,8 @@ fn qrdr_a_lit_idle_group_is_not_beam_time_in_the_rebased_file_and_warns_like_the
         );
     }
     assert_eq!(seen[0], seen[1]);
-    // The `M` before the first step (power while nothing moves) and the idle marker after the lit motion.
-    assert_eq!(seen[0], vec![LaserWarningKind::BeamOnStill; 2]);
+    // The `M` before the first step (power while nothing moves); the idle marker after the lit motion warns of nothing.
+    assert_eq!(seen[0], vec![LaserWarningKind::BeamOnStill]);
     assert_eq!(
         live.warnings().iter().map(|w| w.kind).collect::<Vec<_>>(),
         seen[0]
@@ -186,4 +186,36 @@ fn qrdr_the_marked_rebase_keeps_one_marker_per_group_on_the_tick_of_the_event_be
         "100 S 1 0\n100 I 1\n1160 S 1 0\n"
     );
     assert_eq!(rebase_idle(text, 1000).unwrap(), "100 S 1 0\n1160 S 1 0\n");
+}
+
+/// Spec qrdr criterion 31: a lit motion, a dwell (an idle group) and then `M5` warns, in the rebased file as in the live
+/// stream; the same motion with no `M` after the idle group (criterion 19's program) adds no warning.
+#[test]
+fn qrdr_a_lit_motion_warns_at_the_m_after_its_idle_group_and_not_at_the_group() {
+    let file = "config/machines/diode-laser-10w.toml";
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(file),
+    )
+    .unwrap();
+    let machine = parse_machine(file, &text).unwrap().machine;
+    let warnings = |raw: &str| {
+        let mut run = LaserRun::new(&machine, None).unwrap();
+        for event in &parse_events(raw, ClockRate::GRBLHAL_SIM).unwrap() {
+            run.apply(event);
+        }
+        run.warnings().len()
+    };
+    // The first warning is the `M` that sets the power while nothing moves.
+    let lit =
+        "0 M 1 0 500.000\n0 Q 500.000 100 200\n1000 S 1 0\n2000 S 1 0\n3000 I 1\n900000 I 0\n";
+    let with_m5 = format!("{lit}900100 M 0 0 0.000\n");
+    for (raw, expected) in [(lit, 1), (with_m5.as_str(), 2)] {
+        assert_eq!(warnings(raw), expected, "live: {raw}");
+        for gap in [16_u64, 16_000_000] {
+            let rebased = rebase_idle_marked(raw, gap).unwrap();
+            assert_eq!(warnings(&rebased), expected, "gap {gap}: {rebased}");
+        }
+    }
 }

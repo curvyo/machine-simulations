@@ -2,7 +2,9 @@
 //!
 //! Counted time (ADR dnm7): only the time between two consecutive step-clock events (`S` or `Q`) of one busy stretch
 //! counts, at the power in effect at its start. An `M` event or an idle marker ends the stretch, because those carry the
-//! host's clock; the time after one of them never counts. Every counted interval deposits its energy along the path the
+//! host's clock; the time after one of them never counts. Only an `M` event can raise `beam_on_still`: a program that ends
+//! lit in `M3` waits for the sender with the beam still on (criterion 31 says criteria 19, 22 and 26 give none), so an idle
+//! marker alone is no sign of a burning spot. Every counted interval deposits its energy along the path the
 //! steps took in it.
 
 use std::collections::BTreeMap;
@@ -145,8 +147,9 @@ impl LaserRun {
                 self.end_stretch();
             }
             FirmwareEvent::Idle { .. } => {
-                self.warn_still(false, SpindleS(0));
-                self.end_stretch();
+                // Ends the counted stretch; the motion before it is still "motion that ended lit" for the next `M`.
+                self.prev = None;
+                self.stretch += 1;
             }
             FirmwareEvent::Coolant { flood, .. } => self.flood = flood,
             FirmwareEvent::ToolChanged { .. }
@@ -215,8 +218,8 @@ impl LaserRun {
         })
     }
 
-    /// `beam_on_still` at an `M` event (`on` and `s` are its values) or an idle marker: power that comes while nothing
-    /// moves, or motion that ends with the beam lit.
+    /// `beam_on_still` at an `M` event (`on` and `s` are its values): power that comes while nothing moves, or motion that
+    /// ends with the beam lit.
     fn warn_still(&mut self, on: bool, s: SpindleS) {
         let power_now = LaserSpec::beam_on(on, s);
         let lit_after_motion = self.moved && self.beam();
