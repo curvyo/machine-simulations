@@ -15,6 +15,7 @@ use machsim_core::config::{
     parse_tools, probes_of, slot_warnings,
 };
 use machsim_core::cut::ToolTable;
+use machsim_core::dose::LaserSheet;
 use machsim_core::job::{
     JobInfo, JobValues, Point, StockValues, effective_cell, origin_point, stock_outside_travel,
 };
@@ -62,6 +63,8 @@ pub struct Setup {
     pub changer: Changer,
     pub tools: ToolTable,
     pub stock: Option<Stock>,
+    /// A laser's sheet and its dose cell (spec qrdr part C); `None` for a mill or a laser run without stock.
+    pub sheet: Option<LaserSheet>,
     pub hello: HelloConfig,
     /// The rule file text of the contact model, if the machine has a setter or a plate.
     pub rules: Option<String>,
@@ -156,7 +159,22 @@ impl Setup {
         for (number, tool) in &request.tools {
             tools.insert(*number, *tool);
         }
-        let (stock, stock_values) = stock(request, material.as_ref(), wanted.stock)?;
+        let laser = machine.laser().is_some();
+        let (stock, stock_values) = stock(request, material.as_ref(), wanted.stock, laser)?;
+        let sheet = sheet_of(request, &names, material.as_ref(), stock.as_ref(), &machine)?;
+        if let Some(sheet) = sheet
+            .as_ref()
+            .filter(|sheet| sheet.cell_coarser_than_kerf())
+        {
+            warnings.push(WarningLine {
+                code: WarningCode::CellCoarserThanKerf,
+                text: format!(
+                    "the dose cell {} mm is coarser than the material's kerf {} mm: thin lines average down",
+                    sheet.cell().0,
+                    sheet.laser().kerf.0
+                ),
+            });
+        }
         let (probes, plate_warnings) = match &probe_config {
             Some((file, config)) => {
                 probes_of(file, config, stock.as_ref().map(|s| s.bounds().top_z))
@@ -182,6 +200,7 @@ impl Setup {
             changer,
             tools,
             stock,
+            sheet,
             hello: HelloConfig {
                 config: names,
                 available: available(&request.dir),
@@ -220,6 +239,7 @@ impl Setup {
         Ok(Playback::recorded(&run)
             .map_err(|e| e.to_string())?
             .with_cutting(self.stock.clone(), self.tools.clone())
+            .with_sheet(self.sheet.clone())
             .with_tool_plan(ToolPlan::of(&self.values))
             .with_changer(self.changer.clone())
             .with_config(self.hello.clone()))
@@ -229,6 +249,7 @@ impl Setup {
     pub fn live(&self) -> Playback {
         Playback::live(self.machine.clone())
             .with_cutting(self.stock.clone(), self.tools.clone())
+            .with_sheet(self.sheet.clone())
             .with_tool_plan(ToolPlan::of(&self.values))
             .with_changer(self.changer.clone())
             .with_config(self.hello.clone())
@@ -478,11 +499,17 @@ fn stock(
     request: &Request,
     material: Option<&Material>,
     job: Option<StockValues>,
+    laser: bool,
 ) -> Result<(Option<Stock>, Option<StockValues>), String> {
     if request.no_stock {
         return Ok((None, None));
     }
-    let blank_cell = material.map_or(DEFAULT_CELL, |m| m.cell);
+    // A laser's heightmap only carries the sheet's box; its dose map has its own cell (`sheet_of`).
+    let blank_cell = if laser {
+        LASER_GEOMETRY_CELL
+    } else {
+        material.map_or(DEFAULT_CELL, |m| m.cell)
+    };
     let (bounds, values, cell) = match (request.stock, job) {
         (Some(bounds), _) => (bounds, StockValues::from_box(&bounds), blank_cell),
         (None, Some(values)) => {
@@ -494,9 +521,13 @@ fn stock(
             (bounds, StockValues::from_box(&bounds), blank_cell)
         }
     };
-    let cell = request.cell.unwrap_or(cell);
+    let cell = if laser {
+        cell
+    } else {
+        request.cell.unwrap_or(cell)
+    };
     // A cell the user chose with `--cell` keeps the m585 limits; the cell of a job's block may be coarser.
-    let built = if request.cell.is_some() {
+    let built = if request.cell.is_some() && !laser {
         Stock::new(bounds, cell)
     } else {
         Stock::new_coarse(bounds, cell)
@@ -512,4 +543,38 @@ fn stock(
             };
             format!("{flag}: {error}")
         })
+}
+
+/// The cell of the heightmap that only carries a laser's sheet box (mm); nothing is drawn from it.
+const LASER_GEOMETRY_CELL: Mm = Mm(2.0);
+
+/// A laser's sheet: the stock's box with the material's `[laser]`. A laser run with a material that has no `[laser]` is an
+/// error naming the material (spec qrdr criterion 18); `--cell` asks for the dose cell.
+fn sheet_of(
+    request: &Request,
+    names: &ConfigNames,
+    material: Option<&Material>,
+    stock: Option<&Stock>,
+    machine: &Machine,
+) -> Result<Option<LaserSheet>, String> {
+    if machine.laser().is_none() {
+        return Ok(None);
+    }
+    let Some(material) = material else {
+        return Ok(None);
+    };
+    let Some(laser) = &material.laser else {
+        let name = names.material.as_deref().unwrap_or(&material.name);
+        return Err(format!(
+            "material `{name}` has no `[laser]` table; a laser run needs one (kerf, mark, dark, mark_color)"
+        ));
+    };
+    Ok(stock.map(|stock| {
+        LaserSheet::new(
+            stock.bounds(),
+            request.cell.unwrap_or(material.cell),
+            laser.clone(),
+            &material.color,
+        )
+    }))
 }

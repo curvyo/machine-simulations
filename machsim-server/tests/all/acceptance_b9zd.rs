@@ -374,7 +374,7 @@ fn criterion_3_hello_state_and_first_position() {
         "first message is Hello, got {hello}"
     );
     assert!(
-        hello.contains("\"format_version\":11"),
+        hello.contains("\"format_version\":12"),
         "format_version 10 (spec 2vw2 part C): {hello}"
     );
     assert!(

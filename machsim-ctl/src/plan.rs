@@ -13,6 +13,7 @@ use machsim_core::config::{
     parse_scenario, parse_tools, probes_of,
 };
 use machsim_core::cut::ToolTable;
+use machsim_core::dose::LaserSheet;
 use machsim_core::job::{JobValues, origin_point, start_lines};
 use machsim_core::probe::ContactModel;
 use machsim_core::stock::StockBox;
@@ -35,6 +36,8 @@ pub struct Plan {
     pub job: Option<String>,
     /// The machine of the database the run uses, with the lines it sends first (spec 95sn).
     pub db: Option<DbMachine>,
+    /// A laser's sheet with the material's `[laser]` (spec qrdr part C); the dump's meter uses it.
+    pub sheet: Option<LaserSheet>,
 }
 
 /// A machine from the machine database.
@@ -72,6 +75,12 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         .and_then(|values| values.stock)
         .map_or(files.blank, |stock| stock.to_box());
     let scenario = scenario.map(|(_, scenario)| scenario);
+    let sheet = sheet_of(
+        files.config.as_ref().map(|(_, config)| &config.machine),
+        files.material.as_ref(),
+        &material_name,
+        &stock,
+    )?;
     let db = files.db.take();
     if let Some((name, controller, _)) = &db
         && run.controller != Controller::Grblhal
@@ -109,7 +118,35 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         scenario: run.scenario.as_ref().map(|path| path.display().to_string()),
         job: scenario.and_then(|scenario| scenario.job.map(|(name, _)| name)),
         db: db.map(|(name, _, lines)| DbMachine { name, lines }),
+        sheet,
     })
+}
+
+/// A laser's sheet; a laser run with a material that has no `[laser]` is an error naming the material.
+fn sheet_of(
+    machine: Option<&Machine>,
+    material: Option<&machsim_core::config::Material>,
+    name: &Option<String>,
+    stock: &StockBox,
+) -> Result<Option<LaserSheet>> {
+    if machine.and_then(Machine::laser).is_none() {
+        return Ok(None);
+    }
+    let Some(material) = material else {
+        return Ok(None);
+    };
+    let Some(laser) = &material.laser else {
+        bail!(
+            "material `{}` has no `[laser]` table; a laser run needs one (kerf, mark, dark, mark_color)",
+            name.as_deref().unwrap_or(&material.name)
+        );
+    };
+    Ok(Some(LaserSheet::new(
+        *stock,
+        material.cell,
+        laser.clone(),
+        &material.color,
+    )))
 }
 
 /// The `$` lines of a machine file's laser; they go to grblHAL only (spec qrdr, Setup lines).
@@ -144,6 +181,7 @@ struct Files {
     db: Option<(String, ControllerKind, Vec<String>)>,
     tools: ToolTable,
     blank: StockBox,
+    material: Option<machsim_core::config::Material>,
 }
 
 fn read_files(
@@ -171,18 +209,20 @@ fn read_files(
         }
         None => ToolTable::new(),
     };
-    let blank = match material {
+    let (blank, material) = match material {
         Some(name) => {
             let (file, text) = read(&run.config, "materials", "material", name)?;
-            parse_material(&file, &text)?.bounds
+            let parsed = parse_material(&file, &text)?;
+            (parsed.bounds, Some(parsed))
         }
-        None => StockBox::default_box(),
+        None => (StockBox::default_box(), None),
     };
     Ok(Files {
         config,
         db,
         tools,
         blank,
+        material,
     })
 }
 

@@ -1437,7 +1437,7 @@ fn c16_without_flags_the_config_is_null_and_the_machine_is_generic() {
         &["--events".into(), stdin_min().display().to_string()],
     );
     let hello = srv.connect().next();
-    assert_eq!(hello["format_version"], 11);
+    assert_eq!(hello["format_version"], 12);
     for key in ["machine", "tools", "material"] {
         assert!(
             hello["config"][key].is_null(),
