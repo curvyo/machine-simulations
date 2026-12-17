@@ -43,6 +43,12 @@ pub const ACCENT_FILL_ACTIVE: Colour = Colour::from_rgb(0x2A, 0x5F, 0xC4);
 pub const BEAM: Colour = Colour::from_rgb(0xFF, 0x3B, 0x30);
 /// The air-assist ring around the laser nozzle in the 3D view; a drawing colour, never text.
 pub const AIR: Colour = Colour::from_rgb(0x46, 0xC8, 0xE6);
+/// The outline of a cut edge on the sheet in the 3D view (spec qrdr part C); a drawing colour, never text.
+pub const CUT: Colour = Colour::from_rgb(0xFF, 0xD1, 0x66);
+/// Beam-off travel and the travel box in the 3D view (spec qrdr part D); a drawing colour, never text.
+pub const TRAVEL: Colour = Colour::from_rgb(0x9B, 0xE5, 0x64);
+/// The box of the marked cells in the 3D view (spec qrdr part D); a drawing colour, never text.
+pub const MARKED: Colour = Colour::from_rgb(0xB8, 0x8C, 0xFF);
 /// A line number in the G-code panel.
 pub const NUMBER: Colour = TEXT_SECONDARY;
 

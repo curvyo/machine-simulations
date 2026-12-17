@@ -21,6 +21,7 @@ pub mod gcode_panel;
 pub mod job_edit;
 pub mod job_panel;
 pub mod laser_head;
+pub mod laser_view;
 mod laser_visuals;
 pub mod left_column;
 pub mod machine_shape;
@@ -48,6 +49,7 @@ pub mod server_plugin;
 pub mod server_state;
 pub mod setup_panel;
 pub mod setup_save;
+pub mod sheet_draw;
 pub mod start_data;
 pub mod start_machines;
 pub mod start_open;
@@ -181,6 +183,7 @@ pub fn run(config: AppConfig) -> AppExit {
         ScenePlugin,
         visuals::VisualsPlugin,
         laser_visuals::LaserVisualsPlugin,
+        sheet_draw::SheetDrawPlugin,
         server_plugin::ServerPlugin,
         start_plugin::StartPlugin,
     ))

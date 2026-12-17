@@ -79,6 +79,7 @@ fn hello(version: u32) -> ServerMessage {
         warnings: Vec::new(),
         probes: machsim_core::probe::Probes::default(),
         program: None,
+        sheet: None,
     }
 }
 
@@ -108,7 +109,7 @@ fn c25_it_connects_when_the_server_appears_and_reports_its_end() {
     let listener = UnixListener::bind(&socket).unwrap();
     assert_eq!(next_real(&link), NetEvent::Connected);
     let (mut server, _) = listener.accept().unwrap();
-    send(&mut server, &hello(11));
+    send(&mut server, &hello(12));
     send(&mut server, &position(1, 1.0, 2.0, 3.0));
     assert!(matches!(
         next_real(&link),
@@ -152,7 +153,7 @@ fn c25_another_format_version_stops_the_link_and_nothing_is_interpreted() {
         next_real(&link),
         NetEvent::Unsupported {
             found: 12,
-            supported: 11
+            supported: 12
         }
     );
     assert!(next(&link, Duration::from_millis(400)).is_none_or(|e| e == NetEvent::Waiting));

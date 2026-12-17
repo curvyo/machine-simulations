@@ -30,6 +30,8 @@ pub enum JobStep {
     Stop,
     /// Wait this many seconds.
     Wait(f64),
+    /// Switch the Laser section's Frame toggle on (spec qrdr criterion 30).
+    Frame,
     /// Choose the work-zero anchor.
     Anchor(machsim_core::job::Anchor),
     /// Wait until the run holds (spec hzak, part C).
@@ -90,6 +92,7 @@ pub fn job_step_named(text: &str) -> Option<JobStep> {
         Some(("anchor", value)) => machsim_core::job::Anchor::from_name(value).map(JobStep::Anchor),
         None if text == "select-plate" => Some(JobStep::SelectPad(PadKind::Plate)),
         None if text == "select-setter" => Some(JobStep::SelectPad(PadKind::Setter)),
+        None if text == "frame" => Some(JobStep::Frame),
         None if text == "start" => Some(JobStep::Start),
         None if text == "wait-hold" => Some(JobStep::WaitHold),
         None if text == "wait-mounted" => Some(JobStep::WaitMounted),

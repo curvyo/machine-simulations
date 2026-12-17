@@ -214,6 +214,8 @@ pub struct JobUi {
     pub history: History,
     /// "Discard changes?" waits for this.
     pub discard: Option<Pending>,
+    /// The Laser section's Frame toggle: the travel and marked boxes are drawn (spec qrdr criterion 30).
+    pub frame_boxes: bool,
     /// The "Save as" name field is open with this text.
     pub save_as: Option<String>,
     /// "Replace `name`?" waits for an answer.

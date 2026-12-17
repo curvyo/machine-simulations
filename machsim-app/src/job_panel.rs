@@ -84,6 +84,40 @@ pub fn laser_rows(sim: &Sim) -> Vec<(&'static str, String, bool)> {
     ]
 }
 
+/// The rows of the power table in the Laser section: S, watts and counted time in seconds (to 0.01), one per S that burned
+/// (spec qrdr criterion 27, the dump's `by_s`).
+#[must_use]
+pub fn meter_rows(sim: &Sim) -> Vec<[String; 3]> {
+    sim.meter
+        .by_s
+        .iter()
+        .map(|row| {
+            // Counted times are far below 2^53 ns.
+            #[allow(clippy::cast_precision_loss)]
+            let seconds = row.time_ns.0 as f64 / 1e9;
+            [
+                row.s.to_string(),
+                format_mm((row.watts.0 * 1000.0).round() / 1000.0),
+                format!("{seconds:.2}"),
+            ]
+        })
+        .collect()
+}
+
+/// The line under the power table: counted beam time and energy; `None` before the beam burned.
+#[must_use]
+pub fn meter_total(sim: &Sim) -> Option<String> {
+    if sim.meter.beam_ns.0 == 0 {
+        return None;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let seconds = sim.meter.beam_ns.0 as f64 / 1e9;
+    Some(format!(
+        "Beam {seconds:.2} s \u{b7} {:.1} J",
+        sim.meter.energy_j.0
+    ))
+}
+
 /// The label of a stock field.
 #[must_use]
 pub fn label(field: StockField) -> &'static str {

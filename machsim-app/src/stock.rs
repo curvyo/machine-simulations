@@ -22,6 +22,8 @@ pub struct StockView {
     pub rebuild: bool,
     /// Shown or hidden; the heights stay either way.
     pub visible: bool,
+    /// The heightmap is drawn; a laser's sheet is drawn from its dose map instead (spec qrdr).
+    pub drawn: bool,
     /// The colour of the uncut top: the material's (`Hello.material.color`), else [`TOP_COLOUR`].
     pub colour: [f32; 3],
 }
@@ -45,6 +47,7 @@ impl Default for StockView {
             dirty: CellRect::EMPTY,
             rebuild: false,
             visible: true,
+            drawn: true,
             colour: TOP_COLOUR,
         }
     }
@@ -55,8 +58,12 @@ impl StockView {
     pub fn apply(&mut self, message: &ServerMessage) {
         match message {
             ServerMessage::Hello {
-                stock, material, ..
+                stock,
+                material,
+                machine,
+                ..
             } => {
+                self.drawn = machine.laser.is_none();
                 self.colour = material
                     .as_ref()
                     .and_then(|material| material_colour(&material.color))

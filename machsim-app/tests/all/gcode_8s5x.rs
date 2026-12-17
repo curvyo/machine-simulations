@@ -68,6 +68,7 @@ fn hello_with(source: Source, controls: &[Control], program: Option<u32>) -> Ser
         warnings,
         probes,
         program: program.map(|lines| ProgramInfo { lines }),
+        sheet: None,
     }
 }
 
