@@ -478,7 +478,7 @@ Both cuts come out as deep as programmed, 2.000 and 1.000 mm. `tool-length-fixed
 35.5`) the same program cuts 4 mm deep, 3 mm too deep, which shows in the stock. `machsim-server --live` takes the same
 files with the same flags and draws the setter, the plate and the tool at its gauge length.
 
-## Machine database (spec 95sn)
+## Machine database (spec 95sn, spec mr92 part A)
 
 A machine name `db:<id>` stands for an entry of the open machine database
 ([curvyo/machine-database](https://github.com/curvyo/machine-database), CC0, schema 1) wherever a machine name is accepted:
@@ -489,18 +489,43 @@ per file in `SOURCE.toml`), so it works offline; the stream's `Catalog` message 
 app. Every value of the machine is shown with its origin: `vendor` (source id, title, URL and the place in it), `own` (the
 database maintainer's own measurement), `assumed` (a named constant of ours) or `unstated` (the entry leaves it out).
 
+**The pin.** Commit `e8c992ac867a1e840a3c000cd865a1a6f466b230` (2026-12-17, no release tagged yet; the schema grew without a
+new number, so the reader follows the pinned `SCHEMA.md` and `check.py`): 53 entries, 34 described (21 `cnc`, 13 `laser`) and
+19 placeholders, 45 machines after the variants are expanded, 42 of them with a work area. Controllers of the described
+entries: `grbl` 26, `grblhal` 3, `redline` 3, `buildbotics` 1, `carbide-motion` 1. The reader accepts `[cnc] table` (the
+clamping surface, `{ v = [X, Y], src, at }`) although this pin has no entry that states it yet (database pull request #11 adds
+it for the Volksfräse VF1); the key is read and carried, drawing it is part B of spec mr92.
+
+**Placeholders.** An entry with `status = "placeholder"` and a `note` is known to exist but is not described yet (it may
+lack `controller` and `work_area`). It is listed (`machsim-ctl machines`: `db:<id> <kind> - known, not yet described`; a
+`Catalog` item with `placeholder` true, `runnable` false and `why_not` "Known, not yet described: <note>") and never run:
+`db:<id>` fails with `db:<id> is known but not yet described in the machine database: <note>`. Its facts are only the rows
+it states, nothing assumed.
+
+**Variants.** `[[variants]]` describe interchangeable parts (laser modules, an axis extension) on axes. A machine is one
+variant per axis, named `db:<entry>--<variant>--<variant>` (axes in file order); `db:<entry>` is the default combination (the
+first variant of every axis), and `Hello.config.machine`, a saved job and a saved setup carry the full name. A combination
+is the entry with the chosen variants' values laid over it; a key two chosen variants state differently is unknown for that
+combination (the entry's own value is dropped too) and is treated like a value the entry does not state: the assumed
+constant where the mapping has one, otherwise `unstated`, and `[settings]` numbers left unknown send no line of their own.
+A combination without a work area is listed and not runnable (`db:<name>: the work area of this combination is not known
+(the variants <a> and <b> state different ones)`). A name that chooses wrongly fails with one line: `db:<name>: <entry> has no
+variant `<v>` on axis `<axis>` (<id>, <id>, ...)`, or `db:<name>: <entry> has <n> variant axes (<axis>, <axis>); name one
+variant of each` (`has 0 variant axes` for an entry without variants).
+
 | What | From the entry | Otherwise (assumed, constant) |
 |---|---|---|
-| Kind, controller | `machine.kind`, `machine.controller` | required |
-| X, Y travel | `0..work_area` | required |
+| Kind, controller | `machine.kind`, `machine.controller` (any lower-case name) | required (a placeholder may lack the controller) |
+| X, Y travel | `0..work_area` | required (a combination may lack it: not runnable) |
 | Z travel | mill: `-z_travel..0` | `-50..0` mm (`LASER_Z_TRAVEL`, `MILL_Z_TRAVEL`) |
-| Steps per mm | never in schema 1 | 250 (`STEPS_PER_MM`) |
+| Steps per mm | `[settings]` `$100`..`$102` | 250 (`STEPS_PER_MM`) |
 | Max rate X, Y | `[settings]` `$110`/`$111`, else `max_speed` | 3000 mm/min (`MAX_RATE_XY`) |
 | Max rate Z | `[settings]` `$112` | 1000 mm/min (`MAX_RATE_Z`) |
-| Acceleration X, Y / Z | never in schema 1 | 500 / 200 mm/s² (`ACCELERATION_XY`, `ACCELERATION_Z`) |
+| Acceleration X, Y / Z | `[settings]` `$120`/`$121` / `$122` | 500 / 200 mm/s² (`ACCELERATION_XY`, `ACCELERATION_Z`) |
 | Tool changer, setter, plate | `[tool_change]` is read, not applied | manual, 0 s (`CHANGER`); none (`NO_SETTER`, `NO_PLATE`) |
-| Limit switches, spindle, laser, connection | shown as stated | "not stated" |
+| Limit switches, spindle, laser, connection, table | shown as stated | "not stated" |
 
+The origin of a number taken from `[settings]` is the entry's source for that setting (`own` for the maintainer's records).
 The travel starts at X 0, Y 0 with Z top 0; the firmware's own coordinates after homing are not modelled. Acceleration
 and steps per mm are simulation defaults, not safety limits.
 
@@ -510,19 +535,30 @@ settings beyond the twelve follow in number order), before every other setup lin
 `$341=0`, `machsim-ctl run` before the scenario's settings. A line the firmware rejects stops the run with
 `db:<id>: the firmware rejected `<line>`: error:<n>`. A recorded run uses the travel only.
 
-**Controllers.** `grblhal` entries run on the grblHAL simulator, `grbl` entries run on it as the GRBL-family stand-in
-(the line protocol and the `$` numbers are the same). `machsim-ctl run` refuses another controller with
-`db:<id> runs on grblhal (controller <grbl|grblhal>), not <name>`; `machsim-server` runs the entry on any controller (spec
+**Controllers.** `grblhal` entries run on the grblHAL simulator, every other controller runs on it as a stand-in (spec mr92
+Frage khc7 A): `grbl` entries as the GRBL-family stand-in (the line protocol and the `$` numbers are the same), any other name
+(`redline`, `buildbotics`, `carbide-motion`, ...) with the same twelve derived lines and the stand-in line `<Name>, simulated
+with grblHAL (no simulator for <name>)` (`Redline CNC controller`, `Buildbotics`, `Carbide 3D controller`, the name itself for
+one `SCHEMA.md` does not list). `machsim-ctl run` refuses another controller with
+`db:<id> runs on grblhal (controller <name>), not <name>`; `machsim-server` runs the entry on any controller (spec
 s9ke, Frage z7h6 answered A): the twelve setup lines go to grblHAL only, another controller runs it as it runs a machine file. A laser entry is a laser machine (spec qrdr
 part B): `optical_power_w`, `s_max` and `air_assist` come from the entry (`vendor`) or are the assumed constants
 `LASER_POWER_W` (10 W), `LASER_S_MAX` (1000) and `LASER_AIR_ASSIST` (no); the travel and the Z of `LASER_Z_TRAVEL` as above;
 and `$32=1`, `$30`, `$31=0` follow the twelve lines.
 
+**The stream (format 13).** `Catalog.entries` has one item per machine and per placeholder (64 at the pin), sorted by `db:`
+name: `placeholder`, `note`, `base` (`db:<entry>` of a combination, else null), `variants` (the chosen `{ axis, id, name,
+index }` in axis order; `index` is the variant's place on its axis in the database's file, 0 for the default), `default`
+(true for an entry's default combination and for every item that is not a combination); `controller` is text or null,
+`work_area` `[x, y]` or null, `stand_in` null for a placeholder.
+
 **Updating the snapshot.** `python3 -I scripts/sync_machine_database.py <commit-or-tag>` (needs the network and `git`)
-copies the entries, `SCHEMA.md`, `LICENSE` and the database's `scripts/check.py`, refuses a commit whose entries `check.py`
-reports, and writes `SOURCE.toml` and `machsim-core/src/catalog/snapshot.rs`. `python3 -I scripts/check_catalog.py` (offline,
-run in CI) checks the files against `SOURCE.toml`, `snapshot.rs` against the script, and the copied `check.py`. Update the
-golden counts of `machsim-core/tests/all/catalog_95sn.rs` in the same change.
+copies the entries, `SCHEMA.md`, `LICENSE` and the database's `scripts/check.py` and `scripts/machines.py` (which `check.py`
+imports), refuses a commit whose entries `check.py` reports, and writes `SOURCE.toml` and
+`machsim-core/src/catalog/snapshot.rs`; it prints `snapshot <commit 7> <date>: 53 entries (34 described, 19 placeholders), 45
+machines (42 runnable)`. `python3 -I scripts/check_catalog.py` (offline, run in CI) checks the files against `SOURCE.toml`,
+`snapshot.rs` against the script, and the copied `check.py`, and prints the same line. Update the golden counts of
+`machsim-core/tests/all/catalog_mr92.rs` in the same change, and the reader when the database's schema grew.
 
 ## Programs (spec s9ke)
 

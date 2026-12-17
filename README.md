@@ -49,7 +49,10 @@ own (found next to the app) and the **start screen** follows. Nothing else has t
 
 1. **Machine**: type part of a name (`longmill 30`; every word has to be in the name, the vendor or the id), narrow the list
    by kind (CNC, Laser), vendor, controller or work area, and pick a row. The list holds your files in `config/machines/`
-   (vendor "Local file") and the machines of the open machine database (a copy lives inside the program, no network). The
+   (vendor "Local file") and the machines of the open machine database (a copy lives inside the program, no network): one row
+   per entry, with a selector per interchangeable part (module, extension) in the details, and greyed rows for machines the
+   database knows but has not described yet (hover for why). A machine whose controller has no simulator of ours (Redline,
+   Buildbotics, Carbide 3D) runs on grblHAL, and the details say so. The
    right column shows every value of the chosen machine and where it comes from: the vendor's document (its source id; hover
    for the title and the place), `assumed` (the simulator's default, not the vendor's) or `file`. A laser is listed but cannot
    be chosen until laser support is built.
@@ -131,7 +134,7 @@ A test of a sender (a connector) starts the same machine from a scenario file an
 --tcp 0`, then `machsim-ctl dump --control m.sock` at any moment.
 
 A real machine instead of a machine file: `--machine db:sienci-altmill-4x8` (any entry of the open machine database, see
-[Machine database](docs/config-formats.md#machine-database-spec-95sn)); `machsim-ctl machines` lists the 23 entries. The
+[Machine database](docs/config-formats.md#machine-database-spec-95sn)); `machsim-ctl machines` lists the 64 machines and placeholders (53 entries; a machine with interchangeable parts such as the Ortur Laser Master 3 is one entry with a choice per part, named `db:<entry>--<variant>--<variant>`). The
 simulator takes the machine's work area and speeds from the vendor's documents, marks every value it had to assume, and
 sets the `$` settings of grblHAL to match.
 

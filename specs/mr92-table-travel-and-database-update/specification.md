@@ -1,6 +1,6 @@
 # The table where it is, a labelled travel box, and the current machine database
 
-Status: Ready (2026-12-17, architect; parts A and B; Fragen dp1h and khc7 have defaults)
+Status: In progress (part A)
 Priority: Must
 Origin: Customer (issue #83, 2026-12-17, with the customer's Volksfräse VF1 as the reference machine; the database moved on
 after spec 95sn). Proposals: the `[table]` keys and their defaults, the stock resting on the table, the built-in machine's
