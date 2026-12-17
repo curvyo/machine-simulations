@@ -1,6 +1,6 @@
 # Laser cutter support: real power from the firmware, a laser machine, a dose map, framing and hints
 
-Status: In progress (parts C and D); parts A and B Done (PR #82; the CPU bound of criterion 6 is issue #81); Frage zne9 built with default A
+Status: Done (parts A and B: PR #82; parts C and D: PR #86; the CPU bound of criterion 6 is issue #81); Frage zne9 built with default A
 Priority: Must
 Origin: Customer (issue #71, 2026-12-15; issue #56 points 4 and 5, filed by the Curvyo lead session); the file keys, the
 material numbers, the dump key, the warnings and the drawing are Proposals
