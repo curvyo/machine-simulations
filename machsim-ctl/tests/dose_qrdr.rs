@@ -34,10 +34,20 @@ fn c26_the_end_dump_has_the_meter_of_the_power_grid() {
     let gcode = root().join("tests/fixtures/laser-power-grid.nc");
     let (output, dump) = ctl(
         "grid",
-        &["--scenario", scenario.to_str().unwrap(), "--gcode", gcode.to_str().unwrap()],
+        &[
+            "--scenario",
+            scenario.to_str().unwrap(),
+            "--gcode",
+            gcode.to_str().unwrap(),
+        ],
     );
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let dump: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dump).unwrap()).unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let dump: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dump).unwrap()).unwrap();
     let rows = dump["laser"]["by_s"].as_array().unwrap();
     let s: Vec<f64> = rows.iter().map(|r| r["s"].as_f64().unwrap()).collect();
     assert_eq!(s, [100.0, 250.0, 500.0, 750.0, 1000.0], "{}", dump["laser"]);
@@ -50,8 +60,13 @@ fn c26_the_end_dump_has_the_meter_of_the_power_grid() {
 fn a_mill_run_has_a_null_laser_key() {
     let gcode = root().join("tests/fixtures/grblhal-3axis.nc");
     let (output, dump) = ctl("mill", &["--gcode", gcode.to_str().unwrap()]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let dump: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dump).unwrap()).unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let dump: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dump).unwrap()).unwrap();
     assert!(dump["laser"].is_null());
 }
 
@@ -74,5 +89,8 @@ fn c18_a_laser_with_a_material_without_laser_is_an_error_naming_the_material() {
     );
     assert!(!output.status.success());
     let text = String::from_utf8_lossy(&output.stderr);
-    assert!(text.contains("material `pine`") && text.contains("[laser]"), "{text}");
+    assert!(
+        text.contains("material `pine`") && text.contains("[laser]"),
+        "{text}"
+    );
 }

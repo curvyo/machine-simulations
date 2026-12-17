@@ -79,7 +79,7 @@ fn c6_every_format_6_message_round_trips_as_one_line() {
     if let ServerMessage::Hello { live: state, .. } = &mut live {
         *state = Some(LiveState::Held);
     }
-    let servers = [
+    let servers = vec![
         hello(),
         live,
         ServerMessage::Job {

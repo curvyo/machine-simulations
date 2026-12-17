@@ -209,3 +209,28 @@ sent first). Rebased (gap 1 s). Replaced by hand with this README updated, never
 | `laser-mode.nc` | the program of qrdr criterion 2 (no recording: the real-firmware tests run it) | `Q 500.000 100 200` before the first step of `G1 X1`; `M 1 0 250.000` after its last step; `Q 0.000` before `G0 X3`; `M 1 1 0.000` for `M4 S800` |
 | `laser-square.events.txt.gz` | `config/programs/laser-square.nc` | 145 000 steps (X and Y only), 58.9 s; `M4 S500` square 5.0 to 24.9 s (the power rises to 500.000 and falls at the corners), beam off 24.9 to 29.8 s, `M3 S500` diagonal 29.75 to 37.06 s, beam off to 41.09 s, `M3 S1000` line from 41.09 s; no `Q 0.000` after the last `G1` (`M5` switches the output off at 47.07 s); no warning |
 | `laser-cnc-program.nc`, `laser-cnc-program.events.txt.gz` | a mill program on a laser: `M3 S300`, `G1 X30`, `T2 M6`, `G0 Z5`, `G1 X50` | `T 2` at 5.83 s (`tool_change_on_laser`), the first Z step at 6.83 s (`z_without_axis`), `Q 300.000 60 200` while `G1` is lit; the dump's `warnings` list both once |
+
+## Laser dose map and framing (spec qrdr parts C and D), recorded 2026-12-17
+
+grblHAL Simulator `63fd410` with the tap patch of this repository (the `Q` event), run with `machsim-ctl run --scenario
+tests/fixtures/scenarios/<scenario>.toml --gcode <program> --events <file> --rebased <file> --exit-when-idle` as fast as
+possible (speed 0), rebased (gap 1 s). `laser-dose` is the 10 W diode laser on the plywood sheet at the default speeds,
+`laser-fast` sets `$110=$111=12000` and `$120=$121=2000` (F6000 is reached), `laser-curve` is `diode-laser-curve` with job
+`laser-curve`. Replaced by hand with this README updated, never by a test. The `.nc` files have a first line that is a comment
+without nested parentheses (grblHAL answers `error:93` to nested ones).
+
+| Fixture | Program, scenario | Expected |
+|---|---|---|
+| `laser-line.events.txt.gz` | `laser-line.nc` (`M3 S1000`, `G0 X5 Y10.05`, `G1 X55 F300`), `laser-dose` | `Q 1000.000` about 3 ms before the first step of the line; no `Q 0.000` after it; the row Y 10.0 to 10.1 has 13.33 J/mm² for X 10 to 50 (criterion 19); no `M` or `I` event after the last step |
+| `laser-line-2pass.events.txt.gz` | `laser-line-2pass.nc`, `laser-dose` | the line twice; the second pass cuts the row through (20.9 J/mm² and more) |
+| `laser-line-m4.events.txt.gz` | `laser-line-m4.nc`, `laser-dose` | the same line at `M4`: the `Q` values rise with the speed (criterion 21) |
+| `laser-raster.events.txt.gz` | `laser-raster.nc`, `laser-fast` | 101 lines of 20 mm every 0.1 mm at `M4 S1000 F6000`: 1.0 J/mm² for X 25 to 35, Y 22 to 28 (criterion 22); 3.6 MB |
+| `laser-frame.events.txt.gz` | `laser-frame.nc`, `laser-fast` | a `G0` frame X 0 to 260, Y 0 to 180, the same frame at `M4 S10 F3000`, the raster, home: `travel` 0 to 260 x 0 to 180, `marked` the raster's box (criterion 29); 4.9 MB |
+| `laser-power-grid.events.txt.gz` | `laser-power-grid.nc`, `laser-curve` | five 10 mm lines at `M3 F600`, S 100, 250, 500, 750, 1000, each about 2.0 s from its `Q` to the `Q 0.000` that ends it (criterion 26) |
+| `laser-still.events.txt.gz` | `laser-still.nc`, `laser-dose` | `M 1 0 300.000` after the last step of `G1 X1` (criterion 31) |
+| `laser-dwell.events.txt.gz` | `laser-dwell.nc`, `laser-dose` | a lit `G1 X2`, a dwell, `M 0 0 0.000` (criterion 31) |
+| `laser-outside.events.txt.gz` | `laser-outside.nc`, `laser-dose` | a lit `G1 X20` at Y 205 (criterion 32) |
+| `laser-engrave-cut.events.txt.gz` | `config/programs/laser-engrave-cut.nc`, `laser-fast` | a 20 x 10 mm raster at `M4 S600 F1500` and a circle of 30 mm in two passes at `M4 S1000 F300`: 8.76 mm² cut through on plywood; the screenshots of part C use it |
+
+`stream12-dose.jsonl` holds one `DoseDelta`, one `Meter` and one `Warning` line, the golden of the format 12 messages (compared
+by `machsim-core/tests/all/playback_dose_qrdr.rs`).

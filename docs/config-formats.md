@@ -122,9 +122,20 @@ for the output state; S has up to three decimals (`12000.000`), `<duty>` and `<p
 for `$33` to `$36`. The power in effect is the S of the latest `M` or `Q`; the beam is on when the last `M` says on and
 that S is above 0. `$30`, `$31` and `$32` take effect without a restart.
 
-Simplifications: the readout and the view show S, its share of `s_max` and the watts of the curve; the sheet is drawn flat
-and is not marked, engraved or cut yet (the dose map is part C of the spec); the beam is a vertical line from the nozzle to
-the sheet, lit while the output is on and S is above 0.
+Simplifications: the readout and the view show S, its share of `s_max` and the watts of the curve; the sheet shows the dose map
+(part C, see "Laser material"); the beam is a vertical line from the nozzle to the sheet, lit while the output is on and S is
+above 0, drawn wider than a kerf (a core, a sheath and a glow with a halo on the sheet) so that it reads from the default view.
+
+**Framing and warnings (part D).** Beam-off motion is a thin dashed line in the travel colour; beam-on motion is no line (the
+dose shows it). The Laser section's Frame toggle draws the box of all beam-off positions (`travel`) and the box of the cells at or
+above `mark` (`marked`). A frame is what the sender does (`G0` or `$J=` jogs, with or without low power); the simulator shows and
+measures it. Warnings (stream, Job tab and the dump's `warnings`, each with `time_ns` of the last step before it and the position):
+`beam_on_still` (an `M` event sets S above 0 with the beam on: power while nothing moves, or the beam is still on when the first
+`M` or idle event after a step arrives: motion that ended with the beam lit; once per busy stretch, with S), `beam_outside_sheet`
+(counted beam time at a position outside the sheet; once per busy stretch), `cut_without_air` (a cell is cut through while M8 is
+off on a machine with `air_assist = true`; once per busy stretch), plus `tool_change_on_laser`, `z_without_axis` (part B) and
+`cell_coarser_than_kerf` (part C, in `Hello`). M3 over-burns the first fraction of a millimetre of a line while the head is
+slow, so a plain `M3` job at the default acceleration can give `cut_without_air`; `M4` scales the power with the speed.
 
 ```toml
 format_version = 1
@@ -200,6 +211,7 @@ A tool number the program changes to but the library lacks cuts as a flat 6 mm e
 | `thickness` | number | above 0, at most 1 000 mm | The bottom is at minus this. |
 | `cell` | number | 0.05 to 5 mm, at most 4 000 000 cells | Cell size of the stock's heightmap. |
 | `top_z` | number | -100 000 to 100 000 mm, optional, default 0 | Machine Z of the stock's top; the bottom is `thickness` below it (spec n030). |
+| `laser` | table | optional; required for a laser run | How a sheet answers the beam (`[laser]`, spec qrdr part C), see "Laser material" below. A material with `[laser]` has a dose map instead of a heightmap: its `cell` may give more than 4 000 000 cells (a sheet over 16 000 000 cells gets the next coarser multiple of 0.05 mm). |
 
 ```toml
 format_version = 1
@@ -214,6 +226,55 @@ y1 = 60
 thickness = 20
 cell = 0.15
 ```
+
+### Laser material (spec qrdr, part C)
+
+A laser run needs a material with a `[laser]` table; a laser run with a material without one is an error naming the material.
+A mill ignores the table.
+
+| Key (`[laser]`) | Type | Range | Meaning |
+|---|---|---|---|
+| `kerf` | number | 0.01 to 2 mm; required | The width of the beam on the sheet (a top-hat strip of this width). |
+| `mark` | number | at or above 0 J/mm²; required | The dose from which a mark shows; below it nothing does. |
+| `dark` | number | above `mark`; required | The dose from which the mark has its full colour; between `mark` and `dark` the colour is the linear blend. |
+| `mark_color` | string | `#rrggbb`; required | The colour of a fully marked cell. |
+| `ablate` | number | at or above `mark`; optional | The dose from which material is removed. Missing: the material is only marked, never removed (no depth, no cut-through). |
+| `depth_per_dose` | number | above 0, at most 10 mm per J/mm²; required with `ablate`, an error without it | Depth = (dose - `ablate`) x `depth_per_dose`; a cell is cut through when its depth reaches the sheet's thickness. |
+
+The sheet is the job's or the material's `[stock]` (only its X, Y and thickness count); `cell` is the dose map's cell (0.1 mm
+in the presets). The presets (plausible orders of magnitude calibrated to "a 10 W diode cuts 3 mm plywood at 300 mm/min in two
+passes", not measurements):
+
+| File | Sheet (mm) | `kerf` | `mark` | `dark` | `ablate` | `depth_per_dose` | Colour, mark colour |
+|---|---|---|---|---|---|---|---|
+| `plywood-3mm` | 300 x 200 x 3 | 0.15 | 0.1 | 1.0 | 1.0 | 0.15 | `#d9b98c`, `#3b2a1a` |
+| `acrylic-3mm` (cast, opaque) | 300 x 200 x 3 | 0.2 | 0.5 | 2.0 | 0.8 | 0.16 | `#202020`, `#e8e8e8` |
+| `cardboard-2mm` | 300 x 200 x 2 | 0.2 | 0.05 | 0.5 | 0.3 | 0.5 | `#b08a5a`, `#2a1d10` |
+| `anodised-aluminium` (marking) | 150 x 100 x 1 | 0.08 | 0.5 | 2.0 | none | none | `#1d1d1f`, `#f2f2f2` |
+
+```toml
+[laser]
+kerf = 0.15
+mark = 0.1
+dark = 1.0
+mark_color = "#3b2a1a"
+ablate = 1.0
+depth_per_dose = 0.15
+```
+
+**The dose map.** One value per cell in µJ/mm² (`u32`, saturating), at most 16 000 000 cells, as one texture in the view. Every
+span of time between two step-clock events (`S` or `Q`) of one busy stretch deposits `watts x time` along the path the
+steps took in it, as a strip of the kerf's width shared among the cells in proportion to the area of the strip each covers, so the
+sum of dose times cell area is the energy (the dump's `laser.energy_j`). An `M` event or an idle marker ends the stretch: those
+carry the host's clock, and the time after one never counts. A beam lit while nothing moves warns but adds no dose.
+The warning `cell_coarser_than_kerf` is raised when the cell in use is above the kerf.
+
+**Simplifications.** The beam is a top-hat of width `kerf` with no Gaussian profile; dose is energy per area, averaged over a
+cell, and does not depend on focus, Z, wavelength, ambient temperature, air assist or the order of passes; depth grows linearly with
+dose above one threshold; a cell is cut through when that depth reaches the sheet's thickness; a beam lit while nothing moves warns
+but adds no dose (its duration is host time); the material numbers are plausible orders of magnitude, not measurements. The view
+draws a texel as the darkest of at least 0.3 mm of cells (a mark a tenth of a millimetre wide must still read), which is
+wider than the kerf when you look closely; the numbers in the table and the dump are the cells'.
 
 ## Job (`jobs/<name>.toml`)
 
@@ -367,7 +428,8 @@ meaning bumps it. The keys:
 - `position`: `{ x, y, z }`: the machine position computed from those steps by `machsim-core`, not the firmware's `MPos`
 - `tool`: the tool number of the last `T` event, or `null`
 - `spindle`, `coolant`: `{ on, ccw, rpm }`, `{ flood, mist }` after the last events; `rpm` is the S of the last `M` or `Q` event (a whole number, else up to three decimals)
-- `warnings`: `{ kind: "out_of_travel", axis, time_ns }`, one per excursion out of the travel, in run order; on a laser also `{ kind: "z_without_axis", axis: "z", time_ns }` and `{ kind: "tool_change_on_laser", time_ns }`, each once
+- `warnings`: `{ kind: "out_of_travel", axis, time_ns }`, one per excursion out of the travel, in run order; on a laser also `{ kind: "z_without_axis", axis: "z", time_ns }` and `{ kind: "tool_change_on_laser", time_ns }`, each once, and (part D) `{ kind: "beam_on_still" | "beam_outside_sheet" | "cut_without_air", time_ns, position: { x, y }, s? }` (`s` for `beam_on_still`) and `{ kind: "cell_coarser_than_kerf", time_ns: 0 }`, sorted by `time_ns`
+- `laser`: `null` for a mill; for a laser the power meter (spec qrdr part C, new keys keep `format_version` 1): `power_w`, `s_max`, `curve` (the pairs or `null`), `beam_ns` (counted time with the beam on), `energy_j` (sum of W x time, 0.001), `by_s` (one `{ s, watts, time_ns, energy_j }` per S above 0 that counted time, ascending, 0.001), `travel` (the box `{ x0, y0, x1, y1 }` of all positions reached with the beam off, or `null`), `marked` (the box of the cells at or above `mark`, or `null`), `cut_area_mm2` (cut-through cells times the cell's area, 0.001)
 - `firmware.status`: the full status report (`0x87`) as `raw` and parsed: `state` (`Idle`, `Alarm`, `Door:1`, ...), `mpos`, `wpos`, `wco` (each an array or `null`), `pins` (`Pn:` letters, `""` for none), `feed`, `speed`; `null` when it was not answered
 - `firmware.settings`: `{ read_at_ns, stale, values }`: the last `$$` reply, `values` maps the number to the value as the firmware printed it (`"110": "5000.000"`); `stale` is true when the machine was not idle and the values are from an earlier read (or never read: `read_at_ns` is `null`)
 - `firmware.offsets`: the last `$#` reply by name (`"G54": [x, y, z]`, `"TLO": [...]`, `"PRB": { "position": [...], "ok": true }`) and `raw`, the lines as printed; `null` when never read

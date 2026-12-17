@@ -130,9 +130,9 @@ fn c25_two_replays_give_identical_maps_and_meters() {
     // The end meter is the one of the events fed straight into a run.
     let mut direct =
         LaserRun::new(&machine("diode-laser-10w"), Some(sheet("plywood-3mm"))).unwrap();
-    events("laser-line.events.txt.gz")
-        .iter()
-        .for_each(|e| direct.apply(e));
+    for event in &events("laser-line.events.txt.gz") {
+        direct.apply(event);
+    }
     assert_eq!(a.1.meter, Some(direct.meter()));
     assert_eq!(a.1.map.values(), direct.map().unwrap().values());
 }
@@ -228,7 +228,7 @@ fn the_dose_messages_encode_as_the_golden_lines() {
     };
     let text: String = [delta, meter, warning]
         .iter()
-        .map(|m| encode_server(m))
+        .map(encode_server)
         .collect::<Vec<_>>()
         .join("\n");
     let golden =

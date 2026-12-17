@@ -247,15 +247,28 @@ firmware really does with `S`.
 To try it from a file: open `laser-square.nc` (a square at `M4 S500`, a diagonal at `M3 S500` and a line at `M3 S1000`) with the machine
 `diode-laser-10w`, or `machsim-ctl run --scenario tests/fixtures/scenarios/laser.toml --gcode config/programs/laser-square.nc`.
 A tool change (`T2 M6`) on a laser gives one warning (`tool_change_on_laser`) and no tool is drawn; a program that moves Z on a laser
-without a Z axis gives one `z_without_axis` warning. The sheet is drawn flat for now: marks, engraving and cut-through (the dose
-map) and framing hints are later parts of spec
-[qrdr](specs/qrdr-laser-cutter-support/specification.md). The keys of the laser file are in
+without a Z axis gives one `z_without_axis` warning. The keys of the laser file and of a laser material are in
 [`docs/config-formats.md`](docs/config-formats.md).
+
+**What the sheet shows (spec [qrdr](specs/qrdr-laser-cutter-support/specification.md) part C).** A laser run needs a material with a
+`[laser]` table (`plywood-3mm`, `acrylic-3mm`, `cardboard-2mm`, `anodised-aluminium` ship). The sheet keeps the energy per area every
+cell received from the firmware's real power and the real motion: it darkens from the material's `mark` dose to its `dark` dose, a
+material with `ablate` is removed by depth and a cell is cut through when the depth reaches the sheet's thickness (the bed shows through
+the hole, outlined in the `CUT` colour). Try `config/programs/laser-engrave-cut.nc` (a raster and a circle cut in two passes) on
+`plywood-3mm` and on `acrylic-3mm` (`--material acrylic-3mm`): the second pass opens the hole, and the same program marks the black
+acrylic pale. The Laser section of the Job tab lists the power table (S, watts, counted time) while the run plays; the same meter
+is the `laser` key of `machsim-ctl run --dump`. `M3` over-burns the start of a line while the head is slow; `M4` does not.
+
+**Framing and hints (part D).** Beam-off motion is a thin dashed line; beam-on motion is no line, the dose shows it. The Laser
+section's **Frame** toggle draws the box of all beam-off travel and the box of the marked cells; a frame at `G0` or at low power
+(`M4 S10`) leaves no mark and the travel box encloses the marked box. Three warnings appear in the Job tab and in the dump:
+`beam_on_still` (an `S` on a line of its own while `G1` is modal, or a lit move that ends before `M5`: it burns a spot),
+`beam_outside_sheet` and `cut_without_air` (a cell cut through while `M8` is off on a machine with air assist).
 
 ### Limits today
 
 Four controllers (`--controller grblhal|linuxcnc|fluidnc|g2core`; guides: [LinuxCNC](docs/guides/linuxcnc.md), [FluidNC](docs/guides/fluidnc.md), [g2core](docs/guides/g2core.md); FluidNC and g2core have no `G81` drill cycle, g2core runs a file to its end and has no interactive front end), 3 axes, heightmap stock (no undercuts), no probing with timed
-inputs, the laser's sheet is not marked or cut yet (spec qrdr parts C and D). See the open
+inputs, the laser's dose map is for grblHAL only (LinuxCNC, FluidNC and g2core have no `Q` events yet). See the open
 [issues](https://github.com/curvyo/machine-simulations/issues).
 
 ### Wishes and bugs

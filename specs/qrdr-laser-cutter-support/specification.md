@@ -110,8 +110,9 @@ In:
   `time_ns`, `energy_j`), `travel` (the box `{ x0, y0, x1, y1 }` of all positions reached with the beam off, or null),
   `marked` (the box of cells at or above `mark`, or null), `cut_area_mm2` (cut-through cells x cell area, 0.001). The
   dump's `spindle.rpm` is the S in effect (0.001).
-- **Stream** (`format_version` 11 (2026-12-16; planned as 9, after 95sn's 7 and s9ke's 8); the next free number at merge,
-  [specs/README.md](../README.md); part A takes it, since the `Spindle` value becomes thousandths): the machine's `kind` and
+- **Stream** (`format_version` 11 for parts A and B (2026-12-16; planned as 9, after 95sn's 7 and s9ke's 8) and 12 for parts C
+  and D (2026-12-17, the next free number; `Hello.sheet`, `DoseDelta`, `Meter` and the four warning kinds), the next free number at
+  merge, [specs/README.md](../README.md); part A takes 11, since the `Spindle` value becomes thousandths): the machine's `kind` and
   `[laser]` and the material's `[laser]` in `Hello`, each machine file's `kind` in `Hello.available` (so s9ke's Kind filter
   sorts files; until then a file counts as CNC), the
   `Power` message (time, S, watts) at every power change, a dose delta message (a cell rectangle and its values) like
