@@ -10,7 +10,7 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-const PINNED: &str = "a8e705bb07ca36c5ee27db0b011db4afbdaf98e9";
+const PINNED: &str = "e8c992ac867a1e840a3c000cd865a1a6f466b230";
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();

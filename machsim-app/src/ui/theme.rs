@@ -472,13 +472,13 @@ pub fn apply(ctx: &egui::Context) {
 }
 
 /// Width of the vendor column of a machine row on the start screen.
-pub const COL_VENDOR: f32 = 96.0;
+pub const COL_VENDOR: f32 = 92.0;
 /// Width of the kind column of a machine row.
 pub const COL_KIND: f32 = 48.0;
 /// Width of the controller column of a machine row.
 pub const COL_CONTROLLER: f32 = 92.0;
 /// Width of the working-area column of a machine row.
-pub const COL_AREA: f32 = 112.0;
+pub const COL_AREA: f32 = 128.0;
 /// Height of a row of the setup details.
 pub const DETAIL_ROW: f32 = 20.0;
 /// Width of the tag at the right of a detail row.
