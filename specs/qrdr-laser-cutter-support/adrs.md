@@ -73,3 +73,9 @@ Dated notes (2026-12-14, architect, Proposal; each reversible in one PR):
   under the warnings. Criterion 27 names the table, not its place.
 - **Mills and laser presets (lead proposal, 2026-12-17).** A mill that uses a laser preset as its material ignores
   `[laser]`; with no `--cell` its heightmap cell is coarsened to fit the cell limit, as a job's block is.
+- **`beam_on_still` at an `I` event (lead proposal, 2026-12-17).** The spec's Warnings paragraph says the warning also arises
+  at the first `I` event after a step with the beam still on. A real run of criterion 19's program does exactly that (it ends
+  lit in `M3`, then the sender waits: `I 1`), which criterion 31 says gives none, and the dump (no `I` lines before this
+  change) and the live stream (raw `I` lines) disagreed. As built only an `M` event raises it (a lit motion that ended, with any idle group between,
+  warns at the next `M`, which is criterion 31's dwell and `M5`); an `I` event ends the counted stretch and nothing else.
+  Criterion 31's four cases hold on real runs, and dump and stream agree.
