@@ -204,7 +204,7 @@ fn spawn_head(parts: &mut Parts<'_>) -> (Vec<Entity>, Handle<StandardMaterial>) 
     );
     let (label, stripe, fins) = (
         parts.plain(LABEL),
-        parts.plain(colour(theme::BEAM, 1.0)),
+        parts.plain(colour(theme::ACCENT_FILL, 1.0)),
         parts.plain(FINS_COLOUR),
     );
     let mut children = vec![

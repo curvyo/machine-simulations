@@ -58,6 +58,7 @@
       "time_ns": 46670289125
     }
   ],
+  "laser": null,
   "firmware": {
     "status": {
       "raw": "<Idle|MPos:0.000,0.000,5.000|Bf:100,1023|Ln:37|FS:0,0|WCO:0.000,0.000,0.000|WCS:G54|Ov:100,100,100|A:|Sc:|MPG:0|H:0|T:2|P:0|TLR:0|FW:grblHAL>",
