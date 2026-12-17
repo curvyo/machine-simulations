@@ -331,6 +331,7 @@ fn c16_programs_lists_the_shipped_examples_sorted() {
         hello["programs"]["gcode"],
         json!([
             "grblhal-3axis.nc",
+            "laser-engrave-cut.nc",
             "laser-square.nc",
             "m0-change.nc",
             "plate-at-job.nc"
@@ -355,6 +356,7 @@ fn c16_subfolders_and_other_files_are_not_listed() {
         hello["programs"]["gcode"],
         json!([
             "grblhal-3axis.nc",
+            "laser-engrave-cut.nc",
             "laser-square.nc",
             "m0-change.nc",
             "plate-at-job.nc"

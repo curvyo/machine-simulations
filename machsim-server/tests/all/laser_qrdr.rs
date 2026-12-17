@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use machsim_core::stream::{ClientMessage, ServerMessage};
+use machsim_core::stream::{ClientMessage, ServerMessage, WarningCode};
 use machsim_core::{MachineKind, SScale, Watts};
 
 use crate::support::{Client, Server, fixture, root, scratch, stand_in};
@@ -32,6 +32,24 @@ fn received(server: &Server) -> Vec<String> {
         assert!(Instant::now() < end, "the stand-in never got N1: {text:?}");
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// The last line of `laser-square.nc` runs in `M3` and the output stays lit until the `M5` that follows it: spec qrdr part D gives
+/// that one `beam_on_still` (motion that ended with the beam lit); nothing else warns about a program of X and Y moves.
+fn only_the_end_warning(out: &[ServerMessage]) {
+    let warnings: Vec<WarningCode> = out
+        .iter()
+        .filter_map(|m| match m {
+            ServerMessage::Warning { code, .. } => Some(*code),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        warnings
+            .iter()
+            .all(|code| *code == WarningCode::BeamOnStill),
+        "a program of X and Y moves warns about nothing else: {warnings:?}"
+    );
 }
 
 #[test]
@@ -183,11 +201,7 @@ fn c09_a_real_laser_run_streams_the_power_with_its_watts() {
         power.contains(&(0, Some(Watts(0.0)))),
         "the beam goes off: {power:?}"
     );
-    assert!(
-        !out.iter()
-            .any(|m| matches!(m, ServerMessage::Warning { .. })),
-        "no warning for a program of X and Y moves"
-    );
+    only_the_end_warning(&out);
 }
 
 #[test]
@@ -226,10 +240,6 @@ fn c13_a_live_laser_run_on_the_stand_in_streams_the_power_with_its_watts_and_no_
     assert!(power.contains(&(500_000, Some(Watts(5.0)))), "{power:?}");
     assert!(power.contains(&(1_000_000, Some(Watts(10.0)))), "{power:?}");
     assert!(power.contains(&(0, Some(Watts(0.0)))), "{power:?}");
-    assert!(
-        !out.iter()
-            .any(|m| matches!(m, ServerMessage::Warning { .. })),
-        "a program of X and Y moves warns about nothing"
-    );
+    only_the_end_warning(&out);
     assert!(matches!(out.last(), Some(ServerMessage::Ended { .. })));
 }

@@ -157,6 +157,7 @@ fn c13_an_idle_server_says_source_none_and_has_no_controls_then_sends_the_catalo
         programs.gcode,
         [
             "grblhal-3axis.nc",
+            "laser-engrave-cut.nc",
             "laser-square.nc",
             "m0-change.nc",
             "plate-at-job.nc"
@@ -313,6 +314,7 @@ fn c16_the_shipped_programs_folder_lists_the_examples() {
         programs.gcode,
         [
             "grblhal-3axis.nc",
+            "laser-engrave-cut.nc",
             "laser-square.nc",
             "m0-change.nc",
             "plate-at-job.nc"

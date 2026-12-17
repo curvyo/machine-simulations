@@ -118,8 +118,14 @@ recordings of the real simulator (`tests/fixtures/README.md`); 18 also in `machs
   textured: a texel shows the darkest of at least 0.3 mm of cells (3 x 3 at 0.1 mm), tiles of 512 texels, sixteen-tap anisotropic
   sampling instead of mip levels; a change rewrites only the tiles its cells touch (one 1 MB image each). Cost per message:
   a `DoseDelta` is the bounding rectangle of the cells that changed in one 10 ms step, at most 262 144 cells in one message (more go in
-  bands of rows); a seek or a late client gets the rectangle that ever got dose, once. CPU time (thread CPU time, `--nocapture` of
-  `c28_the_dose_processing_of_the_raster_takes_at_most_2_s_of_cpu_time`): see the PR notes for the measured numbers.
+  bands of rows); a seek or a late client gets the rectangle that ever got dose, once. Measured (thread CPU time, `--nocapture` of
+  `c28_the_dose_processing_of_the_raster_takes_at_most_2_s_of_cpu_time`, 2026-12-17, this machine): the 1 021 672 events of the
+  criterion 22 raster go through `LaserRun` in 60 ms (the limit is 2 s); the raster's dose is 0.973 to 1.027 J/mm² over X 25 to 35,
+  Y 22 to 28. The 92 s engrave-and-cut recording sends 7 877 `DoseDelta` messages of a few cells each (the picture of it, server
+  start included, takes about 10 s on software rendering).
+- The shipped `laser-square.nc` ends its last `M3 S1000` line with `M5`: `M3` keeps its power until the `M5`, so rule (b) gives one
+  `beam_on_still` at its end (the spec's own rule; part B's server test now allows exactly that warning). Ending the program with a
+  `G0` before `M5` would avoid it but needs a new recording.
 - The view draws a mark wider than the kerf when you look closely (the texel); the dump and the table are the cells'. A bottom
   face is not drawn, so a slit shows the bed.
 - `beam_on_still` rule (b) ("the beam is still on when the first `M` or `I` event after a step arrives") looks at the state before
