@@ -145,14 +145,14 @@ fn c25_another_format_version_stops_the_link_and_nothing_is_interpreted() {
     // Both lines go out in one write; the link may close before the second is read.
     let both = format!(
         "{}\n{}\n",
-        encode_server(&hello(12)),
+        encode_server(&hello(13)),
         encode_server(&position(1, 1.0, 1.0, 1.0))
     );
     server.write_all(both.as_bytes()).unwrap();
     assert_eq!(
         next_real(&link),
         NetEvent::Unsupported {
-            found: 12,
+            found: 13,
             supported: 12
         }
     );

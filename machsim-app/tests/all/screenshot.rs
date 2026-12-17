@@ -1078,7 +1078,7 @@ fn qrdr_c_the_engraved_raster_and_the_cut_circle_show_on_the_plywood() {
     let (pixels, channels, picture) = shoot(
         "dose-plywood",
         &dose_run("tests/fixtures/laser-engrave-cut.events.txt.gz", &[]),
-        &[],
+        &["--screenshot-key", "t"],
     );
     // The sheet's own colour (#d9b98c) is most of the sheet; the cut's outline is the `CUT` token (#FFD166) or the dark bed.
     assert!(
@@ -1098,7 +1098,7 @@ fn qrdr_c_the_same_program_on_acrylic_darkens_differently() {
             "tests/fixtures/laser-engrave-cut.events.txt.gz",
             &["--material", "acrylic-3mm"],
         ),
-        &[],
+        &["--screenshot-key", "t"],
     );
     // The opaque black acrylic (#202020) is the sheet; the marked raster is pale (#e8e8e8), which plywood never shows.
     assert!(

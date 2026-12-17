@@ -247,10 +247,10 @@ passes", not measurements):
 
 | File | Sheet (mm) | `kerf` | `mark` | `dark` | `ablate` | `depth_per_dose` | Colour, mark colour |
 |---|---|---|---|---|---|---|---|
-| `plywood-3mm` | 300 x 200 x 3 | 0.15 | 0.1 | 1.0 | 1.0 | 0.15 | `#d9b98c`, `#3b2a1a` |
-| `acrylic-3mm` (cast, opaque) | 300 x 200 x 3 | 0.2 | 0.5 | 2.0 | 0.8 | 0.16 | `#202020`, `#e8e8e8` |
-| `cardboard-2mm` | 300 x 200 x 2 | 0.2 | 0.05 | 0.5 | 0.3 | 0.5 | `#b08a5a`, `#2a1d10` |
-| `anodised-aluminium` (marking) | 150 x 100 x 1 | 0.08 | 0.5 | 2.0 | none | none | `#1d1d1f`, `#f2f2f2` |
+| plywood-3mm | 300 x 200 x 3 | 0.15 | 0.1 | 1.0 | 1.0 | 0.15 | `#d9b98c`, `#3b2a1a` |
+| acrylic-3mm (cast, opaque) | 300 x 200 x 3 | 0.2 | 0.5 | 2.0 | 0.8 | 0.16 | `#202020`, `#e8e8e8` |
+| cardboard-2mm | 300 x 200 x 2 | 0.2 | 0.05 | 0.5 | 0.3 | 0.5 | `#b08a5a`, `#2a1d10` |
+| anodised-aluminium (marking) | 150 x 100 x 1 | 0.08 | 0.5 | 2.0 | none | none | `#1d1d1f`, `#f2f2f2` |
 
 ```toml
 [laser]

@@ -138,7 +138,15 @@ fn c15_the_atc_example_names_its_files_and_delays_every_change_by_8_s() {
     assert_eq!(available.tools, ["atc-tools", "hobby-tools", "probe-tools"]);
     assert_eq!(
         available.materials,
-        ["acrylic", "pine", "pine-probe", "plywood-3mm"]
+        [
+            "acrylic",
+            "acrylic-3mm",
+            "anodised-aluminium",
+            "cardboard-2mm",
+            "pine",
+            "pine-probe",
+            "plywood-3mm"
+        ]
     );
     assert_eq!(machine.name, "ATC router");
     let travel: Vec<(f64, f64)> = machine.axes.iter().map(|a| (a.min.0, a.max.0)).collect();
