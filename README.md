@@ -256,7 +256,7 @@ cell received from the firmware's real power and the real motion: it darkens fro
 material with `ablate` is removed by depth and a cell is cut through when the depth reaches the sheet's thickness (the bed shows through
 the hole, outlined in the `CUT` colour). Try `config/programs/laser-engrave-cut.nc` (a raster and a circle cut in two passes) on
 `plywood-3mm` and on `acrylic-3mm` (`--material acrylic-3mm`): the second pass opens the hole, and the same program marks the black
-acrylic pale. The Laser section of the Job tab lists the power table (S, watts, counted time) while the run plays; the same meter
+acrylic pale. The Job tab's Power table section (under the warnings) lists S, watts and counted time while the run plays; the same meter
 is the `laser` key of `machsim-ctl run --dump`. `M3` over-burns the start of a line while the head is slow; `M4` does not.
 
 **Framing and hints (part D).** Beam-off motion is a thin dashed line; beam-on motion is no line, the dose shows it. The Laser

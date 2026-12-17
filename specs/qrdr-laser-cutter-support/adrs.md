@@ -59,3 +59,17 @@ Dated notes (2026-12-14, architect, Proposal; each reversible in one PR):
   `main` tap is larger than the 0.23 s / 0.36 s above suggest. Blocks are identical, so "the patch changes no motion" holds. The
   5 percent bound against an unpatched build stays unmet and is not asserted; it needs the customer's choice between accepting the
   proposed wording (bound against `main`'s tap) and an issue to make the tap itself cheaper. Nothing in this branch can decide it.
+- **Idle gaps in the rebased time base (lead proposal, 2026-12-17).** "Idle gaps never count" cannot hold for a rebased
+  file that has no `I` lines, because the gap between two steps then looks like beam time while the beam stays lit
+  (`M3` power stays on at standstill). The dump therefore rebases with `rebase_idle_marked`, which keeps one `I 1` per idle
+  group on the tick of the event before it; `rebase_idle` and the `--rebased` file of `machsim-ctl` stay as accepted
+  (no markers, spec yq50 criterion 14), so the recorded fixtures are unchanged and hold no lit idle group.
+- **Texel colour (lead proposal, 2026-12-17).** A texel shows its most dosed cell, not its darkest, so that thin marks
+  show on the presets that mark lighter than the sheet (`acrylic-3mm`, `anodised-aluminium`). The cut outline is drawn on
+  every uncut texel next to a hole, dosed or not (criterion 23 puts no condition on the dose of the uncut cell).
+- **Power table moves to its own section (lead proposal, 2026-12-17).** The UX note puts the power table in the Laser
+  section; at 1280 x 800 it pushed Warnings (where `beam_on_still`, `beam_outside_sheet` and `cut_without_air` arrive during
+  the run) below the fold. The Laser section keeps the machine rows and the Frame toggle; the table is the "Power" section
+  under the warnings. Criterion 27 names the table, not its place.
+- **Mills and laser presets (lead proposal, 2026-12-17).** A mill that uses a laser preset as its material ignores
+  `[laser]`; with no `--cell` its heightmap cell is coarsened to fit the cell limit, as a job's block is.

@@ -29,6 +29,7 @@ pub(super) fn show(
     // Outside the collapsing section: Ctrl+Alt+S must show its row whether the section is open or not.
     super::setup_save::show(ui, sim, job, ask_job);
     warnings(ui, sim);
+    job::power_section(ui, sim);
 }
 
 /// The drop-downs for machine, tools and material.

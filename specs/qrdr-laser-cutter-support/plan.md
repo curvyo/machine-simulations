@@ -77,7 +77,7 @@ format 12 (11 is parts A and B). Parts A and B stay as merged (PR #82).
 - `machsim-server`, `machsim-ctl`: the sheet from job and material; a laser run with a material without `[laser]` is an error;
   the dump gets the sheet.
 - `machsim-app`: the dose texture of the sheet (tiles), the hole and cut outline, beam-off travel as a dashed line, the two
-  boxes (Frame toggle), the Laser section's power table, the new head and beam.
+  boxes (Frame toggle), the Power table section (under the warnings), the new head and beam.
 - `config/`: `[laser]` and `cell = 0.1` in the four presets (three new materials), job `laser-curve`.
 - `tests/fixtures/`: `laser-raster.nc`, `laser-power-grid.nc`, `laser-frame.nc`, recorded event files, golden files.
 
