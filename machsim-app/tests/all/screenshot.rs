@@ -1169,3 +1169,97 @@ fn qrdr_d_the_three_warnings_are_listed_in_the_job_tab() {
         keep(&picture, &format!("qrdr-d-warning-{name}"));
     }
 }
+
+// ---- the current machine database on the start screen (spec mr92 part A) ---------------------------------------------------
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn mr92_a_the_start_screen_with_the_volksfraese_vf1_chosen() {
+    shoot_start(
+        "mr92-start-vf1",
+        &[
+            "search:volks",
+            "machine:db:unclephil-volksfraese-vf1",
+            "controller:grblhal",
+            "file:grblhal-3axis.nc",
+        ],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn mr92_a_a_placeholder_row_is_disabled_and_says_why() {
+    shoot_start(
+        "mr92-start-placeholder",
+        &["search:sculpfun", "hint:db:sculpfun-s30"],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn mr92_a_an_entry_with_variants_offers_a_selector_per_axis() {
+    shoot_start(
+        "mr92-start-variants",
+        &[
+            "search:ortur",
+            "machine:db:ortur-laser-master-3",
+            "variant:module:lr4-1a",
+            "variant:extension:y-850",
+            "controller:grblhal",
+            "file:laser-square.nc",
+        ],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn mr92_a_a_combination_without_a_work_area_disables_open() {
+    shoot_start(
+        "mr92-start-no-area",
+        &[
+            "search:ortur",
+            "machine:db:ortur-laser-master-3",
+            "variant:module:lu3-20a",
+            "variant:extension:y-850",
+            "controller:grblhal",
+            "file:laser-square.nc",
+        ],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn mr92_a_a_controller_without_a_simulator_runs_on_grblhal_and_says_so() {
+    shoot_start(
+        "mr92-start-stand-in",
+        &[
+            "search:onefinity",
+            "machine:db:onefinity-elite-foreman",
+            "controller:grblhal",
+            "file:grblhal-3axis.nc",
+        ],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn mr92_a_the_volksfraese_runs_a_program_after_open() {
+    shoot_start(
+        "mr92-vf1-running",
+        &[
+            "machine:db:unclephil-volksfraese-vf1",
+            "controller:grblhal",
+            "file:grblhal-3axis.nc",
+            "open",
+            "wait-run",
+            "start",
+            "wait:5",
+        ],
+        None,
+    );
+}

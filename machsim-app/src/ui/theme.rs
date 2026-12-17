@@ -354,7 +354,7 @@ pub const NAME_MIN: f32 = 80.0;
 /// The width of the Vendor and the Controller filter drop-downs.
 pub const VENDOR_FILTER: f32 = 130.0;
 /// See [`VENDOR_FILTER`].
-pub const CONTROLLER_FILTER: f32 = 90.0;
+pub const CONTROLLER_FILTER: f32 = 120.0;
 /// A radio button: the radius of its circle and of its dot, and the room the label starts after its centre.
 pub const RADIO_RADIUS: f32 = 5.5;
 /// See [`RADIO_RADIUS`].
@@ -472,13 +472,13 @@ pub fn apply(ctx: &egui::Context) {
 }
 
 /// Width of the vendor column of a machine row on the start screen.
-pub const COL_VENDOR: f32 = 110.0;
+pub const COL_VENDOR: f32 = 96.0;
 /// Width of the kind column of a machine row.
 pub const COL_KIND: f32 = 48.0;
 /// Width of the controller column of a machine row.
-pub const COL_CONTROLLER: f32 = 64.0;
+pub const COL_CONTROLLER: f32 = 92.0;
 /// Width of the working-area column of a machine row.
-pub const COL_AREA: f32 = 96.0;
+pub const COL_AREA: f32 = 112.0;
 /// Height of a row of the setup details.
 pub const DETAIL_ROW: f32 = 20.0;
 /// Width of the tag at the right of a detail row.

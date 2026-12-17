@@ -36,6 +36,7 @@ mod sender_2vw2;
 mod server_s9ke;
 mod server_ui_s9ke;
 mod setup_ed3f;
+mod start_mr92;
 mod start_s9ke;
 mod start_ui_s9ke;
 mod stock_issue33;

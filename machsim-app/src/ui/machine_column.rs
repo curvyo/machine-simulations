@@ -5,9 +5,10 @@ use bevy_egui::egui;
 use super::start::{focus_stop, id, marker, text_cell};
 use super::theme;
 use crate::model::Sim;
-use crate::start_machines::{KindFilter, Row, header, kind_counts, rows, vendors, visible};
+use crate::start_machines::{
+    KindFilter, Row, controller_names, controller_text, header, kind_counts, rows, vendors, visible,
+};
 use crate::start_screen::StartScreen;
-use machsim_core::catalog::ControllerKind;
 
 /// Draws the column: search and count, filters, the table.
 pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
@@ -84,7 +85,7 @@ fn filters(ui: &mut egui::Ui, all: &[Row], screen: &mut StartScreen) {
     });
     ui.horizontal(|ui| {
         ui.label(theme::secondary("Controller"));
-        controller_menu(ui, screen);
+        controller_menu(ui, all, screen);
         ui.add_space(theme::SPACE_S);
         ui.label(theme::secondary("Area \u{2265} X"));
         limit_field(ui, &mut screen.filters.min_x);
@@ -132,21 +133,23 @@ fn vendor_menu(ui: &mut egui::Ui, all: &[Row], screen: &mut StartScreen) {
         });
 }
 
-fn controller_menu(ui: &mut egui::Ui, screen: &mut StartScreen) {
-    let text = match screen.filters.controller {
-        None => "Any",
-        Some(ControllerKind::Grbl) => "grbl",
-        Some(ControllerKind::Grblhal) => "grblHAL",
+fn controller_menu(ui: &mut egui::Ui, all: &[Row], screen: &mut StartScreen) {
+    let text = controller_text(screen.filters.controller.as_deref());
+    let text = if screen.filters.controller.is_none() {
+        "Any".to_owned()
+    } else {
+        text
     };
     egui::ComboBox::from_id_salt("start-controller-filter")
         .selected_text(text)
         .width(theme::CONTROLLER_FILTER)
         .show_ui(ui, |ui| {
-            for (value, name) in [
-                (None, "Any"),
-                (Some(ControllerKind::Grbl), "grbl"),
-                (Some(ControllerKind::Grblhal), "grblHAL"),
-            ] {
+            let mut choices = vec![None];
+            choices.extend(controller_names(all).into_iter().map(Some));
+            for value in choices {
+                let name = value
+                    .as_deref()
+                    .map_or_else(|| "Any".to_owned(), |name| controller_text(Some(name)));
                 if ui
                     .selectable_label(screen.filters.controller == value, name)
                     .clicked()
@@ -184,17 +187,18 @@ fn table(ui: &mut egui::Ui, sim: &Sim, all: &[Row], screen: &mut StartScreen) {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let selected_index = shown
                     .iter()
-                    .position(|row| screen.machine.as_deref() == Some(row.id.as_str()));
+                    .position(|row| screen.machine.as_deref().is_some_and(|m| row.holds(m)));
                 // A choice that was not made with the mouse (a recent setup, the keys) is brought into view once.
                 let seen_id = list_id.with("seen");
                 let seen: Option<String> = ui.data(|data| data.get_temp(seen_id)).flatten();
                 let scroll_to = seen != screen.machine;
                 ui.data_mut(|data| data.insert_temp(seen_id, screen.machine.clone()));
                 for row in &shown {
-                    let selected = screen.machine.as_deref() == Some(row.id.as_str());
-                    let bold = current.as_deref() == Some(row.id.as_str());
+                    let selected = screen.machine.as_deref().is_some_and(|m| row.holds(m));
+                    let bold = current.as_deref().is_some_and(|m| row.holds(m));
                     let bad = selected && machine_refused;
-                    let response = machine_row(ui, row, (selected, bold, bad));
+                    let hint = screen.hint.as_deref() == Some(row.id.as_str());
+                    let response = machine_row(ui, row, (selected, bold, bad), hint);
                     if selected && scroll_to {
                         response.scroll_to_me(None);
                     }
@@ -312,6 +316,7 @@ fn machine_row(
     ui: &mut egui::Ui,
     row: &Row,
     (selected, bold, bad): (bool, bool, bool),
+    hint: bool,
 ) -> egui::Response {
     // Not focusable: the list is one stop of the Tab order.
     let sense = if row.runnable {
@@ -342,6 +347,10 @@ fn machine_row(
     };
     row_cells(ui, row, rect, (colour, bold));
     match (&row.why_not, row.runnable) {
+        (Some(why), false) if hint => {
+            response.show_tooltip_text(why);
+            response
+        }
         (Some(why), false) => response.on_hover_text(why),
         _ => response,
     }
@@ -357,25 +366,27 @@ fn row_cells(
     let widths = widths(rect.width());
     let mut x = rect.left() + theme::SPACE_S;
     let texts = [
-        (widths.0, name_text(&row.name, colour, bold), false),
+        (widths.0, name_text(ui, row, colour, bold), false),
         (
             theme::COL_VENDOR,
-            egui::RichText::new(row.vendor.clone()).color(colour),
+            egui::RichText::new(row.vendor.clone()).color(colour).into(),
             false,
         ),
         (
             theme::COL_KIND,
-            egui::RichText::new(row.kind_text()).color(colour),
+            egui::RichText::new(row.kind_text()).color(colour).into(),
             false,
         ),
         (
             theme::COL_CONTROLLER,
-            egui::RichText::new(row.controller_text()).color(colour),
+            egui::RichText::new(row.controller_text())
+                .color(colour)
+                .into(),
             false,
         ),
         (
             theme::COL_AREA,
-            theme::mono(row.area_text()).color(colour),
+            theme::mono(row.area_text()).color(colour).into(),
             true,
         ),
     ];
@@ -389,7 +400,28 @@ fn row_cells(
     }
 }
 
-fn name_text(name: &str, colour: theme::Colour, bold: bool) -> egui::RichText {
-    let text = egui::RichText::new(name).color(colour);
-    if bold { text.strong() } else { text }
+/// The name, and for an entry with variants a small caption after it (`6 \u{d7} 2`: the variants of every axis).
+fn name_text(ui: &egui::Ui, row: &Row, colour: theme::Colour, bold: bool) -> egui::WidgetText {
+    let text = egui::RichText::new(&row.name).color(colour);
+    let text = if bold { text.strong() } else { text };
+    if row.axes.is_empty() {
+        return text.into();
+    }
+    let counts: Vec<String> = row
+        .axes
+        .iter()
+        .map(|a| a.variants.len().to_string())
+        .collect();
+    let caption =
+        theme::small(format!("  {}", counts.join(" \u{d7} "))).color(theme::TEXT_SECONDARY);
+    let mut job = egui::text::LayoutJob::default();
+    for part in [text, caption] {
+        part.append_to(
+            &mut job,
+            ui.style(),
+            egui::FontSelection::Default,
+            egui::Align::Center,
+        );
+    }
+    job.into()
 }

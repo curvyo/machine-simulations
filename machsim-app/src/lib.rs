@@ -54,6 +54,7 @@ pub mod start_data;
 pub mod start_machines;
 pub mod start_open;
 pub mod start_plugin;
+pub mod start_rows;
 pub mod start_screen;
 pub mod stock;
 pub mod stock_draw;

@@ -346,7 +346,12 @@ pub(super) fn child(ui: &mut egui::Ui, rect: egui::Rect, layout: egui::Layout) -
 }
 
 /// A label in `rect` that is cut with an ellipsis when it does not fit.
-pub(super) fn text_cell(ui: &mut egui::Ui, rect: egui::Rect, text: egui::RichText, right: bool) {
+pub(super) fn text_cell(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    text: impl Into<egui::WidgetText>,
+    right: bool,
+) {
     let layout = if right {
         egui::Layout::right_to_left(egui::Align::Center)
     } else {

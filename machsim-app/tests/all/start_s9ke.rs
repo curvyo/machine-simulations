@@ -16,7 +16,7 @@ use machsim_app::start_machines::{
 use machsim_app::start_open::{NOT_BUILT, NOT_LOOPBACK, recent_missing, tcp_problem};
 use machsim_app::start_plugin::{RecentPath, START_KEYS, StartPlugin, TAB_ORDER};
 use machsim_app::start_screen::{Choice, Play, StartScreen};
-use machsim_core::catalog::{Catalog, ControllerKind};
+use machsim_core::catalog::Catalog;
 use machsim_core::recent::RecentSetup;
 use machsim_core::stream::{
     ClientMessage, ControllerId, ControllerInfo, ErrorCode, Pace, Programs, RunInfo, SenderRequest,
@@ -286,7 +286,7 @@ fn c28_the_filters_narrow_the_list_and_the_header_counts() {
         ]
     );
     let hal = Filters {
-        controller: Some(ControllerKind::Grblhal),
+        controller: Some("grblhal".to_owned()),
         ..Filters::default()
     };
     assert_eq!(
