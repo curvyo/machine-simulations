@@ -1,6 +1,9 @@
 //! Criteria 14 to 17 at the level of the text: what `rebase_idle` does to an event file.
 
-use machsim_firmware_io::{RebaseError, rebase_idle};
+use machsim_core::config::parse_machine;
+use machsim_core::dose::{LaserRun, LaserWarningKind};
+use machsim_core::{ClockRate, parse_events};
+use machsim_firmware_io::{RebaseError, rebase_idle, rebase_idle_marked};
 
 #[test]
 fn c14_the_steps_around_an_idle_group_end_up_exactly_the_gap_apart() {
@@ -128,4 +131,59 @@ fn kthx_c14_alarm_and_fault_point_events_move_like_spindle_and_coolant_events() 
         rebase_idle(text, 1000).unwrap(),
         "100 S 1 0\n100 A 3\n100 F 0\n1100 S 1 0\n"
     );
+}
+
+/// Spec qrdr part C: "idle gaps never count". The rebased file replaces an idle group by a gap between two steps; with
+/// the beam still lit (grblHAL keeps `M3` power at standstill) the gap must not become beam time, whatever `--idle-gap`.
+#[test]
+fn qrdr_a_lit_idle_group_is_not_beam_time_in_the_rebased_file_and_warns_like_the_live_stream() {
+    let raw = "0 M 1 0 500.000\n0 Q 500.000 100 200\n1000 S 1 0\n2000 S 1 0\n3000 S 1 0\n\
+               4000 I 1\n900000000 I 0\n900001000 S 1 0\n900002000 S 1 0\n";
+    let file = "config/machines/diode-laser-10w.toml";
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(file),
+    )
+    .unwrap();
+    let machine = parse_machine(file, &text).unwrap().machine;
+    let run_of = |text: &str| {
+        let mut run = LaserRun::new(&machine, None).unwrap();
+        for event in &parse_events(text, ClockRate::GRBLHAL_SIM).unwrap() {
+            run.apply(event);
+        }
+        run
+    };
+    let live = run_of(raw);
+    let mut seen = Vec::new();
+    for gap in [16_000_000_u64, 32_000_000] {
+        let rebased = run_of(&rebase_idle_marked(raw, gap).unwrap());
+        // Two intervals of 1000 ticks before the group, one after it: 3000 ticks, not the gap.
+        assert_eq!(rebased.meter().beam_ns, live.meter().beam_ns, "gap {gap}");
+        assert!(rebased.meter().beam_ns.0 < 1_000_000, "gap {gap}");
+        seen.push(
+            rebased
+                .warnings()
+                .iter()
+                .map(|w| w.kind)
+                .collect::<Vec<_>>(),
+        );
+    }
+    assert_eq!(seen[0], seen[1]);
+    // The `M` before the first step (power while nothing moves) and the idle marker after the lit motion.
+    assert_eq!(seen[0], vec![LaserWarningKind::BeamOnStill; 2]);
+    assert_eq!(
+        live.warnings().iter().map(|w| w.kind).collect::<Vec<_>>(),
+        seen[0]
+    );
+}
+
+#[test]
+fn qrdr_the_marked_rebase_keeps_one_marker_per_group_on_the_tick_of_the_event_before_it() {
+    let text = "100 S 1 0\n200 I 1\n300 I 0\n360 I 1\n500 I 0\n560 S 1 0\n";
+    assert_eq!(
+        rebase_idle_marked(text, 1000).unwrap(),
+        "100 S 1 0\n100 I 1\n1160 S 1 0\n"
+    );
+    assert_eq!(rebase_idle(text, 1000).unwrap(), "100 S 1 0\n1160 S 1 0\n");
 }

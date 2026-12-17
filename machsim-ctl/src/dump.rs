@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use machsim_core::dose::LaserSheet;
 use machsim_core::dump::{self, Dump, Input, Reads, Reason, Transport};
 use machsim_core::{ClockRate, Machine, parse_events};
-use machsim_firmware_io::{Prober, rebase_idle};
+use machsim_firmware_io::{Prober, rebase_idle_marked};
 
 /// What a dump needs besides the firmware: the files and names of the run.
 pub struct Dumper {
@@ -103,7 +103,7 @@ impl Dumper {
         let whole = text
             .get(..text.rfind('\n').map_or(0, |end| end + 1))
             .unwrap_or_default();
-        let rebased = rebase_idle(whole, self.gap).context("rebase the event file")?;
+        let rebased = rebase_idle_marked(whole, self.gap).context("rebase the event file")?;
         parse_events(&rebased, ClockRate::GRBLHAL_SIM).context("read the event file")
     }
 }
