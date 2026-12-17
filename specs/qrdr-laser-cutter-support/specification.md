@@ -119,8 +119,8 @@ In:
   `StockDelta`, the new warning kinds. No heightmap is sent for a laser run.
 - **Warnings** (part D; in the stream, the app's warning list and the dump's `warnings`, each with `time_ns` of the last step
   before it and the position): `beam_on_still` (an `M` event sets S above 0 with the beam on, which is power while nothing
-  moves, or the beam is still on when the first `M` or `I` event after a step arrives, which is motion that ended with the
-  beam lit; once per busy stretch, with S),
+  moves, or the beam is still on when the first `M` event after a step arrives, which is motion that ended with the
+  beam lit; an `I` event ends the counted stretch and raises nothing (2026-12-17, see adrs.md); once per busy stretch, with S),
   `beam_outside_sheet` (counted beam time at a position outside the sheet; once per busy stretch), `cut_without_air` (a
   cell is cut through while M8 is off on a machine with `air_assist = true`; once per busy stretch),
   `tool_change_on_laser` (a `T` event on a laser; once per run), plus `z_without_axis` (part B) and
@@ -238,7 +238,7 @@ Part C: the dose map
     with job `laser-curve`, then the end dump's `laser.by_s` has exactly these five S values, `watts` 0.5, 2.5625 (written
     rounded to 0.001), 6, 8, 10, each `time_ns` equals the time from the `Q` that starts its line to the `Q 0.000` that ends
     it in the rebased event file (about 2.0 s each), and `energy_j` is the sum of W x time; on a mill the key is `null`.
-27. Given the app on a laser run, then the Laser section lists the same table as `by_s` (S, W, time in s to 0.01) and
+27. Given the app on a laser run, then the Power section (under the warnings; 2026-12-17, see adrs.md) lists the same table as `by_s` (S, W, time in s to 0.01) and
     updates while the run plays.
 28. Given a 400 x 400 mm sheet with `cell = 0.1`, then the cell in use is 0.1 mm (16 000 000 cells); a 450 x 400 mm sheet
     gets 0.15 mm, with the warning `cell_coarser_than_kerf` for `anodised-aluminium` (kerf 0.08) and without it for
@@ -266,9 +266,9 @@ Part D: framing and safety hints
 - Sheet: a flat plate with the dose texture on its top (one texel per cell), sides in the material colour, holes where cut
   through (the bed's honeycomb grey shows), the outline of cut edges in the `cut` token colour.
 - Readout: the spindle line becomes the laser line of criterion 15; "Air assist on" below it.
-- Job tab for a laser: Files, Sheet (the Stock section renamed, same fields), Work zero, Laser (power table, the Frame
+- Job tab for a laser: Files, Sheet (the Stock section renamed, same fields), Work zero, Laser (the Frame
   toggle, the machine's `power_w`, `s_max` and curve; 2026-12-14: a value the machine file or the catalog entry does not
-  state is tagged `assumed`, the word of 95sn and s9ke, not "default"); no Tool or Probes sections.
+  state is tagged `assumed`, the word of 95sn and s9ke, not "default"); no Tool or Probes sections. The power table is its own Power section under the warnings (2026-12-17).
 - Warnings: the existing warning list; `beam_on_still` reads "Beam on while not moving at X.. Y..: burns a spot. In laser
   mode set the power on the G1 line."
 

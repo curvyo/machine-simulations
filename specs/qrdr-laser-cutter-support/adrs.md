@@ -79,3 +79,8 @@ Dated notes (2026-12-14, architect, Proposal; each reversible in one PR):
   change) and the live stream (raw `I` lines) disagreed. As built only an `M` event raises it (a lit motion that ended, with any idle group between,
   warns at the next `M`, which is criterion 31's dwell and `M5`); an `I` event ends the counted stretch and nothing else.
   Criterion 31's four cases hold on real runs, and dump and stream agree.
+- **Spec text brought in line (lead proposal, 2026-12-17).** Criterion 27, the UX note on the Job tab and the Warnings paragraph
+  of part D now say what the two notes above decided: the power table is the Power section under the warnings, and only an `M`
+  event raises `beam_on_still`. The customer can veto either at the demo; the code is unchanged. The cut ring of the 1.5 texel
+  kerf (plywood) reading dashed at default zoom is accepted: the outline rule (every uncut texel beside a hole) is unit tested and
+  the 2-texel acrylic ring is continuous; no spec text demands a continuous ring below 2 texels.
