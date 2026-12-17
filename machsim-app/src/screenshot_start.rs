@@ -32,6 +32,10 @@ pub enum StartStep {
     Kind(KindFilter),
     /// Choose the machine (a file stem or `db:<id>`).
     Machine(String),
+    /// Show the tooltip of a disabled row (a machine id) as if the pointer rested on it.
+    Hint(String),
+    /// Choose a variant of the chosen entry: its axis name and the variant's id.
+    Variant(String, String),
     /// Choose a controller (`grblhal`, ...) or `recording`.
     Controller(String),
     /// Choose a file of the list.
@@ -73,6 +77,11 @@ pub fn step_named(text: &str) -> Option<StartStep> {
             _ => return None,
         }),
         "machine" => StartStep::Machine(value),
+        "variant" => {
+            let (axis, id) = value.split_once(':')?;
+            StartStep::Variant(axis.to_owned(), id.to_owned())
+        }
+        "hint" => StartStep::Hint(value),
         "controller" => StartStep::Controller(value),
         "file" => StartStep::File(value),
         "path" => StartStep::Path(value),
@@ -164,6 +173,15 @@ fn make(
         StartStep::Search(text) => screen.set_search(text.clone()),
         StartStep::Kind(kind) => screen.filters.kind = *kind,
         StartStep::Machine(id) => screen.select_machine(id, sim),
+        StartStep::Hint(id) => screen.hint = Some(id.clone()),
+        StartStep::Variant(axis, id) => {
+            let at = screen
+                .selected_row(sim)
+                .and_then(|row| row.axes.iter().position(|a| a.axis == *axis));
+            if let Some(at) = at {
+                screen.choose_variant(at, id, sim);
+            }
+        }
         StartStep::Controller(name) => {
             if let Some(choice) = choice_named(name) {
                 screen.choose(choice, sim);

@@ -5,102 +5,16 @@
 
 use std::collections::BTreeSet;
 
-use machsim_core::catalog::{FactRow, Kind, Origin};
-use machsim_core::stream::{CatalogEntry, ControllerKind};
+use machsim_core::catalog::{FactRow, Kind, Origin, stand_in_line_for};
 
 use crate::model::Sim;
-
-/// The vendor column of a machine file.
-pub const LOCAL_FILE: &str = "Local file";
+use crate::start_rows::number;
+pub use crate::start_rows::{
+    Axis, AxisVariant, Combination, LOCAL_FILE, Row, controller_names, controller_text, rows,
+};
 
 /// The tooltip of a value the simulator filled in.
 pub const ASSUMED_HINT: &str = "not in the vendor's documents; the simulator's default";
-
-/// One row of the machine list: a machine file or a catalog entry.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Row {
-    /// The machine as `Open` names it: a file stem or `db:<id>`.
-    pub id: String,
-    /// The name shown.
-    pub name: String,
-    /// The maker, or [`LOCAL_FILE`].
-    pub vendor: String,
-    /// Mill or laser; a file is what `Hello.available.laser_machines` says.
-    pub kind: Kind,
-    /// The controller the catalog names; `None` for a file.
-    pub controller: Option<ControllerKind>,
-    /// X and Y of the work area in mm; `None` for a file.
-    pub area: Option<[f64; 2]>,
-    /// The row can be chosen.
-    pub runnable: bool,
-    /// Why not (the tooltip of a disabled row).
-    pub why_not: Option<String>,
-    /// A machine file.
-    pub file: bool,
-}
-
-impl Row {
-    fn of_entry(entry: &CatalogEntry) -> Row {
-        Row {
-            id: entry.id.clone(),
-            name: entry.name.clone(),
-            vendor: entry.vendor.clone(),
-            kind: entry.kind,
-            controller: Some(entry.controller),
-            area: Some([entry.work_area[0].0, entry.work_area[1].0]),
-            runnable: entry.runnable,
-            why_not: entry.why_not.clone(),
-            file: false,
-        }
-    }
-
-    fn of_file(name: &str, laser: bool) -> Row {
-        Row {
-            id: name.to_owned(),
-            name: name.to_owned(),
-            vendor: LOCAL_FILE.to_owned(),
-            kind: if laser { Kind::Laser } else { Kind::Cnc },
-            controller: None,
-            area: None,
-            runnable: true,
-            why_not: None,
-            file: true,
-        }
-    }
-
-    /// The area as the list shows it: `810 x 855`, or `-` for a file.
-    #[must_use]
-    pub fn area_text(&self) -> String {
-        self.area.map_or_else(
-            || "-".to_owned(),
-            |[x, y]| format!("{} x {}", number(x), number(y)),
-        )
-    }
-
-    /// The kind as the list shows it.
-    #[must_use]
-    pub fn kind_text(&self) -> &'static str {
-        match self.kind {
-            Kind::Cnc => "CNC",
-            Kind::Laser => "Laser",
-        }
-    }
-
-    /// The controller as the list shows it: `grbl`, `grblHAL` or `-`.
-    #[must_use]
-    pub fn controller_text(&self) -> &'static str {
-        match self.controller {
-            Some(ControllerKind::Grbl) => "grbl",
-            Some(ControllerKind::Grblhal) => "grblHAL",
-            None => "-",
-        }
-    }
-}
-
-/// A number without a trailing `.0`.
-fn number(value: f64) -> String {
-    format!("{value}")
-}
 
 /// The kind filter: All, CNC, Laser.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -121,8 +35,8 @@ pub struct Filters {
     pub kind: KindFilter,
     /// The vendors ticked; empty is Any.
     pub vendors: BTreeSet<String>,
-    /// The controller the catalog names; `None` is Any. A file matches any.
-    pub controller: Option<ControllerKind>,
+    /// The controller the catalog names (`grbl`, `redline`); `None` is Any. A file matches any.
+    pub controller: Option<String>,
     /// Area at least X, as typed.
     pub min_x: String,
     /// Area at least Y, as typed.
@@ -145,7 +59,7 @@ impl Filters {
         if !self.vendors.is_empty() && !self.vendors.contains(&row.vendor) {
             return false;
         }
-        if let (Some(wanted), Some(own)) = (self.controller, row.controller)
+        if let (Some(wanted), Some(own)) = (&self.controller, &row.controller)
             && wanted != own
         {
             return false;
@@ -172,29 +86,10 @@ impl Filters {
     }
 }
 
-/// Every machine: the files first (A to Z), then the catalog by vendor and name, both ignoring case.
-#[must_use]
-pub fn rows(sim: &Sim) -> Vec<Row> {
-    let mut files: Vec<Row> = sim.info.as_ref().map_or_else(Vec::new, |info| {
-        info.available
-            .machines
-            .iter()
-            .map(|name| Row::of_file(name, info.available.laser_machines.contains(name)))
-            .collect()
-    });
-    files.sort_by_key(|row| row.name.to_lowercase());
-    let mut catalog: Vec<Row> = sim.start.catalog.as_ref().map_or_else(Vec::new, |catalog| {
-        catalog.entries.iter().map(Row::of_entry).collect()
-    });
-    catalog.sort_by_key(|row| (row.vendor.to_lowercase(), row.name.to_lowercase()));
-    files.extend(catalog);
-    files
-}
-
-/// Whether every word of `search` is in the row's name, vendor or id, ignoring case.
+/// Whether every word of `search` is in the row's name, vendor, id or a variant name, ignoring case.
 #[must_use]
 pub fn matches_search(row: &Row, search: &str) -> bool {
-    let haystack = format!("{} {} {}", row.name, row.vendor, row.id).to_lowercase();
+    let haystack = row.haystack();
     search
         .split_whitespace()
         .all(|word| haystack.contains(&word.to_lowercase()))
@@ -427,26 +322,55 @@ fn span(text: &str) -> String {
         .map_or_else(|| range.to_owned(), number)
 }
 
-/// The details of `row`: from the entry's facts, or for a machine file what the server told of it.
+/// The details of `row`: from the entry's facts (the default combination's for an entry with variants), or for a machine
+/// file what the server told of it.
 #[must_use]
 pub fn details(row: &Row, sim: &Sim) -> Details {
+    details_of(row, None, sim)
+}
+
+/// The details of `row` with the combination `machine` chosen (`None` or a name the row does not have: the default).
+#[must_use]
+pub fn details_of(row: &Row, machine: Option<&str>, sim: &Sim) -> Details {
     if row.file {
         return file_details(row, sim);
     }
+    let wanted = machine
+        .filter(|name| row.combination(name).is_some())
+        .unwrap_or_else(|| row.default_machine());
     let entry = sim
         .start
         .catalog
         .as_ref()
-        .and_then(|catalog| catalog.entries.iter().find(|entry| entry.id == row.id));
-    let stand_in = entry.and_then(|entry| {
-        (entry.controller == ControllerKind::Grbl)
-            .then(|| "GRBL machine, simulated with grblHAL".to_owned())
-    });
+        .and_then(|catalog| catalog.entries.iter().find(|entry| entry.id == wanted));
+    let stand_in = entry
+        .filter(|entry| !entry.placeholder)
+        .and_then(|entry| entry.controller.as_ref())
+        .and_then(|name| {
+            if name.is_grbl() {
+                Some("GRBL machine, simulated with grblHAL".to_owned())
+            } else {
+                stand_in_line_for(name)
+            }
+        });
+    let mut rows = entry.map_or_else(Vec::new, |entry| fact_rows(&entry.facts));
+    if !rows.iter().any(|detail| detail.label == "Work area") {
+        // A combination whose variants disagree on the work area states none: the row says so.
+        rows.insert(
+            0,
+            Detail {
+                label: "Work area".to_owned(),
+                value: "-".to_owned(),
+                tag: Tag::None,
+                hover: None,
+            },
+        );
+    }
     Details {
         caption: format!("{} \u{b7} {} \u{b7} catalog", row.vendor, row.kind_text()),
         name: row.name.clone(),
         stand_in,
-        rows: entry.map_or_else(Vec::new, |entry| fact_rows(&entry.facts)),
+        rows,
     }
 }
 

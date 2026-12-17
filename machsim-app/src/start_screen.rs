@@ -85,6 +85,8 @@ pub struct StartScreen {
     pub pending: Option<RecentSetup>,
     /// The screen was shown for the server's idle state and not yet prepared (selection, focus).
     pub fresh: bool,
+    /// The row whose disabled-row tooltip is shown without hovering (the screenshot step `hint`).
+    pub hint: Option<String>,
 }
 
 impl Default for StartScreen {
@@ -109,6 +111,7 @@ impl Default for StartScreen {
             refused: None,
             pending: None,
             fresh: false,
+            hint: None,
         }
     }
 }
@@ -132,21 +135,40 @@ impl StartScreen {
         self.filters = Filters::default();
     }
 
-    /// Chooses the machine of row `id`; the controller keeps its choice, the machine's own is preselected when none is.
+    /// Chooses the machine of row `id` (the default combination of an entry with variants); the controller keeps its
+    /// choice, the machine's own is preselected when none is.
     pub fn select_machine(&mut self, id: &str, sim: &Sim) {
         self.changed();
-        self.machine = Some(id.to_owned());
+        let name = rows(sim)
+            .into_iter()
+            .find(|row| row.id == id)
+            .map_or_else(|| id.to_owned(), |row| row.default_machine().to_owned());
+        self.machine = Some(name);
         if self.choice.is_none() {
             self.choice = self.preferred_controller(sim);
         }
         self.keep_play_valid(sim);
     }
 
-    /// The row of the selected machine, if the lists have it.
+    /// Chooses variant `variant` on axis `axis` of the selected entry; the machine becomes that combination.
+    pub fn choose_variant(&mut self, axis: usize, variant: &str, sim: &Sim) {
+        let Some(machine) = self.machine.clone() else {
+            return;
+        };
+        let Some(row) = self.selected_row(sim) else {
+            return;
+        };
+        if let Some(combo) = row.with_choice(&machine, axis, variant) {
+            self.changed();
+            self.machine = Some(combo.id.clone());
+        }
+    }
+
+    /// The row of the selected machine, if the lists have it: for a combination the row of its entry.
     #[must_use]
     pub fn selected_row(&self, sim: &Sim) -> Option<Row> {
         let id = self.machine.as_deref()?;
-        rows(sim).into_iter().find(|row| row.id == id)
+        rows(sim).into_iter().find(|row| row.holds(id))
     }
 
     /// The controller to preselect for the selected machine: grblHAL for a GRBL or grblHAL entry (when built), none for a file.

@@ -3,7 +3,6 @@
 //!
 //! Pure, like [`crate::start_screen`].
 
-use machsim_core::catalog::ControllerKind;
 use machsim_core::open::{OpenField, listen_address, no_sender_reason};
 use machsim_core::recent::RecentSetup;
 use machsim_core::stream::{ClientMessage, ControllerId, Pace, PaceKind, SenderRequest};
@@ -72,6 +71,7 @@ impl StartScreen {
     #[must_use]
     pub fn controller_rows(&self, sim: &Sim) -> Vec<ControllerRow> {
         let own = self.selected_row(sim).and_then(|row| row.controller);
+        let own = own.as_deref();
         let setup_needed = self.needs_setup_controller(sim);
         let mut out: Vec<ControllerRow> = sim
             .start
@@ -83,8 +83,14 @@ impl StartScreen {
                 let mut tooltip = None;
                 if info.name == ControllerId::Grblhal && own.is_some() {
                     state = Some(MACHINES_OWN.to_owned());
-                    if own == Some(ControllerKind::Grbl) {
-                        label.push_str(" (for GRBL)");
+                    match own {
+                        Some("grbl") => label.push_str(" (for GRBL)"),
+                        Some(name) if name != "grblhal" => {
+                            label.push_str(" (for ");
+                            label.push_str(name);
+                            label.push(')');
+                        }
+                        _ => {}
                     }
                 }
                 let mut enabled = info.available;
@@ -195,9 +201,21 @@ impl StartScreen {
         }
     }
 
-    /// The machine as the row of the selected id names it, if it can be chosen.
+    /// The machine as the row of the selected id names it, if it can be chosen: the chosen combination for an entry
+    /// with variants.
     fn machine_ok(&self, sim: &Sim) -> bool {
-        self.selected_row(sim).is_some_and(|row| row.runnable)
+        self.machine_refusal(sim).is_none()
+    }
+
+    /// Why the selected machine cannot be opened, if it cannot (the combination's own text for an entry with variants).
+    fn machine_refusal(&self, sim: &Sim) -> Option<String> {
+        let machine = self.machine.as_deref()?;
+        let Some(row) = self.selected_row(sim) else {
+            return Some("this machine cannot be opened: see its row".to_owned());
+        };
+        let (runnable, why) = row.runnable_as(machine);
+        (!runnable)
+            .then(|| why.unwrap_or_else(|| "this machine cannot be opened: see its row".to_owned()))
     }
 
     /// Open is enabled: a machine, a controller or Recording, and a file or a valid sender.
@@ -221,7 +239,7 @@ impl StartScreen {
         }
         Some(match self.choice {
             _ if self.machine.is_none() => "choose a machine".to_owned(),
-            _ if !self.machine_ok(sim) => "this machine cannot be opened: see its row".to_owned(),
+            _ if !self.machine_ok(sim) => self.machine_refusal(sim).unwrap_or_default(),
             None => "choose a controller, or Recording".to_owned(),
             Some(Choice::Controller(_)) if self.sender_chosen() => {
                 self.tcp_problem().unwrap_or_default()
@@ -305,7 +323,15 @@ impl StartScreen {
         let Some(row) = self.selected_row(sim) else {
             return String::new();
         };
-        let mut parts = vec![row.name];
+        let name = match self
+            .machine
+            .as_deref()
+            .and_then(|machine| row.combination(machine))
+        {
+            Some(combo) => format!("{} ({})", row.name, combo.names.join(", ")),
+            None => row.name.clone(),
+        };
+        let mut parts = vec![name];
         match self.choice {
             None => {}
             Some(Choice::Recording) => {
