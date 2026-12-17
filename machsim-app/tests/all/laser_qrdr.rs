@@ -61,7 +61,16 @@ fn c12_a_laser_has_the_laser_heads_solids_and_none_of_the_cutters() {
         "no spindle body or Z plate: {:?}",
         shape.head
     );
-    assert_eq!(laser_head::SOLIDS, [Solid::Body, Solid::Nozzle]);
+    assert_eq!(
+        laser_head::SOLIDS,
+        [
+            Solid::Body,
+            Solid::Nozzle,
+            Solid::Barrel,
+            Solid::Fins,
+            Solid::Label
+        ]
+    );
     let body = laser_head::body();
     assert_eq!((body.size.x, body.size.y, body.size.z), (40.0, 40.0, 60.0));
 
@@ -134,7 +143,9 @@ fn c13_the_beam_is_on_exactly_while_the_output_is_on_and_s_is_above_0() {
 fn c13_the_beams_width_and_length_follow_the_strength_and_the_height() {
     assert!(laser_head::beam_width(1.0) > laser_head::beam_width(0.2));
     assert!(laser_head::glow_radius(1.0) > laser_head::glow_radius(0.2));
-    assert_eq!(laser_head::glow_radius(1.0), 6.0);
+    assert_eq!(laser_head::glow_radius(1.0), 8.0);
+    assert!(laser_head::sheath_width(1.0) > laser_head::beam_width(1.0));
+    assert!(laser_head::halo_radius(1.0) > laser_head::glow_radius(1.0));
     assert_eq!(laser_head::beam_length(5.0, 0.0), 5.0);
     assert_eq!(laser_head::beam_length(-1.0, 0.0), 0.0);
 }

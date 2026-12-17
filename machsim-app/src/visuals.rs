@@ -258,6 +258,7 @@ fn draw_lines(
     travel: Res<TravelBox>,
     machine: Res<Machine>,
     frame: Res<FrameShown>,
+    sim: Res<crate::model::Sim>,
 ) {
     if let (Some((min, max)), Some(shape)) = (travel.0, &machine.0) {
         let grid_z = shape.floor;
@@ -291,7 +292,8 @@ fn draw_lines(
         gizmos.line(origin, origin + Vec3::Y * 40.0, Color::srgb(0.2, 0.8, 0.2));
         gizmos.line(origin, origin + Vec3::Z * 40.0, Color::srgb(0.3, 0.4, 1.0));
     }
-    if trail.visible && trail.len() > 1 {
+    // A laser's trail is its beam-off travel (`laser_visuals`): beam-on motion is shown by the dose, not by a line.
+    if trail.visible && trail.len() > 1 && !crate::laser_head::is_laser(&sim) {
         trail_gizmos.linestrip(trail.points().copied(), TRAIL);
     }
 }

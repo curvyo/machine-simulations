@@ -86,6 +86,7 @@ fn probe_hello(with_pads: bool) -> ServerMessage {
         warnings,
         probes,
         program: None,
+        sheet: None,
     }
 }
 

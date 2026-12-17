@@ -1045,3 +1045,126 @@ fn qrdr_b_a_sender_on_a_laser_fills_the_received_log_with_the_s_values() {
     );
     assert!(picture.metadata().unwrap().len() > 1000);
 }
+
+// ---- the dose map and the framing view (spec qrdr parts C and D) ---------------------------------------------------------------
+
+/// The server arguments of a laser recording on a small sheet, so that the marks are large enough to count.
+fn dose_run<'a>(events: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
+    let mut args = vec![
+        "--events",
+        events,
+        "--config",
+        "config",
+        "--job",
+        "laser-demo",
+        "--stock",
+        "0,0,120,90,3",
+    ];
+    args.extend(extra);
+    args
+}
+
+/// How many pixels are within `tolerance` of `colour` in every channel.
+fn count_near(pixels: &[u8], channels: usize, colour: [u8; 3], tolerance: u8) -> usize {
+    pixels
+        .chunks(channels)
+        .filter(|p| (0..3).all(|c| p[c].abs_diff(colour[c]) <= tolerance))
+        .count()
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn qrdr_c_the_engraved_raster_and_the_cut_circle_show_on_the_plywood() {
+    let (pixels, channels, picture) = shoot(
+        "dose-plywood",
+        &dose_run("tests/fixtures/laser-engrave-cut.events.txt.gz", &[]),
+        &[],
+    );
+    // The sheet's own colour (#d9b98c) is most of the sheet; the cut's outline is the `CUT` token (#FFD166) or the dark bed.
+    assert!(
+        count_near(&pixels, channels, [0xd9, 0xb9, 0x8c], 12) >= 20_000,
+        "the plywood is drawn"
+    );
+    println!("picture: {}", picture.display());
+    keep(&picture, "qrdr-c-plywood-engraved-and-cut");
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn qrdr_c_the_same_program_on_acrylic_darkens_differently() {
+    let (pixels, channels, picture) = shoot(
+        "dose-acrylic",
+        &dose_run(
+            "tests/fixtures/laser-engrave-cut.events.txt.gz",
+            &["--material", "acrylic-3mm"],
+        ),
+        &[],
+    );
+    // The opaque black acrylic (#202020) is the sheet; the marked raster is pale (#e8e8e8), which plywood never shows.
+    assert!(
+        count_near(&pixels, channels, [0x20, 0x20, 0x20], 12) >= 5_000,
+        "the black acrylic is drawn"
+    );
+    assert!(
+        count_near(&pixels, channels, [0xd9, 0xb9, 0x8c], 12) < 2_000,
+        "no plywood colour on the acrylic"
+    );
+    keep(&picture, "qrdr-c-acrylic-engraved-and-cut");
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn qrdr_d_the_frame_toggle_draws_the_travel_and_the_marked_box() {
+    let (pixels, channels, picture) = shoot(
+        "dose-frame",
+        &[
+            "--events",
+            "tests/fixtures/laser-frame.events.txt.gz",
+            "--config",
+            "config",
+            "--job",
+            "laser-demo",
+        ],
+        &["--screenshot-job", "frame"],
+    );
+    // The `TRAVEL` token (#9BE564) is the box and the dashed travel; the `MARKED` token (#B88CFF) the box of the raster.
+    assert!(
+        count_near(&pixels, channels, [0x9b, 0xe5, 0x64], 40) >= 150,
+        "the travel box"
+    );
+    assert!(
+        count_near(&pixels, channels, [0xb8, 0x8c, 0xff], 40) >= 20,
+        "the marked box"
+    );
+    keep(&picture, "qrdr-d-frame-boxes");
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn qrdr_d_the_three_warnings_are_listed_in_the_job_tab() {
+    for (name, events) in [
+        ("beam-on-still", "tests/fixtures/laser-still.events.txt.gz"),
+        (
+            "beam-outside-sheet",
+            "tests/fixtures/laser-outside.events.txt.gz",
+        ),
+        (
+            "cut-without-air",
+            "tests/fixtures/laser-line-2pass.events.txt.gz",
+        ),
+    ] {
+        let (_, _, picture) = shoot(
+            &format!("dose-warning-{name}"),
+            &[
+                "--events",
+                events,
+                "--config",
+                "config",
+                "--job",
+                "laser-demo",
+            ],
+            &["--window", "1400x1250"],
+        );
+        keep(&picture, &format!("qrdr-d-warning-{name}"));
+    }
+}

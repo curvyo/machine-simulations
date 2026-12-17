@@ -121,7 +121,7 @@ pub fn drive(
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
     mut intents: ResMut<Intents>,
-    mut selection: (ResMut<StockEdit>, ResMut<JobIntents>, Res<JobUi>),
+    mut selection: (ResMut<StockEdit>, ResMut<JobIntents>, ResMut<JobUi>),
     mut pads: ResMut<PadEdit>,
     mut picker: ResMut<ToolPicker>,
 ) {
@@ -185,7 +185,7 @@ fn script(
     sim: &Sim,
     outbox: &Outbox,
     (selection, pads, intents, picker): (
-        &mut (ResMut<StockEdit>, ResMut<JobIntents>, Res<JobUi>),
+        &mut (ResMut<StockEdit>, ResMut<JobIntents>, ResMut<JobUi>),
         &mut PadEdit,
         &mut Intents,
         &mut ToolPicker,
@@ -329,7 +329,7 @@ fn live_picture(
 fn run_steps(
     steps: &[JobStep],
     sim: &Sim,
-    (edit, intents, ui): &mut (ResMut<StockEdit>, ResMut<JobIntents>, Res<JobUi>),
+    (edit, intents, ui): &mut (ResMut<StockEdit>, ResMut<JobIntents>, ResMut<JobUi>),
 ) {
     let mut values = ui.current(sim);
     let mut changed = false;
@@ -354,6 +354,7 @@ fn run_steps(
                 intents.0.push(JobIntent::Typed(*field, text.clone()));
             }
             JobStep::Anchor(anchor) => intents.0.push(JobIntent::Anchor(*anchor)),
+            JobStep::Frame => ui.frame_boxes = true,
             // The steps of a live run are made by `script`.
             JobStep::SelectPad(_)
             | JobStep::MovePad(..)

@@ -50,6 +50,7 @@ fn live_hello(state: LiveState) -> ServerMessage {
         warnings,
         probes,
         program,
+        sheet: None,
     }
 }
 

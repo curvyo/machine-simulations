@@ -8,17 +8,35 @@ use machsim_core::SpindleS;
 use crate::machine_shape::Part;
 use crate::model::Sim;
 
-/// The solids of the head, as the scene lists them for a laser (a mill has the cutter's: tool, collet, nut, nose).
+/// The solids of the head, as the scene lists them for a laser (a mill has the cutter's: tool, collet, nut, nose). The head
+/// reads as a laser module: a housing with cooling fins and a label, a lens barrel and a nozzle cone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Solid {
     /// The dark box.
     Body,
     /// The cone under it.
     Nozzle,
+    /// The lens barrel between the housing and the nozzle.
+    Barrel,
+    /// The cooling fins on the two sides of the housing.
+    Fins,
+    /// The label plate with its accent stripe on the front.
+    Label,
 }
 
 /// The solids a laser head is made of.
-pub const SOLIDS: [Solid; 2] = [Solid::Body, Solid::Nozzle];
+pub const SOLIDS: [Solid; 5] = [
+    Solid::Body,
+    Solid::Nozzle,
+    Solid::Barrel,
+    Solid::Fins,
+    Solid::Label,
+];
+
+/// The lens barrel: radius and height (mm), between the nozzle's top and the housing.
+pub const BARREL: (f32, f32) = (11.0, 8.0);
+/// The cooling fins: how many on each side, their thickness, how far they stand out of the housing and how far apart (mm).
+pub const FINS: (u32, f32, f32, f32) = (5, 2.5, 5.0, 7.5);
 
 /// The body: 40 x 40 x 60 mm.
 pub const BODY: Vec3 = Vec3::new(40.0, 40.0, 60.0);
@@ -29,16 +47,20 @@ pub const LIFT: f32 = 5.0;
 /// The air ring's radius and tube radius (mm).
 pub const RING: (f32, f32) = (6.0, 0.6);
 /// The beam's width at full power and at none (mm).
-pub const BEAM_WIDTH: (f32, f32) = (3.0, 0.8);
+pub const BEAM_WIDTH: (f32, f32) = (2.4, 0.9);
+/// The sheath around the beam's core: its width at full power and at none (mm); drawn, not physical, so that the beam reads.
+pub const SHEATH_WIDTH: (f32, f32) = (7.0, 3.0);
 /// The glow disc on the sheet: its radius at full power and the share of it at none (mm, factor).
-pub const GLOW: (f32, f32) = (6.0, 0.4);
+pub const GLOW: (f32, f32) = (8.0, 0.4);
+/// The halo around the glow: its radius at full power and the share of it at none (mm, factor).
+pub const HALO: (f32, f32) = (16.0, 0.5);
 
 /// The body as a box above the nozzle, in the head's frame (origin: the nozzle tip).
 #[must_use]
 pub fn body() -> Part {
     Part::between(
-        Vec3::new(-BODY.x / 2.0, -BODY.y / 2.0, NOZZLE.2),
-        Vec3::new(BODY.x / 2.0, BODY.y / 2.0, NOZZLE.2 + BODY.z),
+        Vec3::new(-BODY.x / 2.0, -BODY.y / 2.0, NOZZLE.2 + BARREL.1),
+        Vec3::new(BODY.x / 2.0, BODY.y / 2.0, NOZZLE.2 + BARREL.1 + BODY.z),
     )
 }
 
@@ -77,6 +99,19 @@ pub fn beam_strength(sim: &Sim) -> f32 {
 #[must_use]
 pub fn beam_width(strength: f32) -> f32 {
     BEAM_WIDTH.0 * strength.clamp(0.0, 1.0) + BEAM_WIDTH.1 * (1.0 - strength.clamp(0.0, 1.0))
+}
+
+/// The sheath's width for a strength (mm).
+#[must_use]
+pub fn sheath_width(strength: f32) -> f32 {
+    let s = strength.clamp(0.0, 1.0);
+    SHEATH_WIDTH.0 * s + SHEATH_WIDTH.1 * (1.0 - s)
+}
+
+/// The halo's radius for a strength (mm).
+#[must_use]
+pub fn halo_radius(strength: f32) -> f32 {
+    HALO.0 * (HALO.1 + (1.0 - HALO.1) * strength.clamp(0.0, 1.0))
 }
 
 /// The glow's radius for a strength (mm).

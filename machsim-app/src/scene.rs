@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
-use machsim_core::stream::ClientMessage;
+use machsim_core::stream::{ClientMessage, ServerMessage};
 
 use machsim_core::stock::CellRect;
 
@@ -153,6 +153,7 @@ impl Plugin for ScenePlugin {
             .init_resource::<ViewRect>()
             .init_resource::<StockView>()
             .init_resource::<StockGeometry>()
+            .init_resource::<crate::laser_view::LaserView>()
             .init_resource::<ShownTool>()
             .init_resource::<FrameShown>()
             .init_resource::<ButtonInput<KeyCode>>()
@@ -233,6 +234,7 @@ pub(crate) fn drain_inbox(
     mut sim: ResMut<Sim>,
     mut trail: ResMut<Trail>,
     mut stock: ResMut<StockView>,
+    mut laser: ResMut<crate::laser_view::LaserView>,
 ) {
     // A poisoned lock only means a panic elsewhere; the receiver is still good.
     let receiver = inbox
@@ -240,18 +242,36 @@ pub(crate) fn drain_inbox(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     while let Ok(event) = receiver.try_recv() {
+        let supported = !matches!(sim.connection, Connection::Unsupported { .. });
+        let position =
+            supported && matches!(&event, NetEvent::Message(ServerMessage::Position { .. }));
         if let NetEvent::Message(message) = &event
-            && !matches!(sim.connection, Connection::Unsupported { .. })
+            && supported
         {
             stock.apply(message);
+            laser.apply(message);
         }
         sim.apply(event, &mut trail);
+        if position {
+            laser.follow(&sim);
+        }
     }
 }
 
 /// Once per frame: the mesh data follows every stock change that arrived since the last frame.
 fn follow_stock(mut view: ResMut<StockView>, mut geometry: ResMut<StockGeometry>) {
     let view = &mut *view;
+    if !view.drawn {
+        // A laser's sheet is drawn from its dose map (`sheet_draw`); the heightmap only carries its box.
+        if view.rebuild || geometry.top.is_some() {
+            view.rebuild = false;
+            geometry.top = None;
+            geometry.sides = None;
+            geometry.revision += 1;
+        }
+        view.dirty = CellRect::EMPTY;
+        return;
+    }
     if view.rebuild {
         view.rebuild = false;
         view.dirty = CellRect::EMPTY;

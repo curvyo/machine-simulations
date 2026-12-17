@@ -24,7 +24,7 @@ pub fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(
         stock_section(ui, sim, job, editable, ask);
     });
     super::probes::work_zero(ui, sim, editable, ask);
-    laser_section(ui, sim);
+    laser_section(ui, sim, job);
     super::probes::probes(ui, sim, job, editable, ask);
     if super::widgets::section_toggled(ui) {
         job.pending().into_iter().for_each(&mut *ask);
@@ -33,7 +33,7 @@ pub fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(
 
 /// The Laser section: the machine's power, `S` of full power, curve and air assist, read-only; a value the machine file or
 /// the catalog entry does not state is tagged `assumed`. Only on a laser.
-fn laser_section(ui: &mut egui::Ui, sim: &Sim) {
+fn laser_section(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi) {
     let rows = job_panel::laser_rows(sim);
     if rows.is_empty() {
         return;
@@ -54,7 +54,52 @@ fn laser_section(ui: &mut egui::Ui, sim: &Sim) {
                 }
             });
         }
+        ui.checkbox(&mut job.frame_boxes, "Frame");
+        power_table(ui, sim);
     });
+}
+
+/// The width of a column of the power table.
+const POWER_COLUMN: f32 = 72.0;
+/// The height of a row of the power table; six rows show before it scrolls.
+const POWER_ROW: f32 = 18.0;
+
+/// The power table: S, watts and counted time of every S that burned, and the totals under it (spec qrdr criterion 27).
+fn power_table(ui: &mut egui::Ui, sim: &Sim) {
+    let rows = job_panel::meter_rows(sim);
+    if rows.is_empty() {
+        return;
+    }
+    egui::Grid::new("power-head")
+        .num_columns(3)
+        .min_col_width(POWER_COLUMN)
+        .show(ui, |ui| {
+            for head in ["S", "W", "s"] {
+                ui.label(theme::small(head));
+            }
+        });
+    egui::ScrollArea::vertical()
+        .id_salt("power-table")
+        .max_height(POWER_ROW * 6.0)
+        .auto_shrink([false, true])
+        .show_rows(ui, POWER_ROW, rows.len(), |ui, range| {
+            egui::Grid::new("power-grid")
+                .num_columns(3)
+                .min_col_width(POWER_COLUMN)
+                .min_row_height(POWER_ROW)
+                .spacing([0.0, 0.0])
+                .show(ui, |ui| {
+                    for row in &rows[range] {
+                        for cell in row {
+                            ui.label(theme::mono(cell.clone()));
+                        }
+                        ui.end_row();
+                    }
+                });
+        });
+    if let Some(total) = job_panel::meter_total(sim) {
+        ui.label(theme::small(total));
+    }
 }
 
 /// The job choice with its New button.

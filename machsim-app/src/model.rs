@@ -48,6 +48,8 @@ pub struct Sim {
     pub position: Vec3,
     /// Spindle on, counter-clockwise, rpm.
     pub spindle: (bool, bool, SpindleS),
+    /// What the laser's power meter reads (spec qrdr part C).
+    pub meter: machsim_core::dose::Meter,
     /// Flood and mist coolant.
     pub coolant: (bool, bool),
     /// Current tool number, if announced.
@@ -118,6 +120,7 @@ impl Sim {
             at: Ns(0),
             position: Vec3::ZERO,
             spindle: (false, false, SpindleS(0)),
+            meter: machsim_core::dose::Meter::default(),
             coolant: (false, false),
             tool: None,
             ended: false,
@@ -267,7 +270,8 @@ impl Sim {
         match message {
             hello @ ServerMessage::Hello { .. } => self.hello(hello, trail),
             // The stock is folded by `stock::StockView`.
-            ServerMessage::StockDelta { .. } => {}
+            // The stock and the dose map are folded by `stock::StockView` and `laser_view::LaserView`.
+            ServerMessage::StockDelta { .. } | ServerMessage::DoseDelta { .. } => {}
             clock @ (ServerMessage::Position { .. }
             | ServerMessage::Reset { .. }
             | ServerMessage::OutOfTravel { .. }
@@ -299,6 +303,7 @@ impl Sim {
             controllers,
             programs,
             machine_facts,
+            sheet,
             ..
         } = message
         else {
@@ -317,6 +322,7 @@ impl Sim {
         self.probe = false;
         self.spindle = (false, false, SpindleS(0));
         self.coolant = (false, false);
+        self.meter = machsim_core::dose::Meter::default();
         // A live run that waits in Setup has the job's start tool in the spindle; a recorded one is told by a `Tool`.
         self.job = job;
         self.live = live;
@@ -346,6 +352,7 @@ impl Sim {
             machine: machine.name,
             travel: machine.axes.iter().map(|a| (a.min.0, a.max.0)).collect(),
             laser: machine.laser,
+            sheet,
             phantom_z: machine.phantom_z,
             laser_assumed: machine_facts
                 .into_iter()
@@ -377,6 +384,7 @@ impl Sim {
             }
             ServerMessage::Reset { .. } => {
                 trail.clear();
+                self.meter = machsim_core::dose::Meter::default();
                 self.ended = false;
                 // A seek into a wait repeats its `ToolChange` right after, and into a contact its `Probe`.
                 self.change = None;
@@ -449,6 +457,7 @@ impl Sim {
         match message {
             ServerMessage::Spindle { on, ccw, s, .. } => self.spindle = (on, ccw, s),
             ServerMessage::Power { s, .. } => self.spindle.2 = s,
+            ServerMessage::Meter { meter, .. } => self.meter = meter,
             ServerMessage::Coolant { flood, mist, .. } => self.coolant = (flood, mist),
             ServerMessage::Tool {
                 tool, programmed, ..

@@ -1,5 +1,6 @@
 //! The values the folded stream is made of: the link state, what `Hello` told, a running change, a hold, a warning.
 
+use machsim_core::dose::SheetInfo;
 use machsim_core::probe::Probes;
 use machsim_core::stream::{
     Available, ChangerInfo, ConfigNames, Control, HoldReason, MaterialInfo, SenderPeer, Source,
@@ -38,6 +39,8 @@ pub struct Info {
     pub laser: Option<LaserSpec>,
     /// The machine has no Z of its own: the Z travel in `travel` is not one.
     pub phantom_z: bool,
+    /// The laser's sheet and its dose cell; `None` for a mill or a laser run without a material (spec qrdr part C).
+    pub sheet: Option<SheetInfo>,
     /// The laser values (`optical_power_w`, `s_max`, `air_assist`) a database entry did not state: the simulator's own.
     pub laser_assumed: Vec<String>,
     /// Length of a recorded run.

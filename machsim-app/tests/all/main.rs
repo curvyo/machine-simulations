@@ -19,6 +19,7 @@ mod camera;
 mod connection;
 mod controls;
 mod cutter_issue32;
+mod dose_qrdr;
 mod gcode_8s5x;
 mod job_hzak;
 mod job_ui_hzak;
