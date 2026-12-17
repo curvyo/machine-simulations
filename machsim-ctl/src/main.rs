@@ -110,6 +110,7 @@ fn execute(run: &Run) -> Result<()> {
     let dumper = Arc::new(Dumper::new(
         (
             plan.machine.clone(),
+            plan.sheet.clone(),
             plan.scenario.clone(),
             plan.job.clone(),
         ),

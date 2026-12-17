@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Context, Result};
+use machsim_core::dose::LaserSheet;
 use machsim_core::dump::{self, Dump, Input, Reads, Reason, Transport};
 use machsim_core::{ClockRate, Machine, parse_events};
 use machsim_firmware_io::{Prober, rebase_idle};
@@ -11,6 +12,7 @@ use machsim_firmware_io::{Prober, rebase_idle};
 /// What a dump needs besides the firmware: the files and names of the run.
 pub struct Dumper {
     machine: Machine,
+    sheet: Option<LaserSheet>,
     events: PathBuf,
     /// The idle gap of the rebased time base, in ticks.
     gap: u64,
@@ -27,12 +29,18 @@ pub struct Dumper {
 
 impl Dumper {
     pub fn new(
-        (machine, scenario, job): (Machine, Option<String>, Option<String>),
+        (machine, sheet, scenario, job): (
+            Machine,
+            Option<LaserSheet>,
+            Option<String>,
+            Option<String>,
+        ),
         (events, gap): (&Path, u64),
         prober: Prober,
     ) -> Dumper {
         Dumper {
             machine,
+            sheet,
             events: events.to_path_buf(),
             gap,
             scenario,
@@ -85,6 +93,7 @@ impl Dumper {
             reads: &memory,
             lines: self.prober.counts(),
             transport,
+            sheet: self.sheet.as_ref(),
         }))
     }
 
