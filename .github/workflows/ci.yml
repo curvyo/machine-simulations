@@ -47,6 +47,10 @@ jobs:
         env:
           RUSTDOCFLAGS: "-D warnings"
 
+  # The snapshot's files (the entries, SCHEMA.md, scripts/check.py and scripts/machines.py that it imports) equal the hashes
+  # of SOURCE.toml, snapshot.rs is what the sync script writes, the copied check.py reports no problem, and the counts line
+  # `snapshot <commit 7> <date>: <n> entries (<d> described, <p> placeholders), <m> machines (<r> runnable)` is printed
+  # (spec 95sn criterion 10, spec mr92 criterion 9).
   catalog:
     name: machine database snapshot
     runs-on: ubuntu-latest

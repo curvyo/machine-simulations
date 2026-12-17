@@ -5,8 +5,9 @@ Usage: python3 -I scripts/check_catalog.py [--root <checkout>]
 
 Checks that the files of machsim-core/data/machine-database/ are exactly the files of its SOURCE.toml with their
 SHA-256 hashes, that machsim-core/src/catalog/snapshot.rs is what scripts/sync_machine_database.py writes for them,
-and that the copied scripts/check.py reports no problem over the copied entries. Prints one line per problem naming
-the file and exits 1; otherwise prints the counts and exits 0.
+and that the copied scripts/check.py (which imports the copied scripts/machines.py) reports no problem over the copied
+entries. Prints one line per problem naming the file and exits 1; otherwise prints the counts line
+`snapshot <commit 7> <date>: <n> entries (<d> described, <p> placeholders), <m> machines (<r> runnable)` and exits 0.
 """
 
 import argparse
@@ -79,24 +80,11 @@ def check(root: Path) -> tuple[list[str], str]:
             problems += [f"{sync.FOLDER}/data/machines: check.py: {line}" for line in reported] or [
                 f"{sync.FOLDER}/scripts/check.py: exit {done.returncode}: {done.stderr.strip()}"
             ]
-    return problems, summary(folder, sync, commit, source.get("commit_date", ""))
-
-
-def summary(folder: Path, sync, commit: str, commit_date: str) -> str:
-    kinds: dict[str, int] = {}
-    controllers: dict[str, int] = {}
-    total = 0
-    for path in sorted((folder / sync.ENTRIES).glob("*.toml")):
-        try:
-            machine = tomllib.loads(path.read_text(encoding="utf-8"))["machine"]
-            kind, controller = machine["kind"]["v"], machine["controller"]["v"]
-        except (OSError, KeyError, tomllib.TOMLDecodeError):
-            continue
-        total += 1
-        kinds[kind] = kinds.get(kind, 0) + 1
-        controllers[controller] = controllers.get(controller, 0) + 1
-    by = lambda d: ", ".join(f"{k} {d[k]}" for k in sorted(d))
-    return f"snapshot {commit[:7]} {commit_date[:10]}: {total} entries; kind: {by(kinds)}; controller: {by(controllers)}"
+    try:
+        line = sync.summary_line(folder, commit, str(source.get("commit_date", "")))
+    except (OSError, SyntaxError, AttributeError, ImportError):
+        line = ""  # scripts/machines.py is missing or broken: the problems above say so
+    return problems, line
 
 
 def main(argv: list[str]) -> int:

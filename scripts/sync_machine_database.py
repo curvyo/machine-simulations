@@ -6,16 +6,17 @@ Usage: python3 -I scripts/sync_machine_database.py <commit-or-tag> [--repository
 Refuses a branch name and a commit that does not descend from the pinned one (`--accept-history-change` overrides the
 second). Clones the database into a temporary directory, checks out the commit, runs the database's own `scripts/check.py`
 and stops on a problem without changing anything. Otherwise it replaces the copied files (`data/machines/*.toml`,
-`SCHEMA.md`, `LICENSE`, `scripts/check.py`) of the snapshot folder, writes `SOURCE.toml` (repository, commit, tag,
-commit date and one SHA-256 per copied file) and `machsim-core/src/catalog/snapshot.rs`, and prints the counts by
-kind and controller. Running it twice with the same commit changes no file.
+`SCHEMA.md`, `LICENSE`, `scripts/check.py`, `scripts/machines.py`) of the snapshot folder, writes `SOURCE.toml` (repository, commit, tag,
+commit date and one SHA-256 per copied file) and `machsim-core/src/catalog/snapshot.rs`, and prints the counts line
+(entries, described and placeholders, machines after the variants are expanded, how many have a work area). Running it twice with the same commit changes no file.
 
 It is the only program of this repository that uses the network, and only when a person runs it. Standard library
-and `git` only. `scripts/check_catalog.py` imports `snapshot_files`, `render_source` and `render_snapshot_rs`.
+and `git` only. `scripts/check_catalog.py` imports `snapshot_files`, `render_source`, `render_snapshot_rs` and `summary_line`.
 """
 
 import argparse
 import hashlib
+import importlib.util
 import re
 import subprocess
 import sys
@@ -28,7 +29,7 @@ FOLDER = Path("machsim-core/data/machine-database")
 SNAPSHOT_RS = Path("machsim-core/src/catalog/snapshot.rs")
 ENTRIES = Path("data/machines")
 # The files copied besides the entries, relative to the database and to the snapshot folder.
-FIXED = ["LICENSE", "SCHEMA.md", "scripts/check.py"]
+FIXED = ["LICENSE", "SCHEMA.md", "scripts/check.py", "scripts/machines.py"]
 
 
 def sha256(data: bytes) -> str:
@@ -38,7 +39,7 @@ def sha256(data: bytes) -> str:
 def snapshot_files(source: Path) -> list[str]:
     """The paths (relative to `source`, sorted) the snapshot copies from a database checkout or snapshot folder."""
     entries = sorted(p.relative_to(source).as_posix() for p in (source / ENTRIES).glob("*.toml"))
-    return sorted(entries + FIXED)
+    return sorted(entries + [path for path in FIXED if (source / path).is_file()])
 
 
 def render_source(repository: str, commit: str, tag: str | None, commit_date: str, hashes: dict[str, str]) -> str:
@@ -84,17 +85,34 @@ def git(*args: str, cwd: Path | None = None) -> str:
     return done.stdout.strip()
 
 
-def counts(source: Path) -> str:
-    kinds: dict[str, int] = {}
-    controllers: dict[str, int] = {}
-    total = 0
+def expand_machines(source: Path):
+    """The database's own `scripts/machines.py` of the checkout or snapshot at `source`, as a module."""
+    spec = importlib.util.spec_from_file_location("machine_database_machines", source / "scripts" / "machines.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def summary_line(source: Path, commit: str, commit_date: str) -> str:
+    """`snapshot <commit 7> <date>: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)` (spec mr92)."""
+    machines = expand_machines(source)
+    described = placeholders = combinations = runnable = 0
     for path in sorted((source / ENTRIES).glob("*.toml")):
-        machine = tomllib.loads(path.read_text(encoding="utf-8"))["machine"]
-        total += 1
-        kinds[machine["kind"]["v"]] = kinds.get(machine["kind"]["v"], 0) + 1
-        controllers[machine["controller"]["v"]] = controllers.get(machine["controller"]["v"], 0) + 1
-    by = lambda d: ", ".join(f"{k} {d[k]}" for k in sorted(d))
-    return f"{total} entries; kind: {by(kinds)}; controller: {by(controllers)}"
+        try:
+            data = tomllib.loads(path.read_text(encoding="utf-8"))
+            if data.get("status") == "placeholder":
+                placeholders += 1
+                continue
+            described += 1
+            for _, _, combo in machines.combinations(data):
+                combinations += 1
+                runnable += "work_area" in combo.get("machine", {})
+        except (OSError, KeyError, ValueError):
+            continue
+    return (
+        f"snapshot {commit[:7]} {commit_date[:10]}: {described + placeholders} entries "
+        f"({described} described, {placeholders} placeholders), {combinations} machines ({runnable} runnable)"
+    )
 
 
 def pinned_commit(root: Path) -> str | None:
@@ -148,11 +166,15 @@ def sync(argument: str, repository: str, root: Path, accept_history_change: bool
                 return 1
         if repository != REPOSITORY:
             print(f"sync_machine_database: warning: {repository} is not {REPOSITORY}", file=sys.stderr)
+        missing = [path for path in FIXED if not (clone / path).is_file()]
+        if missing:
+            print(f"sync_machine_database: the database lacks {', '.join(missing)}; nothing was changed", file=sys.stderr)
+            return 1
         files = snapshot_files(clone)
         data = {path: (clone / path).read_bytes() for path in files}
         folder = root / FOLDER
         for path in snapshot_files(folder) if folder.is_dir() else []:
-            (folder / path).unlink()
+            (folder / path).unlink(missing_ok=True)
         for path, content in data.items():
             target = folder / path
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -163,7 +185,7 @@ def sync(argument: str, repository: str, root: Path, accept_history_change: bool
         )
         ids = [Path(p).stem for p in files if p.startswith(ENTRIES.as_posix() + "/")]
         (root / SNAPSHOT_RS).write_text(render_snapshot_rs(commit, commit_date, ids), encoding="utf-8")
-        print(f"snapshot {commit[:7]} {commit_date[:10]}: {counts(clone)}")
+        print(summary_line(clone, commit, commit_date))
     return 0
 
 
