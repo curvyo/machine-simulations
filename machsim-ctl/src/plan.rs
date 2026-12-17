@@ -7,7 +7,7 @@ use std::path::Path;
 
 use anyhow::{Result, bail};
 use machsim_core::Machine;
-use machsim_core::catalog::{Catalog, ControllerKind, db_id};
+use machsim_core::catalog::{Catalog, ControllerName, db_id};
 use machsim_core::config::{
     ConfigError, JobFile, MachineConfig, Scenario, parse_job, parse_machine, parse_material,
     parse_scenario, parse_tools, probes_of,
@@ -87,7 +87,7 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
     {
         bail!(
             "{name} runs on grblhal (controller {}), not {}",
-            controller.name(),
+            controller.as_str(),
             run.controller.name()
         );
     }
@@ -178,7 +178,7 @@ struct Files {
     /// The machine with the name errors carry for its file.
     config: Option<(String, MachineConfig)>,
     /// A machine of the database: its name, controller and setup lines.
-    db: Option<(String, ControllerKind, Vec<String>)>,
+    db: Option<(String, ControllerName, Vec<String>)>,
     tools: ToolTable,
     blank: StockBox,
     material: Option<machsim_core::config::Material>,
@@ -193,8 +193,13 @@ fn read_files(
         Some(name) if db_id(name).is_some() => {
             let id = db_id(name).unwrap_or_default();
             let mapped = Catalog::load()?.resolve(id)?;
-            db = Some((name.clone(), mapped.controller, mapped.setup_lines()));
-            Some((name.clone(), mapped.config))
+            let full = format!("{}{}", machsim_core::catalog::PREFIX, mapped.id);
+            db = Some((
+                full.clone(),
+                mapped.controller.clone(),
+                mapped.setup_lines(),
+            ));
+            Some((full, mapped.config))
         }
         Some(name) => {
             let (file, text) = read(&run.config, "machines", "machine", name)?;

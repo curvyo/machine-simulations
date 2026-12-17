@@ -240,7 +240,7 @@ fn c13_idle_server_hello_catalog_and_unsupported_run_messages() {
     assert!(hello["controllers"].is_array(), "controllers: {hello}");
     assert!(hello["programs"].is_object(), "programs: {hello}");
     let catalog = expect_msg(&mut s, "Catalog");
-    assert_eq!(catalog["entries"].as_array().unwrap().len(), 23);
+    assert_eq!(catalog["entries"].as_array().unwrap().len(), 64);
 
     for message in [
         json!({"t": "Play"}),
@@ -289,7 +289,7 @@ fn c13_idle_server_hello_catalog_and_unsupported_run_messages() {
 fn c14_hello_of_the_idle_server_is_format_10() {
     let idle = Idle::start("s9b-c14", &[]);
     let hello = idle.stream().hello();
-    assert_eq!(hello["format_version"], 12, "{hello}");
+    assert_eq!(hello["format_version"], 13, "{hello}");
 }
 
 /// Criterion 15 (the part a built lookup shows): each controller of `Hello.controllers` has the pace and the setup flag the
@@ -799,7 +799,7 @@ fn edge_every_catalog_entry_opens_or_is_refused_without_a_crash() {
     let _ = s.hello();
     let catalog = expect_msg(&mut s, "Catalog");
     let entries = catalog["entries"].as_array().unwrap().clone();
-    assert_eq!(entries.len(), 23);
+    assert_eq!(entries.len(), 64);
     for entry in entries {
         let id = entry["id"].as_str().unwrap().to_owned();
         let _ = entry["kind"].as_str().unwrap().to_owned();
@@ -808,6 +808,12 @@ fn edge_every_catalog_entry_opens_or_is_refused_without_a_crash() {
             &json!({"t": "Open", "machine": id, "recording": LINES}),
         );
         let answer = hello_or_error(&mut s);
+        if entry["runnable"] == json!(false) {
+            // Spec mr92: a placeholder or a combination without a work area is listed and refused with its text.
+            assert_eq!(answer["t"], "Error", "{id}: {answer}");
+            assert_eq!(answer["code"], "open");
+            continue;
+        }
         assert_eq!(answer["t"], "Hello", "cnc {id}: {answer}");
         assert_eq!(answer["config"]["machine"], id);
         let axes = answer["machine"]["axes"].as_array().expect("axes");

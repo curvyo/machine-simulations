@@ -13,7 +13,7 @@ use machsim_core::stream::{ClientMessage, ErrorCode, ServerMessage, decode_serve
 
 use crate::support::{Client, Server, fixture, root, scratch, stand_in};
 
-const SNAPSHOT: &str = "a8e705bb07ca36c5ee27db0b011db4afbdaf98e9";
+const SNAPSHOT: &str = "e8c992ac867a1e840a3c000cd865a1a6f466b230";
 
 /// The twelve derived setup lines of the `AltMill` 4x8 (criterion 8), in order.
 const ALTMILL_LINES: [&str; 12] = [
@@ -165,9 +165,9 @@ fn c12_the_altmill_run_has_its_travel_facts_and_a_catalog_after_hello_only_once(
     let ServerMessage::Catalog { snapshot, entries } = &out[catalogs[0]] else {
         unreachable!()
     };
-    assert_eq!(entries.len(), 23);
+    assert_eq!(entries.len(), 64);
     assert_eq!(snapshot.commit, SNAPSHOT);
-    assert_eq!(snapshot.date, "2026-12-14");
+    assert_eq!(snapshot.date, "2026-12-17");
     let altmill = entries
         .iter()
         .find(|e| e.id == "db:sienci-altmill-4x8")
@@ -534,7 +534,7 @@ fn c20_the_hello_with_and_without_facts_round_trips_and_a_format_6_hello_is_refu
         else {
             panic!("{name}: not a Hello");
         };
-        assert_eq!(*format_version, 12, "{name}");
+        assert_eq!(*format_version, 13, "{name}");
         let again = encode_server(&message);
         assert!(!again.contains('\n'), "{name}: one line");
         assert_eq!(
@@ -550,11 +550,11 @@ fn c20_the_hello_with_and_without_facts_round_trips_and_a_format_6_hello_is_refu
         } else {
             assert!(machine_facts.is_some(), "{name}: the facts are there");
         }
-        let old = raw.replacen("\"format_version\":12", "\"format_version\":7", 1);
+        let old = raw.replacen("\"format_version\":13", "\"format_version\":7", 1);
         assert_ne!(old, raw, "{name}: the line has the format number");
         let error = decode_server(1, &old).expect_err("a format 7 Hello is refused");
         let text = error.to_string();
-        assert!(text.contains('7') && text.contains("12"), "{name}: {text}");
+        assert!(text.contains('7') && text.contains("13"), "{name}: {text}");
         drop(server.child.kill());
     }
 }

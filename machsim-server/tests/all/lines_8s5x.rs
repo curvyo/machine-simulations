@@ -83,7 +83,7 @@ fn c8_hello_program_state_line_zero_then_the_lines_in_order_before_their_positio
     else {
         panic!("Hello first")
     };
-    assert_eq!(format_version, 12);
+    assert_eq!(format_version, 13);
     assert_eq!(program.unwrap().lines, 37);
     assert!(controls.contains(&Control::SeekLine));
     let nc = std::fs::read_to_string(fixture("grblhal-3axis.nc")).unwrap();
