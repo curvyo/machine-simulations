@@ -13,6 +13,7 @@
 )]
 
 mod acceptance_b9zd;
+mod acceptance_mr92a;
 mod acceptance_s9ke;
 mod acceptance_s9ke_b;
 mod camera;
