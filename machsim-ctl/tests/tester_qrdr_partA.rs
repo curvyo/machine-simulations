@@ -1,8 +1,10 @@
 //! Tester's black-box acceptance tests of spec qrdr Part A (criteria 1 to 3 and 5) for `machsim-ctl`. They start the binary
 //! and read its event file and its dump. They need the built grblHAL Simulator with the tap patch, so they are `#[ignore]`
 //! and named by criterion (`--run-ignored only`). Criterion 4 is in `machsim-core/tests/all/tester_qrdr_parse.rs`. Criterion 5's
-//! readout ("12000 rpm cw") is in the app and is not covered here. Criterion 6 (CPU time against an unpatched build) has no
-//! unpatched build in the checkout to compare with, so it is reported, not tested. Written from the specification.
+//! readout ("12000 rpm cw") is in the app and is not covered here. Criterion 6 (CPU time against an unpatched build) is not
+//! here: `machsim-firmware-io/tests/all/laser_qrdr.rs` `c06_the_patch_changes_no_motion` finds an unpatched build
+//! (`firmware/grblhal-sim-unpatched`) and compares the blocks; its 5 percent CPU bound waits for a decision (adrs.md).
+//! Written from the specification.
 
 #![allow(
     clippy::unwrap_used,
