@@ -134,9 +134,13 @@ impl Setup {
     /// (`<file>:<line>:<column>: ...`), or a flag or job value that does not fit.
     pub fn load(request: &Request) -> Result<Setup, String> {
         let job = JobInput::of(request)?;
-        let names = effective_names(request, &job);
+        let mut names = effective_names(request, &job);
         let (machine, changer, machine_file, mut probe_config, db) =
             machine_of(request, &names, &job)?;
+        // The name in force is the machine's own: `db:<entry>` of an entry with variants becomes its default combination.
+        if let Some((_, db)) = &db {
+            names.machine = Some(db.name.clone());
+        }
         let (mut tools, material) = libraries(request, &names, &job)?;
         let blank = material
             .as_ref()

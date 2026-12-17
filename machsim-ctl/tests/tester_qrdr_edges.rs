@@ -475,7 +475,12 @@ fn edge_every_laser_catalog_entry_runs_with_the_laser_setup_lines() {
     let text = String::from_utf8_lossy(&listing.stdout).into_owned();
     let lasers: Vec<String> = text
         .lines()
-        .filter(|l| l.starts_with("db:") && l.split_whitespace().nth(1) == Some("laser"))
+        .filter(|l| {
+            l.starts_with("db:")
+                && l.split_whitespace().nth(1) == Some("laser")
+                && !l.contains("known, not yet described")
+                && !l.contains("work area not known")
+        })
         .map(|l| l.split_whitespace().next().unwrap().to_owned())
         .collect();
     assert!(

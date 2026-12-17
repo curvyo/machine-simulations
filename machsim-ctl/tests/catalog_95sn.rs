@@ -59,12 +59,15 @@ fn c19_machines_lists_the_snapshot() {
     assert!(out.status.success());
     let text = String::from_utf8(out.stdout).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 24);
+    // Spec mr92 criterion 10: 45 machines and 19 placeholders, then the counts line.
+    assert_eq!(lines.len(), 65);
     assert!(lines.contains(&"db:sienci-altmill-4x8 cnc grblhal 1265 x 2460 mm"));
     assert!(lines.contains(&"db:xtool-d1-pro laser grbl (on grblhal) 430 x 400 mm"));
+    assert!(lines.contains(&"db:unclephil-volksfraese-vf1 cnc grbl (on grblhal) 560 x 910 mm"));
+    assert!(lines.contains(&"db:xtool-s1 laser - known, not yet described"));
     assert_eq!(
-        lines[23],
-        "snapshot a8e705b 2026-12-14: 23 machines, 14 cnc, 9 laser"
+        lines[64],
+        "snapshot e8c992a 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"
     );
 }
 
@@ -163,7 +166,7 @@ fn c18_an_unknown_id_and_another_controller_start_nothing() {
     for (args, text) in [
         (
             vec!["--machine", "db:nothing-here"],
-            "db:nothing-here is not in the machine database snapshot (a8e705b, 2026-12-14); machsim-ctl machines lists the 23 machines",
+            "db:nothing-here is not in the machine database snapshot (e8c992a, 2026-12-17); machsim-ctl machines lists the 64 machines",
         ),
         (
             vec![

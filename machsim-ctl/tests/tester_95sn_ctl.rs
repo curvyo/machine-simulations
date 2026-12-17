@@ -382,7 +382,7 @@ fn c18_bad_names_and_the_refusals_exit_non_zero_and_start_nothing() {
 }
 
 #[test]
-fn c19_machines_lists_the_24_lines_with_the_examples_and_the_snapshot_line() {
+fn c19_machines_lists_the_65_lines_with_the_examples_and_the_snapshot_line() {
     let out = Command::new(bin())
         .arg("machines")
         .current_dir(root())
@@ -395,12 +395,12 @@ fn c19_machines_lists_the_24_lines_with_the_examples_and_the_snapshot_line() {
     );
     let text = String::from_utf8(out.stdout).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 24, "{text}");
+    assert_eq!(lines.len(), 65, "{text}");
     assert_eq!(
-        lines[23],
-        "snapshot a8e705b 2026-12-14: 23 machines, 14 cnc, 9 laser"
+        lines[64],
+        "snapshot e8c992a 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"
     );
-    let ids: Vec<&str> = lines[..23]
+    let ids: Vec<&str> = lines[..64]
         .iter()
         .map(|l| l.split_whitespace().next().unwrap())
         .collect();

@@ -18,6 +18,7 @@ mod acceptance_hzak;
 mod acceptance_s9ke;
 mod acceptance_s9ke_b;
 mod catalog_95sn;
+mod catalog_mr92;
 mod config_ed3f;
 mod dependencies;
 mod dose_qrdr;
