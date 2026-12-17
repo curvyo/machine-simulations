@@ -83,13 +83,52 @@ format 12 (11 is parts A and B). Parts A and B stay as merged (PR #82).
 
 ## Tasks (test first; each names its criteria)
 
-1. [ ] core: material `[laser]` keys, errors, presets, golden files (18, 24).
-2. [ ] core: `DoseMap` and strip deposition, cell in use, the colour function (19, 20, 23, 24, 28).
-3. [ ] core: `LaserRun` counted time, power meter, `marked`, `travel`, cut area (19-22, 25, 26, 29).
-4. [ ] core: warnings `beam_on_still`, `beam_outside_sheet`, `cut_without_air`, `cell_coarser_than_kerf` (28, 31-33).
-5. [ ] core: stream format 12 (`Hello.sheet`, `DoseDelta`, `Meter`, warning codes) and the playback (seek equals play) (25, 27, 33).
-6. [ ] core: the dump key `laser` and the warnings with position (20, 26, 31-33).
-7. [ ] server and ctl: sheet from job and material, errors, the dump's sheet, `laser-curve` job (18, 26, 28).
-8. [ ] app: sheet texture, hole and outline, readout and Laser section table, travel lines and boxes, head and beam (23, 27, 30).
-9. [ ] fixtures from the real simulator (ignored tests for 19-22, 26, 29, 31, 32), README, `docs/config-formats.md`.
-10. [ ] gate, ignored suite, screenshots.
+1. [x] core: material `[laser]` keys, errors, presets, golden files (18, 24).
+2. [x] core: `DoseMap` and strip deposition, cell in use, the colour function (19, 20, 23, 24, 28).
+3. [x] core: `LaserRun` counted time, power meter, `marked`, `travel`, cut area (19-22, 25, 26, 29).
+4. [x] core: warnings `beam_on_still`, `beam_outside_sheet`, `cut_without_air`, `cell_coarser_than_kerf` (28, 31-33).
+5. [x] core: stream format 12 (`Hello.sheet`, `DoseDelta`, `Meter`, warning codes) and the playback (seek equals play) (25, 27, 33).
+6. [x] core: the dump key `laser` and the warnings with position (20, 26, 31-33).
+7. [x] server and ctl: sheet from job and material, errors, the dump's sheet, `laser-curve` job (18, 26, 28).
+8. [x] app: sheet texture, hole and outline, readout and Laser section table, travel lines and boxes, head and beam (23, 27, 30).
+9. [x] fixtures from the real simulator (ignored tests for 20, 26, 29, 31, 32), README, `docs/config-formats.md`.
+10. [x] gate, ignored suite, screenshots.
+
+Criteria 19 to 22, 24 to 26 and 28 to 33 are tested in `machsim-core/tests/all/{dose_qrdr,playback_dose_qrdr,dump_dose_qrdr}.rs` on
+recordings of the real simulator (`tests/fixtures/README.md`); 18 also in `machsim-server` and `machsim-ctl`; 23, 27 and 30 also in
+`machsim-app/tests/all/dose_qrdr.rs`; the real-firmware runs are `#[ignore]`d in `machsim-ctl/tests/dose_qrdr_real.rs`.
+
+## Notes for the review, parts C and D (Proposals)
+
+- **Counted time as built.** The meter and the dose count the time between two consecutive step-clock events (`S` or `Q`) of one
+  stretch, at the power in effect at the start of the interval. A `Q` is a step-clock event, so the time from a line's `Q` to its first
+  step (2 to 3 ms in the recordings) and from its last step to the `Q 0.000` after it count (criterion 26 needs that: each `time_ns`
+  equals the time from the `Q` that starts the line to the `Q 0.000` that ends it). An `M` event or an idle marker ends the stretch.
+  The energy of an interval goes in one strip along the steps of that interval (about 0.004 mm at 250 steps/mm), so the dose map at
+  `t` is exactly what the events up to `t` deposited and no chain of pending vertices lags behind the clock (this replaces the
+  "vertices at most `cell / 2` apart" of the ADR; it is cheaper to reason about and measured below).
+- **M3 over-burns the start of a line.** From rest at `$120=10` the first 0.5 mm of a `G1 X55 F300` at `M3 S1000` gets above the
+  cut-through dose (21 J/mm² in 3 mm plywood), so the single pass of criterion 19 cuts the first half millimetre through and
+  `cut_without_air` is raised once without `M8`. Criterion 19's "nothing is cut through" is tested on the cells X 10 to 50 of the row and
+  its neighbours (as the criterion's own numbers are), not on the ends. `laser-still.nc` and `laser-dwell.nc` raise it too.
+- `depth_per_dose` without `ablate` is an error naming `ablate` (the spec only says `depth_per_dose` is required with `ablate`).
+- **Cell and cost.** All four presets have `cell = 0.1` (the spec's table; `plywood-3mm` was 0.5 for the heightmap): 3 000 x 2 000
+  cells, 12 MB in the server, one `u32` per cell. A laser run no longer sends a heightmap: its `Stock` carries only the sheet's box at a
+  2 mm cell (15 000 cells) and the picture of the plywood demo takes about 7 s on software rendering (was 290 s at 0.15 mm). The sheet is
+  textured: a texel shows the darkest of at least 0.3 mm of cells (3 x 3 at 0.1 mm), tiles of 512 texels, sixteen-tap anisotropic
+  sampling instead of mip levels; a change rewrites only the tiles its cells touch (one 1 MB image each). Cost per message:
+  a `DoseDelta` is the bounding rectangle of the cells that changed in one 10 ms step, at most 262 144 cells in one message (more go in
+  bands of rows); a seek or a late client gets the rectangle that ever got dose, once. CPU time (thread CPU time, `--nocapture` of
+  `c28_the_dose_processing_of_the_raster_takes_at_most_2_s_of_cpu_time`): see the PR notes for the measured numbers.
+- The view draws a mark wider than the kerf when you look closely (the texel); the dump and the table are the cells'. A bottom
+  face is not drawn, so a slit shows the bed.
+- `beam_on_still` rule (b) ("the beam is still on when the first `M` or `I` event after a step arrives") looks at the state before
+  the event; the warning's `time_ns` is that of the last step (host-clocked events never give a time), its position is the head's.
+- Warnings in the stream are sent once per playback and not again after a seek; `Hello.warnings` carries `cell_coarser_than_kerf`.
+- The `Meter` message is sent every 250 ms of simulated time while playing (and at once after a seek, at the end and for a late
+  client), so a paused client can be up to 250 ms behind the dose map; the map itself is exact at every `t`.
+- Head and beam: the head keeps the 40 x 40 x 60 mm housing of the UX notes and gains a lens barrel, cooling fins, a label with an
+  accent stripe and a status light that lights with the beam; the beam is a core and a sheath, the spot a glow with a halo (drawn,
+  not physical, so that it reads at the default view). Tokens `CUT`, `TRAVEL` and `MARKED` are in `docs/design-system.md`.
+- `machsim-app/src/model.rs` grew by about ten lines (543 to about 556; the laser folding stays in `laser_view.rs`, the sheet in
+  `sheet_draw.rs`). The `--screenshot-job frame` step switches the Frame toggle on for the pictures.

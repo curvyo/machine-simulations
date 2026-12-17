@@ -78,7 +78,7 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
     let sheet = sheet_of(
         files.config.as_ref().map(|(_, config)| &config.machine),
         files.material.as_ref(),
-        &material_name,
+        material_name.as_deref(),
         &stock,
     )?;
     let db = files.db.take();
@@ -126,7 +126,7 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
 fn sheet_of(
     machine: Option<&Machine>,
     material: Option<&machsim_core::config::Material>,
-    name: &Option<String>,
+    name: Option<&str>,
     stock: &StockBox,
 ) -> Result<Option<LaserSheet>> {
     if machine.and_then(Machine::laser).is_none() {
@@ -138,7 +138,7 @@ fn sheet_of(
     let Some(laser) = &material.laser else {
         bail!(
             "material `{}` has no `[laser]` table; a laser run needs one (kerf, mark, dark, mark_color)",
-            name.as_deref().unwrap_or(&material.name)
+            name.unwrap_or(&material.name)
         );
     };
     Ok(Some(LaserSheet::new(

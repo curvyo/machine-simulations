@@ -194,7 +194,11 @@ impl Setup {
             stock_values,
             probe_config.as_ref().map(|(_, config)| config),
         );
-        let (info, saved) = job_info(request, &job, &names, stock.as_ref(), &values);
+        let (mut info, saved) = job_info(request, &job, &names, stock.as_ref(), &values);
+        if let Some(sheet) = &sheet {
+            // The cell a laser's sheet shows is the dose map's, not the heightmap's that only carries its box.
+            info.cell = Some(sheet.cell());
+        }
         Ok(Setup {
             machine,
             changer,

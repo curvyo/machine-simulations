@@ -25,17 +25,31 @@ fn start(name: &str, events: &str, extra: &[&str]) -> Server {
 fn c28_the_laser_demo_hello_names_the_sheet_and_sends_no_heightmap() {
     let mut server = start("qrdr-c28", "laser-line.events.txt.gz", &[]);
     let mut client = server.connect();
-    let ServerMessage::Hello { sheet, warnings, .. } = client.read() else {
+    let ServerMessage::Hello {
+        sheet, warnings, ..
+    } = client.read()
+    else {
         panic!("Hello first");
     };
     let sheet = sheet.expect("a laser run with a material has a sheet");
     assert_eq!((sheet.nx, sheet.ny), (3000, 2000));
     assert!((sheet.cell.0 - 0.1).abs() < 1e-9);
-    assert!(warnings.iter().all(|w| w.code != WarningCode::CellCoarserThanKerf));
+    assert!(
+        warnings
+            .iter()
+            .all(|w| w.code != WarningCode::CellCoarserThanKerf)
+    );
     client.max_and_play();
     let out = client.until_ended();
-    assert!(!out.iter().any(|m| matches!(m, ServerMessage::StockDelta { .. })), "no heightmap for a laser");
-    assert!(out.iter().any(|m| matches!(m, ServerMessage::DoseDelta { .. })));
+    assert!(
+        !out.iter()
+            .any(|m| matches!(m, ServerMessage::StockDelta { .. })),
+        "no heightmap for a laser"
+    );
+    assert!(
+        out.iter()
+            .any(|m| matches!(m, ServerMessage::DoseDelta { .. }))
+    );
     let ServerMessage::Meter { meter, .. } = out
         .iter()
         .rev()
@@ -53,15 +67,28 @@ fn c28_a_large_sheet_gets_a_coarser_cell_and_the_warning() {
     let mut server = start(
         "qrdr-c28-big",
         "laser-line.events.txt.gz",
-        &["--material", "anodised-aluminium", "--stock", "0,0,450,400,1"],
+        &[
+            "--material",
+            "anodised-aluminium",
+            "--stock",
+            "0,0,450,400,1",
+        ],
     );
     let mut client = server.connect();
-    let ServerMessage::Hello { sheet, warnings, .. } = client.read() else {
+    let ServerMessage::Hello {
+        sheet, warnings, ..
+    } = client.read()
+    else {
         panic!("Hello first");
     };
     let sheet = sheet.unwrap();
     assert!((sheet.cell.0 - 0.15).abs() < 1e-9, "{:?}", sheet.cell);
-    assert!(warnings.iter().any(|w| w.code == WarningCode::CellCoarserThanKerf), "{warnings:?}");
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.code == WarningCode::CellCoarserThanKerf),
+        "{warnings:?}"
+    );
 }
 
 #[test]
@@ -84,5 +111,8 @@ fn c18_a_laser_run_with_a_material_without_laser_is_an_error_naming_the_material
     );
     let (status, stderr) = server.wait(30);
     assert!(!status.success(), "{stderr}");
-    assert!(stderr.contains("material `pine`") && stderr.contains("[laser]"), "{stderr}");
+    assert!(
+        stderr.contains("material `pine`") && stderr.contains("[laser]"),
+        "{stderr}"
+    );
 }

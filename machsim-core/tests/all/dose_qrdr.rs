@@ -492,7 +492,7 @@ fn c28_the_dose_processing_of_the_raster_takes_at_most_2_s_of_cpu_time() {
     for event in &events {
         run.apply(event);
     }
-    let spent = thread_cpu() - start;
+    let spent = thread_cpu().checked_sub(start).unwrap();
     println!(
         "dose of the raster: {} events in {spent:?} of CPU time",
         events.len()
@@ -529,12 +529,11 @@ fn c29_the_frames_leave_no_mark_and_the_boxes_nest() {
                 && i < raster.i0 + raster.w
                 && j >= raster.j0
                 && j < raster.j0 + raster.h;
-            if !inside && map.get(i, j) >= mark {
-                panic!(
-                    "cell {i},{j} has {} uJ/mm2 outside the raster",
-                    map.get(i, j)
-                );
-            }
+            assert!(
+                inside || map.get(i, j) < mark,
+                "cell {i},{j} has {} uJ/mm2 outside the raster",
+                map.get(i, j)
+            );
         }
     }
     // The S10 frame at 50 mm/s gives 0.013 J/mm2 on its sides.
@@ -547,7 +546,7 @@ fn c29_the_frames_leave_no_mark_and_the_boxes_nest() {
     let meter = run.meter();
     let (travel, marked) = (meter.travel.unwrap(), meter.marked.unwrap());
     let close = |value: f64, wanted: f64| {
-        assert!((value - wanted).abs() < 0.001, "{value} is not {wanted}")
+        assert!((value - wanted).abs() < 0.001, "{value} is not {wanted}");
     };
     close(travel.x0.0, 0.0);
     close(travel.y0.0, 0.0);
