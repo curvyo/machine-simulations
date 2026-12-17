@@ -10,9 +10,14 @@ import re
 import sys
 import tomllib
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import machines  # noqa: E402  (scripts/machines.py: variant combinations)
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ID = re.compile(r"^[a-z0-9-]{3,48}$")
-TOP = {"schema", "id", "name", "vendor", "sources", "machine", "laser", "cnc", "connection", "tool_change", "settings"}
+CONTROLLER = re.compile(r"^[a-z0-9][a-z0-9-]{1,31}$")
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+TOP = {"schema", "id", "name", "vendor", "status", "note", "sources", "variants", "machine", "laser", "cnc", "connection", "tool_change", "settings"}
 SOURCE_KEYS = {"id", "title", "url"}
 
 
@@ -35,7 +40,7 @@ def one_of(*names):
 TABLES = {
     "machine": {
         "kind": one_of("laser", "cnc"),
-        "controller": one_of("grbl", "grblhal"),
+        "controller": lambda v: isinstance(v, str) and CONTROLLER.match(v) is not None,
         "work_area": lambda v: pair(v) and all(x > 0 for x in v),
         "max_speed": lambda v: number(v) and v > 0,
         "homing": lambda v: isinstance(v, bool),
@@ -82,6 +87,13 @@ def check(path):
     for key in ("name", "vendor"):
         if not isinstance(data.get(key), str) or not data.get(key).strip():
             say(key, "required text")
+    placeholder = data.get("status") == "placeholder"
+    if "status" in data and not placeholder:
+        say("status", "only \"placeholder\" is allowed; leave it out for a complete entry")
+    if "note" in data and (not isinstance(data["note"], str) or not data["note"].strip()):
+        say("note", "must be text")
+    if placeholder and "note" not in data:
+        say("note", "a placeholder says what is missing and why")
 
     sources = data.get("sources")
     ids = set()
@@ -119,42 +131,77 @@ def check(path):
             say(field, f"value {value['v']!r} is not allowed")
         return value["v"]
 
-    kind = None
-    for table, keys in TABLES.items():
-        body = data.get(table)
-        if body is None:
-            continue
-        if not isinstance(body, dict):
-            say(table, "must be a table")
-            continue
-        for key, value in body.items():
-            if key not in keys:
-                say(f"{table}.{key}", "unknown key")
+    def tables(owner, prefix):
+        found = None
+        for table, keys in TABLES.items():
+            body = owner.get(table)
+            if body is None:
                 continue
-            v = sourced(f"{table}.{key}", value, keys[key])
-            if table == "machine" and key == "kind":
-                kind = v
+            if not isinstance(body, dict):
+                say(prefix + table, "must be a table")
+                continue
+            for key, value in body.items():
+                if key not in keys:
+                    say(f"{prefix}{table}.{key}", "unknown key")
+                    continue
+                v = sourced(f"{prefix}{table}.{key}", value, keys[key])
+                if table == "machine" and key == "kind":
+                    found = v
+        settings = owner.get("settings", {})
+        if not isinstance(settings, dict):
+            say(prefix + "settings", "must be a table")
+            settings = {}
+        for key, value in settings.items():
+            if not SETTING.match(key):
+                say(f"{prefix}settings.{key}", "must look like $110")
+            sourced(f"{prefix}settings.{key}", value, number)
+        return found
+
+    kind = tables(data, "")
+
+    variants = data.get("variants", [])
+    if not isinstance(variants, list):
+        say("variants", "must be [[variants]]")
+        variants = []
+    variant_ids = set()
+    for i, variant in enumerate(variants):
+        where = f"variants[{i}]"
+        if not isinstance(variant, dict):
+            say(where, "must be a table")
+            continue
+        for key in variant.keys() - machines.VARIANT_KEYS:
+            say(f"{where}.{key}", "unknown key")
+        for key in ("axis", "id"):
+            if not isinstance(variant.get(key), str) or not SLUG.match(variant[key]):
+                say(f"{where}.{key}", "required, lower case a-z 0-9 -")
+        if variant.get("id") in variant_ids:
+            say(f"{where}.id", "duplicate")
+        variant_ids.add(variant.get("id"))
+        if not isinstance(variant.get("name"), str) or not variant["name"].strip():
+            say(f"{where}.name", "required text")
+        if "kind" in variant.get("machine", {}):
+            say(f"{where}.machine.kind", "the kind is the same for every variant")
+        tables(variant, where + ".")
+    if any(len(group) < 2 for _, group in machines.axes(data)):
+        say("variants", "every axis needs at least two variants (name the plain one too, e.g. no extension)")
 
     machine = data.get("machine")
     if not isinstance(machine, dict):
         say("machine", "required table")
     else:
-        for key in ("kind", "controller", "work_area"):
-            if key not in machine:
-                say(f"machine.{key}", "required")
+        if "kind" not in machine:
+            say("machine.kind", "required")
+        if not placeholder and not bad:
+            combos = machines.combinations(data)
+            for combo_id, _, combo in combos:
+                if "controller" not in combo.get("machine", {}):
+                    say("machine.controller", "required" if combo_id == data["id"] else f"unknown for combination {combo_id}")
+            if not any("work_area" in combo.get("machine", {}) for _, _, combo in combos):
+                say("machine.work_area", "required (in the base or in a variant)")
     if "laser" in data and kind != "laser":
         say("laser", "only for kind = laser")
     if ("cnc" in data or "tool_change" in data) and kind != "cnc":
         say("cnc", "[cnc] and [tool_change] only for kind = cnc")
-
-    settings = data.get("settings", {})
-    if not isinstance(settings, dict):
-        say("settings", "must be a table")
-        settings = {}
-    for key, value in settings.items():
-        if not SETTING.match(key):
-            say(f"settings.{key}", "must look like $110")
-        sourced(f"settings.{key}", value, number)
     return bad
 
 

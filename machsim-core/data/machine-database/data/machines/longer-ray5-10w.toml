@@ -1,0 +1,33 @@
+schema = 1
+id     = "longer-ray5-10w"
+name   = "Longer Ray5 10W"
+vendor = "Longer"
+
+[[sources]]
+id    = "wiki"
+title = "RAY5 10W | Product Brochure, LONGER Wiki"
+url   = "https://wiki.longer3d.com/en/ray5-10w-20w"
+
+[[sources]]
+id    = "page"
+title = "Longer Ray5 Laser Engraver 5W/10W/20W, Longer product page"
+url   = "https://www.longer.net/products/longer-ray5-laser-engraver-5w-10w-20w"
+
+[[sources]]
+id    = "fw"
+title = "Support for Ray5 10W (lists RAY5 5W-10W grbl_idf firmware downloads), Longer"
+url   = "https://www.longer.net/pages/download-ray5-10w"
+
+[machine]
+kind       = { v = "laser", src = "wiki", at = "Product Specification: Laser Module, Laser Technology Diode Laser" }
+controller = { v = "grbl", src = "wiki", at = "1.2.2 laserGRBL: select GRBL as the machine type; support page names grbl_idf firmware (weak: no explicit statement what runs)" }
+work_area  = { v = [400, 400], src = "wiki", at = "Product Specification: Machine RAY5, Working Area 400 x 400 mm" }
+max_speed  = { v = 10000, src = "wiki", at = "Product Specification: Max Engraving Speed 10000 mm/min (machine table, RAY5)" }
+homing     = { v = false, src = "page", at = "product page: 5W and 10W versions do not include limit switches" }
+
+[laser]
+optical_power_w = { v = 10, src = "wiki", at = "Product Specification: Laser Module (10W) Optical Power Output 10 - 11 W (model name 10W)" }
+
+[connection]
+transport = { v = "usb-serial", src = "wiki", at = "1.2.2 laserGRBL step c: connect via USB, select COM port" }
+baud      = { v = 115200, src = "wiki", at = "1.2.2 laserGRBL step c: baud rate 115200" }

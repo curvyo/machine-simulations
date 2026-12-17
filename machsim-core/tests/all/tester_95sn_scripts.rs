@@ -66,8 +66,8 @@ fn c10_the_committed_tree_passes_and_prints_the_counts() {
     let (ok, text) = check(&root);
     assert!(ok, "{text}");
     assert!(
-        text.contains("23") && text.contains("14") && text.contains('9'),
-        "the counts of criterion 1: {text}"
+        text.contains("snapshot e8c992a 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"),
+        "the counts of spec mr92 criterion 9: {text}"
     );
 }
 

@@ -1,0 +1,14 @@
+schema = 1
+id     = "bulkman3d-queenbee-pro"
+name   = "Bulkman 3D QueenBee PRO"
+vendor = "Bulkman 3D"
+status = "placeholder"
+note   = "Kit with frame sizes 500x500, 500x750, 750x750, 750x1000, 1000x1000, 1000x1500 and 1500x1500 mm; the page gives frame sizes, not cutting areas per size. The controller depends on the chosen option (EC500 Mach3, High Torque GRBL, Maker Shield GRBL, CNC xPRO V5), so none is set."
+
+[[sources]]
+id    = "shop"
+title = "QueenBee PRO CNC Router Machine Full Kit, Bulkman 3D product page"
+url   = "https://bulkman3d.com/product/queenbee-pro-cnc-machine-full-kit-linear-rail-upgrade/"
+
+[machine]
+kind       = { v = "cnc", src = "shop", at = "Product: QueenBee PRO CNC Router Machine Full Kit" }

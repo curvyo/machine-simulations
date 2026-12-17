@@ -1,0 +1,14 @@
+schema = 1
+id     = "placeholder-no-kind"
+name   = "Bad Mill"
+vendor = "Bad"
+status = "placeholder"
+note   = "No kind yet."
+
+[[sources]]
+id    = "manual"
+title = "Manual"
+url   = "https://example.com/m.pdf"
+
+[machine]
+controller = { v = "grbl", src = "manual", at = "p. 1" }

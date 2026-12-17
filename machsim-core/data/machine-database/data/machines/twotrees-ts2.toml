@@ -1,0 +1,15 @@
+schema = 1
+id     = "twotrees-ts2"
+name   = "Two Trees TS2"
+vendor = "Two Trees"
+status = "placeholder"
+note   = "No vendor document names the controller firmware; the TS2 PDF manual is image-only, and the wiki names only the MKS DLC32 board."
+
+[[sources]]
+id    = "wiki"
+title = "TS2 Series Introduction (Brief Introduction), TWOTREES Wiki"
+url   = "https://wiki.twotrees3d.com/en/LaserEngravingMachine/TS220W/BriefIntroduction"
+
+[machine]
+kind      = { v = "laser", src = "wiki", at = "TS2 Series Introduction: laser engraving machines, TS2-10/20W/40W laser heads" }
+work_area = { v = [450, 450], src = "wiki", at = "How does TS2 work?: engraving area of 450mm * 450mm" }

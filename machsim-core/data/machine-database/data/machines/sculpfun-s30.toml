@@ -1,0 +1,19 @@
+schema = 1
+id     = "sculpfun-s30"
+name   = "Sculpfun S30 5W"
+vendor = "Sculpfun"
+status = "placeholder"
+note   = "No vendor document names the controller firmware: the S30 manuals are assembly-only, and the product page returned HTTP 429 on 2026-12-14 (values were read from the shop's products.json feed)."
+
+[[sources]]
+id    = "page"
+title = "SCULPFUN S30: 5W Laser Engraving Machine with Automatic Air Assist, Sculpfun product page"
+url   = "https://sculpfun.com/products/sculpfun-s30-laser-engraver-machine-5w"
+
+[machine]
+kind      = { v = "laser", src = "page", at = "title: 5W Laser Engraving Machine" }
+work_area = { v = [380, 385], src = "page", at = "Main Features, 3: original engraving area is about 380x385 mm" }
+
+[laser]
+optical_power_w = { v = 5, src = "page", at = "title: 5W" }
+air_assist      = { v = true, src = "page", at = "Main Features, 1: automatically controlled air assist system" }

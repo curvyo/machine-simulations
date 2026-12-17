@@ -1,0 +1,14 @@
+schema = 1
+id     = "atomstack-x20-pro"
+name   = "Atomstack X20 Pro"
+vendor = "Atomstack"
+status = "placeholder"
+note   = "No Atomstack page or manual found that gives specifications for the X20 Pro; the only vendor page naming it is an accessory page."
+
+[[sources]]
+id    = "page"
+title = "Air Pump Body (compatibility: fits AtomStack A20 PRO/X20 PRO/S20 PRO ...), Atomstack product page"
+url   = "https://atomstack.com/products/air-pump-body"
+
+[machine]
+kind = { v = "laser", src = "page", at = "Compatibility list names X20 PRO among the AtomStack laser engravers (weak: accessory page)" }

@@ -1,0 +1,19 @@
+schema = 1
+id     = "twotrees-ttc450"
+name   = "Two Trees TTC450"
+vendor = "Two Trees"
+
+[[sources]]
+id    = "wiki"
+title = "TTC450 Brief Introduction, TWOTREES Wiki, with its Parameter Introduction slide deck 1ttc450.pptx"
+url   = "https://wiki.twotrees3d.com/yingwen/450/1ttc450.pptx"
+
+[machine]
+kind       = { v = "cnc", src = "wiki", at = "slide 2, Brand/Model: TWO TREES TTC-450" }
+controller = { v = "grbl", src = "wiki", at = "slide 2, Control Board Compatibility: GRBL" }
+work_area  = { v = [460, 460], src = "wiki", at = "slide 2, Engraving Area: 460mm x 460mm x 80mm" }
+max_speed  = { v = 800, src = "wiki", at = "slide 2, Maximum Engraving Speed: MAX 800mm/min" }
+homing     = { v = true, src = "wiki", at = "slide 2, Limit Switches: dual limit switches for X, Y, Z axes + ESTOP" }
+
+[cnc]
+z_travel   = { v = 80, src = "wiki", at = "slide 2, Engraving Area: 460mm x 460mm x 80mm" }

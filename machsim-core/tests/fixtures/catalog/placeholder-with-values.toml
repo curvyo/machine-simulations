@@ -1,0 +1,15 @@
+schema = 1
+id     = "placeholder-with-values"
+name   = "Maybe Laser"
+vendor = "Test"
+status = "placeholder"
+note   = "The work area differs by module."
+
+[[sources]]
+id    = "page"
+title = "Product page"
+url   = "https://example.com/page"
+
+[machine]
+kind      = { v = "laser", src = "page", at = "Specifications" }
+max_speed = { v = 9000, src = "page", at = "Specifications" }

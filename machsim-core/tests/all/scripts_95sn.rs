@@ -76,7 +76,7 @@ fn c10_the_committed_snapshot_passes_and_prints_the_counts() {
     );
     assert_eq!(
         String::from_utf8(out.stdout).unwrap().trim(),
-        "snapshot a8e705b 2026-12-14: 23 entries; kind: cnc 14, laser 9; controller: grbl 20, grblhal 3"
+        "snapshot e8c992a 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"
     );
 }
 
@@ -128,6 +128,29 @@ fn c10_a_changed_byte_a_removed_entry_an_extra_file_or_a_short_snapshot_rs_fail(
         "{shown}"
     );
     assert!(shown.contains("xtool-d1-pro"), "{shown}");
+}
+
+/// Spec mr92 criterion 9: `scripts/machines.py` is hashed too (`check.py` imports it).
+#[test]
+fn mr92_c9_a_changed_byte_in_machines_py_fails_naming_the_file() {
+    let root = tree("c9-machines-py");
+    let path = root.join("machsim-core/data/machine-database/scripts/machines.py");
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push('\n');
+    std::fs::write(&path, text).unwrap();
+    let shown = problems(&root);
+    assert!(
+        shown.contains("scripts/machines.py: differs from the hash in SOURCE.toml"),
+        "{shown}"
+    );
+    let root = tree("c9-machines-gone");
+    std::fs::remove_file(root.join("machsim-core/data/machine-database/scripts/machines.py"))
+        .unwrap();
+    let shown = problems(&root);
+    assert!(
+        shown.contains("scripts/machines.py: listed in SOURCE.toml but missing"),
+        "{shown}"
+    );
 }
 
 fn git(dir: &Path, args: &[&str]) {

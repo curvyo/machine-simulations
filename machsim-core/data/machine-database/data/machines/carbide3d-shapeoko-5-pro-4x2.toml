@@ -1,0 +1,14 @@
+schema = 1
+id     = "carbide3d-shapeoko-5-pro-4x2"
+name   = "Carbide 3D Shapeoko 5 Pro 4x2"
+vendor = "Carbide 3D"
+status = "placeholder"
+note   = "The assembly manual names the 4x2 size (PDF p. 9-11) but states neither cutting area nor controller firmware; carbide3d.com shop pages returned HTTP 429 on 2026-12-14."
+
+[[sources]]
+id    = "s5"
+title = "Shapeoko 5 Pro Assembly Manual, Carbide 3D"
+url   = "https://guides.carbide3d.com/files/pdf/shapeoko5pro_assembly_2.pdf"
+
+[machine]
+kind       = { v = "cnc", src = "s5", at = "PDF p. 6: The Shapeoko 5 Pro is a high-performance CNC router" }

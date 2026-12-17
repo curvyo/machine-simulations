@@ -7,24 +7,30 @@ use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
 use super::entry::{Entry, EntrySource, Sourced};
-use super::values::{above_zero, find, numbers, one_of, text, truth};
-use super::wire::{ControllerKind, Kind};
+use super::values::{find, text};
 use crate::config::{ConfigError, Source};
-use crate::{FeedRate, Mm};
 
 type Key<'i> = Spanned<Cow<'i, str>>;
 type Val<'i> = Spanned<DeValue<'i>>;
 
-/// The schema this build reads.
+mod expand;
+mod machine;
 mod tables;
+mod variants;
 
+use super::entry::Values;
+
+/// The schema this build reads.
 const SCHEMA: i64 = 1;
-const TOP: [&str; 11] = [
+const TOP: [&str; 14] = [
     "schema",
     "id",
     "name",
     "vendor",
+    "status",
+    "note",
     "sources",
+    "variants",
     "machine",
     "laser",
     "cnc",
@@ -33,11 +39,12 @@ const TOP: [&str; 11] = [
     "settings",
 ];
 
-/// Reads the text of `<stem>.toml`.
+/// Reads the text of `<stem>.toml` as the machines it stands for: one for an entry without variants or a placeholder,
+/// one per combination (in the order of the database's `machines.py`) otherwise.
 ///
 /// # Errors
 /// The first problem in file order as `<stem>.toml:<line>:<column>: <message>`; nothing of the entry is used.
-pub(super) fn read(stem: &str, text: &str) -> Result<Entry, ConfigError> {
+pub(super) fn read(stem: &str, text: &str) -> Result<Vec<Entry>, ConfigError> {
     let file = format!("{stem}.toml");
     let source = Source::new(&file, text);
     let root = DeTable::parse(text).map_err(|error| source.toml_error(&error))?;
@@ -46,10 +53,10 @@ pub(super) fn read(stem: &str, text: &str) -> Result<Entry, ConfigError> {
         problems: Vec::new(),
         sources: Vec::new(),
     };
-    let entry = reader.entry(stem, root.get_ref());
+    let entries = reader.entry(stem, root.get_ref());
     match reader.problems.into_iter().min_by_key(|(at, _)| *at) {
         Some((_, error)) => Err(error),
-        None => entry.ok_or_else(|| source.error(&(0..0), "the entry cannot be read")),
+        None => entries.ok_or_else(|| source.error(&(0..0), "the entry cannot be read")),
     }
 }
 
@@ -66,7 +73,7 @@ impl Reader<'_> {
         self.problems.push((span.start, error));
     }
 
-    fn entry(&mut self, stem: &str, root: &DeTable<'_>) -> Option<Entry> {
+    fn entry(&mut self, stem: &str, root: &DeTable<'_>) -> Option<Vec<Entry>> {
         for (key, _) in root {
             if !TOP.contains(&key.get_ref().as_ref()) {
                 self.fail(
@@ -79,29 +86,73 @@ impl Reader<'_> {
         self.id(stem, root);
         let name = self.required_text(root, "name");
         let vendor = self.required_text(root, "vendor");
+        let note = self.placeholder(root);
         self.sources(root);
         // Every table is read even when `[machine]` is wrong: the problem first in the file is the one reported.
-        let machine = self.machine(root);
-        let (laser, cnc, tool_change) = self.tables(root, machine.as_ref().map(|m| m.0.value));
+        let machine = self.machine(root, true);
+        let kind = machine.as_ref().and_then(|m| m.kind.clone());
+        let kind_value = kind.as_ref().map(|k| k.value);
+        let (laser, cnc, tool_change) = self.tables(root, kind_value);
         let connection = self.connection(root);
         let settings = self.settings(root);
-        let (kind, controller, work_area, max_speed, homing) = machine?;
-        Some(Entry {
-            id: stem.to_owned(),
-            name: name?,
-            vendor: vendor?,
-            sources: std::mem::take(&mut self.sources),
-            kind,
-            controller,
-            work_area,
-            max_speed,
-            homing,
+        let variants = self.variants(root, kind_value);
+        let machine = machine?;
+        let base = Values {
+            controller: machine.controller,
+            work_area: machine.work_area,
+            max_speed: machine.max_speed,
+            homing: machine.homing,
             laser,
             cnc,
             connection,
             tool_change,
             settings,
-        })
+        };
+        let head = expand::Head {
+            id: stem.to_owned(),
+            name: name?,
+            vendor: vendor?,
+            sources: std::mem::take(&mut self.sources),
+            kind: kind?,
+            note,
+        };
+        let key_span = machine.key_span;
+        Some(self.finish(&head, &base, &variants, &key_span))
+    }
+
+    /// `status` and `note`: the note of a placeholder, `None` for a described entry.
+    fn placeholder(&mut self, root: &DeTable<'_>) -> Option<String> {
+        let status = find(root, "status").and_then(|(_, value)| {
+            if text(value.get_ref()).as_deref() == Some("placeholder") {
+                Some(())
+            } else {
+                self.fail(
+                    &value.span(),
+                    "`status` may only be \"placeholder\"; leave it out for a described entry",
+                );
+                None
+            }
+        });
+        let note = find(root, "note").and_then(|(_, value)| {
+            let found = text(value.get_ref()).filter(|t| !t.trim().is_empty());
+            if found.is_none() {
+                self.fail(&value.span(), "`note` must be text, not empty");
+            }
+            found
+        });
+        match (status, note) {
+            (Some(()), Some(note)) => Some(note),
+            (Some(()), None) => {
+                if find(root, "note").is_none() {
+                    self.fail(
+                        &find(root, "status").map_or(0..0, |(key, _)| key.span()),
+                        "a placeholder needs a `note` that says what is missing and why",
+                    );
+                }
+                None
+            }
+            _ => None,
+        }
     }
 
     fn schema(&mut self, root: &DeTable<'_>) {
@@ -317,66 +368,5 @@ impl Reader<'_> {
             }
         }
         Some((key, table))
-    }
-
-    #[allow(clippy::type_complexity)]
-    fn machine(
-        &mut self,
-        root: &DeTable<'_>,
-    ) -> Option<(
-        Sourced<Kind>,
-        Sourced<ControllerKind>,
-        Sourced<[Mm; 2]>,
-        Option<Sourced<FeedRate>>,
-        Option<Sourced<bool>>,
-    )> {
-        let allowed = ["kind", "controller", "work_area", "max_speed", "homing"];
-        let Some((key, table)) = self.named_table(root, "machine", &allowed) else {
-            if find(root, "machine").is_none() {
-                self.fail(&(0..0), "missing table `[machine]`");
-            }
-            return None;
-        };
-        let required = |reader: &mut Self, name: &str| {
-            let found = find(table, name);
-            if found.is_none() {
-                reader.fail(&key.span(), format!("missing key `machine.{name}`"));
-            }
-            found
-        };
-        let kind = required(self, "kind");
-        let controller = required(self, "controller");
-        let work_area = required(self, "work_area");
-        let kind = kind.and_then(|found| {
-            self.sourced("machine.kind", found, |v| {
-                Ok(if one_of(v, &["laser", "cnc"])? == "laser" {
-                    Kind::Laser
-                } else {
-                    Kind::Cnc
-                })
-            })
-        });
-        let controller = controller.and_then(|found| {
-            self.sourced("machine.controller", found, |v| {
-                Ok(if one_of(v, &["grbl", "grblhal"])? == "grbl" {
-                    ControllerKind::Grbl
-                } else {
-                    ControllerKind::Grblhal
-                })
-            })
-        });
-        let work_area = work_area.and_then(|found| {
-            self.sourced("machine.work_area", found, |v| {
-                numbers::<2>(v)
-                    .filter(|pair| pair.iter().all(|n| *n > 0.0))
-                    .map(|pair| pair.map(Mm))
-                    .ok_or_else(|| "must be [x, y], two numbers above 0".to_owned())
-            })
-        });
-        let max_speed = self.optional((table, "max_speed"), "machine", |v| {
-            above_zero(v, "a number").map(FeedRate)
-        });
-        let homing = self.optional((table, "homing"), "machine", truth);
-        Some((kind?, controller?, work_area?, max_speed, homing))
     }
 }

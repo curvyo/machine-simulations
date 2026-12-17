@@ -3,12 +3,13 @@
 //! What the database does not state is an assumed value: one named constant here, shown as assumed everywhere
 //! (spec 95sn, ADR 9vs7). Nothing assumed is ever reported as the vendor's.
 
-use super::entry::Entry;
+use super::ResolveError;
+use super::entry::{ControllerName, Entry};
 use super::facts::Facts;
-use super::wire::{ControllerKind, FactRow, Kind, MachineFacts};
+use super::wire::{FactRow, Kind, MachineFacts, Origin};
 use crate::changer::Changer;
 use crate::config::MachineConfig;
-use crate::{AxisConfig, FeedRate, Machine, MachineError, Mm, SScale, StepsPerMm, Watts};
+use crate::{AxisConfig, FeedRate, Machine, Mm, SScale, StepsPerMm, Watts};
 
 /// An acceleration in mm/s².
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
@@ -39,6 +40,22 @@ pub const LASER_AIR_ASSIST: bool = false;
 /// The line that tells a GRBL machine runs on the grblHAL simulator.
 pub const STAND_IN_LINE: &str = "GRBL machine, simulated with grblHAL (GRBL-family stand-in)";
 
+/// The line that tells a machine whose controller we have no simulator for runs on the grblHAL simulator.
+#[must_use]
+pub fn stand_in_line_for(controller: &ControllerName) -> Option<String> {
+    if controller.is_grblhal() {
+        None
+    } else if controller.is_grbl() {
+        Some(STAND_IN_LINE.to_owned())
+    } else {
+        Some(format!(
+            "{}, simulated with grblHAL (no simulator for {})",
+            controller.display_name(),
+            controller.as_str()
+        ))
+    }
+}
+
 /// The settings the derived lines set, in the order they are sent.
 const DERIVED: [u16; 12] = [100, 101, 102, 110, 111, 112, 120, 121, 122, 130, 131, 132];
 
@@ -50,7 +67,7 @@ pub struct Mapped {
     /// Mill or laser.
     pub kind: Kind,
     /// The controller the database names; the simulator that runs it is always grblHAL.
-    pub controller: ControllerKind,
+    pub controller: ControllerName,
     /// The machine, its manual changer, no setter and no plate.
     pub config: MachineConfig,
     /// One row per value, in the order of the mapping table.
@@ -65,9 +82,28 @@ impl Mapped {
     /// Maps `entry`.
     ///
     /// # Errors
-    /// [`MachineError`] when the machine cannot be built (never for a checked entry).
-    pub fn of(entry: &Entry) -> Result<Mapped, MachineError> {
-        let [Mm(width), Mm(depth)] = entry.work_area.value;
+    /// [`ResolveError::Placeholder`] for a placeholder, [`ResolveError::NoWorkArea`] for a combination without a work
+    /// area, [`ResolveError::Invalid`] when the machine cannot be built (never for a checked entry).
+    pub fn of(entry: &Entry) -> Result<Mapped, ResolveError> {
+        if let Some(note) = &entry.note {
+            return Err(ResolveError::Placeholder {
+                id: entry.id.clone(),
+                note: note.clone(),
+            });
+        }
+        let (Some(area), Some(controller)) = (&entry.work_area, &entry.controller) else {
+            let why = entry
+                .work_area_conflict
+                .as_ref()
+                .map_or_else(String::new, |[a, b]| {
+                    format!(" (the variants {a} and {b} state different ones)")
+                });
+            return Err(ResolveError::NoWorkArea {
+                name: entry.id.clone(),
+                why,
+            });
+        };
+        let [Mm(width), Mm(depth)] = area.value;
         let z_travel = Facts::new(entry).z_travel().value();
         let steps = Facts::new(entry).steps();
         let axis = |steps: f64, min: f64, max: f64| AxisConfig {
@@ -96,7 +132,7 @@ impl Mapped {
         Ok(Mapped {
             id: entry.id.clone(),
             kind: entry.kind.value,
-            controller: entry.controller.value,
+            controller: controller.value.clone(),
             config,
             own: own_settings(entry),
             derived: derived_values(entry, [width, depth, z_travel]),
@@ -109,10 +145,18 @@ impl Mapped {
     pub fn machine_facts(&self) -> MachineFacts {
         MachineFacts {
             id: format!("db:{}", self.id),
-            stand_in_line: (self.controller == ControllerKind::Grbl)
-                .then(|| STAND_IN_LINE.to_owned()),
+            stand_in_line: stand_in_line_for(&self.controller),
             facts: self.facts.clone(),
         }
+    }
+
+    /// The rows of an entry that are the database's own statements: what a placeholder or a combination without a work
+    /// area shows; no assumed row, nothing is driven.
+    #[must_use]
+    pub fn stated_facts(entry: &Entry) -> Vec<FactRow> {
+        let mut rows = Facts::new(entry).rows();
+        rows.retain(|row| matches!(row.origin, Origin::Vendor | Origin::Own));
+        rows
     }
 
     /// The lines grblHAL gets first: the twelve derived settings with three decimals, the entry's own `[settings]`

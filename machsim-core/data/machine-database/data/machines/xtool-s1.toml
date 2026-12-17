@@ -1,0 +1,14 @@
+schema = 1
+id     = "xtool-s1"
+name   = "xTool S1"
+vendor = "xTool"
+status = "placeholder"
+note   = "No vendor document names the controller firmware; the work area differs by module (498 x 319 mm for 40W, 498 x 330 mm for 20W), so it is left out."
+
+[[sources]]
+id    = "guide"
+title = "xTool S1 User Guide, xTool Support Center"
+url   = "https://support.xtool.com/article/1106"
+
+[machine]
+kind = { v = "laser", src = "guide", at = "Specifications: Laser power 40W / 20W, spot size" }

@@ -1,0 +1,39 @@
+schema = 1
+id     = "variants-disagree"
+name   = "Disagree Laser"
+vendor = "Test"
+
+[[sources]]
+id    = "manual"
+title = "Manual"
+url   = "https://example.com/m.pdf"
+
+[machine]
+kind       = { v = "laser", src = "manual", at = "p. 1" }
+controller = { v = "grbl", src = "manual", at = "p. 1" }
+work_area  = { v = [400, 400], src = "manual", at = "p. 1" }
+max_speed  = { v = 12000, src = "manual", at = "p. 1" }
+
+[[variants]]
+axis = "module"
+id   = "m10"
+name = "10 W module"
+laser.optical_power_w = { v = 10, src = "manual", at = "p. 2" }
+settings."$110" = { v = 3000, src = "manual", at = "p. 2" }
+
+[[variants]]
+axis = "module"
+id   = "m0"
+name = "plain module"
+
+[[variants]]
+axis = "head"
+id   = "h20"
+name = "20 W head"
+laser.optical_power_w = { v = 20, src = "manual", at = "p. 3" }
+settings."$110" = { v = 4000, src = "manual", at = "p. 3" }
+
+[[variants]]
+axis = "head"
+id   = "h0"
+name = "plain head"

@@ -1,7 +1,7 @@
 # Written by scripts/sync_machine_database.py; nothing in this folder is edited by hand.
 repository = "https://github.com/curvyo/machine-database"
-commit = "a8e705bb07ca36c5ee27db0b011db4afbdaf98e9"
-commit_date = "2026-12-14T18:36:20+01:00"
+commit = "e8c992ac867a1e840a3c000cd865a1a6f466b230"
+commit_date = "2026-12-17T09:56:07+01:00"
 
 [[file]]
 path = "LICENSE"
@@ -9,11 +9,59 @@ sha256 = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
 
 [[file]]
 path = "SCHEMA.md"
-sha256 = "72eafca736687e16b76cc0c668f5fbb9d9fda0ae038015a196ebfb3931cc5775"
+sha256 = "62321c66ce3c28b296ee3a8d61e9a55f6b400be06b736deea1fd1051f5310e5a"
+
+[[file]]
+path = "data/machines/atomstack-a10-pro-v2.toml"
+sha256 = "0060c8dba46477f32a8c9acbf5628b02cf45d0ac320b0d14272ddab152d3a060"
 
 [[file]]
 path = "data/machines/atomstack-a5-pro.toml"
 sha256 = "a44ce3ae4020a659c2b0753f0eefc1da1bc328ce39718f7da8df6e1e202cb156"
+
+[[file]]
+path = "data/machines/atomstack-x20-pro.toml"
+sha256 = "c1ec97b42097317d35165a201aa35d74d557b6bccee1aa2fe629df1f965fd30b"
+
+[[file]]
+path = "data/machines/bulkman3d-queenbee-pro.toml"
+sha256 = "a89e0da1402983d899a2418e79ade93850aae542f86b69104a8f745ce9485850"
+
+[[file]]
+path = "data/machines/carbide3d-nomad-3.toml"
+sha256 = "6f00ce670ba9167203cf01c1b42f3125089f073166d3400dae96e997a128f025"
+
+[[file]]
+path = "data/machines/carbide3d-shapeoko-4-standard.toml"
+sha256 = "44218597ed83303a85e0ff808ee290e63cb4a0e6b9bddfea8546dfd8e0d06228"
+
+[[file]]
+path = "data/machines/carbide3d-shapeoko-4-xl.toml"
+sha256 = "051cb269c7f4cfa70fe5c282b397bcece7090e0786e045c254119d99bcc0c84a"
+
+[[file]]
+path = "data/machines/carbide3d-shapeoko-4-xxl.toml"
+sha256 = "e574bb8879813dc0809bd199f50d3566bb93a68167ed1991f26647eb2124161c"
+
+[[file]]
+path = "data/machines/carbide3d-shapeoko-5-pro-2x2.toml"
+sha256 = "f63b5f0af706dd4ce9d20937f2b6cc40e5f2d122992c11c589b9082a5812189a"
+
+[[file]]
+path = "data/machines/carbide3d-shapeoko-5-pro-4x2.toml"
+sha256 = "9cd06323822ee2248a4d8df482d66327c4d1a5923dfbff61b97e7210790742b6"
+
+[[file]]
+path = "data/machines/carbide3d-shapeoko-5-pro-4x4.toml"
+sha256 = "2b8dddfb7474bfa99b2aa784cffc5c198d4867b0122189c161a0c040fceda283"
+
+[[file]]
+path = "data/machines/comgrow-z1.toml"
+sha256 = "93181827fb70a22e95ff9585557b5241b774a426e78ccdc6c9710d3ec3094bac"
+
+[[file]]
+path = "data/machines/creality-falcon-10w.toml"
+sha256 = "bbebdb5eb6a17a7a7706cb4a065da27d3bef2e3255ff5cbfb8f18af141eab2e0"
 
 [[file]]
 path = "data/machines/creality-falcon2-12w.toml"
@@ -36,12 +84,52 @@ path = "data/machines/foxalien-masuter-pro.toml"
 sha256 = "433409b5bb77f0cf775aade6b4d0aaac2c62c399dd6bf29a729a688d6f104478"
 
 [[file]]
+path = "data/machines/longer-ray5-10w.toml"
+sha256 = "ac4565f556689b0b4df9bc1069cb557fe4aa9a23aa6c0559f29ff33af56c2d6e"
+
+[[file]]
+path = "data/machines/longer-ray5-20w.toml"
+sha256 = "7162dd00c151cb1445677fc69bf0d95d0c0ebfbdf3a290b776f7bc4b72590aa3"
+
+[[file]]
 path = "data/machines/neje-master-2s-max.toml"
 sha256 = "aa508fd16e666ec6f201c68df5c0589865b93614b58ed45d278b366add6461b1"
 
 [[file]]
+path = "data/machines/onefinity-elite-foreman.toml"
+sha256 = "873264253d66b3d37194b13f9d0c2aca7b2a3c5862e7341e700864b767e53768"
+
+[[file]]
+path = "data/machines/onefinity-elite-journeyman.toml"
+sha256 = "f51f5d95babccd7e759a2ddb930270fa7c8290ddc55bd6c732e74d39fe133fae"
+
+[[file]]
+path = "data/machines/onefinity-elite-woodworker.toml"
+sha256 = "50fec866fb9e8491dfed891515969b9065aec806966985162e6f5ac69f207dd8"
+
+[[file]]
+path = "data/machines/onefinity-foreman.toml"
+sha256 = "a85bc62e4e359085ef062701cb73dfaa58b282cdc045d4794d0d7602562a472d"
+
+[[file]]
+path = "data/machines/onefinity-journeyman.toml"
+sha256 = "420d9cab00dab88702fca1a6c64d9b2a6a6616f53b88bbf84fecd6a4584b332c"
+
+[[file]]
+path = "data/machines/onefinity-woodworker.toml"
+sha256 = "ffb7a95d97bd2bc6216beb542be3e75ca192b0aed7a1fec156c171577a887a6d"
+
+[[file]]
+path = "data/machines/ortur-laser-master-2-pro-s2.toml"
+sha256 = "282e4091f4564c7543d0021f2c7241b2f6644de5ec6aa7852722222f9de33a98"
+
+[[file]]
 path = "data/machines/ortur-laser-master-3.toml"
-sha256 = "ec4d6e7dfa65a8869b42a2bc63e74eda6c94c836071c1cb37ade938433b371b1"
+sha256 = "2d77e33b185594fbde86e91ecdfa889c9f11f2560b20111c57f6d4a5c4f9b73b"
+
+[[file]]
+path = "data/machines/sainsmart-genmitsu-3018-pro.toml"
+sha256 = "6c4de80d9d45c11bc087d562856abb9990e14697a99a31fed947698f083c1076"
 
 [[file]]
 path = "data/machines/sainsmart-genmitsu-3018-prover-v2.toml"
@@ -72,6 +160,22 @@ path = "data/machines/sculpfun-s10.toml"
 sha256 = "1b3b03bf0cdc0012f470cb1f15591bd7d853c5b1edb73f5a21ef94e61f7b62b7"
 
 [[file]]
+path = "data/machines/sculpfun-s30-pro.toml"
+sha256 = "ab389311bb417a919e5b7bb30b70a71e02ff277c067201cff2d2283a8f86e717"
+
+[[file]]
+path = "data/machines/sculpfun-s30-ultra.toml"
+sha256 = "10c96c7e44d45fc48d4986292ad4c05e3b2860d53a3f6c8d9ca13b44ddb1bb4c"
+
+[[file]]
+path = "data/machines/sculpfun-s30.toml"
+sha256 = "18a199b9ddd4fc423788061667ebf8a1b2122d4610ba1fb8ce982fd25cbe7eb0"
+
+[[file]]
+path = "data/machines/sculpfun-s9.toml"
+sha256 = "7ab179592f15a73a01900e936bacaa474051e016e657c312075f5fd45a83f5d0"
+
+[[file]]
 path = "data/machines/sienci-altmill-2x4.toml"
 sha256 = "89b460941318d4e4ef15a770050a4ae8e5e5aa3cf7d6031af53cb3501b33f2e4"
 
@@ -96,13 +200,33 @@ path = "data/machines/sienci-longmill-mk2-48x30.toml"
 sha256 = "55ba1171f2f300dec393831fe8c801386fc260699f56d93af9586be539c9eba0"
 
 [[file]]
+path = "data/machines/twotrees-ts2.toml"
+sha256 = "1df4213a00a2fc609f4627b35630de587d09a2c998d1c96d8305c6c2ba1c052e"
+
+[[file]]
+path = "data/machines/twotrees-ttc450.toml"
+sha256 = "d5354b3e14944221e94d3e02a299f9e856690cdfcec98ffd99698725cc290700"
+
+[[file]]
 path = "data/machines/twotrees-tts-55-pro.toml"
 sha256 = "36325d35592751a0874c85e6049b574ce06a733e33d3cc14910b746f40464e42"
+
+[[file]]
+path = "data/machines/unclephil-volksfraese-vf1.toml"
+sha256 = "82acf0be496374ec1fa0177314873da04be5cc50c30e3748f147971bc4fc78af"
 
 [[file]]
 path = "data/machines/xtool-d1-pro.toml"
 sha256 = "64d9acf92bcae4d37db9c1fcd6173735579277a27ddd78eba6fae16e6a773402"
 
 [[file]]
+path = "data/machines/xtool-s1.toml"
+sha256 = "72bd65a4a56d67b5e83e55e91130dd507fc968082d58cd1ec2df744d3bb1b6f6"
+
+[[file]]
 path = "scripts/check.py"
-sha256 = "b5fecc77bd22731326dbb7ac7fd3a82b30c0f33838abdcf1cd24e9e4cee5f4ca"
+sha256 = "116f29201217adcd1c07d343bc648950237429cbe4d3df35018266a0ceb5ddca"
+
+[[file]]
+path = "scripts/machines.py"
+sha256 = "12f25164ba38df50390d74f9bc8ee3d6109a271c639d6aa8d5d4793833f511d6"

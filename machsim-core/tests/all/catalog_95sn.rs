@@ -4,28 +4,47 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use machsim_core::catalog::{Catalog, FactRow, Kind, Mapped, Origin};
+use machsim_core::catalog::{Catalog, FactRow, Mapped, Origin};
 use machsim_core::{Axis, Mm};
-
-const COMMIT: &str = "a8e705bb07ca36c5ee27db0b011db4afbdaf98e9";
 
 fn catalog() -> Catalog {
     Catalog::load().unwrap()
 }
 
+/// The 23 entries of the snapshot `a8e705b` this spec was written for (spec mr92 moved the pin; the counts below are those entries').
+const A8E705B: [&str; 23] = [
+    "atomstack-a5-pro",
+    "creality-falcon2-12w",
+    "creality-falcon2-22w",
+    "creality-falcon2-40w",
+    "foxalien-4040-xe",
+    "foxalien-masuter-pro",
+    "neje-master-2s-max",
+    "ortur-laser-master-3",
+    "sainsmart-genmitsu-3018-prover-v2",
+    "sainsmart-genmitsu-3020-pro-max-v2",
+    "sainsmart-genmitsu-3020-pro-max",
+    "sainsmart-genmitsu-4040-pro",
+    "sainsmart-genmitsu-proverxl-4030-v2",
+    "sainsmart-genmitsu-proverxl-4030",
+    "sculpfun-s10",
+    "sienci-altmill-2x4",
+    "sienci-altmill-4x4",
+    "sienci-altmill-4x8",
+    "sienci-longmill-mk2-12x30",
+    "sienci-longmill-mk2-30x30",
+    "sienci-longmill-mk2-48x30",
+    "twotrees-tts-55-pro",
+    "xtool-d1-pro",
+];
+
+/// A mapping of any entry, a laser included; an entry with variants is its default combination.
 fn mapped(id: &str) -> Mapped {
-    catalog().resolve_any(id)
+    catalog().resolve(id).unwrap()
 }
 
-trait Any {
-    fn resolve_any(&self, id: &str) -> Mapped;
-}
-
-impl Any for Catalog {
-    /// A mapping of any entry, a laser included.
-    fn resolve_any(&self, id: &str) -> Mapped {
-        Mapped::of(self.get(id).unwrap()).unwrap()
-    }
+fn old_entries() -> Vec<Mapped> {
+    A8E705B.iter().map(|id| mapped(id)).collect()
 }
 
 fn row<'a>(mapped: &'a Mapped, key: &str) -> &'a FactRow {
@@ -46,39 +65,22 @@ fn fixtures() -> PathBuf {
 }
 
 #[test]
-fn c1_the_snapshot_has_23_entries_sorted_by_id() {
+fn c1_the_snapshot_names_its_commit_and_keeps_the_ids_sorted() {
+    // The counts of the pinned snapshot are spec mr92 criterion 1 (catalog_mr92.rs).
     let catalog = catalog();
-    let entries = catalog.entries();
-    assert_eq!(entries.len(), 23);
-    let ids: Vec<&str> = entries.iter().map(|e| e.id.as_str()).collect();
+    let ids: Vec<&str> = catalog.entries().iter().map(|e| e.id.as_str()).collect();
     let mut sorted = ids.clone();
     sorted.sort_unstable();
     assert_eq!(ids, sorted);
-    let count =
-        |f: &dyn Fn(&machsim_core::catalog::Entry) -> bool| entries.iter().filter(|e| f(e)).count();
-    assert_eq!(count(&|e| e.kind.value == Kind::Cnc), 14);
-    assert_eq!(count(&|e| e.kind.value == Kind::Laser), 9);
-    assert_eq!(
-        count(&|e| e.controller.value == machsim_core::catalog::ControllerKind::Grbl),
-        20
-    );
-    assert_eq!(
-        count(&|e| e.controller.value == machsim_core::catalog::ControllerKind::Grblhal),
-        3
-    );
+    assert!(A8E705B.iter().all(|id| catalog.resolve(id).is_ok()));
     let snapshot = catalog.snapshot();
-    assert_eq!(snapshot.commit, COMMIT);
-    assert_eq!(snapshot.date, "2026-12-14");
+    assert_eq!(snapshot.commit, "e8c992ac867a1e840a3c000cd865a1a6f466b230");
+    assert_eq!(snapshot.date, "2026-12-17");
 }
 
 #[test]
 fn c2_origins_of_the_rates_steps_acceleration_and_z_travel() {
-    let catalog = catalog();
-    let all: Vec<Mapped> = catalog
-        .entries()
-        .iter()
-        .map(|e| Mapped::of(e).unwrap())
-        .collect();
+    let all = old_entries();
     let with =
         |key: &str, origin: Origin| all.iter().filter(|m| row(m, key).origin == origin).count();
     assert_eq!(with("max_rate_x", Origin::Vendor), 15);
@@ -251,7 +253,7 @@ fn c5_a_genmitsu_a_laser_and_the_xtool() {
     };
     let ortur = entries
         .iter()
-        .find(|e| e.id == "db:ortur-laser-master-3")
+        .find(|e| e.id == "db:ortur-laser-master-3--lu2-10a--none")
         .unwrap();
     // Spec qrdr part B: a laser runs.
     assert!(ortur.runnable);
@@ -274,7 +276,7 @@ fn c5_a_genmitsu_a_laser_and_the_xtool() {
 }
 
 /// `(fixture, line of the offending key, a word the message names)`; lines counted by hand in the files.
-const BAD: [(&str, usize, &str); 27] = [
+const BAD: [(&str, usize, &str); 26] = [
     ("syntax-error", 14, "unclosed inline table"),
     ("schema-2", 1, "schema 1"),
     ("no-schema", 1, "schema"),
@@ -291,7 +293,6 @@ const BAD: [(&str, usize, &str); 27] = [
     ("duplicate-source", 12, "sources.id"),
     ("source-no-https", 7, "url"),
     ("kind-lathe", 12, "machine.kind"),
-    ("controller-masso", 13, "machine.controller"),
     ("work-area-three", 14, "machine.work_area"),
     ("work-area-zero", 14, "machine.work_area"),
     ("laser-table-on-cnc", 13, "laser"),
@@ -408,7 +409,11 @@ fn c8_the_setup_lines_of_an_altmill_and_a_foxalien() {
     {
         assert_eq!(line, wanted);
     }
-    for entry in catalog().entries() {
+    for entry in catalog()
+        .entries()
+        .iter()
+        .filter(|e| !e.is_placeholder() && e.work_area.is_some())
+    {
         let lines = Mapped::of(entry).unwrap().setup_lines();
         // A laser entry gets `$32=1`, `$30`, `$31=0` after the twelve (spec qrdr).
         let laser = entry.kind.value == machsim_core::stream::Kind::Laser;
@@ -447,22 +452,13 @@ fn c9_reading_twice_gives_equal_results_and_the_core_stays_pure() {
 }
 
 #[test]
-fn c19_the_listing_has_one_line_per_entry_and_the_snapshot_line() {
+fn c19_the_listing_has_one_line_per_machine_and_the_snapshot_line() {
+    // The 65 lines of the pinned snapshot are spec mr92 criterion 10 (catalog_mr92.rs).
     let lines = catalog().listing();
-    assert_eq!(lines.len(), 24);
     assert!(lines.contains(&"db:sienci-altmill-4x8 cnc grblhal 1265 x 2460 mm".to_owned()));
     assert!(lines.contains(&"db:xtool-d1-pro laser grbl (on grblhal) 430 x 400 mm".to_owned()));
-    assert_eq!(
-        lines[23],
-        "snapshot a8e705b 2026-12-14: 23 machines, 14 cnc, 9 laser"
-    );
-    let ids: Vec<&str> = lines[..23]
-        .iter()
-        .map(|l| l.split(' ').next().unwrap())
-        .collect();
-    let mut sorted = ids.clone();
-    sorted.sort_unstable();
-    assert_eq!(ids, sorted);
+    let last = lines.last().unwrap();
+    assert!(last.starts_with("snapshot e8c992a 2026-12-17: "), "{last}");
 }
 
 #[test]
@@ -472,7 +468,7 @@ fn b_resolve_runs_a_laser_and_refuses_an_unknown_id_with_the_text_of_the_spec() 
     assert!(laser.config.machine.laser().is_some());
     assert_eq!(
         catalog.resolve("nothing-here").unwrap_err().to_string(),
-        "db:nothing-here is not in the machine database snapshot (a8e705b, 2026-12-14); machsim-ctl machines lists the 23 machines"
+        "db:nothing-here is not in the machine database snapshot (e8c992a, 2026-12-17); machsim-ctl machines lists the 64 machines"
     );
     assert!(catalog.resolve("sienci-altmill-4x8").is_ok());
     assert_eq!(machsim_core::catalog::db_id("db:abc"), Some("abc"));

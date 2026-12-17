@@ -1,6 +1,6 @@
 schema = 1
 id     = "ortur-laser-master-3"
-name   = "Ortur Laser Master 3 (LU2-10A module)"
+name   = "Ortur Laser Master 3"
 vendor = "Ortur"
 
 [[sources]]
@@ -14,13 +14,33 @@ title = "Ortur Laser Master 3 User Manual EN (OLM3-User_Manua-EN-231125), Ortur"
 url   = "https://cdn.shopify.com/s/files/1/0503/4734/4056/files/OLM3-User_Manua-EN-231125.pdf?v=1711530573"
 
 [[sources]]
+id    = "faq"
+title = "Ortur Laser Master 3 Frequently Asked Questions (1), Ortur blog"
+url   = "https://ortur.net/blogs/ortur-blog-center/ortur-laser-master-3-frequently-asked-questions-1"
+
+[[sources]]
+id    = "guide"
+title = "ORTUR Laser Module Guide: How to Pick the Perfect One for Your Ortur Laser Engraver, Ortur blog"
+url   = "https://ortur.net/blogs/ortur-blog-center/ortur-laser-module-guide-how-to-pick-the-perfect-one-for-your-ortur-laser-engraver"
+
+[[sources]]
+id    = "lu340"
+title = "Ortur LU3-40A Laser Module User Manual (ortur-lu3-40a-user-manual), Ortur"
+url   = "https://cdn.shopify.com/s/files/1/0503/4734/4056/files/ortur-lu3-40a-user-manual.pdf?v=1726025397"
+
+[[sources]]
+id    = "lu340-blog"
+title = "Ortur Laser Module LU3-40A Hits the Market!, Ortur blog"
+url   = "https://ortur.net/blogs/ortur-blog-center/ortur-laser-module-lu3-40a-hits-the-market"
+
+[[sources]]
 id    = "own"
 title = "Own measurements (Curvyo maintainer's Ortur Laser Master 3)"
 
 [machine]
 kind       = { v = "laser", src = "support", at = "Support for Ortur Laser Master 3: Main Features" }
 controller = { v = "grbl", src = "own", at = "GRBL running on the maintainer's machine, checked 2026-12-14" }
-work_area  = { v = [400, 400], src = "support", at = "Specifications: Engraving Area (LU2-10A)" }
+work_area  = { v = [400, 400], src = "support", at = "Specifications: Engraving Area, LU2-10A: 400*400 mm (FAQ: 10W 400mm*400mm); modules that change it state their own" }
 max_speed  = { v = 20000, src = "support", at = "Specifications: Engraving Speed" }
 homing     = { v = true, src = "manual", at = "p. 17 (PDF p. 23), How to Use the Buttons: boot returns to homing" }
 
@@ -30,3 +50,55 @@ s_max = { v = 1000, src = "support", at = "Specifications: Power Rate (S0-S1,000
 [connection]
 transport = { v = "usb-serial", src = "support", at = "Main Features: USB" }
 baud      = { v = 115200, src = "support", at = "Specifications: Baud Rate (Default: 115200)" }
+
+[[variants]]
+axis = "module"
+id   = "lu2-10a"
+name = "LU2-10A, 10 W"
+laser.optical_power_w = { v = 10, src = "support", at = "Specifications: Available Laser Modules, LU2-10A Optical Power >9,500 - 10500mw" }
+
+[[variants]]
+axis = "module"
+id   = "lu3-20a"
+name = "LU3-20A, 20 W"
+machine.work_area     = { v = [400, 380], src = "support", at = "Specifications: Engraving Area, LU3-20A: 400*380 mm" }
+laser.optical_power_w = { v = 20, src = "support", at = "Specifications: Available Laser Modules, LU3-20A Optical Power >19,500 - 20500mw" }
+
+[[variants]]
+axis = "module"
+id   = "lu3-40a-40w"
+name = "LU3-40A, 40 W mode"
+machine.work_area     = { v = [400, 380], src = "support", at = "Specifications: Engraving Area, LU3-40A: 400*380 mm" }
+laser.optical_power_w = { v = 40, src = "support", at = "Specifications: Available Laser Modules, LU3-40A Optical Power >39,500 - 40500mw; module manual PDF p. 24 (printed p. 21): Light Indicators, 20W/40W switch" }
+
+[[variants]]
+axis = "module"
+id   = "lu3-40a-20w"
+name = "LU3-40A, 20 W mode"
+machine.work_area     = { v = [400, 380], src = "support", at = "Specifications: Engraving Area, LU3-40A: 400*380 mm" }
+laser.optical_power_w = { v = 20, src = "lu340-blog", at = "Main Features, Flexible Power Switching: You can switch the power of 20W or 40W by one button" }
+
+[[variants]]
+axis = "module"
+id   = "lr4-1a"
+name = "LR4-1A, 1.3 W infrared"
+laser.optical_power_w = { v = 1.3, src = "faq", at = "What infrared laser modules are compatible with Ortur Laser Master 3?: LR4-1A Optical Power 1.3W IR" }
+laser.wavelength_nm   = { v = 1064, src = "faq", at = "What infrared laser modules are compatible with Ortur Laser Master 3?: Wavelength 1064±1nm" }
+
+[[variants]]
+axis = "module"
+id   = "lr4-2b"
+name = "LR4-2B, 2 W infrared"
+laser.optical_power_w = { v = 2, src = "faq", at = "What infrared laser modules are compatible with Ortur Laser Master 3?: LR4-2B Optical Power 2W IR" }
+laser.wavelength_nm   = { v = 1064, src = "faq", at = "What infrared laser modules are compatible with Ortur Laser Master 3?: Wavelength 1064±1nm" }
+
+[[variants]]
+axis = "extension"
+id   = "none"
+name = "no extension"
+
+[[variants]]
+axis = "extension"
+id   = "y-850"
+name = "Y extension kit"
+machine.work_area = { v = [400, 850], src = "faq", at = "What is the engraving size of Ortur Laser Master 3? Can I expand the engraving area?: The maximum expandable area for Ortur Laser Master 3 is 400*850mm; comparison table: Extended Working Area 400mm*850mm" }

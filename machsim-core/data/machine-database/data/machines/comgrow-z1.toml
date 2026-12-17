@@ -1,0 +1,19 @@
+schema = 1
+id     = "comgrow-z1"
+name   = "Comgrow Z1 5W"
+vendor = "Comgrow"
+status = "placeholder"
+note   = "No vendor document names the controller firmware: the product page says only LaserGRBL and LightBurn, and Comgrow's manuals were unreachable or image-only."
+
+[[sources]]
+id    = "page"
+title = "Comgrow Z1 5W Desktop Diode Laser Engraver & Cutter - Clearance (As-Is), Comgrow product page"
+url   = "https://comgrow.com/products/comgrow-z1-5w-desktop-diode-laser-cutting-engraving"
+
+[machine]
+kind      = { v = "laser", src = "page", at = "Key Features: 5W (5,000mW) High-Precision Diode Laser" }
+work_area = { v = [400, 400], src = "page", at = "Key Features: Large Working Area 400 × 400mm" }
+max_speed = { v = 10000, src = "page", at = "Key Features: High-Speed Engraving up to 10,000 mm/min" }
+
+[laser]
+optical_power_w = { v = 5, src = "page", at = "Key Features: 5W (5,000mW) diode laser" }
