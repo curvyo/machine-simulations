@@ -218,7 +218,7 @@ fn the_dose_messages_encode_as_the_golden_lines() {
                 y1: Mm(5.0),
             }),
             marked: None,
-            cut_area_mm2: 0.0,
+            cut_area_mm2: machsim_core::Mm2(0.0),
         },
     };
     let warning = ServerMessage::Warning {

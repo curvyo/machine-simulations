@@ -90,7 +90,7 @@ pub(super) fn of(
             .collect(),
         travel: travel.map(BoxOut::from),
         marked: marked.map(BoxOut::from),
-        cut_area_mm2: r3(cut_area_mm2),
+        cut_area_mm2: r3(cut_area_mm2.0),
     };
     Some((out, run))
 }

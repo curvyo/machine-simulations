@@ -134,7 +134,7 @@ fn meter_with(rows: &[(u32, f64, u64)]) -> Meter {
             y1: Mm(18.0),
         }),
         marked: None,
-        cut_area_mm2: 0.0,
+        cut_area_mm2: machsim_core::Mm2(0.0),
     }
 }
 

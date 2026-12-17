@@ -80,6 +80,13 @@ pub struct FeedRate(pub f64);
 )]
 pub struct SpindleSpeed(pub f64);
 
+/// An area in square millimetres.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
+#[serde(transparent)]
+pub struct Mm2(pub f64);
+
 /// A volume in cubic millimetres.
 #[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
 pub struct Mm3(pub f64);
