@@ -22,6 +22,7 @@ mod scenario_args;
 mod session;
 mod setup;
 mod setup_db;
+mod setup_stock;
 mod socket;
 
 use std::io::{Read, Write};

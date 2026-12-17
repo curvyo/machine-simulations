@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use crate::args::Controller;
 use crate::files::{Kind, available, programs, read};
 use crate::setup_db::{DbMachine, db_machine};
+use crate::setup_stock::{sheet_of, stock, travel_warning};
 use machsim_core::catalog::{MachineFacts, db_id};
 use machsim_core::changer::Changer;
 use machsim_core::config::{
@@ -16,15 +17,13 @@ use machsim_core::config::{
 };
 use machsim_core::cut::ToolTable;
 use machsim_core::dose::LaserSheet;
-use machsim_core::job::{
-    JobInfo, JobValues, Point, StockValues, effective_cell, origin_point, stock_outside_travel,
-};
+use machsim_core::job::{JobInfo, JobValues, Point, StockValues, origin_point};
 use machsim_core::mount::ToolPlan;
 use machsim_core::playback::{HelloConfig, Playback};
 use machsim_core::probe::{ContactModel, Probes};
-use machsim_core::stock::{DEFAULT_CELL, Stock, StockBox, StockError, Tool};
+use machsim_core::stock::{Stock, StockBox, Tool};
 use machsim_core::stream::{ConfigNames, MaterialInfo, RunInfo, WarningCode, WarningLine};
-use machsim_core::{Axis, FirmwareEvent, Machine, Mm, Program, Run, ToolNumber};
+use machsim_core::{FirmwareEvent, Machine, Mm, Program, Run, ToolNumber};
 
 /// What the command line asks for: file names and the m585 overrides.
 #[derive(Clone, Debug, PartialEq)]
@@ -477,108 +476,4 @@ fn missing_pad(job: &JobInput, table: &str, what: &str) -> String {
         "touch_plate" => job.error(|file| file.keys.touch_plate, &message),
         _ => job.error(|file| file.keys.tool_setter, &message),
     }
-}
-
-/// One `stock_outside_travel` warning when the stock's footprint leaves the travel.
-fn travel_warning(machine: &Machine, stock: Option<&Stock>) -> Option<WarningLine> {
-    let bounds = stock?.bounds();
-    let travel = |index: u8| {
-        machine
-            .axis(Axis(index))
-            .map(|axis| (axis.travel_min, axis.travel_max))
-    };
-    let axes = stock_outside_travel(&bounds, travel(0)?, travel(1)?);
-    (!axes.is_empty()).then(|| WarningLine {
-        code: WarningCode::StockOutsideTravel,
-        text: format!(
-            "the stock lies outside the travel along {}",
-            axes.join(" and ")
-        ),
-    })
-}
-
-/// The stock and its job values: `--no-stock`, else the flags' box and cell over the job's over the material's over
-/// the default (Frage zfyz). A job's block gets a coarser cell when its grid would be too large.
-fn stock(
-    request: &Request,
-    material: Option<&Material>,
-    job: Option<StockValues>,
-    laser: bool,
-) -> Result<(Option<Stock>, Option<StockValues>), String> {
-    if request.no_stock {
-        return Ok((None, None));
-    }
-    // A laser's heightmap only carries the sheet's box; its dose map has its own cell (`sheet_of`).
-    let blank_cell = if laser {
-        LASER_GEOMETRY_CELL
-    } else {
-        material.map_or(DEFAULT_CELL, |m| m.cell)
-    };
-    let (bounds, values, cell) = match (request.stock, job) {
-        (Some(bounds), _) => (bounds, StockValues::from_box(&bounds), blank_cell),
-        (None, Some(values)) => {
-            let bounds = values.to_box();
-            (bounds, values, effective_cell(&bounds, blank_cell))
-        }
-        (None, None) => {
-            let bounds = material.map_or_else(StockBox::default_box, |m| m.bounds);
-            (bounds, StockValues::from_box(&bounds), blank_cell)
-        }
-    };
-    let cell = if laser {
-        cell
-    } else {
-        request.cell.unwrap_or(cell)
-    };
-    // A cell the user chose with `--cell` keeps the m585 limits; the cell of a job's block may be coarser.
-    let built = if request.cell.is_some() && !laser {
-        Stock::new(bounds, cell)
-    } else {
-        Stock::new_coarse(bounds, cell)
-    };
-    built
-        .map(|stock| (Some(stock), Some(values)))
-        .map_err(|error| {
-            let flag = match error {
-                StockError::Cell(_) => "--cell",
-                StockError::TooManyCells { .. } => "--stock and --cell",
-                _ if request.stock.is_some() => "--stock",
-                _ => "job stock",
-            };
-            format!("{flag}: {error}")
-        })
-}
-
-/// The cell of the heightmap that only carries a laser's sheet box (mm); nothing is drawn from it.
-const LASER_GEOMETRY_CELL: Mm = Mm(2.0);
-
-/// A laser's sheet: the stock's box with the material's `[laser]`. A laser run with a material that has no `[laser]` is an
-/// error naming the material (spec qrdr criterion 18); `--cell` asks for the dose cell.
-fn sheet_of(
-    request: &Request,
-    names: &ConfigNames,
-    material: Option<&Material>,
-    stock: Option<&Stock>,
-    machine: &Machine,
-) -> Result<Option<LaserSheet>, String> {
-    if machine.laser().is_none() {
-        return Ok(None);
-    }
-    let Some(material) = material else {
-        return Ok(None);
-    };
-    let Some(laser) = &material.laser else {
-        let name = names.material.as_deref().unwrap_or(&material.name);
-        return Err(format!(
-            "material `{name}` has no `[laser]` table; a laser run needs one (kerf, mark, dark, mark_color)"
-        ));
-    };
-    Ok(stock.map(|stock| {
-        LaserSheet::new(
-            stock.bounds(),
-            request.cell.unwrap_or(material.cell),
-            laser.clone(),
-            &material.color,
-        )
-    }))
 }

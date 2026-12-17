@@ -116,3 +116,39 @@ fn c18_a_laser_run_with_a_material_without_laser_is_an_error_naming_the_material
         "{stderr}"
     );
 }
+
+/// The laser presets state the fine dose cell (0.1 mm on 300 x 200 mm: 6 000 000 cells); a mill that uses one as its
+/// material ignores `[laser]` and its heightmap gets a coarser cell instead of an error naming flags nobody gave.
+#[test]
+fn c28_a_mill_with_a_laser_preset_material_gets_a_heightmap_within_the_cell_limit() {
+    let events = fixture("3axis-fast-a.events.txt.gz");
+    let config = root().join("config");
+    for material in ["plywood-3mm", "acrylic-3mm", "cardboard-2mm"] {
+        let dir = scratch(&format!("qrdr-mill-{material}"));
+        let mut server = Server::start(
+            &dir,
+            &[
+                "--events",
+                events.to_str().unwrap(),
+                "--config",
+                config.to_str().unwrap(),
+                "--machine",
+                "hobby-router",
+                "--material",
+                material,
+            ],
+        );
+        let mut client = server.connect();
+        let ServerMessage::Hello { stock, sheet, .. } = client.read() else {
+            panic!("Hello first");
+        };
+        assert!(sheet.is_none(), "{material}: a mill has no laser sheet");
+        let stock = stock.unwrap_or_else(|| panic!("{material}: a stock"));
+        assert!(
+            u64::from(stock.nx) * u64::from(stock.ny) <= 4_000_000,
+            "{material}: {} x {}",
+            stock.nx,
+            stock.ny
+        );
+    }
+}
