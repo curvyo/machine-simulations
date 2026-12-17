@@ -1163,7 +1163,8 @@ fn qrdr_d_the_three_warnings_are_listed_in_the_job_tab() {
                 "--job",
                 "laser-demo",
             ],
-            &["--window", "1400x1250"],
+            // The default window: the warnings must show without scrolling the Job tab.
+            &[],
         );
         keep(&picture, &format!("qrdr-d-warning-{name}"));
     }

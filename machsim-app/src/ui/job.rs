@@ -55,7 +55,6 @@ fn laser_section(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi) {
             });
         }
         ui.checkbox(&mut job.frame_boxes, "Frame");
-        power_table(ui, sim);
     });
 }
 
@@ -64,18 +63,34 @@ const POWER_COLUMN: f32 = 72.0;
 /// The height of a row of the power table; six rows show before it scrolls.
 const POWER_ROW: f32 = 18.0;
 
-/// The power table: S, watts and counted time of every S that burned, and the totals under it (spec qrdr criterion 27).
-fn power_table(ui: &mut egui::Ui, sim: &Sim) {
-    let rows = job_panel::meter_rows(sim);
-    if rows.is_empty() {
+/// The Power table section: S, watts and counted time of every S that burned, and the totals under it (spec qrdr criterion 27).
+/// A section of its own, under the warnings: in the Laser section it pushed them below the fold of a 1280 x 800 window.
+pub(super) fn power_section(ui: &mut egui::Ui, sim: &Sim) {
+    if job_panel::meter_rows(sim).is_empty() {
         return;
     }
+    section(ui, "power", "Power table", true, |ui| power_table(ui, sim));
+}
+
+/// One cell of the power table: the text at the right edge of its column.
+fn power_cell(ui: &mut egui::Ui, text: egui::RichText) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(POWER_COLUMN, POWER_ROW),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| ui.label(text),
+    );
+}
+
+fn power_table(ui: &mut egui::Ui, sim: &Sim) {
+    let rows = job_panel::meter_rows(sim);
+    // Both grids have the same column width and no spacing, so the heads stand over their numbers.
     egui::Grid::new("power-head")
         .num_columns(3)
         .min_col_width(POWER_COLUMN)
+        .spacing([0.0, 0.0])
         .show(ui, |ui| {
             for head in ["S", "W", "s"] {
-                ui.label(theme::small(head));
+                power_cell(ui, theme::small(head));
             }
         });
     egui::ScrollArea::vertical()
@@ -91,7 +106,7 @@ fn power_table(ui: &mut egui::Ui, sim: &Sim) {
                 .show(ui, |ui| {
                     for row in &rows[range] {
                         for cell in row {
-                            ui.label(theme::mono(cell.clone()));
+                            power_cell(ui, theme::mono(cell.clone()));
                         }
                         ui.end_row();
                     }
