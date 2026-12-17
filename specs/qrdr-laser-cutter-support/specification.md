@@ -1,6 +1,6 @@
 # Laser cutter support: real power from the firmware, a laser machine, a dose map, framing and hints
 
-Status: In progress (parts A and B)
+Status: Part B Done (parts A and B: PR #82; the CPU bound of criterion 6 is issue #81); parts C and D open; Frage zne9 built with default A
 Priority: Must
 Origin: Customer (issue #71, 2026-12-15; issue #56 points 4 and 5, filed by the Curvyo lead session); the file keys, the
 material numbers, the dump key, the warnings and the drawing are Proposals
@@ -173,6 +173,9 @@ Part A: the real S in the stream
    at the end equals the S of the last `M` or `Q` event.
 6. Given the 3-axis program on the patched and the unpatched simulator, then the simulator's CPU time differs by at most 5
    percent, and the steps per axis, their directions and the final position are the same (the patch changes no motion).
+   (2026-12-17, lead: the motion half holds and is tested, the planner blocks are byte-identical. The CPU half is not
+   met and not asserted: the event tap that `main` already had costs 0.36 s against 0.23 s unpatched, the laser patch
+   adds nothing measurable on top. The bound moves to issue #81.)
 
 Part B: the laser machine
 7. Given `config/machines/diode-laser-10w.toml`, then it loads as a laser with travel X 0..400, Y 0..400, no Z, 10 W,
