@@ -1,5 +1,5 @@
 //! The laser's sheet in the scene: tiles textured from the dose map, holes where it is cut through, the cut edge outlined
-//! (spec qrdr part C). A texel shows the darkest of `factor` x `factor` cells, so that a sheet of 16 000 000 cells stays a few
+//! (spec qrdr part C). A texel shows the most dosed of `factor` x `factor` cells, so that a sheet of 16 000 000 cells stays a few
 //! megabytes of texture; only the tiles a change touches are written again.
 
 use bevy::asset::RenderAssetUsages;
@@ -70,35 +70,20 @@ fn rgb(text: &str) -> [u8; 3] {
     [channel(1), channel(3), channel(5)]
 }
 
-/// What a texel shows: its colour, and whether it is a hole (more than half of its cells are cut through).
-fn texel(
-    map: &DoseMap,
-    sheet: &LaserSheet,
-    factor: u32,
-    (u, v): (u32, u32),
-) -> ([u8; 3], bool, bool) {
+/// What a texel shows: its colour, and whether it is a hole. A texel shows its most dosed cell and is a hole if any of its
+/// cells is cut through (the most dosed one is): a thin mark or cut stays on the sheet, whether the mark is darker than the
+/// sheet (plywood) or lighter (acrylic, anodised aluminium).
+fn texel(map: &DoseMap, sheet: &LaserSheet, factor: u32, (u, v): (u32, u32)) -> ([u8; 3], bool) {
     let (i0, j0) = (u * factor, v * factor);
     let (i1, j1) = ((i0 + factor).min(map.nx()), (j0 + factor).min(map.ny()));
-    // A texel shows its darkest cell and is a hole if any of its cells is: a thin mark or cut stays on the sheet.
-    let (mut darkest, mut open, mut dosed) = (None::<[u8; 3]>, false, false);
-    for j in j0..j1 {
-        for i in i0..i1 {
-            let dose = map.get(i, j);
-            dosed |= dose > 0;
-            match look(sheet, dose) {
-                CellLook::Hole => open = true,
-                CellLook::Surface(colour) => {
-                    let weight = |c: [u8; 3]| u32::from(c[0]) + u32::from(c[1]) + u32::from(c[2]);
-                    if darkest.is_none_or(|d| weight(colour) < weight(d)) {
-                        darkest = Some(colour);
-                    }
-                }
-            }
-        }
-    }
-    match darkest {
-        Some(colour) if !open => (colour, false, dosed),
-        _ => ([0; 3], true, dosed),
+    let most = (j0..j1)
+        .flat_map(|j| (i0..i1).map(move |i| (i, j)))
+        .map(|(i, j)| map.get(i, j))
+        .max()
+        .unwrap_or(0);
+    match look(sheet, most) {
+        CellLook::Surface(colour) => (colour, false),
+        CellLook::Hole => ([0; 3], true),
     }
 }
 
@@ -108,25 +93,25 @@ fn hole(map: &DoseMap, sheet: &LaserSheet, factor: u32, at: Option<(u32, u32)>) 
 
 /// The RGBA of the texel at `(u, v)`: the surface, the cut outline where a hole is next to it, or a hole (alpha 0).
 fn pixel(map: &DoseMap, sheet: &LaserSheet, tiles: &SheetTiles, (u, v): (u32, u32)) -> [u8; 4] {
-    let (colour, is_hole, dosed) = texel(map, sheet, tiles.factor, (u, v));
+    let (colour, is_hole) = texel(map, sheet, tiles.factor, (u, v));
     if is_hole {
         return [0, 0, 0, 0];
     }
-    if dosed {
-        let (tw, th) = tiles.texels;
-        let neighbours = [
-            u.checked_sub(1).map(|u| (u, v)),
-            (u + 1 < tw).then_some((u + 1, v)),
-            v.checked_sub(1).map(|v| (u, v)),
-            (v + 1 < th).then_some((u, v + 1)),
-        ];
-        if neighbours
-            .into_iter()
-            .any(|at| hole(map, sheet, tiles.factor, at))
-        {
-            let cut = theme::CUT;
-            return [cut.r(), cut.g(), cut.b(), 255];
-        }
+    // The edge between cut and uncut cells: an uncut texel next to a hole, dosed or not (a kerf of two or three cells often
+    // lies in one texel row, and the texels beside it have no dose).
+    let (tw, th) = tiles.texels;
+    let neighbours = [
+        u.checked_sub(1).map(|u| (u, v)),
+        (u + 1 < tw).then_some((u + 1, v)),
+        v.checked_sub(1).map(|v| (u, v)),
+        (v + 1 < th).then_some((u, v + 1)),
+    ];
+    if neighbours
+        .into_iter()
+        .any(|at| hole(map, sheet, tiles.factor, at))
+    {
+        let cut = theme::CUT;
+        return [cut.r(), cut.g(), cut.b(), 255];
     }
     [colour[0], colour[1], colour[2], 255]
 }
@@ -403,5 +388,83 @@ fn sync_sheet(
             images.remove(&handle);
             tiles.images[at] = fresh;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use machsim_core::config::parse_material;
+    use machsim_core::{Joules, Mm};
+
+    use super::*;
+
+    fn sheet(name: &str) -> LaserSheet {
+        let file = format!(
+            "{}/../config/materials/{name}.toml",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let text = std::fs::read_to_string(&file).unwrap();
+        let material = parse_material(&file, &text).unwrap();
+        LaserSheet::new(
+            material.bounds,
+            material.cell,
+            material.laser.unwrap(),
+            &material.color,
+        )
+    }
+
+    /// A line along X at `y` from X 10 to 50 with `dose` J/mm² (kerf wide), on a sheet of `name`.
+    fn lined(name: &str, y: f64, dose: f64) -> (DoseMap, LaserSheet, SheetTiles) {
+        let sheet = sheet(name);
+        let mut map = DoseMap::new(&sheet);
+        let kerf = sheet.laser().kerf;
+        let joules = dose * 40.0 * kerf.0;
+        map.deposit([Mm(10.0), Mm(y)], [Mm(50.0), Mm(y)], Joules(joules), kerf);
+        let factor = texel_factor(map.nx(), map.ny(), map.cell().0);
+        let tiles = SheetTiles {
+            factor,
+            texels: (map.nx().div_ceil(factor), map.ny().div_ceil(factor)),
+            ..default()
+        };
+        (map, sheet, tiles)
+    }
+
+    fn colour(pixel: [u8; 4]) -> [u8; 3] {
+        [pixel[0], pixel[1], pixel[2]]
+    }
+
+    /// Criterion 23, on every preset: a mark one or two cells wide shows, whether it is darker than the sheet or lighter.
+    #[test]
+    fn a_thin_mark_shows_on_a_sheet_it_darkens_and_on_one_it_lightens() {
+        for (name, y) in [("plywood-3mm", 10.05), ("acrylic-3mm", 10.05)] {
+            let (map, sheet, tiles) = lined(name, y, 0.6);
+            let base = rgb(sheet.colour());
+            // Cell row 100 is the line's centre row, in texel row 33 (factor 3); X 30 is cell 300, in texel 100.
+            let shown = colour(pixel(&map, &sheet, &tiles, (100, 33)));
+            assert_ne!(shown, base, "{name}: the mark is drawn");
+            assert_eq!(
+                colour(pixel(&map, &sheet, &tiles, (100, 20))),
+                base,
+                "{name}"
+            );
+        }
+    }
+
+    /// Criterion 23: the edge between cut and uncut cells is outlined on both sides of a cut that lies inside one texel row.
+    #[test]
+    fn a_cut_inside_one_texel_row_is_outlined_on_both_sides() {
+        let (map, sheet, tiles) = lined("plywood-3mm", 10.05, 25.0);
+        assert_eq!(tiles.factor, 3);
+        assert_eq!(pixel(&map, &sheet, &tiles, (100, 33))[3], 0, "the hole");
+        let cut = theme::CUT;
+        for v in [32, 34] {
+            assert_eq!(
+                colour(pixel(&map, &sheet, &tiles, (100, v))),
+                [cut.r(), cut.g(), cut.b()],
+                "texel row {v}"
+            );
+        }
+        let base = rgb(sheet.colour());
+        assert_eq!(colour(pixel(&map, &sheet, &tiles, (100, 31))), base);
     }
 }
