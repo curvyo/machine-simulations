@@ -33,6 +33,21 @@ struct Group {
 /// # Errors
 /// A line without a numeric tick or tag, or an `I` line without 0 or 1.
 pub fn rebase_idle(text: &str, gap: u64) -> Result<String, RebaseError> {
+    rebase(text, gap, false)
+}
+
+/// `rebase_idle` that keeps one `I 1` line per idle group, on the tick of the event before the group (the step that
+/// ends the busy stretch; tick 0 at the start of the file). The gap that follows is host time, not machine time, and
+/// a consumer that counts time between steps (spec qrdr, the laser dose) must not count it: without the marker the
+/// rebased file has nothing between the two steps. The other lines are as `rebase_idle` writes them.
+///
+/// # Errors
+/// As `rebase_idle`.
+pub fn rebase_idle_marked(text: &str, gap: u64) -> Result<String, RebaseError> {
+    rebase(text, gap, true)
+}
+
+fn rebase(text: &str, gap: u64, keep_marker: bool) -> Result<String, RebaseError> {
     let mut out = String::with_capacity(text.len());
     let mut shift: i128 = 0;
     let mut last_step: u64 = 0;
@@ -60,7 +75,11 @@ pub fn rebase_idle(text: &str, gap: u64) -> Result<String, RebaseError> {
         let tag = fields.next().ok_or(error("missing tag"))?;
         let new_tick = match tag {
             "I" => {
+                let opened = group.is_none();
                 idle_marker(&mut group, tick, fields.next()).map_err(error)?;
+                if keep_marker && opened && group.is_some() {
+                    push_line(&mut out, last_out, "I 1");
+                }
                 continue;
             }
             "L" | "Q" if group.is_some() => {
