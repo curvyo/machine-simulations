@@ -12,7 +12,7 @@ use super::meter::{Meter, MeterRow, Rect};
 use super::sheet::LaserSheet;
 use super::warning::{LaserWarning, LaserWarningKind};
 use crate::stock::CellRect;
-use crate::{FirmwareEvent, Joules, LaserSpec, Machine, Mm, Ns, SpindleS, Watts};
+use crate::{FirmwareEvent, Joules, LaserSpec, Machine, Mm, Mm2, Ns, SpindleS, Watts};
 
 /// A position this far (mm) outside the sheet is still on it.
 const EDGE_TOLERANCE: f64 = 1e-6;
@@ -195,7 +195,9 @@ impl LaserRun {
         }
         let kerf = self.sheet.as_ref().map(|sheet| sheet.laser().kerf.0);
         if let (Some(map), Some(kerf)) = (&mut self.map, kerf)
-            && map.deposit(prev.pos, here, joules, kerf).newly_cut
+            && map
+                .deposit(prev.pos.map(Mm), here.map(Mm), Joules(joules), Mm(kerf))
+                .newly_cut
             && self.laser.air_assist
             && !self.flood
         {
@@ -268,7 +270,7 @@ impl LaserRun {
                 y1: Mm(y1),
             }),
             marked: self.map.as_ref().and_then(DoseMap::marked),
-            cut_area_mm2: self.map.as_ref().map_or(0.0, DoseMap::cut_area),
+            cut_area_mm2: self.map.as_ref().map_or(Mm2(0.0), DoseMap::cut_area),
         }
     }
 }

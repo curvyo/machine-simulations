@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Joules, Mm, Ns, SpindleS, Watts};
+use crate::{Joules, Mm, Mm2, Ns, SpindleS, Watts};
 
 /// A box in machine coordinates (mm).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -43,6 +43,6 @@ pub struct Meter {
     pub travel: Option<Rect>,
     /// The cells at or above `mark`.
     pub marked: Option<Rect>,
-    /// Cut-through cells times the cell's area (mm²).
-    pub cut_area_mm2: f64,
+    /// Cut-through cells times the cell's area.
+    pub cut_area_mm2: Mm2,
 }

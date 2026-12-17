@@ -250,7 +250,7 @@ fn c19_a_second_pass_opens_the_row_and_leaves_its_neighbours() {
             "neighbours of {i}"
         );
     }
-    let area = run.map().unwrap().cut_area();
+    let area = run.map().unwrap().cut_area().0;
     // 40 mm of 0.1 mm wide row, give or take the ends: more than 30 mm², less than 60 mm².
     assert!((3.0..6.0).contains(&area), "{area} mm2 cut");
 }
@@ -385,7 +385,7 @@ fn c24_anodised_aluminium_never_has_a_depth_nor_a_hole() {
     for event in &events("laser-line-2pass.events.txt.gz") {
         run.apply(event);
     }
-    assert!(run.map().unwrap().cut_area().abs() < f64::EPSILON);
+    assert!(run.map().unwrap().cut_area().0.abs() < f64::EPSILON);
 }
 
 // ---- criterion 26: the power meter ---------------------------------------------------------------------------------------------

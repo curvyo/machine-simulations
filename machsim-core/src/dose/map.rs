@@ -3,8 +3,8 @@
 use super::meter::Rect;
 use super::sheet::LaserSheet;
 use super::strip::Strip;
-use crate::Mm;
 use crate::stock::CellRect;
+use crate::{Joules, Mm, Mm2};
 
 /// The most cells a dose map may have (a texture, not a mesh: 64 MB of `u32`).
 pub const MAX_DOSE_CELLS: u64 = 16_000_000;
@@ -179,18 +179,19 @@ impl DoseMap {
         })
     }
 
-    /// The area of the cells that are cut through (mm²).
+    /// The area of the cells that are cut through.
     #[must_use]
-    pub fn cut_area(&self) -> f64 {
+    pub fn cut_area(&self) -> Mm2 {
         // Counts are far below 2^53.
         #[allow(clippy::cast_precision_loss)]
         let cells = self.cut_cells as f64;
-        cells * self.cell * self.cell
+        Mm2(cells * self.cell * self.cell)
     }
 
     /// Adds `joules` along `a` to `b` (machine mm): a strip of `kerf` width, shared among the cells in proportion to the
     /// area of the strip each one covers, so that the sum of dose times cell area is the energy (within rounding).
-    pub fn deposit(&mut self, a: [f64; 2], b: [f64; 2], joules: f64, kerf: f64) -> Deposit {
+    pub fn deposit(&mut self, a: [Mm; 2], b: [Mm; 2], joules: Joules, kerf: Mm) -> Deposit {
+        let (a, b, joules, kerf) = (a.map(|v| v.0), b.map(|v| v.0), joules.0, kerf.0);
         let mut result = Deposit::default();
         if !(joules > 0.0 && joules.is_finite()) {
             return result;
