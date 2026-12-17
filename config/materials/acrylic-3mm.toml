@@ -1,0 +1,23 @@
+format_version = 1
+name = "Acrylic 3 mm (cast, opaque)"
+color = "#202020"
+
+# The sheet in machine coordinates (mm); its top is at Z 0. A laser reads only its X, Y and thickness; `cell` is the cell
+# of its dose map (0.1 mm; a sheet that would need more than 16 000 000 cells gets a coarser one).
+[stock]
+x0 = 0
+y0 = 0
+x1 = 300
+y1 = 200
+thickness = 3
+cell = 0.1
+
+# How the sheet answers the beam (spec qrdr part C; plausible orders of magnitude, not measurements): 0.2 mm kerf, a mark
+# from 0.5 J/mm², fully dark from 2.0 J/mm², removed from 0.8 J/mm² at 0.16 mm per J/mm².
+[laser]
+kerf = 0.2
+mark = 0.5
+dark = 2.0
+mark_color = "#e8e8e8"
+ablate = 0.8
+depth_per_dose = 0.16

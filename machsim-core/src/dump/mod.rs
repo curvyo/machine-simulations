@@ -1,6 +1,7 @@
 //! The state dump (spec kthx, ADR kjrm M): what a run's events and the firmware's own replies say about the machine,
 //! as the JSON object `machsim-dump` 1. Pure: callers pass the events, the replies and the counters in.
 
+mod laser;
 mod reply;
 
 pub use reply::{
@@ -94,6 +95,8 @@ pub struct Input<'a> {
     pub lines: LineCounts,
     /// The front ends.
     pub transport: Transport,
+    /// The sheet of a laser run (spec qrdr part C); without it the meter has no marked box and no cut area.
+    pub sheet: Option<&'a crate::dose::LaserSheet>,
 }
 
 #[derive(Serialize)]
@@ -101,6 +104,12 @@ struct Axes<T> {
     x: T,
     y: T,
     z: T,
+}
+
+#[derive(Serialize)]
+struct Xy {
+    x: f64,
+    y: f64,
 }
 
 #[derive(Serialize)]
@@ -134,6 +143,20 @@ struct WarningOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     axis: Option<String>,
     time_ns: u64,
+    /// Where the head was (laser warnings).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    position: Option<Xy>,
+    /// The S in question (`beam_on_still`).
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "s_opt")]
+    s: Option<SpindleS>,
+}
+
+#[allow(clippy::ref_option, clippy::trivially_copy_pass_by_ref)]
+fn s_opt<S: serde::Serializer>(s: &Option<SpindleS>, out: S) -> Result<S::Ok, S::Error> {
+    match s {
+        Some(s) => s_number(s, out),
+        None => out.serialize_none(),
+    }
 }
 
 #[derive(Serialize)]
@@ -186,6 +209,8 @@ pub struct Dump {
     spindle: SpindleOut,
     coolant: CoolantOut,
     warnings: Vec<WarningOut>,
+    /// The power meter; `null` for a mill (spec qrdr).
+    laser: Option<laser::LaserOut>,
     firmware: FirmwareOut,
     alarms: Vec<AlarmOut>,
     /// Filled by spec kthx part B; always empty in part A.
@@ -271,7 +296,35 @@ fn mm3(value: Mm) -> f64 {
 /// Builds the dump.
 #[must_use]
 pub fn build(input: &Input<'_>) -> Dump {
-    let (state, warnings, alarms) = replay(input.machine, input.events);
+    let (state, mut warnings, alarms) = replay(input.machine, input.events);
+    let laser = laser::of(input.machine, input.sheet, input.events);
+    if let Some((_, run)) = &laser {
+        warnings.extend(run.warnings().iter().map(|w| WarningOut {
+            kind: w.kind.name(),
+            axis: None,
+            time_ns: w.at.0,
+            position: Some(Xy {
+                x: mm3(w.x),
+                y: mm3(w.y),
+            }),
+            s: w.s,
+        }));
+        if let Some(sheet) = input.sheet
+            && sheet.cell_coarser_than_kerf()
+        {
+            warnings.insert(
+                0,
+                WarningOut {
+                    kind: "cell_coarser_than_kerf",
+                    axis: None,
+                    time_ns: 0,
+                    position: None,
+                    s: None,
+                },
+            );
+        }
+        warnings.sort_by_key(|w| w.time_ns);
+    }
     let position = state.position();
     let at = |index: usize| position.get(index).copied().unwrap_or(Mm(0.0));
     let steps = |index: usize| state.steps().get(index).map_or(0, |steps| steps.0);
@@ -306,6 +359,7 @@ pub fn build(input: &Input<'_>) -> Dump {
             mist: coolant.mist,
         },
         warnings,
+        laser: laser.map(|(out, _)| out),
         firmware: firmware_of(input.reads),
         alarms,
         faults: Vec::new(),
@@ -338,6 +392,8 @@ fn replay(
                 kind: "z_without_axis",
                 axis: Some("z".to_owned()),
                 time_ns: event.at().0,
+                position: None,
+                s: None,
             });
         }
         if matches!(event, FirmwareEvent::ToolChanged { .. })
@@ -348,6 +404,8 @@ fn replay(
                 kind: "tool_change_on_laser",
                 axis: None,
                 time_ns: event.at().0,
+                position: None,
+                s: None,
             });
         }
         // A step on an axis the machine lacks is left out: the dump shows what the machine can place.
@@ -363,6 +421,8 @@ fn replay(
                         kind: "out_of_travel",
                         axis: Some(axis_name(axis)),
                         time_ns: event.at().0,
+                        position: None,
+                        s: None,
                     });
                 }
             }

@@ -20,6 +20,25 @@ pub enum WarningCode {
     ZWithoutAxis,
     /// The program changed the tool on a laser (spec qrdr). Once per run.
     ToolChangeOnLaser,
+    /// Power while nothing moves, or motion that ended with the beam lit (spec qrdr part D).
+    BeamOnStill,
+    /// The beam burned at a position outside the sheet (spec qrdr part D).
+    BeamOutsideSheet,
+    /// A cell was cut through while air assist was off (spec qrdr part D).
+    CutWithoutAir,
+    /// The dose map's cell is coarser than the material's kerf (spec qrdr part C).
+    CellCoarserThanKerf,
+}
+
+impl From<crate::dose::LaserWarningKind> for WarningCode {
+    fn from(kind: crate::dose::LaserWarningKind) -> Self {
+        use crate::dose::LaserWarningKind as Kind;
+        match kind {
+            Kind::BeamOnStill => WarningCode::BeamOnStill,
+            Kind::BeamOutsideSheet => WarningCode::BeamOutsideSheet,
+            Kind::CutWithoutAir => WarningCode::CutWithoutAir,
+        }
+    }
 }
 
 /// A warning about the configuration, sent in `Hello`.

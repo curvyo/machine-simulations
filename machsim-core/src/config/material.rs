@@ -5,8 +5,9 @@ use serde::de::IgnoredAny;
 use toml::Spanned;
 
 use super::{ConfigError, Source};
-use crate::Mm;
+use crate::laser::{DEPTH_PER_DOSE_MAX, KERF_RANGE};
 use crate::stock::{Stock, StockBox, StockError};
+use crate::{JPerMm2, MaterialLaser, Mm, MmPerJPerMm2};
 
 /// Limits of the material file (Proposal, spec ed3f; the cell limits are those of `Stock`).
 const COORDINATE: (f64, f64) = (-100_000.0, 100_000.0);
@@ -22,8 +23,10 @@ pub struct Material {
     pub color: String,
     /// The blank: its top at `[stock] top_z` (default Z 0), its bottom the thickness below.
     pub bounds: StockBox,
-    /// The cell size of the heightmap.
+    /// The cell size of the heightmap, or of the dose map when the material has `[laser]`.
     pub cell: Mm,
+    /// How the sheet answers a laser beam (spec qrdr part C); `None` for a material a laser cannot work.
+    pub laser: Option<MaterialLaser>,
 }
 
 #[derive(Deserialize)]
@@ -34,6 +37,18 @@ struct RawMaterial {
     name: String,
     color: Spanned<String>,
     stock: RawStock,
+    laser: Option<RawLaser>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLaser {
+    kerf: Spanned<f64>,
+    mark: Spanned<f64>,
+    dark: Spanned<f64>,
+    mark_color: Spanned<String>,
+    ablate: Option<Spanned<f64>>,
+    depth_per_dose: Option<Spanned<f64>>,
 }
 
 #[derive(Deserialize)]
@@ -96,7 +111,13 @@ pub fn parse_material(file: &str, text: &str) -> Result<Material, ConfigError> {
         top_z: Mm(top_z),
         bottom_z: Mm(top_z - thickness),
     };
-    match Stock::new(bounds, Mm(cell)) {
+    let laser = raw
+        .laser
+        .as_ref()
+        .map(|table| laser_of(&source, table))
+        .transpose()?;
+    // A laser's sheet is a dose map, not a heightmap: its grid is coarsened to its own limit when it is used.
+    match Stock::new(bounds, Mm(if laser.is_some() { CELL.1 } else { cell })) {
         Ok(_) => {}
         Err(StockError::TooManyCells { nx, ny }) => {
             return Err(source.error(
@@ -111,5 +132,77 @@ pub fn parse_material(file: &str, text: &str) -> Result<Material, ConfigError> {
         color: raw.color.into_inner(),
         bounds,
         cell: Mm(cell),
+        laser,
+    })
+}
+
+/// A number at or above `min` (the dose keys).
+fn at_least(
+    source: &Source<'_>,
+    value: &Spanned<f64>,
+    key: &str,
+    min: f64,
+) -> Result<f64, ConfigError> {
+    let v = *value.get_ref();
+    if v.is_finite() && v >= min && v <= DOSE_MAX {
+        Ok(v)
+    } else {
+        Err(source.error(
+            &value.span(),
+            format!("`{key}` is {v} J/mm²; allowed: {min} to {DOSE_MAX} J/mm²"),
+        ))
+    }
+}
+
+/// The largest dose a key may state (J/mm²).
+const DOSE_MAX: f64 = 100_000.0;
+
+fn laser_of(source: &Source<'_>, raw: &RawLaser) -> Result<MaterialLaser, ConfigError> {
+    let kerf = source.within(&raw.kerf, "kerf", KERF_RANGE, " mm")?;
+    let mark = at_least(source, &raw.mark, "mark", 0.0)?;
+    let dark = at_least(source, &raw.dark, "dark", 0.0)?;
+    if dark <= mark {
+        return Err(source.error(
+            &raw.dark.span(),
+            format!("`dark` {dark} J/mm² must be above `mark` {mark} J/mm²"),
+        ));
+    }
+    if !is_colour(raw.mark_color.get_ref()) {
+        return Err(source.error(
+            &raw.mark_color.span(),
+            format!(
+                "`mark_color` \"{}\" is not #rrggbb",
+                raw.mark_color.get_ref()
+            ),
+        ));
+    }
+    let (ablate, depth_per_dose) = match (&raw.ablate, &raw.depth_per_dose) {
+        (None, None) => (None, None),
+        (Some(ablate), Some(per)) => {
+            let value = at_least(source, ablate, "ablate", mark)?;
+            let per =
+                source.positive(per, "depth_per_dose", DEPTH_PER_DOSE_MAX, " mm per J/mm²")?;
+            (Some(JPerMm2(value)), Some(MmPerJPerMm2(per)))
+        }
+        (Some(ablate), None) => {
+            return Err(source.error(
+                &ablate.span(),
+                "`ablate` needs `depth_per_dose`: the depth removed per J/mm² above it",
+            ));
+        }
+        (None, Some(per)) => {
+            return Err(source.error(
+                &per.span(),
+                "`depth_per_dose` needs `ablate`: the dose from which material is removed",
+            ));
+        }
+    };
+    Ok(MaterialLaser {
+        kerf: Mm(kerf),
+        mark: JPerMm2(mark),
+        dark: JPerMm2(dark),
+        mark_color: raw.mark_color.get_ref().clone(),
+        ablate,
+        depth_per_dose,
     })
 }

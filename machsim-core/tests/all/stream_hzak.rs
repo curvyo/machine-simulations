@@ -171,10 +171,10 @@ fn c6_every_format_6_message_round_trips_as_one_line() {
 
 #[test]
 fn c6_a_format_5_hello_fails_naming_6_and_5() {
-    let line = encode_server(&hello()).replace(r#""format_version":11"#, r#""format_version":5"#);
+    let line = encode_server(&hello()).replace(r#""format_version":12"#, r#""format_version":5"#);
     let error = decode_server(1, &line).unwrap_err().to_string();
     assert!(
-        error.contains("format 5") && error.contains("speaks 11"),
+        error.contains("format 5") && error.contains("speaks 12"),
         "{error}"
     );
 }

@@ -56,7 +56,15 @@ fn c1_every_shipped_file_parses_and_validates() {
     assert_eq!(stems("tools"), ["atc-tools", "hobby-tools", "probe-tools"]);
     assert_eq!(
         stems("materials"),
-        ["acrylic", "pine", "pine-probe", "plywood-3mm"]
+        [
+            "acrylic",
+            "acrylic-3mm",
+            "anodised-aluminium",
+            "cardboard-2mm",
+            "pine",
+            "pine-probe",
+            "plywood-3mm"
+        ]
     );
     for stem in stems("machines") {
         let (name, text) = shipped("machines", &stem);

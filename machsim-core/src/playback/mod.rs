@@ -4,6 +4,7 @@
 //! arrived (`push`); nothing here reads a clock.
 
 mod control;
+mod dose;
 mod hold;
 mod live;
 mod run;
@@ -111,6 +112,16 @@ pub struct Playback {
     warned: usize,
     /// The laser warnings sent so far (`z_without_axis`, `tool_change_on_laser`): each once per run, not again after a seek.
     laser_warned: [bool; 2],
+    /// The laser's dose map, meter and warnings as of `now` (spec qrdr parts C and D); `None` for a mill.
+    laser: Option<crate::dose::LaserRun>,
+    /// The laser before its first event, the start of every seek.
+    laser_start: Option<crate::dose::LaserRun>,
+    /// Events before this index are already in `laser`.
+    laser_next: usize,
+    /// The laser warnings sent so far (not again after a seek).
+    dose_warned: usize,
+    /// The meter as last sent, and when.
+    meter_sent: Option<(Ns, crate::dose::Meter)>,
     /// The firmware time of the last pushed live event (before the changer's delay).
     raw_last: Option<Ns>,
     /// What `Hello` says about the configuration.
@@ -196,6 +207,11 @@ impl Playback {
             change_next: 0,
             warned: 0,
             laser_warned: [false; 2],
+            laser: None,
+            laser_start: None,
+            laser_next: 0,
+            dose_warned: 0,
+            meter_sent: None,
             raw_last: None,
             config: HelloConfig::default(),
             program: None,
@@ -381,6 +397,11 @@ impl Playback {
             run: self.config.run.clone(),
             controllers: self.config.controllers.clone(),
             programs: self.config.programs.clone(),
+            sheet: self
+                .laser
+                .as_ref()
+                .and_then(crate::dose::LaserRun::sheet)
+                .map(crate::dose::LaserSheet::info),
         }
     }
 

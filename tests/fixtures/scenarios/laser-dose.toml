@@ -1,0 +1,7 @@
+format_version = 1
+
+# The 10 W diode laser on the plywood sheet at the default speeds, as fast as possible (spec qrdr part C and D).
+config = "../../../config"
+job = "laser-demo"
+controller = "grblhal"
+speed = 0

@@ -161,6 +161,7 @@ impl Playback {
             self.stock_next = count;
             out.extend(self.full_grid(target));
         }
+        out.extend(self.seek_laser(target));
         self.quiet_lines = true;
         out.extend(self.run_to(Ns(0), false, Last::Always));
         if target > Ns(0) {
