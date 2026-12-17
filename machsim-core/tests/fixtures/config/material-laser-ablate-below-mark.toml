@@ -1,0 +1,19 @@
+format_version = 1
+name = "Test"
+color = "#d9b98c"
+
+[stock]
+x0 = 0
+y0 = 0
+x1 = 100
+y1 = 100
+thickness = 3
+cell = 0.1
+
+[laser]
+kerf = 0.15
+mark = 0.5
+dark = 1.0
+mark_color = "#3b2a1a"
+ablate = 0.2
+depth_per_dose = 0.15

@@ -9,6 +9,7 @@ use super::{
 };
 use super::{HoldReason, LiveState};
 use crate::catalog::{CatalogEntry, MachineFacts, SnapshotInfo};
+use crate::dose::{Meter, SheetInfo};
 use crate::job::JobInfo;
 use crate::probe::Probes;
 use crate::{Axis, Mm, Ns, SpindleS, ToolNumber, Um, Watts};
@@ -78,6 +79,9 @@ pub enum ServerMessage {
         /// The files of `<config>/programs/`.
         #[serde(default)]
         programs: Programs,
+        /// The sheet of a laser run and the dose map's cell; `null` for a mill or a laser without a material (spec qrdr).
+        #[serde(default)]
+        sheet: Option<SheetInfo>,
     },
     /// The machines of the machine database, once per connection right after `Hello` and its `Program` lines
     /// (spec 95sn).
@@ -127,6 +131,28 @@ pub enum ServerMessage {
         h: u32,
         /// Heights in micrometres, row-major (`h` rows of `w`).
         heights_um: Vec<Um>,
+    },
+    /// New absolute doses of a rectangle of the sheet's cells, in µJ/mm² (spec qrdr part C).
+    DoseDelta {
+        /// Simulated time.
+        at_ns: Ns,
+        /// First column.
+        i0: u32,
+        /// First row.
+        j0: u32,
+        /// Columns.
+        w: u32,
+        /// Rows.
+        h: u32,
+        /// Doses, row-major (`h` rows of `w`).
+        ujmm2: Vec<u32>,
+    },
+    /// What the power meter reads at `at_ns` (spec qrdr part C).
+    Meter {
+        /// Simulated time.
+        at_ns: Ns,
+        /// The reading.
+        meter: Meter,
     },
     /// The client clears its trail and sets every stock cell to `top_z`; the path up to `at_ns` follows.
     Reset {

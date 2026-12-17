@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{SScale, SpindleS, Watts};
+use crate::{JPerMm2, Mm, MmPerJPerMm2, SScale, SpindleS, Watts};
 
 /// The largest optical power a machine file may state (W).
 pub const POWER_W_MAX: f64 = 500.0;
@@ -120,6 +120,50 @@ impl MachineKind {
         match self {
             MachineKind::Mill => "mill",
             MachineKind::Laser => "laser",
+        }
+    }
+}
+
+/// The kerf range of a material file (mm).
+pub const KERF_RANGE: (f64, f64) = (0.01, 2.0);
+/// The largest `depth_per_dose` (mm per J/mm²).
+pub const DEPTH_PER_DOSE_MAX: f64 = 10.0;
+
+/// How a sheet of material answers the beam: the material file's `[laser]` table (spec qrdr part C).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MaterialLaser {
+    /// The width of the beam on the sheet (a top-hat of this width), mm.
+    pub kerf: Mm,
+    /// The dose from which a mark shows; below it nothing does.
+    pub mark: JPerMm2,
+    /// The dose from which the mark has its full colour.
+    pub dark: JPerMm2,
+    /// `#rrggbb` of a fully marked cell.
+    pub mark_color: String,
+    /// The dose from which material is removed; `None`: the material is only marked, never removed.
+    #[serde(default)]
+    pub ablate: Option<JPerMm2>,
+    /// Depth removed per dose above `ablate`; set exactly when `ablate` is.
+    #[serde(default)]
+    pub depth_per_dose: Option<MmPerJPerMm2>,
+}
+
+impl MaterialLaser {
+    /// The depth a dose removes (0 below `ablate` and for a material that is only marked).
+    #[must_use]
+    pub fn depth(&self, dose: JPerMm2) -> Mm {
+        match (self.ablate, self.depth_per_dose) {
+            (Some(ablate), Some(per)) if dose.0 > ablate.0 => Mm((dose.0 - ablate.0) * per.0),
+            _ => Mm(0.0),
+        }
+    }
+
+    /// The dose at which a sheet of `thickness` is cut through; `None` for a material that is never removed.
+    #[must_use]
+    pub fn cut_dose(&self, thickness: Mm) -> Option<JPerMm2> {
+        match (self.ablate, self.depth_per_dose) {
+            (Some(ablate), Some(per)) => Some(JPerMm2(ablate.0 + thickness.0 / per.0)),
+            _ => None,
         }
     }
 }

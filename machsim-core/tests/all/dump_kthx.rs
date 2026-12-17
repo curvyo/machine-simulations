@@ -103,6 +103,7 @@ fn dump_of(events: &str, reads: &Reads) -> dump::Dump {
             tcp: Some("127.0.0.1:1".to_owned()),
             pty: None,
         },
+        sheet: None,
     })
 }
 

@@ -22,18 +22,21 @@ impl Playback {
         history: &[FirmwareEvent],
         steps: &[(usize, Intervention)],
     ) -> Vec<ServerMessage> {
-        let Some(run) = &mut self.stock else {
-            return Vec::new();
-        };
         // The push that follows sends `history` through the timeline; a copy of it delays the events alike here.
         let (history, _) = self.timeline.clone().rebase_with(history, steps);
+        let mut dose = self.catch_up_laser(&history);
+        let Some(run) = &mut self.stock else {
+            return dose;
+        };
         // invariant: the live feed checks every event against the machine before it is pushed; a bad event here
         // is refused by that push as well.
         let _ = run.feed(&history);
         run.take_changes();
         self.stock_next = self.events.len() + history.len();
         let at = history.last().map_or(self.now, FirmwareEvent::at);
-        self.full_grid(at).into_iter().collect()
+        let mut out: Vec<ServerMessage> = self.full_grid(at).into_iter().collect();
+        out.append(&mut dose);
+        out
     }
 
     /// A late client of a live run: `Reset` at the time `history` reaches, the stock so far as one whole grid
@@ -120,9 +123,10 @@ impl Playback {
 
     /// A live run starts over, or its job changed in Setup: `Reset` at 0 and the whole uncut grid (spec hzak, part B).
     #[must_use]
-    pub fn setup_messages(&self) -> Vec<ServerMessage> {
+    pub fn setup_messages(&mut self) -> Vec<ServerMessage> {
         let mut out = vec![ServerMessage::Reset { at_ns: Ns(0) }];
         out.extend(self.full_grid(Ns(0)));
+        out.extend(self.full_dose(Ns(0)));
         out
     }
 

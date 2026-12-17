@@ -1,0 +1,8 @@
+format_version = 1
+
+# The 10 W diode laser with the axes sped up (spec qrdr criteria 22 and 29): 200 mm/s and 2000 mm/s², so that F6000 is reached.
+config = "../../../config"
+job = "laser-demo"
+controller = "grblhal"
+speed = 0
+settings = ["$110=12000", "$111=12000", "$120=2000", "$121=2000"]

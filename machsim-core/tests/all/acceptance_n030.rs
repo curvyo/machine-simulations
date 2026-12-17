@@ -479,6 +479,7 @@ fn hello(format_version: u32) -> machsim_core::stream::ServerMessage {
         run: None,
         controllers: Vec::new(),
         programs: machsim_core::stream::Programs::default(),
+        sheet: None,
         job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,
@@ -562,7 +563,7 @@ fn hello(format_version: u32) -> machsim_core::stream::ServerMessage {
 fn c16_every_format_4_message_round_trips_as_one_line() {
     use machsim_core::stream::ServerMessage;
     let messages = [
-        hello(11),
+        hello(12),
         ServerMessage::Probe {
             at_ns: Ns(468_750_000),
             triggered: true,
@@ -587,7 +588,7 @@ fn c16_a_hello_of_format_1_to_4_fails_naming_the_found_and_the_supported_version
         let line = encode_server(&hello(found));
         let error = decode_server(1, &line).unwrap_err().to_string();
         assert!(error.contains(&format!("format {found}")), "{error}");
-        assert!(error.contains("this build speaks 11"), "{error}");
+        assert!(error.contains("this build speaks 12"), "{error}");
     }
 }
 

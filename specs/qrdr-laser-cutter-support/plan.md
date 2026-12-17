@@ -61,3 +61,35 @@ built here. Frage zne9: default A (it only decides part C). Stream format 11 (10
   `laser_lines`) and stay under about 60 lines. `machsim-app/src/model.rs` was 531 lines before this branch and is 543 now; it is
   the one place that folds every stream message into the `Sim`, so its size is the message list's. Not split here; part C's
   new messages are the moment to move the laser folding into its own module (a note for the lead).
+
+
+# Plan: laser cutter support, parts C and D (issue #71, branch `issue-71cd-laser-dose`)
+
+Criteria 18-28 (part C, the dose map) and 29-33 (part D, framing and safety hints). Frage zne9: default A (dose map). Stream
+format 12 (11 is parts A and B). Parts A and B stay as merged (PR #82).
+
+## Affected crates
+
+- `machsim-core`: `MaterialLaser` and the material file's `[laser]` (`config/material.rs`), `laser.rs`; the new module `dose/`
+  (`sheet.rs` the sheet and its cell, `strip.rs` the deposition geometry, `map.rs` the grid, `colour.rs` the drawn colour,
+  `run.rs` events to dose, meter and warnings, `meter.rs` the power meter); `playback/dose.rs` (messages, seek); `dump` (key
+  `laser`, the warnings with position and S); `stream` (`Hello.sheet`, `DoseDelta`, `Meter`, four warning codes, format 12).
+- `machsim-server`, `machsim-ctl`: the sheet from job and material; a laser run with a material without `[laser]` is an error;
+  the dump gets the sheet.
+- `machsim-app`: the dose texture of the sheet (tiles), the hole and cut outline, beam-off travel as a dashed line, the two
+  boxes (Frame toggle), the Laser section's power table, the new head and beam.
+- `config/`: `[laser]` and `cell = 0.1` in the four presets (three new materials), job `laser-curve`.
+- `tests/fixtures/`: `laser-raster.nc`, `laser-power-grid.nc`, `laser-frame.nc`, recorded event files, golden files.
+
+## Tasks (test first; each names its criteria)
+
+1. [ ] core: material `[laser]` keys, errors, presets, golden files (18, 24).
+2. [ ] core: `DoseMap` and strip deposition, cell in use, the colour function (19, 20, 23, 24, 28).
+3. [ ] core: `LaserRun` counted time, power meter, `marked`, `travel`, cut area (19-22, 25, 26, 29).
+4. [ ] core: warnings `beam_on_still`, `beam_outside_sheet`, `cut_without_air`, `cell_coarser_than_kerf` (28, 31-33).
+5. [ ] core: stream format 12 (`Hello.sheet`, `DoseDelta`, `Meter`, warning codes) and the playback (seek equals play) (25, 27, 33).
+6. [ ] core: the dump key `laser` and the warnings with position (20, 26, 31-33).
+7. [ ] server and ctl: sheet from job and material, errors, the dump's sheet, `laser-curve` job (18, 26, 28).
+8. [ ] app: sheet texture, hole and outline, readout and Laser section table, travel lines and boxes, head and beam (23, 27, 30).
+9. [ ] fixtures from the real simulator (ignored tests for 19-22, 26, 29, 31, 32), README, `docs/config-formats.md`.
+10. [ ] gate, ignored suite, screenshots.

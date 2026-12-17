@@ -12,6 +12,10 @@ use super::{Last, Playback};
 
 impl Playback {
     pub(super) fn full_grid(&self, at: Ns) -> Option<ServerMessage> {
+        // A laser's sheet is a dose map; no heightmap is sent for it (spec qrdr).
+        if self.machine.laser().is_some() {
+            return None;
+        }
         let stock = self.stock()?;
         Some(Playback::delta(stock, stock.full(), at))
     }
@@ -72,6 +76,7 @@ impl Playback {
                 self.stock_next = self.next;
             }
             self.announce_event(index, event, out);
+            self.feed_laser(&event, out);
             // invariant: every step's axes were checked against the machine when the events came in.
             if let Ok(reports) = self.state.apply(&event)
                 && out_of_travel
@@ -207,6 +212,7 @@ impl Playback {
             .as_mut()
             .map_or(CellRect::EMPTY, StockRun::take_changes);
         if !force && changed.is_empty() && self.sent.as_deref() == Some(self.state.steps()) {
+            self.dose_messages(false, out);
             return;
         }
         self.sent = Some(self.state.steps().to_vec());
@@ -223,6 +229,7 @@ impl Playback {
         {
             out.push(Playback::delta(stock, changed, self.now));
         }
+        self.dose_messages(force, out);
     }
 }
 

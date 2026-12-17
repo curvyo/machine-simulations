@@ -7,6 +7,27 @@
 #[serde(transparent)]
 pub struct Watts(pub f64);
 
+/// An energy per area in J/mm² (the dose of a sheet cell, spec qrdr part C).
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
+#[serde(transparent)]
+pub struct JPerMm2(pub f64);
+
+/// An energy in joules.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
+#[serde(transparent)]
+pub struct Joules(pub f64);
+
+/// How deep a dose removes material: mm per J/mm² above the ablation threshold.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
+#[serde(transparent)]
+pub struct MmPerJPerMm2(pub f64);
+
 /// S on the firmware's own scale as a decimal number (`$30` and the S of a power curve), never watts.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,

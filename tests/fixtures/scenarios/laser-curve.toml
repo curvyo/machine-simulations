@@ -1,0 +1,7 @@
+format_version = 1
+
+# The diode laser with a power curve on the plywood sheet (spec qrdr criterion 26).
+config = "../../../config"
+job = "laser-curve"
+controller = "grblhal"
+speed = 0
