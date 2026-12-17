@@ -1,0 +1,17 @@
+schema = 1
+id     = "mr92a-masso"
+name   = "Masso Test Mill"
+vendor = "Test Maker"
+
+[[sources]]
+id    = "manual"
+title = "Masso test manual"
+url   = "https://example.com/masso.pdf"
+
+[machine]
+kind       = { v = "cnc", src = "manual", at = "p. 1" }
+controller = { v = "masso", src = "manual", at = "p. 1" }
+work_area  = { v = [600, 400], src = "manual", at = "p. 2" }
+
+[cnc]
+z_travel = { v = 90, src = "manual", at = "p. 3" }
