@@ -26,6 +26,7 @@ mod acceptance_n030;
 mod acceptance_w51j;
 mod alarm_kthx;
 mod catalog_95sn;
+mod catalog_mr92;
 mod changer_ed3f;
 mod config_ed3f;
 mod config_n030;

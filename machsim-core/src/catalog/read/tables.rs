@@ -26,7 +26,7 @@ impl Reader<'_> {
             "laser",
             &["optical_power_w", "wavelength_nm", "s_max", "air_assist"],
         );
-        let cnc = self.named_table(root, "cnc", &["z_travel", "spindle_rpm"]);
+        let cnc = self.named_table(root, "cnc", &["z_travel", "spindle_rpm", "table"]);
         let change = self.named_table(root, "tool_change", &["scenario", "sensor"]);
         for (found, wanted, what) in [
             (laser.map(|(key, _)| key), Kind::Laser, "laser"),
@@ -67,6 +67,12 @@ impl Reader<'_> {
                         .filter(|r| r[0] >= 0.0 && r[0] <= r[1])
                         .map(|r| r.map(SpindleRpm))
                         .ok_or_else(|| "must be [min, max], two numbers with min <= max".to_owned())
+                }),
+                table: self.optional((t, "table"), "cnc", |v| {
+                    numbers::<2>(v)
+                        .filter(|pair| pair.iter().all(|n| *n > 0.0))
+                        .map(|pair| pair.map(Mm))
+                        .ok_or_else(|| "must be [x, y], two numbers above 0".to_owned())
                 }),
             });
         let change = change

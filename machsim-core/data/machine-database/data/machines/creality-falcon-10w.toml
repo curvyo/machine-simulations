@@ -1,0 +1,19 @@
+schema = 1
+id     = "creality-falcon-10w"
+name   = "Creality CR-Laser Falcon 10W"
+vendor = "Creality"
+status = "placeholder"
+note   = "No vendor document names the controller firmware: the manual and wiki say only LightBurn and LaserGRBL."
+
+[[sources]]
+id    = "manual"
+title = "CR-Laser Falcon (5W/7.5W/10W) User Manual, Creality Wiki"
+url   = "https://wiki.creality.com/en/laser-engraver/cr-laser-falcon/user-manual"
+
+[machine]
+kind      = { v = "laser", src = "manual", at = "Parameters: Laser Source Diode Laser" }
+work_area = { v = [400, 415], src = "manual", at = "Parameters: Engraving Area 400mm*415mm" }
+
+[laser]
+optical_power_w = { v = 10, src = "manual", at = "Parameters: Optical Power (third column, 10W)" }
+wavelength_nm   = { v = 455, src = "manual", at = "Parameters: Laser Wavelength 455±5nm" }

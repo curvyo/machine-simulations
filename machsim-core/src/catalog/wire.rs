@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::entry::ControllerName;
 use crate::Mm;
 
 /// What kind of machine an entry is (the database's `machine.kind`).
@@ -25,7 +26,7 @@ impl Kind {
     }
 }
 
-/// The controller family an entry names (the database's `machine.controller`).
+/// A controller of ours that simulates a machine (the database's own names are [`ControllerName`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ControllerKind {
@@ -119,20 +120,44 @@ pub struct CatalogEntry {
     pub vendor: String,
     /// Mill or laser.
     pub kind: Kind,
-    /// The controller the database names.
-    pub controller: ControllerKind,
-    /// The controller that simulates it (`grblhal` for every entry).
-    pub stand_in: ControllerKind,
-    /// X and Y of the work area in mm.
-    pub work_area: [Mm; 2],
+    /// The controller the database names; `null` for a placeholder that does not state it.
+    pub controller: Option<ControllerName>,
+    /// The controller that simulates it (`grblhal` for every machine that runs); `null` for a placeholder.
+    pub stand_in: Option<ControllerKind>,
+    /// X and Y of the work area in mm; `null` when the entry does not state it or the chosen variants disagree.
+    pub work_area: Option<[Mm; 2]>,
     /// Where the values come from.
     pub sources: Vec<SourceInfo>,
     /// Whether the machine can run now.
     pub runnable: bool,
     /// Why not, as text; `null` when it runs.
     pub why_not: Option<String>,
-    /// The rows `Hello.machine_facts` carries for this machine.
+    /// The rows `Hello.machine_facts` carries for this machine; a placeholder's are only the rows it states.
     pub facts: Vec<FactRow>,
+    /// Known to exist, not yet described: listed, never run.
+    pub placeholder: bool,
+    /// A placeholder's note: what is missing and why.
+    pub note: Option<String>,
+    /// `db:<entry>` for a combination of an entry with variants, else `null`.
+    pub base: Option<String>,
+    /// The chosen variants of a combination in axis order; empty otherwise.
+    pub variants: Vec<VariantChoice>,
+    /// True for an entry's default combination and for every item that is not a combination.
+    pub default: bool,
+}
+
+/// One variant chosen on an axis of a combination.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VariantChoice {
+    /// The axis (`module`).
+    pub axis: String,
+    /// The variant's id (`lu2-10a`).
+    pub id: String,
+    /// The variant's name as people read it (`LU2-10A, 10 W`).
+    pub name: String,
+    /// Its place among the variants of its axis in the entry's file, 0 for the default (the stream is sorted by name,
+    /// not by file order, so a client orders the options by this).
+    pub index: u32,
 }
 
 /// The pinned copy of the database.

@@ -1,0 +1,15 @@
+schema = 1
+id     = "carbide3d-shapeoko-4-xxl"
+name   = "Carbide 3D Shapeoko 4 XXL"
+vendor = "Carbide 3D"
+status = "placeholder"
+note   = "No vendor document I could reach states the cutting area; the assembly guide gives none and carbide3d.com shop pages returned HTTP 429 on 2026-12-14."
+
+[[sources]]
+id    = "xxl"
+title = "Shapeoko 4 XXL Assembly Guide v1.1, Carbide 3D"
+url   = "https://guides.carbide3d.com/files/pdf/shapeoko4_xxl_assembly_guide_v1-1.pdf"
+
+[machine]
+kind       = { v = "cnc", src = "xxl", at = "PDF p. 1: Shapeoko 4 XXL assembly guide" }
+controller = { v = "grbl", src = "xxl", at = "PDF p. 2, Firmware and Software: The Shapeoko 4 controller ships with GRBL 1.1 firmware" }

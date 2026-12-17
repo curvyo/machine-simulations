@@ -1,0 +1,14 @@
+schema = 1
+id     = "controller-not-a-slug"
+name   = "Acme L10"
+vendor = "Acme"
+
+[[sources]]
+id    = "page"
+title = "Acme L10 product page"
+url   = "https://example.com/l10"
+
+[machine]
+kind       = { v = "laser", src = "page", at = "title" }
+controller = { v = "Ruida RDC6445", src = "page", at = "specs" }
+work_area  = { v = [600, 400], src = "page", at = "specs" }

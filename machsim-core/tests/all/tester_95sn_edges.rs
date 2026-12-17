@@ -248,13 +248,13 @@ fn cases() -> Vec<Case> {
         Some(12),
         &["kind"],
     );
-    // 18 controller masso
+    // 18 controller in upper case (spec mr92: any lower-case name is a controller now, so `masso` parses)
     add(
-        "controller masso",
+        "controller Masso",
         "test-mill",
         edit(
             "controller = { v = \"grbl\"",
-            "controller = { v = \"masso\"",
+            "controller = { v = \"Masso\"",
         ),
         Some(13),
         &["controller"],

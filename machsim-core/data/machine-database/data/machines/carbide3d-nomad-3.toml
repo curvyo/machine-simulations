@@ -1,0 +1,23 @@
+schema = 1
+id     = "carbide3d-nomad-3"
+name   = "Carbide 3D Nomad 3"
+vendor = "Carbide 3D"
+
+[[sources]]
+id    = "nomad"
+title = "Nomad 3 product page, Carbide 3D"
+url   = "https://carbide3d.com/nomad/"
+
+[[sources]]
+id    = "guide"
+title = "Nomad 3 Getting Started Guide (12/22/2020), Carbide 3D"
+url   = "https://guides.carbide3d.com/files/pdf/Nomad3_Getting_Started_Guide_12_22_2020_v1_smaller.pdf"
+
+[machine]
+kind       = { v = "cnc", src = "guide", at = "PDF p. 22: Nomad 3 desktop CNC mill" }
+controller = { v = "carbide-motion", src = "nomad", at = "Software Solution: Carbide Motion - Your machine controller" }
+work_area  = { v = [203.2, 203.2], src = "guide", at = "PDF p. 22: cutting area 8 in (X) x 8 in (Y) x 3 in (Z) (converted); same on the product page" }
+
+[cnc]
+z_travel   = { v = 76.2, src = "guide", at = "PDF p. 22: 3 in (Z) (converted)" }
+spindle_rpm = { v = [8000, 24000], src = "nomad", at = "A Big Machine in a Small Package: Spindle Speed 8000-24,000 RPM" }

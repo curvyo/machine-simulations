@@ -1,0 +1,20 @@
+schema = 1
+id     = "onefinity-foreman"
+name   = "Onefinity Foreman (Gen 1, Buildbotics)"
+vendor = "Onefinity CNC"
+status = "placeholder"
+note   = "The only vendor figure found for the cutting area is the nominal 48 x 48 in (cut area) in the PRO Series announcement; the owners manual gives exact cutting-area figures only for the Woodworker. The announcement and the Onefinity Gen 1 line (Original X-35, PRO X-50) are discontinued, so no current product page exists (checked 2026-12-14)."
+
+[[sources]]
+id    = "manual"
+title = "Onefinity X-35 / X-50 Owners Manual (Original and PRO series, Buildbotics controller), Onefinity CNC Manuals & Resources"
+url   = "https://www.onefinitycnc.com/_files/ugd/9d92b5_13768319a5724df392f7cfadfff7809e.pdf"
+
+[[sources]]
+id    = "pro"
+title = "Onefinity is excited to announce the PRO Series, Onefinity CNC blog"
+url   = "https://www.onefinitycnc.com/post/onefinity-is-excited-to-announce-the-pro-series"
+
+[machine]
+kind       = { v = "cnc", src = "pro", at = "PRO Series announcement: PRO Series machines are CNC routers (cut area listing)" }
+controller = { v = "buildbotics", src = "pro", at = "PRO: 'This machine uses the BuildBotics controller.'" }

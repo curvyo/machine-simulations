@@ -1,0 +1,19 @@
+schema = 1
+id     = "sainsmart-genmitsu-3018-pro"
+name   = "SainSmart Genmitsu 3018-PRO"
+vendor = "SainSmart"
+status = "placeholder"
+note   = "The manual gives no work area, Z travel or spindle speed, and the SainSmart product page returned HTTP 429 on 2026-12-14. The manual's S-max is 1000 ($30, p. 30)."
+
+[[sources]]
+id    = "manual"
+title = "3018-PRO User Manual EN+DE, V1.5 Jul. 2026, SainSmart (linked from docs.sainsmart.com/article/3jgtgas880-genmitsu-3018-pro-resources)"
+url   = "https://genmitsu.s3.dualstack.us-east-1.amazonaws.com/101-60-280PRO/3018-PRO_MANUAL_EN%2BDE_260721.pdf"
+
+[machine]
+kind       = { v = "cnc", src = "manual", at = "cover: CNC Router 3018-PRO" }
+controller = { v = "grbl", src = "manual", at = "p. 29, Part 3 Software & Drivers: console prints Grbl 1.1f" }
+
+[connection]
+transport  = { v = "usb-serial", src = "manual", at = "p. 26-27: CH340 driver, port CH340" }
+baud       = { v = 115200, src = "manual", at = "p. 28: GrblControl connection dialog screenshot, Baud 115200" }

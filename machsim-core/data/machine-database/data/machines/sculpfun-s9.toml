@@ -1,0 +1,26 @@
+schema = 1
+id     = "sculpfun-s9"
+name   = "Sculpfun S9 5.5W"
+vendor = "Sculpfun"
+
+[[sources]]
+id    = "page"
+title = "SCULPFUN S9 5.5W Laser Engraver With 0.06mm Ultra-Fine Compressed Spot, Sculpfun product page"
+url   = "https://sculpfun.com/products/sculpfun-s9-laser-engraver"
+
+[[sources]]
+id    = "manual"
+title = "SCULPFUN S6/S9 Series user manual (listed as the S9 User Manual on the Sculpfun Download Center), Sculpfun"
+url   = "https://cdn.shopify.com/s/files/1/0628/0695/0066/files/User_Manual_of_SCULPFUN_S6_S9_series_8.31.pdf?v=1770011394"
+
+[machine]
+kind       = { v = "laser", src = "page", at = "Main Features: S9 uses the latest 5.5W laser beam shaping technology diode laser" }
+controller = { v = "grbl", src = "manual", at = "PDF p. 5: check that laser mode is enabled in the GRBL configuration" }
+work_area  = { v = [410, 415], src = "page", at = "Main Features, 8. Square measuring ruler: 410x415mm large-area engraving interval" }
+
+[laser]
+optical_power_w = { v = 5.5, src = "page", at = "Title and Main Features, 1: 5.5W laser" }
+
+[connection]
+transport = { v = "usb-serial", src = "manual", at = "PDF p. 4, Section 1: connect via USB, select COM port in LaserGRBL" }
+baud      = { v = 115200, src = "manual", at = "PDF p. 4, Section 1: baud rate 115200" }

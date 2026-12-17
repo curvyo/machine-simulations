@@ -1,0 +1,27 @@
+schema = 1
+id     = "longer-ray5-20w"
+name   = "Longer Ray5 20W"
+vendor = "Longer"
+
+[[sources]]
+id    = "wiki"
+title = "RAY5 20W | Product Brochure, LONGER Wiki"
+url   = "https://wiki.longer3d.com/en/RAY5-20W"
+
+[[sources]]
+id    = "fw"
+title = "Support for Ray5 20W (lists a GRBL for Ray5 download), Longer"
+url   = "https://www.longer.net/pages/download-ray5-20w"
+
+[machine]
+kind       = { v = "laser", src = "wiki", at = "Product Specification: Laser Module, Laser Technology Diode Laser" }
+controller = { v = "grbl", src = "wiki", at = "1.2.2 laserGRBL: select GRBL as the machine type; support page lists a GRBL for Ray5 download (weak: no explicit statement what runs)" }
+work_area  = { v = [400, 365], src = "wiki", at = "Product Specification: Machine RAY5, Working Area 400 x 365 mm" }
+homing     = { v = true, src = "wiki", at = "1.1.5 FAQ: two limit switches added compared with RAY5 5W or 10W" }
+
+[laser]
+optical_power_w = { v = 20, src = "wiki", at = "Product Specification: Laser Module (20W) Optical Power Output 18 - 21 W (model name 20W)" }
+
+[connection]
+transport = { v = "usb-serial", src = "wiki", at = "1.2.2 laserGRBL step c: connect via USB, select COM port" }
+baud      = { v = 115200, src = "wiki", at = "1.2.2 laserGRBL step c: baud rate 115200" }

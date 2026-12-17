@@ -1,0 +1,17 @@
+schema = 1
+id     = "sculpfun-s30-ultra"
+name   = "Sculpfun S30 Ultra"
+vendor = "Sculpfun"
+status = "placeholder"
+note   = "No vendor document names the controller firmware; the series comes as 11W, 22W and 33W, and the shop pages give 600x600 mm for the 11W but 590x595 mm for the 22W and 33W, so work area and power are left out. The product page returned HTTP 429 on 2026-12-14 (values were read from the shop's products.json feed)."
+
+[[sources]]
+id    = "page"
+title = "SCULPFUN S30 Ultra 33W Laser Engraving and Cutting Machine, Sculpfun product page"
+url   = "https://sculpfun.com/products/sculpfun-s30-ultra-33w-laser-engraving-machine"
+
+[machine]
+kind = { v = "laser", src = "page", at = "title: Laser Engraving and Cutting Machine; Main Features, 2: 11W, 22W, 33W diode laser options" }
+
+[laser]
+air_assist = { v = true, src = "page", at = "Main Features, 8: built-in high-pressure air-assisted nozzle" }

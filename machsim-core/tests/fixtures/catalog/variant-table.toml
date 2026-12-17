@@ -1,0 +1,28 @@
+schema = 1
+id     = "variant-table"
+name   = "Variant Table Mill"
+vendor = "Bad"
+
+[[sources]]
+id    = "manual"
+title = "Manual"
+url   = "https://example.com/m.pdf"
+
+[machine]
+kind       = { v = "cnc", src = "manual", at = "p. 1" }
+controller = { v = "grbl", src = "manual", at = "p. 1" }
+work_area  = { v = [300, 200], src = "manual", at = "p. 1" }
+
+[cnc]
+z_travel = { v = 145, src = "manual", at = "p. 1" }
+
+[[variants]]
+axis = "bed"
+id   = "small"
+name = "Small bed"
+
+[[variants]]
+axis = "bed"
+id   = "big"
+name = "Big bed"
+cnc.table = { v = [800, 1200], src = "manual", at = "p. 2" }

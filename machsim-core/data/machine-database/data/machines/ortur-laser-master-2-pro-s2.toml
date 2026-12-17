@@ -1,0 +1,28 @@
+schema = 1
+id     = "ortur-laser-master-2-pro-s2"
+name   = "Ortur Laser Master 2 Pro S2"
+vendor = "Ortur"
+
+[[sources]]
+id    = "support"
+title = "Support for Ortur Laser Master 2 Pro S2, Ortur support page"
+url   = "https://ortur.net/pages/support-olm2-pro-s2"
+
+[[sources]]
+id    = "olf"
+title = "Ortur_Laser_Firmware_14X (Ortur Laser Firmware 1.4x/1.5x, Grbl 1.1 readme), Ortur-Tech on GitHub"
+url   = "https://github.com/Ortur-Tech/Ortur_Laser_Firmware_14X"
+
+[machine]
+kind       = { v = "laser", src = "support", at = "Specifications: Control Mode PWM, Wave Length 445±5nm; Available Laser Modules" }
+controller = { v = "grbl", src = "olf", at = "README is the Grbl 1.1 readme; support page Specifications names OLF-V1.5 Firmware (weak: matched by version number)" }
+work_area  = { v = [400, 400], src = "support", at = "Main Features: Engrave Area 400mm x 400mm" }
+max_speed  = { v = 15000, src = "support", at = "Specifications: Engraving Speed 0-15,000mm/min" }
+
+[laser]
+wavelength_nm = { v = 445, src = "support", at = "Specifications: Wave Length 445±5nm" }
+s_max         = { v = 1000, src = "support", at = "Specifications: Power Rate S0-S1,000" }
+
+[connection]
+transport = { v = "usb-serial", src = "support", at = "Specifications: Baud Rate, Control Softwares LaserGRBL (serial)" }
+baud      = { v = 115200, src = "support", at = "Specifications: Baud Rate 115200 - 921600 (Default: 115200)" }

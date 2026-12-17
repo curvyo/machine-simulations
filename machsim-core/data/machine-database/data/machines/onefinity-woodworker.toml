@@ -1,0 +1,23 @@
+schema = 1
+id     = "onefinity-woodworker"
+name   = "Onefinity Woodworker (Gen 1, Buildbotics)"
+vendor = "Onefinity CNC"
+
+[[sources]]
+id    = "manual"
+title = "Onefinity X-35 / X-50 Owners Manual (Original and PRO series, Buildbotics controller), Onefinity CNC Manuals & Resources"
+url   = "https://www.onefinitycnc.com/_files/ugd/9d92b5_13768319a5724df392f7cfadfff7809e.pdf"
+
+[[sources]]
+id    = "pro"
+title = "Onefinity is excited to announce the PRO Series, Onefinity CNC blog"
+url   = "https://www.onefinitycnc.com/post/onefinity-is-excited-to-announce-the-pro-series"
+
+[machine]
+kind       = { v = "cnc", src = "manual", at = "PDF p. 3: manual applies to the Onefinity Woodworker CNC" }
+controller = { v = "buildbotics", src = "manual", at = "PDF p. 13: the Onefinity Controller is based on the Buildbotics open sourced CNC controller" }
+work_area  = { v = [819.15, 819.15], src = "manual", at = "PDF p. 14, Cutting Area: X 32-1/4 in, Y 32-1/4 in (converted)" }
+max_speed  = { v = 12700, src = "manual", at = "PDF p. 14, Rapid Rate: X and Y 500 inches/min (converted)" }
+
+[cnc]
+z_travel   = { v = 133.35, src = "manual", at = "PDF p. 14, Cutting Area: Z 5-1/4 in (converted)" }

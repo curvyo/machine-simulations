@@ -1,0 +1,24 @@
+schema = 1
+id     = "onefinity-elite-woodworker"
+name   = "Onefinity Gen 2 Elite Woodworker"
+vendor = "Onefinity CNC"
+
+[[sources]]
+id    = "series"
+title = "Gen 2 Elite Series product page, Onefinity CNC"
+url   = "https://www.onefinitycnc.com/product-page/gen2eliteseries"
+
+[[sources]]
+id    = "compare"
+title = "Compare Products (Apprentice vs Gen 2 Elite), Onefinity CNC"
+url   = "https://www.onefinitycnc.com/compare-product"
+
+[machine]
+kind       = { v = "cnc", src = "series", at = "Gen 2 Elite CNC router" }
+controller = { v = "redline", src = "series", at = "Redline CNC Controller powered by RealTime CNC" }
+work_area  = { v = [838, 838], src = "compare", at = "Cutting Area XY, Gen 2 Elite: 33 x 33 in / 838 x 838 mm" }
+max_speed  = { v = 15240, src = "compare", at = "Speed/Rapid Rate XY axis: 600 IPM / 15240 mm/min" }
+homing     = { v = true, src = "series", at = "Speed, Torque & Closed-Loop Control: infrared homing sensors with automatic Y-axis squaring" }
+
+[cnc]
+z_travel   = { v = 178, src = "compare", at = "Cutting Area Z, Gen 2 Elite: 7 in / 178 mm" }

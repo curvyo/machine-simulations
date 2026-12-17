@@ -2,29 +2,54 @@
 //! the pinned snapshot, the mapping of entries with their origins, the grblHAL setup lines. Expected values are the
 //! spec's and the snapshot's files, written by hand; nothing is computed by the code under test.
 
-use machsim_core::catalog::{Catalog, ControllerKind, FactRow, Kind, Mapped, Origin, ResolveError};
+use machsim_core::catalog::{Catalog, FactRow, Kind, Mapped, Origin, ResolveError};
 use machsim_core::stream::{ServerMessage, decode_server, encode_server};
 use machsim_core::{Axis, StepsPerMm};
 
-const SNAPSHOT_COMMIT: &str = "a8e705bb07ca36c5ee27db0b011db4afbdaf98e9";
+const SNAPSHOT_COMMIT: &str = "e8c992ac867a1e840a3c000cd865a1a6f466b230";
 const STAND_IN: &str = "GRBL machine, simulated with grblHAL (GRBL-family stand-in)";
 
 fn catalog() -> Catalog {
     Catalog::load().unwrap()
 }
 
+/// The 23 entries of the snapshot `a8e705b` this spec was written for (spec mr92 moved the pin).
+const A8E705B: [&str; 23] = [
+    "atomstack-a5-pro",
+    "creality-falcon2-12w",
+    "creality-falcon2-22w",
+    "creality-falcon2-40w",
+    "foxalien-4040-xe",
+    "foxalien-masuter-pro",
+    "neje-master-2s-max",
+    "ortur-laser-master-3",
+    "sainsmart-genmitsu-3018-prover-v2",
+    "sainsmart-genmitsu-3020-pro-max-v2",
+    "sainsmart-genmitsu-3020-pro-max",
+    "sainsmart-genmitsu-4040-pro",
+    "sainsmart-genmitsu-proverxl-4030-v2",
+    "sainsmart-genmitsu-proverxl-4030",
+    "sculpfun-s10",
+    "sienci-altmill-2x4",
+    "sienci-altmill-4x4",
+    "sienci-altmill-4x8",
+    "sienci-longmill-mk2-12x30",
+    "sienci-longmill-mk2-30x30",
+    "sienci-longmill-mk2-48x30",
+    "twotrees-tts-55-pro",
+    "xtool-d1-pro",
+];
+
+/// An entry mapped; an entry with variants is its default combination.
 fn mapped(id: &str) -> Mapped {
-    let cat = catalog();
-    let entry = cat.get(id).unwrap_or_else(|| panic!("no entry {id}"));
-    Mapped::of(entry).unwrap()
+    catalog()
+        .resolve(id)
+        .unwrap_or_else(|e| panic!("{id}: {e}"))
 }
 
+/// The mappings of the 23 entries of the old snapshot, in its order.
 fn all_mapped() -> Vec<Mapped> {
-    let cat = catalog();
-    cat.entries()
-        .iter()
-        .map(|entry| Mapped::of(entry).unwrap())
-        .collect()
+    A8E705B.iter().map(|id| mapped(id)).collect()
 }
 
 /// The fact with exactly this key (the keys `travel_x`, `max_rate_x`, ... are the documented ones).
@@ -49,38 +74,6 @@ fn facts_with<'a>(m: &'a Mapped, needle: &str) -> Vec<&'a FactRow> {
 fn axis_range(m: &Mapped, axis: u8) -> (f64, f64) {
     let config = m.config.machine.axis(Axis(axis)).unwrap();
     (config.travel_min.0, config.travel_max.0)
-}
-
-#[test]
-fn c01_the_snapshot_has_23_sorted_entries_with_the_counts_and_the_pinned_commit() {
-    let cat = catalog();
-    let entries = cat.entries();
-    assert_eq!(entries.len(), 23);
-    let ids: Vec<&str> = entries.iter().map(|e| e.id.as_str()).collect();
-    let mut sorted = ids.clone();
-    sorted.sort_unstable();
-    assert_eq!(ids, sorted, "the list is sorted by id");
-    let cnc = entries
-        .iter()
-        .filter(|e| matches!(e.kind.value, Kind::Cnc))
-        .count();
-    let laser = entries
-        .iter()
-        .filter(|e| matches!(e.kind.value, Kind::Laser))
-        .count();
-    assert_eq!((cnc, laser), (14, 9));
-    let grbl = entries
-        .iter()
-        .filter(|e| matches!(e.controller.value, ControllerKind::Grbl))
-        .count();
-    let grblhal = entries
-        .iter()
-        .filter(|e| matches!(e.controller.value, ControllerKind::Grblhal))
-        .count();
-    assert_eq!((grbl, grblhal), (20, 3));
-    let snapshot = cat.snapshot();
-    assert_eq!(snapshot.commit, SNAPSHOT_COMMIT);
-    assert_eq!(snapshot.date, "2026-12-14");
 }
 
 #[test]
@@ -118,7 +111,7 @@ fn c02_origins_of_the_rates_travel_and_steps_over_all_entries() {
 fn c03_the_altmill_4x8_is_the_vendors_work_area_with_the_assumed_rest() {
     let m = mapped("sienci-altmill-4x8");
     assert_eq!(m.kind, Kind::Cnc);
-    assert_eq!(m.controller, ControllerKind::Grblhal);
+    assert!(m.controller.is_grblhal());
     assert_eq!(axis_range(&m, 0), (0.0, 1265.0));
     assert_eq!(axis_range(&m, 1), (0.0, 2460.0));
     assert_eq!(axis_range(&m, 2), (-210.0, 0.0));
@@ -175,7 +168,7 @@ fn c03_the_altmill_4x8_is_the_vendors_work_area_with_the_assumed_rest() {
 #[test]
 fn c04_the_longmill_takes_its_rates_from_the_eeprom_settings() {
     let m = mapped("sienci-longmill-mk2-30x30");
-    assert_eq!(m.controller, ControllerKind::Grbl);
+    assert!(m.controller.is_grbl());
     assert_eq!(
         m.machine_facts().stand_in_line.as_deref(),
         Some(STAND_IN),
@@ -361,7 +354,7 @@ fn c20_the_catalog_message_encodes_to_one_line_and_decodes_to_the_same_message()
     let ServerMessage::Catalog { entries, snapshot } = &message else {
         panic!("not a Catalog: {message:?}");
     };
-    assert_eq!(entries.len(), 23);
+    assert_eq!(entries.len(), 64);
     assert_eq!(snapshot.commit, SNAPSHOT_COMMIT);
     let line = encode_server(&message);
     assert!(!line.contains('\n'), "one line");

@@ -1,0 +1,13 @@
+schema = 1
+id     = "placeholder-without-note"
+name   = "Acme L10"
+vendor = "Acme"
+status = "placeholder"
+
+[[sources]]
+id    = "page"
+title = "Acme L10 product page"
+url   = "https://example.com/l10"
+
+[machine]
+kind = { v = "laser", src = "page", at = "title" }

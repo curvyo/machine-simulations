@@ -1,0 +1,20 @@
+schema = 1
+id     = "atomstack-a10-pro-v2"
+name   = "Atomstack A10 Pro V2 10W"
+vendor = "Atomstack"
+status = "placeholder"
+note   = "No vendor document names the controller firmware: the page lists only LightBurn and LaserGRBL as software, and the A10 Pro PDF manual names no model."
+
+[[sources]]
+id    = "page"
+title = "AtomStack A10 Pro V2 Laser Engraver, Atomstack product page"
+url   = "https://www.atomstack.com/products/atomstack-a10-pro-v2-laser-engraver"
+
+[machine]
+kind      = { v = "laser", src = "page", at = "Specifications: Working Principle Engraving / Cutting; Laser Wavelength" }
+work_area = { v = [410, 380], src = "page", at = "Specifications: Engraving Size 410 * 380mm" }
+max_speed = { v = 24000, src = "page", at = "Specifications: Maximum Speed 400 mm/s, converted to mm/min" }
+
+[laser]
+optical_power_w = { v = 10, src = "page", at = "Specifications: Output Power 10W" }
+wavelength_nm   = { v = 455, src = "page", at = "Specifications: Laser Wavelength 455±5nm" }

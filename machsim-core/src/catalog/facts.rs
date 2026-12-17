@@ -278,17 +278,15 @@ impl<'a> Facts<'a> {
     /// Kind, controller and the three travels.
     fn travel_rows(&self) -> Vec<FactRow> {
         let entry = self.entry;
-        let [Mm(width), Mm(depth)] = entry.work_area.value;
+        let area = entry.work_area.as_ref();
         let range = |max: f64| format!("0..{} mm", n(max));
         vec![
             self.sourced("kind", entry.kind.value.name().to_owned(), &entry.kind),
-            self.sourced(
-                "controller",
-                entry.controller.value.name().to_owned(),
-                &entry.controller,
-            ),
-            self.sourced("travel_x", range(width), &entry.work_area),
-            self.sourced("travel_y", range(depth), &entry.work_area),
+            self.stated("controller", entry.controller.as_ref(), |controller| {
+                controller.as_str().to_owned()
+            }),
+            self.stated("travel_x", area, |[Mm(width), _]| range(*width)),
+            self.stated("travel_y", area, |[_, Mm(depth)]| range(*depth)),
             self.pick("travel_z", &self.z_travel(), |z| format!("{}..0 mm", n(-z))),
         ]
     }

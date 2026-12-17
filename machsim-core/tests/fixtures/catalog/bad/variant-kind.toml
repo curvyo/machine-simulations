@@ -1,0 +1,25 @@
+schema = 1
+id     = "variant-kind"
+name   = "Bad Mill"
+vendor = "Bad"
+
+[[sources]]
+id    = "manual"
+title = "Manual"
+url   = "https://example.com/m.pdf"
+
+[machine]
+kind       = { v = "cnc", src = "manual", at = "p. 1" }
+controller = { v = "grbl", src = "manual", at = "p. 1" }
+work_area  = { v = [300, 200], src = "manual", at = "p. 1" }
+
+[[variants]]
+axis = "module"
+id   = "a"
+name = "A"
+machine.kind = { v = "laser", src = "manual", at = "p. 1" }
+
+[[variants]]
+axis = "module"
+id   = "b"
+name = "B"
