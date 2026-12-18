@@ -73,7 +73,7 @@ fn c10_machines_prints_65_lines_with_the_named_ones_and_the_counts_line() {
     assert!(lines.contains(&"db:xtool-s1 laser - known, not yet described"));
     assert_eq!(
         lines[64],
-        "snapshot e8c992a 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"
+        "snapshot 71ac7d9 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"
     );
 }
 

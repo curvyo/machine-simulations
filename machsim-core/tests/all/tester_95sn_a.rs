@@ -6,7 +6,7 @@ use machsim_core::catalog::{Catalog, FactRow, Kind, Mapped, Origin, ResolveError
 use machsim_core::stream::{ServerMessage, decode_server, encode_server};
 use machsim_core::{Axis, StepsPerMm};
 
-const SNAPSHOT_COMMIT: &str = "e8c992ac867a1e840a3c000cd865a1a6f466b230";
+const SNAPSHOT_COMMIT: &str = "71ac7d9271668c22aa1d69803ef8005d5c2b6791";
 const STAND_IN: &str = "GRBL machine, simulated with grblHAL (GRBL-family stand-in)";
 
 fn catalog() -> Catalog {

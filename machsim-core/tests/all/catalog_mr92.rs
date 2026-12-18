@@ -10,7 +10,7 @@ use machsim_core::catalog::{
 };
 use machsim_core::{Axis, Mm};
 
-const COMMIT: &str = "e8c992ac867a1e840a3c000cd865a1a6f466b230";
+const COMMIT: &str = "71ac7d9271668c22aa1d69803ef8005d5c2b6791";
 
 fn catalog() -> Catalog {
     Catalog::load().unwrap()
@@ -513,7 +513,7 @@ fn c10_the_listing_has_65_lines_sorted_by_name() {
     }
     assert_eq!(
         lines[64],
-        "snapshot e8c992a 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"
+        "snapshot 71ac7d9 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"
     );
     let names: Vec<&str> = lines[..64]
         .iter()

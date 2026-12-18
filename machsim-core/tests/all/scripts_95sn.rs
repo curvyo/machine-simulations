@@ -76,7 +76,7 @@ fn c10_the_committed_snapshot_passes_and_prints_the_counts() {
     );
     assert_eq!(
         String::from_utf8(out.stdout).unwrap().trim(),
-        "snapshot e8c992a 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"
+        "snapshot 71ac7d9 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"
     );
 }
 

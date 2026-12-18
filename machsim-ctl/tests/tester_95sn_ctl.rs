@@ -398,7 +398,7 @@ fn c19_machines_lists_the_65_lines_with_the_examples_and_the_snapshot_line() {
     assert_eq!(lines.len(), 65, "{text}");
     assert_eq!(
         lines[64],
-        "snapshot e8c992a 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"
+        "snapshot 71ac7d9 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"
     );
     let ids: Vec<&str> = lines[..64]
         .iter()

@@ -2,7 +2,7 @@
 //! The pinned snapshot of curvyo/machine-database: its commit and date, and the entries sorted by id.
 
 /// The database's commit.
-pub(super) const COMMIT: &str = "e8c992ac867a1e840a3c000cd865a1a6f466b230";
+pub(super) const COMMIT: &str = "71ac7d9271668c22aa1d69803ef8005d5c2b6791";
 
 /// The day of the commit (ISO 8601).
 pub(super) const DATE: &str = "2026-12-17";

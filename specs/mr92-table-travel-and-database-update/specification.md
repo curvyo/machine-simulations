@@ -1,6 +1,6 @@
 # The table where it is, a labelled travel box, and the current machine database
 
-Status: In progress (part A)
+Status: Part A Done (PR #87; pinned at database commit 71ac7d9 with `cnc.table`, Frage dp1h answered A); part B open; Frage khc7 built with default A
 Priority: Must
 Origin: Customer (issue #83, 2026-12-17, with the customer's Volksfräse VF1 as the reference machine; the database moved on
 after spec 95sn). Proposals: the `[table]` keys and their defaults, the stock resting on the table, the built-in machine's

@@ -67,7 +67,7 @@ fn c19_machines_lists_the_snapshot() {
     assert!(lines.contains(&"db:xtool-s1 laser - known, not yet described"));
     assert_eq!(
         lines[64],
-        "snapshot e8c992a 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"
+        "snapshot 71ac7d9 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"
     );
 }
 
@@ -166,7 +166,7 @@ fn c18_an_unknown_id_and_another_controller_start_nothing() {
     for (args, text) in [
         (
             vec!["--machine", "db:nothing-here"],
-            "db:nothing-here is not in the machine database snapshot (e8c992a, 2026-12-17); machsim-ctl machines lists the 64 machines",
+            "db:nothing-here is not in the machine database snapshot (71ac7d9, 2026-12-17); machsim-ctl machines lists the 64 machines",
         ),
         (
             vec![
