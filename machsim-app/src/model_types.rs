@@ -35,6 +35,8 @@ pub struct Info {
     pub machine: String,
     /// Travel per axis (min, max) in mm, X first.
     pub travel: Vec<(f64, f64)>,
+    /// The table under the travel (spec mr92 part B).
+    pub table: machsim_core::table::Table,
     /// The laser head; `None` for a mill (spec qrdr).
     pub laser: Option<LaserSpec>,
     /// The machine has no Z of its own: the Z travel in `travel` is not one.

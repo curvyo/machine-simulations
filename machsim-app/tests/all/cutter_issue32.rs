@@ -11,7 +11,7 @@ use machsim_app::cutter::{
     CORE, Holder, Surface, collet_surface, cutting_length, flutes, nose_surface, nut_surface,
     shank_radius, spin_rate, tip_height, tool_surface, twist_per_mm,
 };
-use machsim_app::machine_shape::{MachineShape, ShapeInput, TOLERANCE};
+use machsim_app::machine_shape::{MachineShape, ShapeInput, TOLERANCE, TableBox};
 use machsim_app::scene::{FrameShown, Machine, Tool as ToolEntity};
 use machsim_app::tool_shape::{SHANK, ShownTool, ToolDetail};
 use machsim_core::stock::{Tool, ToolKind};
@@ -267,7 +267,13 @@ fn issue32_the_stock_lies_on_the_table_and_the_head_clears_the_cutter() {
         (Vec3::new(0.0, 0.0, -60.0), Vec3::new(300.0, 180.0, 0.0)),
         (Vec3::new(0.0, 0.0, -10.0), Vec3::new(300.0, 200.0, 0.0)),
     ] {
+        // Spec mr92 part B: the machine states a table top at the stock's bottom (-20), whatever its travel.
         let shape = MachineShape::new(ShapeInput {
+            table: TableBox {
+                min: (travel.0.x - 20.0, travel.0.y - 20.0),
+                max: (travel.1.x + 20.0, travel.1.y + 20.0),
+                top: Some(-20.0),
+            },
             travel,
             stock: Some(pine()),
             rack: None,
@@ -284,6 +290,7 @@ fn issue32_the_stock_lies_on_the_table_and_the_head_clears_the_cutter() {
         }
     }
     let bare = MachineShape::new(ShapeInput {
+        table: TableBox::around((Vec3::new(0.0, 0.0, -100.0), Vec3::new(300.0, 200.0, 0.0))),
         travel: (Vec3::new(0.0, 0.0, -100.0), Vec3::new(300.0, 200.0, 0.0)),
         stock: None,
         rack: None,

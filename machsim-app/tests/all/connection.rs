@@ -65,6 +65,7 @@ fn hello(version: u32) -> ServerMessage {
             kind: machsim_core::MachineKind::Mill,
             laser: None,
             phantom_z: false,
+            table: machsim_core::Machine::generic_3axis().table(),
             name: "m".to_owned(),
             axes: Vec::new(),
         },
@@ -109,7 +110,7 @@ fn c25_it_connects_when_the_server_appears_and_reports_its_end() {
     let listener = UnixListener::bind(&socket).unwrap();
     assert_eq!(next_real(&link), NetEvent::Connected);
     let (mut server, _) = listener.accept().unwrap();
-    send(&mut server, &hello(13));
+    send(&mut server, &hello(14));
     send(&mut server, &position(1, 1.0, 2.0, 3.0));
     assert!(matches!(
         next_real(&link),
@@ -145,15 +146,15 @@ fn c25_another_format_version_stops_the_link_and_nothing_is_interpreted() {
     // Both lines go out in one write; the link may close before the second is read.
     let both = format!(
         "{}\n{}\n",
-        encode_server(&hello(14)),
+        encode_server(&hello(15)),
         encode_server(&position(1, 1.0, 1.0, 1.0))
     );
     server.write_all(both.as_bytes()).unwrap();
     assert_eq!(
         next_real(&link),
         NetEvent::Unsupported {
-            found: 14,
-            supported: 13
+            found: 15,
+            supported: 14
         }
     );
     assert!(next(&link, Duration::from_millis(400)).is_none_or(|e| e == NetEvent::Waiting));

@@ -23,6 +23,7 @@ pub mod strip;
 pub mod theme;
 mod tool;
 mod tool_list;
+pub mod travel_label;
 mod variant_selectors;
 mod widgets;
 
@@ -122,6 +123,7 @@ pub fn draw(
     let sheet = start::show(ctx, &sim, &mut start, &mut ask);
 
     stock_overlay::paint(ctx, &sim, &edit, &camera, free);
+    travel_label::paint(ctx, &sim, &camera, free);
     pad_overlay::paint(ctx, &sim, &pads, &camera, free);
     let rect = view_rect(ctx, free);
     if view.0 != rect {

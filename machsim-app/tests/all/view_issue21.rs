@@ -5,43 +5,62 @@ use machsim_app::camera::{OrbitCamera, View};
 use machsim_app::controls::{Intent, Intents};
 use machsim_app::cutter::Holder;
 use machsim_app::framing::{Framing, with_cutter, work_box};
-use machsim_app::machine_shape::{MachineShape, Part, ShapeInput, TOLERANCE};
+use machsim_app::machine_shape::{MachineShape, Part, ShapeInput, TOLERANCE, TableBox};
 use machsim_app::scene::{Machine, ViewAspect};
 use machsim_app::tool_shape::SHANK;
 
 use crate::support::{Harness, default_stock_info, position, stock_hello};
 
-/// The built-in machine with the default stock, the hobby router and the ATC router with pine and its rack.
+/// A table X `x`, Y `y` with its top at `top` (what `MachineInfo.table` says, spec mr92 part B).
+fn table(x: (f32, f32), y: (f32, f32), top: f32) -> TableBox {
+    TableBox {
+        min: (x.0, y.0),
+        max: (x.1, y.1),
+        top: Some(top),
+    }
+}
+
+/// The built-in machine with the default stock, the hobby router and the ATC router with pine and its rack, each with its
+/// table and the stock lying on it (spec mr92 part B changed these inputs: the table is the machine's, the stock lies on it).
 fn machines() -> Vec<(&'static str, ShapeInput)> {
-    let pine = Some((Vec3::new(0.0, 0.0, -20.0), Vec3::new(100.0, 60.0, 0.0)));
+    let pine = |bottom: f32| {
+        Some((
+            Vec3::new(0.0, 0.0, bottom),
+            Vec3::new(100.0, 60.0, bottom + 20.0),
+        ))
+    };
     vec![
         (
             "generic-3axis",
             ShapeInput {
+                table: table((-20.0, 320.0), (-20.0, 220.0), -20.0),
                 travel: (Vec3::new(0.0, 0.0, -100.0), Vec3::new(300.0, 200.0, 0.0)),
-                stock: pine,
+                stock: pine(-20.0),
                 rack: None,
             },
         ),
         (
             "hobby-router",
             ShapeInput {
+                table: table((-20.0, 320.0), (-20.0, 200.0), -60.0),
                 travel: (Vec3::new(0.0, 0.0, -60.0), Vec3::new(300.0, 180.0, 0.0)),
-                stock: pine,
+                stock: pine(-60.0),
                 rack: None,
             },
         ),
         (
             "atc-router",
             ShapeInput {
+                table: table((-40.0, 640.0), (-60.0, 460.0), -120.0),
                 travel: (Vec3::new(0.0, 0.0, -120.0), Vec3::new(600.0, 400.0, 0.0)),
-                stock: pine,
+                stock: pine(-120.0),
                 rack: Some((Vec3::new(150.0, 380.0, 0.0), Vec3::new(400.0, 380.0, 0.0))),
             },
         ),
         (
             "no stock",
             ShapeInput {
+                table: table((-20.0, 320.0), (-20.0, 220.0), -100.0),
                 travel: (Vec3::new(0.0, 0.0, -100.0), Vec3::new(300.0, 200.0, 0.0)),
                 stock: None,
                 rack: None,
@@ -75,8 +94,8 @@ fn issue21_the_table_lies_under_the_travel_box_and_the_stock_and_the_rack() {
         let shape = MachineShape::new(input);
         let table = shape.base[0];
         let (min, max) = input.travel;
-        // Issue 32: the table top is the stock's bottom; without a stock the lowest tip.
-        let top = input.stock.map_or(min.z, |(low, _)| low.z);
+        // Spec mr92 part B: the table top is the machine's own (here the lowest tip), the stock lies on it.
+        let top = input.table.top.unwrap();
         assert!(
             (table.max().z - top).abs() <= TOLERANCE,
             "{name}: the table top is the stock bottom or the lowest tip"
@@ -115,6 +134,7 @@ fn issue21_the_stock_stands_on_the_table_at_its_coordinates() {
         );
     }
     let shape = MachineShape::new(ShapeInput {
+        table: table((-20.0, 320.0), (-20.0, 220.0), -20.0),
         travel: (Vec3::new(0.0, 0.0, -10.0), Vec3::new(300.0, 200.0, 0.0)),
         stock: Some((Vec3::new(0.0, 0.0, -20.0), Vec3::new(100.0, 60.0, 0.0))),
         rack: None,

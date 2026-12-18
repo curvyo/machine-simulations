@@ -351,6 +351,7 @@ impl Sim {
             source,
             machine: machine.name,
             travel: machine.axes.iter().map(|a| (a.min.0, a.max.0)).collect(),
+            table: machine.table,
             laser: machine.laser,
             sheet,
             phantom_z: machine.phantom_z,

@@ -43,6 +43,7 @@ mod start_ui_s9ke;
 mod stock_issue33;
 mod stock_m585;
 mod support;
+mod table_mr92b;
 mod tester_8s5x;
 mod tester_hzak;
 mod tester_hzak_d;

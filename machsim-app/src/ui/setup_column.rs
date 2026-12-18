@@ -3,7 +3,7 @@
 
 use bevy_egui::egui;
 
-use super::start::{focus_stop, id, marker, text_cell};
+use super::start::{child, focus_stop, id, marker, text_cell};
 use super::theme;
 use crate::model::Sim;
 use crate::start_machines::{Detail, Details, Tag, details_of};
@@ -82,7 +82,12 @@ fn detail_row(ui: &mut egui::Ui, detail: &Detail) {
         Tag::None => theme::mono(detail.value.clone()).color(theme::TEXT_DISABLED),
         _ => theme::mono(detail.value.clone()),
     };
-    text_cell(ui, value, value_text, true);
+    // An assumed value is italic and its last glyph leans over the cell's edge: it stands 3 px inside.
+    let mut cell = child(ui, value, egui::Layout::right_to_left(egui::Align::Center));
+    if matches!(detail.tag, Tag::Assumed) {
+        cell.add_space(3.0);
+    }
+    cell.add(egui::Label::new(value_text).truncate());
     let (text, colour) = match &detail.tag {
         Tag::Source(id) => (id.clone(), theme::TEXT_SECONDARY),
         Tag::Assumed => ("assumed".to_owned(), theme::WARN),

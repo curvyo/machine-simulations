@@ -9,6 +9,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod table;
+
 /// Copies a finished picture to `target/screenshots/<name>.png`, the one place a person (and the CI artifact upload)
 /// looks for them.
 fn keep(picture: &Path, name: &str) {

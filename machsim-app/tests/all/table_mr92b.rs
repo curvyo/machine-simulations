@@ -1,0 +1,185 @@
+//! Spec mr92 part B criteria 19 to 23 (app): the table as the machine states it, the risers, the travel box's dashed part
+//! and the label. Expected values come from the spec, written by hand.
+
+use bevy::prelude::*;
+use machsim_app::machine_shape::{MachineShape, RISER_WIDTH, ShapeInput, TOLERANCE, TableBox};
+use machsim_app::scene::{Machine as MachineResource, TravelBox};
+use machsim_app::travel_box::{travel_edges, travel_label};
+use machsim_core::stream::{MachineInfo, ServerMessage};
+
+use crate::support::{Harness, default_stock_info, stock_hello};
+
+fn travel(min: [f32; 3], max: [f32; 3]) -> (Vec3, Vec3) {
+    (Vec3::from(min), Vec3::from(max))
+}
+
+#[test]
+fn c19_a_stock_above_the_table_stands_on_two_risers_and_one_in_it_has_none() {
+    // `probe-router`: table top -100, the blank `pine-probe` at -80..-60.
+    let table = TableBox {
+        min: (-20.0, -20.0),
+        max: (320.0, 200.0),
+        top: Some(-100.0),
+    };
+    let travel = travel([0.0, 0.0, -100.0], [300.0, 180.0, 0.0]);
+    let raised = MachineShape::new(ShapeInput {
+        table,
+        travel,
+        stock: Some((Vec3::new(0.0, 0.0, -80.0), Vec3::new(100.0, 60.0, -60.0))),
+        rack: None,
+    });
+    assert_eq!(raised.risers.len(), 2);
+    for riser in &raised.risers {
+        assert!((riser.min().z + 100.0).abs() <= TOLERANCE, "{riser:?}");
+        assert!((riser.max().z + 80.0).abs() <= TOLERANCE, "{riser:?}");
+        assert!((riser.size.x - RISER_WIDTH).abs() <= TOLERANCE);
+        assert!(
+            (riser.size.y - 60.0).abs() <= TOLERANCE,
+            "the stock's full depth"
+        );
+    }
+    // Under the left and right ends of the stock.
+    assert!((raised.risers[0].min().x - 0.0).abs() <= TOLERANCE);
+    assert!((raised.risers[1].max().x - 100.0).abs() <= TOLERANCE);
+    // A stock lying on the table, or sunk into it, has none.
+    for bottom in [-100.0_f32, -105.0] {
+        let shape = MachineShape::new(ShapeInput {
+            table,
+            travel,
+            stock: Some((
+                Vec3::new(0.0, 0.0, bottom),
+                Vec3::new(100.0, 60.0, bottom + 20.0),
+            )),
+            rack: None,
+        });
+        assert!(shape.risers.is_empty(), "bottom {bottom}");
+    }
+}
+
+#[test]
+fn c21_the_table_is_exactly_the_machines_with_even_margins_and_nothing_behind_for_the_bridge() {
+    // The built-in machine: X -20..320, Y -20..220, top -20; the margin is the same on all four sides.
+    let travel = travel([0.0, 0.0, -100.0], [300.0, 200.0, 0.0]);
+    let table = TableBox {
+        min: (-20.0, -20.0),
+        max: (320.0, 220.0),
+        top: Some(-20.0),
+    };
+    let shape = MachineShape::new(ShapeInput {
+        table,
+        travel,
+        stock: Some((Vec3::new(0.0, 0.0, -20.0), Vec3::new(100.0, 60.0, 0.0))),
+        rack: None,
+    });
+    let base = shape.base[0];
+    assert!((base.min().x + 20.0).abs() <= TOLERANCE);
+    assert!((base.max().x - 320.0).abs() <= TOLERANCE);
+    assert!((base.min().y + 20.0).abs() <= TOLERANCE);
+    assert!((base.max().y - 220.0).abs() <= TOLERANCE);
+    assert!(
+        (base.max().z + 20.0).abs() <= TOLERANCE,
+        "the top is the table's"
+    );
+    // Margins: front, behind, left, right.
+    let margins = [
+        travel.0.x - base.min().x,
+        base.max().x - travel.1.x,
+        travel.0.y - base.min().y,
+        base.max().y - travel.1.y,
+    ];
+    for margin in margins {
+        assert!((margin - 20.0).abs() <= TOLERANCE, "{margins:?}");
+    }
+    // Nothing of the table lies behind it for the bridge: the table ends at Y 220 although the beam stands behind that.
+    assert!(shape.bridge[2].max().y > 0.0);
+}
+
+#[test]
+fn c22_edges_below_the_table_top_are_flagged() {
+    // VF1: the table top is the Z travel minimum; nothing is below it.
+    let (min, max) = travel([0.0, 0.0, -145.0], [560.0, 910.0, 0.0]);
+    let edges = travel_edges(min, max, Some(-145.0));
+    assert_eq!(edges.len(), 12);
+    assert!(edges.iter().all(|edge| !edge.below_table));
+    // The built-in machine: Z -100..0, top -20.
+    let (min, max) = travel([0.0, 0.0, -100.0], [300.0, 200.0, 0.0]);
+    let edges = travel_edges(min, max, Some(-20.0));
+    for edge in &edges {
+        let (low, high) = (edge.from.z.min(edge.to.z), edge.from.z.max(edge.to.z));
+        if edge.below_table {
+            assert!(high <= -20.0 + TOLERANCE, "{edge:?}");
+        } else {
+            assert!(low >= -20.0 - TOLERANCE, "{edge:?}");
+        }
+    }
+    // The four bottom edges, and the four vertical ones from -100 to -20, are dashed; the four top edges and the vertical
+    // pieces from -20 to 0 are solid.
+    let dashed: Vec<_> = edges.iter().filter(|edge| edge.below_table).collect();
+    assert_eq!(dashed.len(), 8);
+    assert_eq!(edges.len() - dashed.len(), 8);
+    // A laser has no top: nothing dashed.
+    assert!(
+        travel_edges(min, max, None)
+            .iter()
+            .all(|edge| !edge.below_table)
+    );
+}
+
+#[test]
+fn c23_the_labels() {
+    let label = |min, max, top, z| {
+        let (min, max) = travel(min, max);
+        travel_label(min, max, top, z)
+    };
+    assert_eq!(
+        label([0.0, 0.0, -145.0], [560.0, 910.0, 0.0], Some(-145.0), true),
+        "Travel 560 × 910 × 145 mm"
+    );
+    assert_eq!(
+        label([0.0, 0.0, -100.0], [300.0, 200.0, 0.0], Some(-20.0), true),
+        "Travel 300 × 200 × 100 mm · 80 below the table"
+    );
+    assert_eq!(
+        label([0.0, 0.0, 0.0], [400.0, 400.0, 0.0], None, false),
+        "Travel 400 × 400 mm"
+    );
+    // One decimal at most, trailing zeros dropped.
+    assert_eq!(
+        label([0.0, 0.0, -50.0], [203.2, 203.2, 0.0], Some(-50.0), true),
+        "Travel 203.2 × 203.2 × 50 mm"
+    );
+}
+
+#[test]
+fn c23_the_scene_follows_a_new_hello_with_the_machines_table() {
+    let mut h = Harness::new();
+    h.feed(stock_hello(Some(default_stock_info()), Vec::new()));
+    let shape = |h: &Harness| {
+        h.app
+            .world()
+            .resource::<MachineResource>()
+            .0
+            .clone()
+            .unwrap()
+    };
+    // The built-in machine: its table top is -20.
+    assert!((shape(&h).table_top + 20.0).abs() <= TOLERANCE);
+    // A machine whose table is larger: the stream's table is what is drawn.
+    let machine =
+        machsim_core::Machine::generic_3axis().with_table(machsim_core::table::TableSpec {
+            top_z: Some(machsim_core::Mm(-40.0)),
+            size: Some([machsim_core::Mm(500.0), machsim_core::Mm(400.0)]),
+            offset: None,
+        });
+    let info = MachineInfo::from(&machine);
+    let mut hello = stock_hello(Some(default_stock_info()), Vec::new());
+    if let ServerMessage::Hello { machine, .. } = &mut hello {
+        *machine = info;
+    }
+    h.feed(hello);
+    let base = shape(&h).base[0];
+    assert!((base.min().x + 100.0).abs() <= TOLERANCE);
+    assert!((base.max().x - 400.0).abs() <= TOLERANCE);
+    assert!((base.max().z + 40.0).abs() <= TOLERANCE);
+    assert!(h.app.world().resource::<TravelBox>().0.is_some());
+}
