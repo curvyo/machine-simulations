@@ -221,8 +221,14 @@ The files live in `config/` (`machines/`, `tools/`, `materials/`; examples: a ho
 manual tool change, an ATC router with a 6-slot rack, pine and acrylic). Copy one, change it, then
 pick it with `--machine`, `--tools`, `--material` or in the Setup panel and press `R`. Every key is
 documented in [`docs/config-formats.md`](docs/config-formats.md). An error names the file, line and
-column. For a quick test without files: `--stock x0,y0,x1,y1,thickness`, `--cell <mm>`,
+column. For a quick test without files: `--stock x0,y0,x1,y1,thickness` (the box lies on the table), `--cell <mm>`,
 `--tool 1=flat:6` (also `ball:<d>`, `v:<d>:<angle>`).
+
+**The table and the travel.** The grey table is the machine's clamping surface (the optional `[table]` of a machine file: `top_z`,
+`size`, `offset`; catalog machines use `cnc.table` where the database states it, else the travel plus 20 mm on every side). The
+white box is the travel, the volume the tool tip can reach, labelled "Travel 560 × 910 × 145 mm"; the part below the table top is
+dashed. The stock lies on the table unless its job, material or `--stock` flag says where; a tool that goes below the table top
+raises the warning `tool_in_table`, a stock sunk into it `stock_in_table`. Details: [`docs/config-formats.md`](docs/config-formats.md), "Table".
 
 A job (`jobs/<name>.toml`, `--job <name>`) keeps one setup: the three files, the block of material on the table (its
 position and size, typed in the Job panel or dragged and resized in the view), the work zero and the positions of the

@@ -49,3 +49,11 @@ tool = 5
 [[changer.slot]]
 slot = 6
 tool = 6
+
+# A 680 x 520 mm table with the travel centred on it: it spans X -40..640 and Y -60..460, so the rack at Y 380 stands on it.
+# Its top is at the lowest Z the axis reaches (-120). `offset` is what centred means here ((680 - 600) / 2, (520 - 400) / 2);
+# leave it out and the travel is centred anyway.
+[table]
+top_z = -120
+size = [680, 520]
+offset = [40, 60]

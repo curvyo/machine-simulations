@@ -1,4 +1,4 @@
-# Plan: the current machine database, part A of mr92 (issue #83)
+# Plan: mr92 (issue #83), part A the current machine database, part B table and travel
 
 Branch `issue-83a-database-snapshot`. Part A only (criteria 1 to 14); part B (table, travel box, label, warnings, shipped
 files, criteria 15 to 27) is not built here. Frage dp1h default: the pin is the database's `main` when this part started,
@@ -72,3 +72,101 @@ tests. Default-profile tests use the stand-in firmware; nothing compares what de
   `ui/variant_selectors.rs`.
 - `scripts/check_catalog.py` runs the copied `check.py` with `-B` and fails on any file in the snapshot folder that
   SOURCE.toml does not list; `__pycache__/` and `*.pyc` are ignored.
+
+
+# Part B: table and travel (criteria 15 to 27)
+
+Branch `issue-83b-table-and-travel`, built after part A (PR #87 merged; stream format 13). Frage khc7 and dp1h are part A's
+and stay as answered. The stream format is 14 (next free after part A). Spec status line: "In progress (part B)".
+
+## Affected crates and files
+
+- `machsim-core`: `table` (new: `TableSpec`, `Table`, `TABLE_MARGIN`), `table_run` (new: the tool against the table top),
+  `machine` (`Machine::table`, `with_table`, the built-in top -20), `config/table` (new: the `[table]` reader) and
+  `config/machine`, `config/material` (`top_given`, `Material::blank_on`), `stock` (`StockBox::resting_on`), `catalog`
+  (`cnc.table` into the machine, the rows `table`, `table_offset`, `table_top_z`), `stream` (`MachineInfo.table`, the codes
+  `tool_in_table`, `stock_in_table`, `FORMAT_VERSION` 14), `playback/table` (the check follows the events, seeks and late
+  clients), `dump` (`Input.tools`, the warning `tool_in_table`).
+- `machsim-server`: `setup` and `setup_stock` (the blank, `--stock` and the job's stock on the table, `stock_in_table`).
+- `machsim-ctl`: `plan` (the same blank, the tool library for the dump), `dump`, `main`.
+- `machsim-app`: `machine_shape` (the table from `MachineInfo.table`, risers), `travel_box` (new: edge pieces with
+  `below_table`, the label text), `visuals` (dashed pieces, risers), `ui/travel_label` (the label), `scene`, `model`,
+  `start_*` (the three rows), the screenshot driver.
+- `config/`: `hobby-router`, `probe-router`, `atc-router` `[table]`; the materials' comments; `docs/config-formats.md`, `README.md`.
+
+## Tasks
+
+- [x] B1 Core: `TableSpec`, `Table`, `Machine::table`, built-in top -20, `StockBox::resting_on` (criteria 15, 17).
+- [x] B2 `[table]` in the machine file with the error fixtures (criteria 15, 16).
+- [x] B3 The stock on the table: `Material::blank_on`, `--stock`, the job's stock, ctl and server (criteria 17, 18, 19).
+- [x] B4 `stock_in_table` at `Hello`; risers in the shape (criterion 19).
+- [x] B5 Catalog: `cnc.table` into the machine and the three rows (criterion 20).
+- [x] B6 `tool_in_table`: `TableRun`, playback (live, recorded, seek), dump (criteria 24, 25).
+- [x] B7 Stream format 14: `MachineInfo.table`, the codes (criterion 25).
+- [x] B8 App: table from `MachineInfo.table`, the travel box with dashed part, label, risers (criteria 21, 22, 23).
+- [x] B9 Start screen rows for the table (ux-notes "Facts") (criterion 20).
+- [x] B10 Shipped files and their tests (criteria 18, 19, 26).
+- [x] B11 Docs, README, screenshots, gate (criteria 26, 27).
+
+## Validation
+
+Core tests in `machsim-core/tests/all/table_mr92b.rs` (fixtures `tests/fixtures/config/table-*.toml`,
+`tests/fixtures/catalog/mr92b-vf1-no-table.toml`), server and ctl tests for the stock and the warning, app tests for the shape,
+the edges and the label (`machsim-app/tests/all/table_mr92b.rs`), screenshots as `#[ignore]`d `screenshot::` tests.
+Default-profile tests use the stand-in firmware; nothing compares what depends on a built firmware.
+
+## Changed expectations (reason: the stock lies on the table, the table is the machine's, spec part B)
+
+Each line names the test, the old and the new value and why. Nothing else was weakened; every other existing test passes
+unchanged.
+
+- **The stream number** (`FORMAT_VERSION` 14): every test that names the current number (`format_version` 13 in a `Hello`, "speaks
+  13", `supported: 13`, `hello(13)`, the raw `Hello` lines of `acceptance_b9zd` and `tester_8s5x`) names 14; "the other format"
+  cases (`connection` c25: found 15) moved with it. The raw `Hello` lines gained `"table":{...}` (the built-in machine's).
+- **Hello's `machine` has `table`** (core and app support code: `stream`, `stream_ed3f`, `acceptance_n030`, `acceptance_m585`,
+  app `support` and `connection`): the built-in machine's table is added to every hand-made `MachineInfo`.
+- **Line numbers of the shipped files**: `[table]` sits at the end of `hobby-router`, `probe-router` and `atc-router`, so no line
+  of an existing key moved (`acceptance_n030` c2 asserts lines of `probe-router`).
+- **`view_issue21` and `cutter_issue32`** (app, `ShapeInput` gained `table`): the inputs are what the machine now sends (the
+  table of its file or the built-in's, the stock lying on it: hobby `-60..-40`, atc `-120..-100`); the old checks "the table's top
+  is the stock's bottom" and "the table covers the stock and the rack" hold because the stock lies on a table that is big
+  enough, and are now stated as "the table's top is the machine's own".
+- **`acceptance_ed3f`** (own embedded `PINE` blank): states `top_z = 0` so it stays where its program cuts (it lay at Z 0 before
+  the stock lay on the table); c3 `pine` on `hobby-router`: bottom -60, top -40 (was -20, 0); c21 `--stock 0,0,50,50,10` bottom
+  -100 on its machine (was -10), c1 `every documented key occurs in a shipped file`: `atc-router` states `offset = [40, 60]`
+  (what centred means for its 680 x 520 table; criterion 26's numbers are the same).
+- **`config_ed3f`**: c15 `acrylic` on `atc-router`: bottom -120 (was -10), c21 `--stock` on `hobby-router`: bottom -60 (was -10),
+  c19 the helper reads the thickness as top minus bottom (the bottom is no longer minus the thickness).
+- **`job_hzak`, `acceptance_hzak`, `live_hzak`, `tester_hzak`, `acceptance_kthx` (ctl)**: `pine-sign` spans Z -60..-42 (was
+  -20..-2), its work zero Z -42 (was -2; the `G10 L2` lines and `$#` read `Z-42.000`), the `--stock` flag on it bottom -60 (was
+  -10), the blank helper uses the hobby router's table (`Material::blank_on`); the probe router with `pine-sign`'s tools and
+  material: the stock top -82 (18 mm on the blank lying at Z -100, was -2).
+- **`stock_m585` c16**: `--stock -10,-5,90,45,12` on the built-in machine: Z -20..-8 (was -12..0).
+- **`catalog_95sn` c12**: the first eight fact keys of an AltMill now include the three table rows after `travel_z`.
+- No recorded fixture or golden dump on the built-in machine changed.
+
+## Deviations (Proposals, vetoable at the demo)
+
+- **Stream format 14** (part A took 13); `specs/README.md` lists both.
+- **The text of `tool_in_table`** is "Tool in the table at X 100 Y 100: tip Z -100.004 is 0.004 mm below the table top -100" (the
+  numbers the spec names: position, tip Z, depth, top); ux-notes' example said "tip 10.0 mm below the table top". The depth is the
+  depth at the step that starts the episode.
+- **An episode also ends when X and Y leave the table** (the warning needs the tip below the top while over the table, so a
+  step off the table is a step out of it); the spec names only "a step back at or above the top".
+- **`atc-router` states `offset = [40, 60]`** next to its `size`: what centred means for 680 x 520, so criterion 26's numbers
+  hold, and `acceptance_ed3f` c1 (every documented key occurs in a shipped file) stays as it is.
+- **`[table]` stands at the end of the three shipped machine files**, so no line number of an existing key moved.
+- **Dashes** of the travel box are 6 px and 4 px measured at the orbit distance (one pixel size for the whole box), not per
+  segment under perspective.
+- **The label** is painted by egui at `Order::Middle` (under the start screen's sheet, over the panels' background), anchored at the
+  top back-left corner of the box, 8 px up, kept inside the view; for a catalog laser with a Z axis it names three sizes (only a
+  laser without Z names two).
+- **The start screen's details** list the Z travel and the table rows right after the work area (and a laser's rows); a value
+  with the tag `assumed` (italic) stands 3 px inside its cell because its last glyph was clipped (`1305 × 2500 mm`).
+- **A job's stock keeps its Z** when the machine is changed in the Job panel or by `Configure` (its `top_z` is an explicit value
+  of the job by then); only a stock that comes from the material, the default or a flag is laid on the new machine's table.
+- **Screenshots**: the low view is the front view (`1`) after `f`; `3` after `f` does not re-frame in the picture driver, so a
+  low side view was not taken. The pictures are in `target/screenshots/` by the ignored `screenshot::table::` tests.
+- **New code**: `machsim_core::table` (`TableSpec`, `Table`), `table_run` (`TableRun`), `Material::blank_on`,
+  `StockBox::resting_on`, `dump::Input.tools`, `machsim-ctl` `Plan.tools`, `machsim_app::machine_shape::TableBox` and `risers`,
+  `travel_box`, `ui::travel_label`.

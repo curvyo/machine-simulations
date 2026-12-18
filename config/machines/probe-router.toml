@@ -36,3 +36,7 @@ y = 20
 width = 30
 depth = 30
 thickness = 10
+
+# The table top is at the lowest Z the axis reaches (-100); the blank `pine-probe` stands higher, on risers.
+[table]
+top_z = -100
