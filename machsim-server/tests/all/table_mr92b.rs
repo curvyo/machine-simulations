@@ -205,3 +205,103 @@ fn c24_the_dip_gives_two_warnings_and_a_second_connection_the_same() {
     let second = warnings_in(&mut server.connect());
     assert_eq!(first, second);
 }
+
+/// Sends `Configure` with a machine and returns the stock and table of the `Hello` that answers.
+fn configure_machine(client: &mut Client, machine: &str) -> Seen {
+    client.send(&machsim_core::stream::ClientMessage::Configure {
+        machine: Some(machine.to_owned()),
+        tools: None,
+        material: None,
+        job: None,
+    });
+    loop {
+        if let ServerMessage::Hello {
+            machine,
+            stock,
+            warnings,
+            ..
+        } = client.read()
+        {
+            return Seen {
+                table: machine.table,
+                stock: stock.map(|stock| (stock.bottom_z.0, stock.top_z.0)),
+                warnings: warnings
+                    .into_iter()
+                    .map(|warning| (warning.code, warning.text))
+                    .collect(),
+            };
+        }
+    }
+}
+
+#[test]
+fn c18_a_job_stock_without_top_z_follows_a_machine_change_to_the_new_table() {
+    // pine-sign on hobby-router rests at Z -60..-42; the same job file on VF1 rests at -145..-127.
+    let args = [
+        "--events",
+        &events(),
+        "--config",
+        &config(),
+        "--job",
+        "pine-sign",
+    ];
+    let mut server = Server::start(&scratch("mr92b-follow-job"), &args);
+    let mut client = server.connect();
+    assert!(matches!(client.read(), ServerMessage::Hello { .. }));
+    let first = configure_machine(&mut client, "db:unclephil-volksfraese-vf1");
+    assert_eq!(first.stock, Some((-145.0, -127.0)));
+    assert!(first.warnings.is_empty(), "{:?}", first.warnings);
+    let back = configure_machine(&mut client, "probe-router");
+    assert_eq!(back.stock, Some((-100.0, -82.0)));
+}
+
+#[test]
+fn c18_an_explicit_top_z_of_a_job_stays_when_the_machine_changes() {
+    let dir = scratch("mr92b-explicit-job");
+    std::fs::create_dir_all(dir.join("jobs")).unwrap();
+    let source = root().join("config");
+    let copy = dir.join("config");
+    for sub in ["machines", "tools", "materials", "jobs"] {
+        std::fs::create_dir_all(copy.join(sub)).unwrap();
+        for entry in std::fs::read_dir(source.join(sub)).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), copy.join(sub).join(entry.file_name())).unwrap();
+        }
+    }
+    std::fs::write(
+        copy.join("jobs/raised.toml"),
+        "format_version = 1\nmachine = \"hobby-router\"\n\n[stock]\nx = 0\ny = 0\nlength = 100\nwidth = 60\nthickness = 18\ntop_z = -30\n",
+    )
+    .unwrap();
+    let copy = copy.to_string_lossy().into_owned();
+    let mut server = Server::start(
+        &dir,
+        &["--events", &events(), "--config", &copy, "--job", "raised"],
+    );
+    let mut client = server.connect();
+    assert!(matches!(client.read(), ServerMessage::Hello { .. }));
+    let moved = configure_machine(&mut client, "probe-router");
+    assert_eq!(moved.stock, Some((-48.0, -30.0)), "explicit top_z stays");
+}
+
+#[test]
+fn c18_a_default_stock_after_set_job_follows_a_machine_change() {
+    // atc-router: table top -120, default stock -120..-100; an edited anchor keeps the values in the request.
+    let args = [
+        "--events",
+        &events(),
+        "--config",
+        &config(),
+        "--machine",
+        "atc-router",
+    ];
+    let mut server = Server::start(&scratch("mr92b-follow-setjob"), &args);
+    let mut client = server.connect();
+    assert!(matches!(client.read(), ServerMessage::Hello { .. }));
+    client.send_raw(r#"{"t":"SetJob","job":{"anchor":"front-left","stock":{"x":0,"y":0,"length":100,"width":60,"thickness":20,"top_z":-100}}}"#);
+    // The edit restarts the run with a Hello of its own; the machine change answers with the next one.
+    while !matches!(client.read(), ServerMessage::Hello { .. }) {}
+    let moved = configure_machine(&mut client, "hobby-router");
+    assert_eq!(moved.stock.map(|(bottom, _)| bottom), Some(-60.0));
+    assert!(moved.warnings.is_empty(), "{:?}", moved.warnings);
+}
