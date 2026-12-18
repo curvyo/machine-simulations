@@ -27,13 +27,35 @@ pub(crate) fn travel_warning(machine: &Machine, stock: Option<&Stock>) -> Option
     })
 }
 
+/// One `stock_in_table` warning when a mill's stock has its bottom below the table top.
+pub(crate) fn table_warning(machine: &Machine, stock: Option<&Stock>) -> Option<WarningLine> {
+    let top = machine.table().top_z?.0;
+    let bottom = stock?.bounds().bottom_z.0;
+    let depth = top - bottom;
+    (depth > machsim_core::table_run::TOLERANCE).then(|| WarningLine {
+        code: WarningCode::StockInTable,
+        text: format!(
+            "The stock's bottom Z {} is {} mm below the table top {}",
+            number(bottom),
+            number(depth),
+            number(top)
+        ),
+    })
+}
+
+/// A number with at most three decimals and no trailing zeros.
+fn number(value: f64) -> String {
+    let text = format!("{value:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
 /// The stock and its job values: `--no-stock`, else the flags' box and cell over the job's over the material's over
 /// the default (Frage zfyz). A job's block gets a coarser cell when its grid would be too large.
 pub(crate) fn stock(
     request: &Request,
     material: Option<&Material>,
     job: Option<StockValues>,
-    laser: bool,
+    (blank, table_top, laser): (StockBox, Option<Mm>, bool),
 ) -> Result<(Option<Stock>, Option<StockValues>), String> {
     if request.no_stock {
         return Ok((None, None));
@@ -54,16 +76,17 @@ pub(crate) fn stock(
             blank_cell
         }
     };
-    let (bounds, values, cell) = match (request.stock, job) {
+    // The box of `--stock` states no Z: it lies on a mill's table.
+    let flag = request
+        .stock
+        .map(|bounds| table_top.map_or(bounds, |top| bounds.resting_on(top)));
+    let (bounds, values, cell) = match (flag, job) {
         (Some(bounds), _) => (bounds, StockValues::from_box(&bounds), coarsen(&bounds)),
         (None, Some(values)) => {
             let bounds = values.to_box();
             (bounds, values, effective_cell(&bounds, blank_cell))
         }
-        (None, None) => {
-            let bounds = material.map_or_else(StockBox::default_box, |m| m.bounds);
-            (bounds, StockValues::from_box(&bounds), coarsen(&bounds))
-        }
+        (None, None) => (blank, StockValues::from_box(&blank), coarsen(&blank)),
     };
     let cell = if laser {
         cell

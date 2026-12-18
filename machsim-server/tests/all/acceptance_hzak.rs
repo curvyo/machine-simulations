@@ -190,7 +190,8 @@ fn c1_pine_sign_loads_with_the_example_values() {
     assert_eq!(values["stock"]["length"], json!(160.0));
     assert_eq!(values["stock"]["width"], json!(90.0));
     assert_eq!(values["stock"]["thickness"], json!(18.0));
-    assert_eq!(values["stock"]["top_z"], json!(-2.0));
+    // Spec mr92 part B (criterion 18): the 18 mm block lies on the hobby router's table (Z -60): -60..-42, it was -20..-2.
+    assert_eq!(values["stock"]["top_z"], json!(-42.0));
     assert_eq!(values["anchor"], json!("front-left"));
     assert_eq!(values["start_tool"], json!(2));
     assert_eq!(values["confirm"], json!(true));
@@ -200,13 +201,13 @@ fn c1_pine_sign_loads_with_the_example_values() {
     assert_eq!(stock["x1"], json!(210.0));
     assert_eq!(stock["y0"], json!(40.0));
     assert_eq!(stock["y1"], json!(130.0));
-    assert_eq!(stock["top_z"], json!(-2.0));
-    assert_eq!(stock["bottom_z"], json!(-20.0));
+    assert_eq!(stock["top_z"], json!(-42.0));
+    assert_eq!(stock["bottom_z"], json!(-60.0));
     assert_eq!(stock["cell"], json!(0.15));
     assert_eq!(job["cell"], json!(0.15));
     assert_eq!(job["origin_point"]["x"], json!(50.0));
     assert_eq!(job["origin_point"]["y"], json!(40.0));
-    assert_eq!(job["origin_point"]["z"], json!(-2.0));
+    assert_eq!(job["origin_point"]["z"], json!(-42.0));
 }
 
 #[test]
@@ -425,7 +426,7 @@ fn c4_the_machine_flag_wins_over_the_job_and_the_rest_comes_from_it() {
 fn c5_without_a_job_the_values_come_from_the_files() {
     let (dir, config) = config_copy("hzak-a-c5-nojob");
     let (_server, _client, hello) = connected(&dir, &config, &[]);
-    assert_eq!(hello["format_version"], json!(13));
+    assert_eq!(hello["format_version"], json!(14));
     assert!(
         hello["job"]["name"].is_null(),
         "name: {}",
@@ -1065,7 +1066,7 @@ fn edge_a_client_with_stream_format_5_gets_a_decode_error_naming_7_and_5() {
         Err(error) => error.to_string(),
         Ok(_) => panic!("a format 5 Hello decoded"),
     };
-    assert!(message.contains("13") && message.contains('5'), "{message}");
+    assert!(message.contains("14") && message.contains('5'), "{message}");
 }
 
 #[test]

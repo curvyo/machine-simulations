@@ -209,7 +209,7 @@ fn c23_start_sends_the_setup_lines_in_order_before_the_program() {
         [
             "$341=0",
             "M61 Q2",
-            "G10 L2 P1 X50.000 Y40.000 Z-2.000",
+            "G10 L2 P1 X50.000 Y40.000 Z-42.000",
             lines[3].as_str()
         ]
     );
@@ -324,31 +324,31 @@ fn c25_every_anchor_gives_the_work_zero_in_hello_and_in_the_g10_line() {
             Anchor::FrontRight,
             210.0,
             40.0,
-            "G10 L2 P1 X210.000 Y40.000 Z-2.000",
+            "G10 L2 P1 X210.000 Y40.000 Z-42.000",
         ),
         (
             Anchor::BackLeft,
             50.0,
             130.0,
-            "G10 L2 P1 X50.000 Y130.000 Z-2.000",
+            "G10 L2 P1 X50.000 Y130.000 Z-42.000",
         ),
         (
             Anchor::BackRight,
             210.0,
             130.0,
-            "G10 L2 P1 X210.000 Y130.000 Z-2.000",
+            "G10 L2 P1 X210.000 Y130.000 Z-42.000",
         ),
         (
             Anchor::Centre,
             130.0,
             85.0,
-            "G10 L2 P1 X130.000 Y85.000 Z-2.000",
+            "G10 L2 P1 X130.000 Y85.000 Z-42.000",
         ),
         (
             Anchor::FrontLeft,
             50.0,
             40.0,
-            "G10 L2 P1 X50.000 Y40.000 Z-2.000",
+            "G10 L2 P1 X50.000 Y40.000 Z-42.000",
         ),
     ];
     // The job starts at `front-left`, so every case changes the anchor and is answered with a new `Hello`.
@@ -364,7 +364,7 @@ fn c25_every_anchor_gives_the_work_zero_in_hello_and_in_the_g10_line() {
             panic!("{out:?}")
         };
         let at = job.origin_point.unwrap();
-        assert_eq!((at.x.0, at.y.0, at.z.0), (x, y, -2.0), "{anchor:?}");
+        assert_eq!((at.x.0, at.y.0, at.z.0), (x, y, -42.0), "{anchor:?}");
         client.send(&ClientMessage::Start);
         let number = u32::try_from(index).unwrap() + 1;
         let lines = received(&server, number);

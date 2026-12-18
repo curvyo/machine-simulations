@@ -121,11 +121,12 @@ fn is_state(message: &ServerMessage) -> bool {
     matches!(message, ServerMessage::State { .. })
 }
 
+/// The blank of a material on the hobby router's table (top at Z -60; a blank that states `top_z` stays).
 fn blank(config: &Path, material: &str) -> machsim_core::stock::StockBox {
     let path = config.join(format!("materials/{material}.toml"));
     parse_material("m", &std::fs::read_to_string(path).unwrap())
         .unwrap()
-        .bounds
+        .blank_on(Some(Mm(-60.0)))
 }
 
 fn stock_x(info: &StockInfo) -> (f64, f64) {
@@ -143,7 +144,8 @@ fn c1_c4_pine_sign_gives_the_stock_the_machine_and_the_work_zero() {
     );
     assert_eq!(
         (stock.top_z, stock.bottom_z, stock.cell),
-        (Mm(-2.0), Mm(-20.0), Mm(0.15))
+        // Spec mr92 part B (criterion 18): the block lies on the hobby router's table, Z -60..-42 (was -20..-2).
+        (Mm(-42.0), Mm(-60.0), Mm(0.15))
     );
     assert_eq!(hello.config_job.as_deref(), Some("pine-sign"));
     assert_eq!(hello.config_machine.as_deref(), Some("hobby-router"));
@@ -298,7 +300,8 @@ fn c4_flags_win_over_the_job_and_the_job_over_the_files() {
     let stock = hello.stock.unwrap();
     assert_eq!(
         (stock_x(&stock), stock.y1.0, stock.bottom_z),
-        ((0.0, 50.0), 50.0, Mm(-10.0))
+        // Spec mr92 part B: the flag's box lies on the hobby router's table (Z -60); it was Z -10.
+        ((0.0, 50.0), 50.0, Mm(-60.0))
     );
     assert_eq!(hello.config_job.as_deref(), Some("pine-sign"));
     drop(server);

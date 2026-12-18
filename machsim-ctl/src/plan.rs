@@ -38,6 +38,8 @@ pub struct Plan {
     pub db: Option<DbMachine>,
     /// A laser's sheet with the material's `[laser]` (spec qrdr part C); the dump's meter uses it.
     pub sheet: Option<LaserSheet>,
+    /// The tool library of the run (the dump's `tool_in_table` needs the gauge lengths).
+    pub tools: ToolTable,
 }
 
 /// A machine from the machine database.
@@ -119,6 +121,7 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         job: scenario.and_then(|scenario| scenario.job.map(|(name, _)| name)),
         db: db.map(|(name, _, lines)| DbMachine { name, lines }),
         sheet,
+        tools: files.tools,
     })
 }
 
@@ -214,13 +217,23 @@ fn read_files(
         }
         None => ToolTable::new(),
     };
+    // A mill's blank without `top_z` lies on its table (spec mr92 part B); the built-in machine's table is the default's.
+    let table_top = config.as_ref().map_or_else(
+        || Machine::generic_3axis().table().top_z,
+        |(_, config)| config.machine.table().top_z,
+    );
     let (blank, material) = match material {
         Some(name) => {
             let (file, text) = read(&run.config, "materials", "material", name)?;
             let parsed = parse_material(&file, &text)?;
-            (parsed.bounds, Some(parsed))
+            (parsed.blank_on(table_top), Some(parsed))
         }
-        None => (StockBox::default_box(), None),
+        None => (
+            table_top.map_or(StockBox::default_box(), |top| {
+                StockBox::default_box().resting_on(top)
+            }),
+            None,
+        ),
     };
     Ok(Files {
         config,

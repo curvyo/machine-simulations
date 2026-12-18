@@ -91,9 +91,10 @@ fn c12_a_recorded_run_on_the_altmill_says_where_every_value_comes_from() {
             "travel_x",
             "travel_y",
             "travel_z",
-            "steps_per_mm",
-            "max_rate_x",
-            "max_rate_y"
+            // Spec mr92 part B: the table rows follow the travel rows (the AltMill's table is assumed).
+            "table",
+            "table_offset",
+            "table_top_z"
         ]
     );
     let ServerMessage::Catalog { snapshot, entries } = next else {

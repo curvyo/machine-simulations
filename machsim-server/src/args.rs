@@ -382,7 +382,7 @@ fn controller_named(text: &str) -> Result<Controller, String> {
     }
 }
 
-/// `<x0>,<y0>,<x1>,<y1>,<thickness>`: the box in machine coordinates with its top at Z 0.
+/// `<x0>,<y0>,<x1>,<y1>,<thickness>`: the box in machine coordinates; it states no Z, so it lies on the table (spec mr92).
 fn stock_box(text: &str) -> Result<StockBox, String> {
     let numbers: Vec<f64> = text
         .split(',')

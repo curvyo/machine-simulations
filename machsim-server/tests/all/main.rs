@@ -45,6 +45,7 @@ mod sender_2vw2;
 mod sender_2vw2_nightly;
 mod stock_m585;
 mod support;
+mod table_mr92b;
 mod tester_2vw2_c_edges;
 mod tester_2vw2_edges;
 mod tester_2vw2_support;

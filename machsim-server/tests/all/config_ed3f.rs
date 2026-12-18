@@ -116,7 +116,7 @@ fn c15_the_atc_example_names_its_files_and_delays_every_change_by_8_s() {
     else {
         panic!("not a Hello");
     };
-    assert_eq!(format_version, 13);
+    assert_eq!(format_version, 14);
     assert_eq!(
         (
             config.machine.as_deref(),
@@ -163,7 +163,8 @@ fn c15_the_atc_example_names_its_files_and_delays_every_change_by_8_s() {
     let stock = stock.unwrap();
     assert_eq!(
         (stock.x1, stock.y1, stock.bottom_z),
-        (Mm(120.0), Mm(80.0), Mm(-10.0))
+        // Spec mr92 part B: the blank lies on the ATC router's table (top at Z -120); it was Z -10 with its top at Z 0.
+        (Mm(120.0), Mm(80.0), Mm(-120.0))
     );
     let material = material.unwrap();
     assert_eq!(
@@ -428,7 +429,9 @@ fn hello_thickness(message: &ServerMessage) -> f64 {
     let ServerMessage::Hello { stock, .. } = message else {
         panic!("not a Hello: {message:?}");
     };
-    -stock.unwrap().bottom_z.0
+    // The thickness (the stock lies on the table since spec mr92 part B, so its bottom is not minus the thickness).
+    let stock = stock.unwrap();
+    stock.top_z.0 - stock.bottom_z.0
 }
 
 #[test]
@@ -571,7 +574,8 @@ fn c21_flags_win_over_files_and_files_over_built_ins() {
     let stock = stock.unwrap();
     assert_eq!(
         (stock.x1, stock.y1, stock.bottom_z),
-        (Mm(50.0), Mm(50.0), Mm(-10.0))
+        // Spec mr92 part B: the flag's box lies on the hobby router's table (top at Z -60); it was Z -10 with its top at Z 0.
+        (Mm(50.0), Mm(50.0), Mm(-60.0))
     );
     assert_eq!(stock.cell, Mm(0.15), "the material's cell");
     assert_eq!(machine.name, "Hobby router");
