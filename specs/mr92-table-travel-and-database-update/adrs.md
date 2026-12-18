@@ -73,3 +73,13 @@ No new ADR file: no new crate, dependency, platform, licence, simulation model o
   event-file change; when #56 is specified it can make the table one of its boxes and decide whether this warning stays.
 - **`TABLE_MARGIN` 20 mm, not the old 6 percent clamped to 10..40.** One constant is easier to state as `assumed` in the
   facts and to test; 20 mm reads as "narrow" from a 3018 (284 x 180) to an AltMill 4x8 (1265 x 2460).
+
+## 2026-12-17 Lead proposal: the stand-in line template of Frage khc7
+
+The Scope text writes the line as "<Name> controller, simulated with grblHAL (no simulator for <name>)". Read literally
+it gives "Redline CNC controller controller" and contradicts criterion 11, whose line is "Redline CNC controller,
+simulated with grblHAL (no simulator for redline)". The line is therefore "<Name>, simulated with grblHAL (no simulator
+for <name>)", where <Name> is the `SCHEMA.md` table's name for the controller (`Redline CNC controller`, `Buildbotics`,
+`Carbide 3D controller`, `MASSO`) and the controller's own name for one the table does not list; no " controller" is
+appended. `masso` is listed, so "MASSO, simulated with grblHAL (no simulator for masso)" is right and the tester's first
+reading of the text was the one to correct. (Proposal, vetoable at the demo.)
