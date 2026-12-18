@@ -10,6 +10,8 @@ use machsim_core::stream::{ClientMessage, ControllerId, Pace, PaceKind, SenderRe
 use crate::model::Sim;
 use crate::start_screen::{Choice, Play, StartScreen};
 
+pub use crate::start_recent::{recent_lines, recent_missing};
+
 /// The tooltip of a controller that cannot take the machine's setter and plate.
 pub const NEEDS_GRBLHAL: &str = "this machine's setter and plate need grblHAL";
 /// The state of a controller that is not built.
@@ -407,72 +409,6 @@ pub fn tcp_problem(text: &str, network: bool) -> Option<String> {
         return Some("not a port, <ip>:<port>, [<ipv6>]:<port> or localhost:<port>".to_owned());
     };
     (!address.ip().is_loopback() && !network).then(|| NOT_LOOPBACK.to_owned())
-}
-
-/// What a recent setup lacks on this server, as the tooltip of its disabled row; `None` when it can be opened.
-#[must_use]
-pub fn recent_missing(setup: &RecentSetup, sim: &Sim) -> Option<String> {
-    let rows = crate::start_machines::rows(sim);
-    match rows.iter().find(|row| row.id == setup.machine) {
-        None => {
-            return Some(format!(
-                "the machine {} is not in the server's lists",
-                setup.machine
-            ));
-        }
-        Some(row) if !row.runnable => {
-            return Some(
-                row.why_not
-                    .clone()
-                    .unwrap_or_else(|| "this machine cannot run".to_owned()),
-            );
-        }
-        Some(_) => {}
-    }
-    if let Some(id) = setup.controller
-        && let Some(info) = sim.start.controllers.iter().find(|info| info.name == id)
-        && !info.available
-    {
-        return Some(
-            info.reason
-                .clone()
-                .unwrap_or_else(|| format!("{} is not built", id.label())),
-        );
-    }
-    let programs = &sim.start.programs;
-    let listed =
-        |file: &str, list: &[String]| file.contains('/') || list.iter().any(|name| name == file);
-    if let Some(file) = &setup.program
-        && !listed(file, &programs.gcode)
-    {
-        return Some(format!("{file} is not in programs/"));
-    }
-    if let Some(file) = &setup.recording
-        && !listed(file, &programs.recordings)
-    {
-        return Some(format!("{file} is not in programs/"));
-    }
-    None
-}
-
-/// The two lines of a recent setup: the machine, then `controller · file · date`.
-#[must_use]
-pub fn recent_lines(setup: &RecentSetup, sim: &Sim) -> (String, String) {
-    let name = crate::start_machines::rows(sim)
-        .into_iter()
-        .find(|row| row.id == setup.machine)
-        .map_or_else(|| setup.machine.clone(), |row| row.name);
-    let mut parts = vec![match setup.controller {
-        Some(id) => id.label().to_owned(),
-        None => "Recording".to_owned(),
-    }];
-    match (&setup.sender, &setup.program, &setup.recording) {
-        (Some(_), _, _) => parts.push("sender".to_owned()),
-        (None, Some(file), _) | (None, None, Some(file)) => parts.push(shortened(file)),
-        _ => {}
-    }
-    parts.push(crate::clock::stamp(setup.at));
-    (name, parts.join(" \u{b7} "))
 }
 
 /// A long file name cut in the middle: `plate-at-…ob.nc`.

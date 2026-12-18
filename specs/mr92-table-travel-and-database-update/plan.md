@@ -44,7 +44,8 @@ tests. Default-profile tests use the stand-in firmware; nothing compares what de
   variants (criterion 4), also when the name was given as `db:<entry>`.
 - The list row of an entry with variants keeps the default combination's work area; the details (and the footer summary,
   `Ortur Laser Master 3 (LR4-1A, 1.3 W infrared, Y extension kit)`) follow the chosen combination.
-- A placeholder that states no controller passes every Controller filter, like a machine file; the filter lists the names of
+- A placeholder that states no controller matches no Controller filter (a machine file still matches any), so the filter
+  answers "which machines have this controller"; the Kind counts and the header count follow the filtered rows; the filter lists the names of
   the described entries (grbl 26, grblhal 3, redline 3, buildbotics 1, carbide-motion 1, in that order).
 - A combination without a work area (and a placeholder) shows only the rows the database states (no assumed rows); the
   details show "Work area -" in the disabled colour.
@@ -54,7 +55,17 @@ tests. Default-profile tests use the stand-in firmware; nothing compares what de
 - The first reader error stays the first in file order: "missing `machine.controller` / `work_area`" is only reported when
   nothing else is wrong in the file (a value that is present but wrong is the error, at its own line).
 - App: the screenshot driver has two more steps, `variant:<axis>:<id>` and `hint:<row id>` (shows a disabled row's tooltip
-  without a pointer, `StartScreen.hint`); the list columns are re-cut (Vendor 96, Ctrl 92, Area 112 px) so that
-  `carbide-motion` and `819.15 x 819.15` fit.
+  without a pointer, `StartScreen.hint`); the list columns are re-cut (Vendor 92, Ctrl 96, Area 128 px) so that
+  `carbide-motion` and `819.15 x 819.15` fit, and a name does not repeat its vendor (the Vendor column says it), so that
+  "Shapeoko 5 Pro 4x4 / 4x2 / 2x2" differ where the 1280 px window cuts them; the note of a controller without a
+  simulator wraps instead of being cut.
 - `scripts/sync_machine_database.py` stops with a message when the database lacks one of its fixed files
   (`scripts/machines.py` among them).
+- Choosing the row that is already chosen keeps the picked combination (a click on it, e.g. to focus the list, must not
+  reset Module and Extension); another row and back gives the default combination.
+- `Open`'s machine name is compared as the full combination name, so the default combination already running is no
+  machine change; a saved setup writes the full name also when the server was started with `db:<entry>`.
+- Two modules were over 500 lines and were split: the recent-setup checks went to `start_recent.rs`, the variant selectors to
+  `ui/variant_selectors.rs`.
+- `scripts/check_catalog.py` runs the copied `check.py` with `-B` and fails on any file in the snapshot folder that
+  SOURCE.toml does not list; `__pycache__/` and `*.pyc` are ignored.

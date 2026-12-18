@@ -402,7 +402,14 @@ fn row_cells(
 
 /// The name, and for an entry with variants a small caption after it (`6 \u{d7} 2`: the variants of every axis).
 fn name_text(ui: &egui::Ui, row: &Row, colour: theme::Colour, bold: bool) -> egui::WidgetText {
-    let text = egui::RichText::new(&row.name).color(colour);
+    // The vendor has its own column: its name is not said twice, so that the names of one vendor differ at their start.
+    let name = row
+        .name
+        .strip_prefix(row.vendor.as_str())
+        .and_then(|rest| rest.strip_prefix(' '))
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(&row.name);
+    let text = egui::RichText::new(name).color(colour);
     let text = if bold { text.strong() } else { text };
     if row.axes.is_empty() {
         return text.into();

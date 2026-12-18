@@ -23,6 +23,7 @@ pub mod strip;
 pub mod theme;
 mod tool;
 mod tool_list;
+mod variant_selectors;
 mod widgets;
 
 use bevy::prelude::*;
