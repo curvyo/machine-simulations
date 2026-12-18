@@ -485,6 +485,8 @@ pub const DETAIL_ROW: f32 = 20.0;
 pub const DETAIL_TAG: f32 = 68.0;
 /// Width of a detail's label.
 pub const DETAIL_LABEL: f32 = 72.0;
+/// How far an italic value stands inside its cell, so that its last glyph is not clipped.
+pub const ITALIC_INSET: f32 = 3.0;
 
 #[cfg(test)]
 mod tests {
