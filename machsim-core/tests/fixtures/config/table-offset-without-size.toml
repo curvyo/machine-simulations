@@ -1,0 +1,20 @@
+format_version = 1
+name = "Table test"
+
+[axis.x]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 560
+
+[axis.y]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 910
+
+[axis.z]
+steps_per_mm = 250
+travel_min = -60
+travel_max = 0
+
+[table]
+offset = [10, 10]

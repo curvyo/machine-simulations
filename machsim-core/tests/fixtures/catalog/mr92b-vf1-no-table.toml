@@ -1,0 +1,34 @@
+schema = 1
+id     = "mr92b-vf1-no-table"
+name   = "Uncle Phil Volksfräse VF1 without cnc.table (the entry as it was before pull request #11)"
+vendor = "Uncle Phil"
+
+[[sources]]
+id    = "page"
+title = "Volksfräse VF1, Uncle Phil's website (designer's project page; the size is variable, no travel stated)"
+url   = "https://www.unclephil.de/volksfr%C3%A4se-vf1/"
+
+[[sources]]
+id    = "own"
+title = "Own measurements (Curvyo maintainer's Volksfräse VF1 with an Estlcam terminal adapter reflashed to Grbl; Grbl settings from the owner's records, 2026-12-17, not yet re-read from the machine)"
+
+[machine]
+kind       = { v = "cnc", src = "page", at = "Title 'Volksfräse VF1'; section 'Bauen' (a CNC router from 60 mm aluminium profile)" }
+controller = { v = "grbl", src = "own", at = "Estlcam terminal adapter reflashed to Grbl" }
+work_area  = { v = [560, 910], src = "own", at = "$130=560 (X travel), $131=910 (Y travel)" }
+max_speed  = { v = 3000, src = "own", at = "$110=3000, $111=3000 (X and Y maximum rate)" }
+homing     = { v = true, src = "own", at = "Limit switches at both ends of each axis; homing uses the front ones, the rear ones switch the machine off" }
+
+[cnc]
+z_travel = { v = 145, src = "own", at = "$132=145 (Z travel)" }
+
+[settings]
+"$110" = { v = 3000, src = "own", at = "$110" }
+"$111" = { v = 3000, src = "own", at = "$111" }
+"$112" = { v = 600, src = "own", at = "$112" }
+"$120" = { v = 100, src = "own", at = "$120" }
+"$121" = { v = 100, src = "own", at = "$121" }
+"$122" = { v = 50, src = "own", at = "$122" }
+"$130" = { v = 560, src = "own", at = "$130" }
+"$131" = { v = 910, src = "own", at = "$131" }
+"$132" = { v = 145, src = "own", at = "$132" }

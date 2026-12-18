@@ -5,6 +5,7 @@ use serde::de::IgnoredAny;
 use toml::Spanned;
 
 use super::laser::{RawLaser, kind_of, laser_of};
+use super::table::{RawTable, table_of};
 use super::{ConfigError, Source};
 use crate::changer::{Changer, ChangerKind, Rack, Slot};
 use crate::job::Point;
@@ -74,6 +75,7 @@ struct RawMachine {
     changer: Option<Spanned<RawChanger>>,
     tool_setter: Option<Spanned<RawSetter>>,
     touch_plate: Option<Spanned<RawPlate>>,
+    table: Option<RawTable>,
 }
 
 #[derive(Deserialize)]
@@ -160,6 +162,14 @@ pub fn parse_machine(file: &str, text: &str) -> Result<MachineConfig, ConfigErro
         .map_err(|error| source.error(&(0..0), error.to_string()))?;
     if let Some(laser) = laser {
         machine = machine.with_laser(laser).with_phantom_z();
+    }
+    if let Some(table) = &raw.table {
+        let z = axes.get(2).map(|z| (z.travel_min.0, z.travel_max.0));
+        machine = machine.with_table(table_of(
+            &source,
+            table,
+            z.filter(|_| kind == MachineKind::Mill),
+        )?);
     }
     let setter = raw
         .tool_setter

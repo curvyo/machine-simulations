@@ -26,6 +26,8 @@ mod run;
 mod state;
 pub mod stock;
 pub mod stream;
+pub mod table;
+pub mod table_run;
 mod units;
 
 pub use event::FirmwareEvent;

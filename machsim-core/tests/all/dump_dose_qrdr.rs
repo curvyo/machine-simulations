@@ -18,6 +18,7 @@ fn dump_of(name: &str, machine: &Machine, with_sheet: bool) -> Value {
         reads: &Reads::default(),
         lines: LineCounts::default(),
         transport: Transport::default(),
+        tools: &machsim_core::cut::ToolTable::new(),
         sheet: with_sheet.then_some(&sheet),
     });
     serde_json::from_str(&dump.to_line()).unwrap()

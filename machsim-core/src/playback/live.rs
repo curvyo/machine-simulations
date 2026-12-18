@@ -25,6 +25,7 @@ impl Playback {
         // The push that follows sends `history` through the timeline; a copy of it delays the events alike here.
         let (history, _) = self.timeline.clone().rebase_with(history, steps);
         let mut dose = self.catch_up_laser(&history);
+        dose.extend(self.catch_up_table(&history));
         let Some(run) = &mut self.stock else {
             return dose;
         };

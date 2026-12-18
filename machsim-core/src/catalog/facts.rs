@@ -6,6 +6,7 @@ use super::map::{
     MAX_RATE_XY, MAX_RATE_Z, MILL_Z_TRAVEL, STEPS_PER_MM,
 };
 use super::wire::{FactRow, Kind, Origin};
+use crate::table::TABLE_MARGIN;
 use crate::{LaserSpec, Mm, SScale, Watts};
 
 /// The text of a value that is not stated.
@@ -268,6 +269,7 @@ impl<'a> Facts<'a> {
     /// All rows, in the order of the mapping table of spec 95sn.
     pub(super) fn rows(&self) -> Vec<FactRow> {
         let mut rows = self.travel_rows();
+        rows.extend(self.table_rows());
         rows.extend(self.motion_rows());
         rows.extend(self.equipment_rows());
         rows.extend(self.kind_rows());
@@ -289,6 +291,48 @@ impl<'a> Facts<'a> {
             self.stated("travel_y", area, |[_, Mm(depth)]| range(*depth)),
             self.pick("travel_z", &self.z_travel(), |z| format!("{}..0 mm", n(-z))),
         ]
+    }
+
+    /// The table: its size (the entry's `cnc.table` or the travel plus the margin), where the travel lies on it and, for a
+    /// mill, its top. Without a work area only a stated size has a row.
+    fn table_rows(&self) -> Vec<FactRow> {
+        let entry = self.entry;
+        let stated = entry.cnc.as_ref().and_then(|cnc| cnc.table.as_ref());
+        let area = entry.work_area.as_ref().map(|area| area.value);
+        let mut rows = Vec::new();
+        let size = match (stated, area) {
+            (Some(stated), _) => {
+                let [Mm(x), Mm(y)] = stated.value;
+                rows.push(self.sourced("table", format!("{} × {} mm", n(x), n(y)), stated));
+                Some([x, y])
+            }
+            (None, Some([Mm(width), Mm(depth)])) => {
+                let margin = TABLE_MARGIN.0;
+                let size = [width + 2.0 * margin, depth + 2.0 * margin];
+                let text = format!("{} × {} mm", n(size[0]), n(size[1]));
+                rows.push(Facts::assumed("table", text, "TABLE_MARGIN"));
+                Some(size)
+            }
+            (None, None) => None,
+        };
+        let (Some(size), Some([Mm(width), Mm(depth)])) = (size, area) else {
+            return rows;
+        };
+        let offset = format!(
+            "{}, {} mm",
+            n((size[0] - width) / 2.0),
+            n((size[1] - depth) / 2.0)
+        );
+        rows.push(Facts::assumed("table_offset", offset, "TABLE_CENTRED"));
+        if entry.kind.value == Kind::Cnc {
+            let top = format!("{} mm", n(-self.z_travel().value()));
+            rows.push(Facts::assumed(
+                "table_top_z",
+                top,
+                "TABLE_TOP_AT_TRAVEL_MIN",
+            ));
+        }
+        rows
     }
 
     /// Steps, rates and accelerations.
