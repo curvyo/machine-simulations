@@ -15,9 +15,10 @@ fn hello_of(server: &mut Server) -> ServerMessage {
     message
 }
 
-fn table_and_stock(
-    message: ServerMessage,
-) -> ((f64, f64, f64, f64, Option<f64>), Option<(f64, f64)>) {
+/// The table (x0, y0, x1, y1, top) and the stock's (bottom, top) of a `Hello`.
+type Seen = ((f64, f64, f64, f64, Option<f64>), Option<(f64, f64)>);
+
+fn table_and_stock(message: ServerMessage) -> Seen {
     let ServerMessage::Hello { machine, stock, .. } = message else {
         unreachable!()
     };
