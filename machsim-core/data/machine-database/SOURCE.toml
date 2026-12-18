@@ -1,7 +1,7 @@
 # Written by scripts/sync_machine_database.py; nothing in this folder is edited by hand.
 repository = "https://github.com/curvyo/machine-database"
-commit = "e8c992ac867a1e840a3c000cd865a1a6f466b230"
-commit_date = "2026-12-17T09:56:07+01:00"
+commit = "71ac7d9271668c22aa1d69803ef8005d5c2b6791"
+commit_date = "2026-12-17T19:17:13+01:00"
 
 [[file]]
 path = "LICENSE"
@@ -9,7 +9,7 @@ sha256 = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
 
 [[file]]
 path = "SCHEMA.md"
-sha256 = "62321c66ce3c28b296ee3a8d61e9a55f6b400be06b736deea1fd1051f5310e5a"
+sha256 = "8565374ae80cb028e570d53cc408678d051e1919be43689b6514ec800543e514"
 
 [[file]]
 path = "data/machines/atomstack-a10-pro-v2.toml"
@@ -213,7 +213,7 @@ sha256 = "36325d35592751a0874c85e6049b574ce06a733e33d3cc14910b746f40464e42"
 
 [[file]]
 path = "data/machines/unclephil-volksfraese-vf1.toml"
-sha256 = "82acf0be496374ec1fa0177314873da04be5cc50c30e3748f147971bc4fc78af"
+sha256 = "ef3eb0f8a941caf174875624c7541d899263bc1acadb2b1df21332bad721518f"
 
 [[file]]
 path = "data/machines/xtool-d1-pro.toml"
@@ -225,7 +225,7 @@ sha256 = "72bd65a4a56d67b5e83e55e91130dd507fc968082d58cd1ec2df744d3bb1b6f6"
 
 [[file]]
 path = "scripts/check.py"
-sha256 = "116f29201217adcd1c07d343bc648950237429cbe4d3df35018266a0ceb5ddca"
+sha256 = "78b984820f08d71c7d95ba1390fa296b2dd72d8b2a7d5e7f8df3cdc99b7def15"
 
 [[file]]
 path = "scripts/machines.py"

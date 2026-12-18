@@ -74,7 +74,7 @@ fn c1_the_snapshot_names_its_commit_and_keeps_the_ids_sorted() {
     assert_eq!(ids, sorted);
     assert!(A8E705B.iter().all(|id| catalog.resolve(id).is_ok()));
     let snapshot = catalog.snapshot();
-    assert_eq!(snapshot.commit, "e8c992ac867a1e840a3c000cd865a1a6f466b230");
+    assert_eq!(snapshot.commit, "71ac7d9271668c22aa1d69803ef8005d5c2b6791");
     assert_eq!(snapshot.date, "2026-12-17");
 }
 
@@ -459,7 +459,7 @@ fn c19_the_listing_has_one_line_per_machine_and_the_snapshot_line() {
     assert!(lines.contains(&"db:sienci-altmill-4x8 cnc grblhal 1265 x 2460 mm".to_owned()));
     assert!(lines.contains(&"db:xtool-d1-pro laser grbl (on grblhal) 430 x 400 mm".to_owned()));
     let last = lines.last().unwrap();
-    assert!(last.starts_with("snapshot e8c992a 2026-12-17: "), "{last}");
+    assert!(last.starts_with("snapshot 71ac7d9 2026-12-17: "), "{last}");
 }
 
 #[test]
@@ -469,7 +469,7 @@ fn b_resolve_runs_a_laser_and_refuses_an_unknown_id_with_the_text_of_the_spec() 
     assert!(laser.config.machine.laser().is_some());
     assert_eq!(
         catalog.resolve("nothing-here").unwrap_err().to_string(),
-        "db:nothing-here is not in the machine database snapshot (e8c992a, 2026-12-17); machsim-ctl machines lists the 64 machines"
+        "db:nothing-here is not in the machine database snapshot (71ac7d9, 2026-12-17); machsim-ctl machines lists the 64 machines"
     );
     assert!(catalog.resolve("sienci-altmill-4x8").is_ok());
     assert_eq!(machsim_core::catalog::db_id("db:abc"), Some("abc"));

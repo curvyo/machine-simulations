@@ -54,6 +54,7 @@ TABLES = {
     "cnc": {
         "z_travel": lambda v: number(v) and v > 0,
         "spindle_rpm": lambda v: pair(v) and v[0] <= v[1],
+        "table": lambda v: pair(v) and all(x > 0 for x in v),
     },
     "connection": {
         "transport": one_of("usb-serial", "tcp", "wifi"),

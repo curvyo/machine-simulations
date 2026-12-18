@@ -4,6 +4,9 @@ Branch `issue-83a-database-snapshot`. Part A only (criteria 1 to 14); part B (ta
 files, criteria 15 to 27) is not built here. Frage dp1h default: the pin is the database's `main` when this part started,
 `e8c992ac867a1e840a3c000cd865a1a6f466b230` (pull request #11 was not merged; VF1 has no `cnc.table`, the reader accepts
 the key anyway). Frage khc7 default A.
+(2026-12-18, lead: the customer merged pull request #11 during the build, so the pin moved to its commit
+`71ac7d9271668c22aa1d69803ef8005d5c2b6791` before the pull request; Frage dp1h is answered A. The VF1 now states
+`cnc.table` 800 x 1200.)
 
 ## Affected crates and files
 

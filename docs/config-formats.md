@@ -489,7 +489,7 @@ per file in `SOURCE.toml`), so it works offline; the stream's `Catalog` message 
 app. Every value of the machine is shown with its origin: `vendor` (source id, title, URL and the place in it), `own` (the
 database maintainer's own measurement), `assumed` (a named constant of ours) or `unstated` (the entry leaves it out).
 
-**The pin.** Commit `e8c992ac867a1e840a3c000cd865a1a6f466b230` (2026-12-17, no release tagged yet; the schema grew without a
+**The pin.** Commit `71ac7d9271668c22aa1d69803ef8005d5c2b6791` (2026-12-17, no release tagged yet; the schema grew without a
 new number, so the reader follows the pinned `SCHEMA.md` and `check.py`): 53 entries, 34 described (21 `cnc`, 13 `laser`) and
 19 placeholders, 45 machines after the variants are expanded, 42 of them with a work area. Controllers of the described
 entries: `grbl` 26, `grblhal` 3, `redline` 3, `buildbotics` 1, `carbide-motion` 1. The reader accepts `[cnc] table` (the

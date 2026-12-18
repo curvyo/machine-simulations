@@ -13,7 +13,7 @@ use machsim_core::stream::{ClientMessage, ErrorCode, ServerMessage, decode_serve
 
 use crate::support::{Client, Server, fixture, root, scratch, stand_in};
 
-const SNAPSHOT: &str = "e8c992ac867a1e840a3c000cd865a1a6f466b230";
+const SNAPSHOT: &str = "71ac7d9271668c22aa1d69803ef8005d5c2b6791";
 
 /// The twelve derived setup lines of the `AltMill` 4x8 (criterion 8), in order.
 const ALTMILL_LINES: [&str; 12] = [

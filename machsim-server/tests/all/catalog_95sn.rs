@@ -9,7 +9,7 @@ use machsim_core::stream::{ClientMessage, ErrorCode, ServerMessage};
 
 use crate::support::{Client, Server, fixture, root, scratch, stand_in};
 
-const UNKNOWN: &str = "db:nothing-here is not in the machine database snapshot (e8c992a, 2026-12-17); machsim-ctl machines lists the 64 machines";
+const UNKNOWN: &str = "db:nothing-here is not in the machine database snapshot (71ac7d9, 2026-12-17); machsim-ctl machines lists the 64 machines";
 
 fn config_copy(name: &str) -> (PathBuf, PathBuf) {
     let dir = scratch(name);
@@ -99,7 +99,7 @@ fn c12_a_recorded_run_on_the_altmill_says_where_every_value_comes_from() {
     let ServerMessage::Catalog { snapshot, entries } = next else {
         panic!("Catalog does not follow Hello and its Program lines: {next:?}");
     };
-    assert_eq!(snapshot.commit, "e8c992ac867a1e840a3c000cd865a1a6f466b230");
+    assert_eq!(snapshot.commit, "71ac7d9271668c22aa1d69803ef8005d5c2b6791");
     assert_eq!(snapshot.date, "2026-12-17");
     assert_eq!(entries.len(), 64);
     let altmill = entries

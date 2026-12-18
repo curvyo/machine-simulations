@@ -32,6 +32,7 @@ air_assist      = { v = true, src = "manual", at = "p. 3" }
 [cnc]                                                         # kind = "cnc" only
 z_travel    = { v = 45, src = "manual", at = "p. 5" }
 spindle_rpm = { v = [0, 10000], src = "manual", at = "p. 6" }
+table       = { v = [360, 240], src = "manual", at = "p. 5" } # clamping surface X, Y; often larger than work_area
 
 [connection]                                                  # optional hint, never a setting
 transport = { v = "usb-serial", src = "manual", at = "p. 8" } # usb-serial | tcp | wifi
@@ -58,6 +59,8 @@ Rules (checked by `scripts/check.py`; the Curvyo app checks the same and is the 
   and never drive a machine from it. When the missing values are found, remove `status` and `note`.
 - Every other value is `{ v, src, at }`: `src` names a source id, `at` says where in it (page, section).
 - A value the vendor does not state is left out, never guessed.
+- `machine.work_area` is the travel: how far the tool or the beam moves. `cnc.table` is the clamping surface
+  the work is fixed on. Where the travel lies on the table is not part of the format yet.
 - An unknown table or key is an error: once release `v1` is tagged, the format grows only by raising `schema`.
 - Values are copied from the vendor's own public manuals, datasheets or product pages. A manual the vendor
   wrote that is re-hosted on a manual archive (manualslib, manuals.plus) counts; cite the archive URL and say

@@ -12,7 +12,7 @@ use machsim_core::playback::Playback;
 use machsim_core::stream::{decode_server, encode_server};
 use serde_json::Value;
 
-const PIN: &str = "e8c992ac867a1e840a3c000cd865a1a6f466b230";
+const PIN: &str = "71ac7d9271668c22aa1d69803ef8005d5c2b6791";
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalog")

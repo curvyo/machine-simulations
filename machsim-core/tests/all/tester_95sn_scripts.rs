@@ -10,7 +10,7 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-const PINNED: &str = "e8c992ac867a1e840a3c000cd865a1a6f466b230";
+const PINNED: &str = "71ac7d9271668c22aa1d69803ef8005d5c2b6791";
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -66,7 +66,7 @@ fn c10_the_committed_tree_passes_and_prints_the_counts() {
     let (ok, text) = check(&root);
     assert!(ok, "{text}");
     assert!(
-        text.contains("snapshot e8c992a 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"),
+        text.contains("snapshot 71ac7d9 2026-12-17: 53 entries (34 described, 19 placeholders), 45 machines (42 runnable)"),
         "the counts of spec mr92 criterion 9: {text}"
     );
 }
