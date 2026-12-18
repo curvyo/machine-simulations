@@ -23,6 +23,7 @@ mod acceptance_b9zd;
 mod acceptance_ed3f;
 mod acceptance_m585;
 mod acceptance_mr92a;
+mod acceptance_mr92b_tester;
 mod acceptance_n030;
 mod acceptance_w51j;
 mod alarm_kthx;
