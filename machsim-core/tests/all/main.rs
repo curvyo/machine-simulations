@@ -64,6 +64,7 @@ mod stream_hzak;
 mod stream_n030;
 mod stream_s9ke;
 mod support;
+mod table_mr92b;
 mod tester_8s5x;
 mod tester_95sn_a;
 mod tester_95sn_edges;

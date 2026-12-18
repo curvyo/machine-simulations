@@ -97,6 +97,8 @@ pub struct Input<'a> {
     pub transport: Transport,
     /// The sheet of a laser run (spec qrdr part C); without it the meter has no marked box and no cut area.
     pub sheet: Option<&'a crate::dose::LaserSheet>,
+    /// The tool library of the run: the gauge lengths tell where the tip is (spec mr92 part B).
+    pub tools: &'a crate::cut::ToolTable,
 }
 
 #[derive(Serialize)]
@@ -323,6 +325,23 @@ pub fn build(input: &Input<'_>) -> Dump {
                 },
             );
         }
+        warnings.sort_by_key(|w| w.time_ns);
+    }
+    if let Some(mut run) = crate::table_run::TableRun::new(input.machine, input.tools.clone(), None)
+    {
+        for event in input.events {
+            run.apply(event);
+        }
+        warnings.extend(run.warnings().iter().map(|w| WarningOut {
+            kind: "tool_in_table",
+            axis: None,
+            time_ns: w.at.0,
+            position: Some(Xy {
+                x: mm3(w.x),
+                y: mm3(w.y),
+            }),
+            s: None,
+        }));
         warnings.sort_by_key(|w| w.time_ns);
     }
     let position = state.position();

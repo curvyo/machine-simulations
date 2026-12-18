@@ -1,5 +1,6 @@
 //! The machine definition: per axis steps per millimetre and travel limits.
 
+use crate::table::{Table, TableSpec};
 use crate::{Axis, LaserSpec, MAX_AXES, Mm, StepsPerMm};
 
 /// One axis of a machine.
@@ -35,6 +36,8 @@ pub struct Machine {
     laser: Option<LaserSpec>,
     /// The last axis is only there for the firmware's third axis: a laser without `[axis.z]` (spec qrdr).
     phantom_z: bool,
+    /// What the machine states about its table (spec mr92 part B).
+    table: TableSpec,
 }
 
 impl Machine {
@@ -60,7 +63,33 @@ impl Machine {
             axes,
             laser: None,
             phantom_z: false,
+            table: TableSpec::default(),
         })
+    }
+
+    /// The same machine with what it states about its table.
+    #[must_use]
+    pub fn with_table(mut self, table: TableSpec) -> Machine {
+        self.table = table;
+        self
+    }
+
+    /// What the machine states about its table (the keys it leaves out are none).
+    #[must_use]
+    pub fn table_spec(&self) -> &TableSpec {
+        &self.table
+    }
+
+    /// The table in machine coordinates: a mill's top is its stated one or the lowest Z, a laser's has none.
+    #[must_use]
+    pub fn table(&self) -> Table {
+        let range = |axis: u8| {
+            self.axis(Axis(axis)).map_or((Mm(0.0), Mm(0.0)), |axis| {
+                (axis.travel_min, axis.travel_max)
+            })
+        };
+        let z = (self.laser.is_none() && self.axis_count() > 2).then(|| range(2));
+        self.table.resolve(range(0), range(1), z)
     }
 
     /// The same machine as a laser with this head.
@@ -110,6 +139,12 @@ impl Machine {
             axes: vec![axis(0.0, 300.0), axis(0.0, 200.0), axis(-100.0, 0.0)],
             laser: None,
             phantom_z: false,
+            // The built-in stock (20 mm, Z -20..0) lies on it where it always lay (spec mr92).
+            table: TableSpec {
+                top_z: Some(Mm(-20.0)),
+                size: None,
+                offset: None,
+            },
         }
     }
 

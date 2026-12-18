@@ -30,6 +30,8 @@ pub struct MachineInfo {
     /// The machine has no Z of its own (a laser without `[axis.z]`): the Z travel in `axes` is not one.
     #[serde(default)]
     pub phantom_z: bool,
+    /// The table under the travel (spec mr92 part B); `top_z` is `null` for a laser.
+    pub table: crate::table::Table,
 }
 
 impl From<&Machine> for MachineInfo {
@@ -52,6 +54,7 @@ impl From<&Machine> for MachineInfo {
             },
             laser: machine.laser().cloned(),
             phantom_z: machine.is_phantom(Axis(2)),
+            table: machine.table(),
         }
     }
 }

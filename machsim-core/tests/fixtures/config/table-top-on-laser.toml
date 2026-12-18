@@ -1,0 +1,21 @@
+format_version = 1
+name = "Laser table test"
+kind = "laser"
+
+[axis.x]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 400
+
+[axis.y]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 400
+
+[laser]
+power_w = 10
+s_max = 1000
+air_assist = true
+
+[table]
+top_z = -10

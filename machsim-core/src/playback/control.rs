@@ -162,6 +162,7 @@ impl Playback {
             out.extend(self.full_grid(target));
         }
         out.extend(self.seek_laser(target));
+        out.extend(self.seek_table(target));
         self.quiet_lines = true;
         out.extend(self.run_to(Ns(0), false, Last::Always));
         if target > Ns(0) {

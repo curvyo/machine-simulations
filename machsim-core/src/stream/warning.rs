@@ -28,6 +28,10 @@ pub enum WarningCode {
     CutWithoutAir,
     /// The dose map's cell is coarser than the material's kerf (spec qrdr part C).
     CellCoarserThanKerf,
+    /// The tool tip went below the table top while over the table (spec mr92 part B). Once per episode.
+    ToolInTable,
+    /// The stock's bottom is below the table top (spec mr92 part B).
+    StockInTable,
 }
 
 impl From<crate::dose::LaserWarningKind> for WarningCode {
@@ -48,4 +52,13 @@ pub struct WarningLine {
     pub code: WarningCode,
     /// For people.
     pub text: String,
+}
+
+impl From<&crate::table_run::TableWarning> for WarningLine {
+    fn from(warning: &crate::table_run::TableWarning) -> Self {
+        WarningLine {
+            code: WarningCode::ToolInTable,
+            text: warning.text(),
+        }
+    }
 }

@@ -99,6 +99,7 @@ fn dump_of(events: &str, reads: &Reads) -> dump::Dump {
             forwarded: 3,
             answered: 3,
         },
+        tools: &machsim_core::cut::ToolTable::new(),
         transport: Transport {
             tcp: Some("127.0.0.1:1".to_owned()),
             pty: None,

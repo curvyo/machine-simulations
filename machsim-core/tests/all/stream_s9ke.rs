@@ -165,10 +165,10 @@ fn c14_a_hello_with_a_run_and_open_and_error_open_round_trip() {
 #[test]
 fn c14_a_format_8_hello_fails_naming_both_numbers() {
     let hello = Playback::idle(Machine::generic_3axis()).hello();
-    let line = encode_server(&hello).replace(r#""format_version":13"#, r#""format_version":8"#);
+    let line = encode_server(&hello).replace(r#""format_version":14"#, r#""format_version":8"#);
     let error = decode_server(1, &line).unwrap_err().to_string();
     assert!(
-        error.contains("format 8") && error.contains("speaks 13"),
+        error.contains("format 8") && error.contains("speaks 14"),
         "{error}"
     );
 }

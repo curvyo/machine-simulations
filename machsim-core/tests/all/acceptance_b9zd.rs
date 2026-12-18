@@ -226,7 +226,7 @@ fn criterion_2_bad_lines_are_errors_that_name_the_cause() {
         decode_server(1, &hello.to_string()).expect_err("format_version 1 is not supported");
     let text = other.to_string();
     assert!(
-        text.contains("13") && text.contains('1'),
+        text.contains("14") && text.contains('1'),
         "names found and supported version: {text}"
     );
 

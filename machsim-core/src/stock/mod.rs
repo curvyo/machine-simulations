@@ -55,6 +55,19 @@ impl StockBox {
     }
 }
 
+impl StockBox {
+    /// The same box moved in Z so that its bottom is at `table_top`: the stock lying on the table.
+    #[must_use]
+    pub fn resting_on(self, table_top: Mm) -> StockBox {
+        let thickness = self.top_z.0 - self.bottom_z.0;
+        StockBox {
+            top_z: Mm(table_top.0 + thickness),
+            bottom_z: table_top,
+            ..self
+        }
+    }
+}
+
 /// A stock that cannot be built; the text names the value.
 #[derive(Clone, Copy, Debug, PartialEq, thiserror::Error)]
 pub enum StockError {

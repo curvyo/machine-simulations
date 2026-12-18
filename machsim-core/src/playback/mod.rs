@@ -8,6 +8,7 @@ mod dose;
 mod hold;
 mod live;
 mod run;
+mod table;
 
 pub use hold::ToolCheckError;
 
@@ -120,6 +121,14 @@ pub struct Playback {
     laser_next: usize,
     /// The laser warnings sent so far (not again after a seek).
     dose_warned: usize,
+    /// A mill's check of the tool against its table, as of `now` (spec mr92 part B); `None` for a laser.
+    table_run: Option<crate::table_run::TableRun>,
+    /// The check before its first event, the start of every seek.
+    table_start: Option<crate::table_run::TableRun>,
+    /// Events before this index are already in `table_run`.
+    table_next: usize,
+    /// The `tool_in_table` warnings sent so far (not again after a seek).
+    table_warned: usize,
     /// The meter as last sent, and when.
     meter_sent: Option<(Ns, crate::dose::Meter)>,
     /// The firmware time of the last pushed live event (before the changer's delay).
@@ -186,7 +195,12 @@ impl Playback {
 
     fn new(machine: Machine, events: Vec<FirmwareEvent>, live: bool) -> Playback {
         let state = MachineState::new(&machine);
+        let table_run = crate::table_run::TableRun::new(&machine, ToolTable::new(), None);
         Playback {
+            table_start: table_run.clone(),
+            table_run,
+            table_next: 0,
+            table_warned: 0,
             motion: motion(&events),
             machine,
             events,
@@ -244,6 +258,7 @@ impl Playback {
             *run = run.clone().with_tool(start);
         }
         self.plan = plan;
+        self.reset_table_run();
         self
     }
 
@@ -348,6 +363,7 @@ impl Playback {
         self.stock = run;
         self.stock_next = 0;
         self.tools = tools;
+        self.reset_table_run();
         self
     }
 

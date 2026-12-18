@@ -10,6 +10,7 @@ mod machine;
 mod material;
 mod scenario;
 mod scenario_out;
+mod table;
 mod tools;
 
 pub use job::{JobFile, JobKeys, job_toml, parse_job};

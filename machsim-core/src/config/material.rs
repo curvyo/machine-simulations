@@ -21,8 +21,11 @@ pub struct Material {
     pub name: String,
     /// `#rrggbb`.
     pub color: String,
-    /// The blank: its top at `[stock] top_z` (default Z 0), its bottom the thickness below.
+    /// The blank: its top at `[stock] top_z`, its bottom the thickness below. Without `top_z` this is a stock lying at Z 0;
+    /// a mill's run uses [`Material::blank_on`].
     pub bounds: StockBox,
+    /// The file states `[stock] top_z`.
+    pub top_given: bool,
     /// The cell size of the heightmap, or of the dose map when the material has `[laser]`.
     pub cell: Mm,
     /// How the sheet answers a laser beam (spec qrdr part C); `None` for a material a laser cannot work.
@@ -131,9 +134,22 @@ pub fn parse_material(file: &str, text: &str) -> Result<Material, ConfigError> {
         name: raw.name,
         color: raw.color.into_inner(),
         bounds,
+        top_given: stock.top_z.is_some(),
         cell: Mm(cell),
         laser,
     })
+}
+
+impl Material {
+    /// The blank on a machine whose table top is at `table_top` (a mill; `None` for a laser, whose sheet stays where the
+    /// file says): a blank without `top_z` lies on the table, one with it stays (spec mr92 part B).
+    #[must_use]
+    pub fn blank_on(&self, table_top: Option<Mm>) -> StockBox {
+        match table_top {
+            Some(top) if !self.top_given => self.bounds.resting_on(top),
+            _ => self.bounds,
+        }
+    }
 }
 
 /// A number at or above `min` (the dose keys).

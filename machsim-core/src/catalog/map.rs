@@ -9,6 +9,7 @@ use super::facts::Facts;
 use super::wire::{FactRow, Kind, MachineFacts, Origin};
 use crate::changer::Changer;
 use crate::config::MachineConfig;
+use crate::table::TableSpec;
 use crate::{AxisConfig, FeedRate, Machine, Mm, SScale, StepsPerMm, Watts};
 
 /// An acceleration in mm/s².
@@ -122,6 +123,15 @@ impl Mapped {
         if entry.kind.value == Kind::Laser {
             machine = machine.with_laser(Facts::new(entry).laser_spec());
         }
+        let table = entry
+            .cnc
+            .as_ref()
+            .and_then(|cnc| cnc.table.as_ref())
+            .map(|stated| stated.value);
+        machine = machine.with_table(TableSpec {
+            size: table,
+            ..TableSpec::default()
+        });
         let config = MachineConfig {
             machine,
             changer: Changer::default(),
