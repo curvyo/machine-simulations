@@ -83,3 +83,14 @@ for <name>)", where <Name> is the `SCHEMA.md` table's name for the controller (`
 `Carbide 3D controller`, `MASSO`) and the controller's own name for one the table does not list; no " controller" is
 appended. `masso` is listed, so "MASSO, simulated with grblHAL (no simulator for masso)" is right and the tester's first
 reading of the text was the one to correct. (Proposal, vetoable at the demo.)
+
+## 2026-12-18 Lead proposal: the depth in the `tool_in_table` text (review of the issue 83 branch)
+
+Criterion 24 and the Scope text fix the warning at the first step below the table top ("the first step that goes below
+starts one ... the tip's Z and the depth below the table top in the text"). The depth is therefore always about one step
+("0.004 mm") whatever the plunge, while ux-notes ("tip 10.0 mm below the table top") reads as the depth of the crash. The
+code follows criterion 24, so the text is as specified and no code was changed; the wording promises more than a timed
+one-shot warning can know in a live run. Options for the customer: (A) keep, text as is (the episode's start, its tip Z
+and X/Y); (B) word it "Tool in the table at X .. Y ..: tip Z .. (table top ..)" without a depth that reads as a graze;
+(C) a second warning at the episode's end carrying the deepest tip (needs the episode's end, so a recorded run only until
+a live run has one). Recommended: B (smallest, honest); default if unanswered: A. (Proposal, vetoable at the demo.)

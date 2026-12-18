@@ -76,20 +76,6 @@ pub struct TableBox {
     pub top: Option<f32>,
 }
 
-impl TableBox {
-    /// The table a machine without a `[table]` has: the travel plus 20 mm on every side, its top at the lowest Z.
-    #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
-    pub fn around(travel: (Vec3, Vec3)) -> TableBox {
-        let margin = machsim_core::table::TABLE_MARGIN.0 as f32;
-        TableBox {
-            min: (travel.0.x - margin, travel.0.y - margin),
-            max: (travel.1.x + margin, travel.1.y + margin),
-            top: Some(travel.0.z),
-        }
-    }
-}
-
 /// Width (X) of a riser under the stock's end (mm).
 pub const RISER_WIDTH: f32 = 20.0;
 

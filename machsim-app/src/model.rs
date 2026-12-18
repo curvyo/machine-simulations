@@ -229,6 +229,14 @@ impl Sim {
     }
 
     fn warn(&mut self, at: Ns, text: String) {
+        // A seek replays the run's warnings from the start: the ones the list already shows are not shown twice.
+        if self
+            .warnings
+            .iter()
+            .any(|shown| shown.at == at && shown.text == text)
+        {
+            return;
+        }
         self.warnings.push_front(WarningShown { at, text });
         self.warnings.truncate(WARNINGS_CAP);
     }
