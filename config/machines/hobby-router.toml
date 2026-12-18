@@ -21,3 +21,7 @@ travel_max = 0
 [changer]
 kind = "manual"
 change_time_s = 0
+
+# The table top is at the lowest Z the axis reaches (-60): a stock without its own top_z lies on it.
+[table]
+top_z = -60

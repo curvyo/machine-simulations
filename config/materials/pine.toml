@@ -2,7 +2,7 @@ format_version = 1
 name = "Pine"
 color = "#d8b27a"
 
-# The blank in machine coordinates (mm); its top is at Z 0.
+# The blank in machine coordinates (mm); it lies on the table (a laser's sheet: its top is at Z 0).
 [stock]
 x0 = 0
 y0 = 0

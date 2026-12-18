@@ -2,7 +2,8 @@ format_version = 1
 name = "Cardboard 2 mm"
 color = "#b08a5a"
 
-# The sheet in machine coordinates (mm); its top is at Z 0. A laser reads only its X, Y and thickness; `cell` is the cell
+# The sheet in machine coordinates (mm); it lies on the table (a laser has no table top: its top is at Z 0).
+# A laser reads only its X, Y and thickness; `cell` is the cell
 # of its dose map (0.1 mm; a sheet that would need more than 16 000 000 cells gets a coarser one).
 [stock]
 x0 = 0

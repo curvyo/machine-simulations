@@ -53,12 +53,13 @@ mill) and the default stock (X 0..100, Y 0..60, 20 mm thick, cells of 0.15 mm, i
 | `pitch` | number | above 0, at most 10 000 mm; magazine only, required | Distance between two slots: slot n is drawn at `rack_x + (n - 1) * pitch`. |
 | `tool_setter` | table | optional | A fixed tool setter (`[tool_setter]`): a round pad on the table (spec n030). |
 | `touch_plate` | table | optional | A touch plate lying on the stock (`[touch_plate]`). |
+| `table` | table | optional | The table under the travel (`[table]`, spec mr92 part B), see "Table" below. |
 | `changer.slot` | array of tables | at least one for a magazine | One `[[changer.slot]]` per slot. |
 | `slot` | integer | 1 to 99, each once | Slot number. |
 | `tool` | integer | 1 to 99 | Tool in the slot. A tool the loaded library lacks is a warning (`unknown_slot_tool`), not an error. |
 | `x`, `y` | number | -100 000 to 100 000 mm | Centre of the setter's pad or of the plate (machine coordinates), in `[tool_setter]` and `[touch_plate]`. |
 | `diameter` | number | above 0, at most 100 mm | Diameter of the setter's pad (`[tool_setter]`, required). |
-| `top_z` | number | -100 000 to 100 000 mm | Machine Z of the setter pad's top (`[tool_setter]`, required). |
+| `top_z` | number | -100 000 to 100 000 mm | Machine Z of the setter pad's top (`[tool_setter]`, required). In `[table]` it is the table top, see "Table". |
 | `width`, `depth` | number | above 0, at most 500 mm | Size of the plate along X and Y (`[touch_plate]`, required). |
 | `thickness` | number | above 0, at most 100 mm | Thickness of the plate (`[touch_plate]`, required); its top is the stock's top plus this. |
 
@@ -93,6 +94,49 @@ pitch = 50
 slot = 1
 tool = 1
 ```
+
+### Table (spec mr92 part B)
+
+Every machine has a table: the clamping surface under the travel, drawn grey in the view, on which the stock lies. The optional
+`[table]` of a machine file states it; every key is optional and a file without `[table]` loads as before (`format_version`
+stays 1).
+
+| Key | Type | Range | Meaning |
+|---|---|---|---|
+| `top_z` | number | -100 000 to 100 000 mm, at most the Z `travel_max` | Machine Z of the table top. Default: the Z `travel_min`, the lowest position of the gauge line. A tool of gauge length 0 reaches exactly the table top there; a real tool, whose tip is its gauge length lower, reaches below it. Not allowed on a laser (its bed stays under the sheet). |
+| `size` | `[X, Y]` | each above 0, at most 100 000 mm | The clamping surface. Default: the X and Y travel plus 20 mm on every side (`TABLE_MARGIN`). |
+| `offset` | `[X, Y]` | each -100 000 to 100 000 mm; only with `size` | How far the travel's front-left corner (X and Y `travel_min`) lies from the table's front-left corner: the table spans `travel_min - offset` to that plus `size`. Default: centred, `(size - travel) / 2` on each axis. |
+
+```toml
+# A 680 x 520 mm table with the travel centred on it: X -40..640, Y -60..460, top at the lowest Z.
+[table]
+top_z = -120
+size = [680, 520]
+```
+
+The table is a machine property only: it does not grow around the stock, the rack or the frame (the bridge, drawn on request,
+stands where it stands). A stock off the table keeps the `stock_outside_travel` warning.
+
+- **The built-in machine** (`generic-3axis`, X 0..300, Y 0..200, Z -100..0) has its table top at Z -20 and the 20 mm margin: X
+  -20..320, Y -20..220. Its default stock (100 x 60 x 20 mm) lies on it at Z -20..0, where it always lay; its Z travel
+  reaches 80 mm below the table, which the view draws dashed.
+- **The stock lies on the table.** A stock whose `top_z` is given by neither the job, nor the material, nor a flag has its
+  bottom on the table top (`top_z` = table top + thickness). A job's `thickness` without `top_z` still moves only the top.
+  `--stock x0,y0,x1,y1,thickness` gives no Z: the box lies on the table. A stock with an explicit `top_z` stays where it says:
+  above the table it stands on two risers (20 mm wide along X under its ends, drawn in the table's colour); with its bottom
+  more than 0.001 mm below the table top it gets the `Hello` warning `stock_in_table` ("The stock's bottom Z <b> is <d> mm
+  below the table top <t>") and is drawn as it is. A laser's sheet is unchanged: its material's `top_z` (default 0) stays.
+- **`tool_in_table`** (mills only): the tool tip (machine Z minus the current tool's gauge length) more than 0.001 mm below the
+  table top while X and Y are over the table gives one warning per episode (stream `Warning`, the app's warning list and the
+  dump's `warnings` with `position`): the first step that goes below starts one (its time, X, Y, the tip's Z and the depth in
+  the text), a step back at or above the top, or off the table, ends it. The run goes on and the stock is cut as before.
+- **The view** draws the table exactly as the stream's `MachineInfo.table` (`x0`, `y0`, `x1`, `y1`, `top_z`, null for a
+  laser), the travel box above it with the part below the table top dashed, and the label "Travel <X> × <Y> × <Z> mm" (with
+  " · <d> below the table" when part of the box is below the table top; a laser without Z: "Travel <X> × <Y> mm").
+
+The shipped files: `hobby-router` `top_z = -60`, `probe-router` `top_z = -100` (its `pine-probe` blank, `top_z = -60`, stands on
+risers), `atc-router` `top_z = -120` and `size = [680, 520]`. The lasers' files have no `[table]`: their table is the bed, X
+-20..420, Y -20..420, with no top.
 
 ### Laser (spec qrdr, parts A and B)
 
@@ -203,14 +247,14 @@ A tool number the program changes to but the library lacks cuts as a flat 6 mm e
 | `format_version` | integer | 1 | File format. |
 | `name` | string | | The material's name. |
 | `color` | string | `#rrggbb` | Colour of the stock in the view. |
-| `stock` | table | required | The blank (`[stock]`), in machine coordinates, its top at `top_z` (default Z 0). |
+| `stock` | table | required | The blank (`[stock]`), in machine coordinates, its top at `top_z` (default: lying on the table of a mill, Z 0 for a laser's sheet). |
 | `x0` | number | -100 000 to 100 000 mm | Lowest X. |
 | `y0` | number | -100 000 to 100 000 mm | Lowest Y. |
 | `x1` | number | -100 000 to 100 000 mm, above `x0` | Highest X. |
 | `y1` | number | -100 000 to 100 000 mm, above `y0` | Highest Y. |
 | `thickness` | number | above 0, at most 1 000 mm | The bottom is at minus this. |
 | `cell` | number | 0.05 to 5 mm, at most 4 000 000 cells | Cell size of the stock's heightmap. |
-| `top_z` | number | -100 000 to 100 000 mm, optional, default 0 | Machine Z of the stock's top; the bottom is `thickness` below it (spec n030). |
+| `top_z` | number | -100 000 to 100 000 mm, optional | Machine Z of the stock's top; the bottom is `thickness` below it (spec n030). Missing: on a mill the blank lies on the machine's table (its bottom at the table top, spec mr92 part B), on a laser the top is Z 0. |
 | `laser` | table | optional; required for a laser run | How a sheet answers the beam (`[laser]`, spec qrdr part C), see "Laser material" below. A material with `[laser]` has a dose map instead of a heightmap: its `cell` may give more than 4 000 000 cells (a sheet over 16 000 000 cells gets the next coarser multiple of 0.05 mm). |
 
 ```toml
@@ -292,7 +336,7 @@ a letter or digit). Every key but `format_version` is optional.
 | `length` | number | above 0, at most 100 000 mm | Size along X. |
 | `width` | number | above 0, at most 100 000 mm | Size along Y. |
 | `thickness` | number | above 0, at most 1 000 mm | Size along Z. |
-| `top_z` | number | -100 000 to 100 000 mm, optional | Machine Z of the top. Missing: the bottom stays where the material's blank has it (its `top_z` minus its thickness), so the thickness moves only the top. |
+| `top_z` | number | -100 000 to 100 000 mm, optional | Machine Z of the top. Missing: the bottom stays where the material's blank has it (on the table of a mill unless the material states `top_z`), so the thickness moves only the top. |
 | `origin` | table | optional | The work zero (`[origin]`). |
 | `anchor` | string | `"machine"` (default), `"front-left"`, `"front-right"`, `"back-left"`, `"back-right"`, `"centre"` | `machine`: the machine origin, nothing is sent. The others: that point of the stock's top (front is the lowest Y, left the lowest X). |
 | `touch_plate`, `tool_setter` | tables | optional | Move the machine file's plate or setter (`x`, `y`: the centre, -100 000 to 100 000 mm); size and heights stay the machine's. A pad the machine lacks is an error. |
@@ -428,7 +472,7 @@ meaning bumps it. The keys:
 - `position`: `{ x, y, z }`: the machine position computed from those steps by `machsim-core`, not the firmware's `MPos`
 - `tool`: the tool number of the last `T` event, or `null`
 - `spindle`, `coolant`: `{ on, ccw, rpm }`, `{ flood, mist }` after the last events; `rpm` is the S of the last `M` or `Q` event (a whole number, else up to three decimals)
-- `warnings`: `{ kind: "out_of_travel", axis, time_ns }`, one per excursion out of the travel, in run order; on a laser also `{ kind: "z_without_axis", axis: "z", time_ns }` and `{ kind: "tool_change_on_laser", time_ns }`, each once, and (part D) `{ kind: "beam_on_still" | "beam_outside_sheet" | "cut_without_air", time_ns, position: { x, y }, s? }` (`s` for `beam_on_still`) and `{ kind: "cell_coarser_than_kerf", time_ns: 0 }`, sorted by `time_ns`
+- `warnings`: `{ kind: "out_of_travel", axis, time_ns }`, one per excursion out of the travel, in run order; on a mill also `{ kind: "tool_in_table", time_ns, position: { x, y } }` once per episode of the tip below the table top (spec mr92 part B); on a laser also `{ kind: "z_without_axis", axis: "z", time_ns }` and `{ kind: "tool_change_on_laser", time_ns }`, each once, and (part D) `{ kind: "beam_on_still" | "beam_outside_sheet" | "cut_without_air", time_ns, position: { x, y }, s? }` (`s` for `beam_on_still`) and `{ kind: "cell_coarser_than_kerf", time_ns: 0 }`, sorted by `time_ns`
 - `laser`: `null` for a mill; for a laser the power meter (spec qrdr part C, new keys keep `format_version` 1): `power_w`, `s_max`, `curve` (the pairs or `null`), `beam_ns` (counted time with the beam on), `energy_j` (sum of W x time, 0.001), `by_s` (one `{ s, watts, time_ns, energy_j }` per S above 0 that counted time, ascending, 0.001), `travel` (the box `{ x0, y0, x1, y1 }` of all positions reached with the beam off, or `null`), `marked` (the box of the cells at or above `mark`, or `null`), `cut_area_mm2` (cut-through cells times the cell's area, 0.001)
 - `firmware.status`: the full status report (`0x87`) as `raw` and parsed: `state` (`Idle`, `Alarm`, `Door:1`, ...), `mpos`, `wpos`, `wco` (each an array or `null`), `pins` (`Pn:` letters, `""` for none), `feed`, `speed`; `null` when it was not answered
 - `firmware.settings`: `{ read_at_ns, stale, values }`: the last `$$` reply, `values` maps the number to the value as the firmware printed it (`"110": "5000.000"`); `stale` is true when the machine was not idle and the values are from an earlier read (or never read: `read_at_ns` is `null`)
@@ -493,8 +537,7 @@ database maintainer's own measurement), `assumed` (a named constant of ours) or 
 new number, so the reader follows the pinned `SCHEMA.md` and `check.py`): 53 entries, 34 described (21 `cnc`, 13 `laser`) and
 19 placeholders, 45 machines after the variants are expanded, 42 of them with a work area. Controllers of the described
 entries: `grbl` 26, `grblhal` 3, `redline` 3, `buildbotics` 1, `carbide-motion` 1. The reader accepts `[cnc] table` (the
-clamping surface, `{ v = [X, Y], src, at }`) although this pin has no entry that states it yet (database pull request #11 adds
-it for the Volksfräse VF1); the key is read and carried, drawing it is part B of spec mr92.
+clamping surface, `{ v = [X, Y], src, at }`); the Volksfräse VF1 states it (800 x 1200 mm, `own`).
 
 **Placeholders.** An entry with `status = "placeholder"` and a `note` is known to exist but is not described yet (it may
 lack `controller` and `work_area`). It is listed (`machsim-ctl machines`: `db:<id> <kind> - known, not yet described`; a
@@ -523,7 +566,11 @@ variant of each` (`has 0 variant axes` for an entry without variants).
 | Max rate Z | `[settings]` `$112` | 1000 mm/min (`MAX_RATE_Z`) |
 | Acceleration X, Y / Z | `[settings]` `$120`/`$121` / `$122` | 500 / 200 mm/s² (`ACCELERATION_XY`, `ACCELERATION_Z`) |
 | Tool changer, setter, plate | `[tool_change]` is read, not applied | manual, 0 s (`CHANGER`); none (`NO_SETTER`, `NO_PLATE`) |
-| Limit switches, spindle, laser, connection, table | shown as stated | "not stated" |
+| Table, mill | `cnc.table` (X, Y) | travel + 2 x 20 mm (`TABLE_MARGIN`) |
+| Table offset | never stated | centred: `(table - travel) / 2` (`TABLE_CENTRED`) |
+| Table top, mill | never stated | `travel_min` of Z, the lowest Z the axis reaches (`TABLE_TOP_AT_TRAVEL_MIN`) |
+| Table, laser | never stated | the bed: travel + 2 x 20 mm, centred, no top (`TABLE_MARGIN`, `TABLE_CENTRED`) |
+| Limit switches, spindle, laser, connection | shown as stated | "not stated" |
 
 The origin of a number taken from `[settings]` is the entry's source for that setting (`own` for the maintainer's records).
 The travel starts at X 0, Y 0 with Z top 0; the firmware's own coordinates after homing are not modelled. Acceleration
@@ -546,7 +593,11 @@ part B): `optical_power_w`, `s_max` and `air_assist` come from the entry (`vendo
 `LASER_POWER_W` (10 W), `LASER_S_MAX` (1000) and `LASER_AIR_ASSIST` (no); the travel and the Z of `LASER_Z_TRAVEL` as above;
 and `$32=1`, `$30`, `$31=0` follow the twelve lines.
 
-**The stream (format 13).** `Catalog.entries` has one item per machine and per placeholder (64 at the pin), sorted by `db:`
+**The table** (spec mr92 part B) of a catalog machine is the machine file's `[table]` with these values: the facts rows `table`
+(`800 × 1200 mm`, `own` with its place, or `assumed` `TABLE_MARGIN`), `table_offset` (`120, 145 mm`, `assumed`) and, for a mill,
+`table_top_z` (`-145 mm`, `assumed`). The stock lies on it, and the view draws it, as for a machine file.
+
+**The stream (format 14, `MachineInfo.table` and the warning codes `tool_in_table`, `stock_in_table` from part B; the `Catalog` items as format 13 introduced them).** `Catalog.entries` has one item per machine and per placeholder (64 at the pin), sorted by `db:`
 name: `placeholder`, `note`, `base` (`db:<entry>` of a combination, else null), `variants` (the chosen `{ axis, id, name,
 index }` in axis order; `index` is the variant's place on its axis in the database's file, 0 for the default), `default`
 (true for an entry's default combination and for every item that is not a combination); `controller` is text or null,

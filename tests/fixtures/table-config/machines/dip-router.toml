@@ -1,0 +1,27 @@
+format_version = 1
+name = "Dip router"
+
+# 300 x 180 x 100 mm, 250 steps/mm on every axis (grblHAL's $100..$102 must say the same).
+[axis.x]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 300
+
+[axis.y]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 180
+
+[axis.z]
+steps_per_mm = 250
+travel_min = -100
+travel_max = 0
+
+# Changed by hand, no wait.
+[changer]
+kind = "manual"
+change_time_s = 0
+
+# The table top is at the lowest Z the axis reaches (-100); the blank `pine-probe` stands higher, on risers.
+[table]
+top_z = -100

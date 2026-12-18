@@ -1,0 +1,13 @@
+format_version = 1
+name = "Pine sunk into the table"
+color = "#d8b27a"
+
+# The blank states its top at Z -70, 20 mm thick: its bottom is at -90, 30 mm below the offset router's table top (-60).
+[stock]
+x0 = 0
+y0 = 0
+x1 = 100
+y1 = 60
+thickness = 20
+cell = 0.5
+top_z = -70

@@ -5,8 +5,8 @@ machine = "hobby-router"
 tools = "hobby-tools"
 material = "pine"
 
-# The block: its front left corner, length along X, width along Y. The pine blank is 20 mm thick with its top at
-# Z 0, so 18 mm moves only the top: the block spans Z -20 to -2.
+# The block: its front left corner, length along X, width along Y. The pine blank is 20 mm thick and lies on the table
+# (Z -60 to -40 on the hobby router), so 18 mm moves only the top: the block spans Z -60 to -42.
 [stock]
 x = 50
 y = 40

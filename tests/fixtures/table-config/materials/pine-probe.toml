@@ -1,0 +1,13 @@
+format_version = 1
+name = "Pine on risers"
+color = "#d8b27a"
+
+# The blank sits 60 mm below the top of Z travel: top_z -60, 20 mm thick, so the bottom is at -80.
+[stock]
+x0 = 0
+y0 = 0
+x1 = 100
+y1 = 60
+thickness = 20
+cell = 0.5
+top_z = -60

@@ -234,3 +234,10 @@ without nested parentheses (grblHAL answers `error:93` to nested ones).
 
 `stream12-dose.jsonl` holds one `DoseDelta`, one `Meter` and one `Warning` line, the golden of the format 12 messages (compared
 by `machsim-core/tests/all/playback_dose_qrdr.rs`).
+
+## Table and travel (spec mr92 part B)
+
+| Fixture | What | Used by |
+|---|---|---|
+| `table-dip.events.txt.gz` | Made by hand (not recorded): T1, spindle on, the tip goes to X 100 Y 100, down to machine Z -70, up to -50, down to -65, moves to X 150 and up to 0, at 250 steps/mm and 250 microseconds a step. With `probe-router` (or the fixture config's `dip-router`) and `probe-tools` (T1: gauge length 40) the tip goes below the table top (-100) twice. | the screenshot tests of part B |
+| `table-config/` | A config folder with `offset-router` (a `[table]` with a `size` and an `offset`), the material `pine-sunk` (its bottom 30 mm below that table) and copies of `dip-router` (the probe router without its pads), `probe-tools`, `pine-probe`, `pine`. | the screenshot tests of part B |

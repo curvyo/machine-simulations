@@ -29,6 +29,8 @@ fails" mean the previous number.
 2026-12-16: the stream numbers taken so far: 7 (95sn), 8 (2vw2 part A), 9 (s9ke part B), 10 (2vw2 part C), 11 (qrdr parts A
 and B: `Spindle.s` in thousandths, `Power`, `MachineInfo.kind`, `laser` and `phantom_z`, `Available.laser_machines`), 12 (qrdr parts C and D: `Hello.sheet`, `DoseDelta`, `Meter`, the warnings `beam_on_still`, `beam_outside_sheet`, `cut_without_air`, `cell_coarser_than_kerf`).
 
+2026-12-18: 13 (mr92 part A: `Catalog` items for placeholders and combinations), 14 (mr92 part B: `MachineInfo.table`, the warnings `tool_in_table` and `stock_in_table`).
+
 ## Specification template
 
 ```text

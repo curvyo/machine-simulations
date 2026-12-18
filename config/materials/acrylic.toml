@@ -2,7 +2,7 @@ format_version = 1
 name = "Acrylic"
 color = "#9fd3e6"
 
-# The blank in machine coordinates (mm); its top is at Z 0.
+# The blank in machine coordinates (mm); it lies on the table (a laser has no table top: its sheet's top is at Z 0).
 [stock]
 x0 = 0
 y0 = 0

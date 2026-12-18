@@ -1,0 +1,24 @@
+format_version = 1
+name = "Offset router"
+
+# 300 x 180 x 60 mm, 250 steps/mm on every axis. The table is 400 x 300 mm and the travel does not lie centred on it: its
+# front-left corner is 10 mm from the table's left and 60 mm from its front edge, so the table spans X -10..390, Y -60..240.
+[axis.x]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 300
+
+[axis.y]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 180
+
+[axis.z]
+steps_per_mm = 250
+travel_min = -60
+travel_max = 0
+
+[table]
+top_z = -60
+size = [400, 300]
+offset = [10, 60]
