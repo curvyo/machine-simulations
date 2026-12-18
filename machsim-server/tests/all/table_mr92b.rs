@@ -1,0 +1,207 @@
+//! Spec mr92 part B criteria 17 to 20 and 24 for the binary: the stock lies on the table, `--stock` states no Z,
+//! `stock_in_table` at `Hello`, the table in `Hello`, and `tool_in_table` in the stream.
+//! Expected values come from the spec, written by hand.
+
+use machsim_core::stream::{ServerMessage, WarningCode};
+
+use crate::support::{Client, Server, fixture, root, scratch};
+
+fn config() -> String {
+    root().join("config").to_string_lossy().into_owned()
+}
+
+fn fixture_config() -> String {
+    root()
+        .join("tests/fixtures/table-config")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn events() -> String {
+    fixture("3axis-fast-a.events.txt.gz")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn dip() -> String {
+    root()
+        .join("tests/fixtures/table-dip.events.txt.gz")
+        .to_string_lossy()
+        .into_owned()
+}
+
+struct Seen {
+    table: machsim_core::table::Table,
+    stock: Option<(f64, f64)>,
+    warnings: Vec<(WarningCode, String)>,
+}
+
+fn hello(name: &str, args: &[&str]) -> Seen {
+    let mut server = Server::start(&scratch(name), args);
+    let mut client = server.connect();
+    let ServerMessage::Hello {
+        machine,
+        stock,
+        warnings,
+        ..
+    } = client.read()
+    else {
+        panic!("not a Hello");
+    };
+    Seen {
+        table: machine.table,
+        stock: stock.map(|stock| (stock.bottom_z.0, stock.top_z.0)),
+        warnings: warnings
+            .into_iter()
+            .map(|warning| (warning.code, warning.text))
+            .collect(),
+    }
+}
+
+#[test]
+fn c17_the_built_in_machine_keeps_its_stock_at_minus_20_to_0() {
+    let seen = hello("mr92b-builtin", &["--events", &events()]);
+    assert_eq!(seen.stock, Some((-20.0, 0.0)));
+    assert_eq!(seen.table.top_z, Some(machsim_core::Mm(-20.0)));
+    assert!(seen.warnings.is_empty(), "{:?}", seen.warnings);
+}
+
+#[test]
+fn c18_a_blank_lies_on_the_table_flags_and_job_included() {
+    let hobby = [
+        "--events",
+        &events(),
+        "--config",
+        &config(),
+        "--machine",
+        "hobby-router",
+    ];
+    let with = |name: &str, extra: &[&str]| {
+        let args: Vec<&str> = hobby.iter().chain(extra).copied().collect();
+        hello(name, &args)
+    };
+    let pine = with("mr92b-pine", &["--material", "pine"]);
+    assert_eq!(pine.stock, Some((-60.0, -40.0)));
+    assert_eq!(pine.table.top_z, Some(machsim_core::Mm(-60.0)));
+    let flag = with("mr92b-flag", &["--stock", "0,0,100,60,20"]);
+    assert_eq!(flag.stock, Some((-60.0, -40.0)));
+    let job = hello(
+        "mr92b-job",
+        &[
+            "--events",
+            &events(),
+            "--config",
+            &config(),
+            "--job",
+            "pine-sign",
+        ],
+    );
+    assert_eq!(job.stock, Some((-60.0, -42.0)));
+}
+
+#[test]
+fn c19_a_raised_stock_has_no_warning_and_one_sunk_into_the_table_has_one() {
+    let probe = [
+        "--events",
+        &events(),
+        "--config",
+        &config(),
+        "--machine",
+        "probe-router",
+        "--material",
+        "pine-probe",
+    ];
+    let raised = hello("mr92b-raised", &probe);
+    assert_eq!(raised.stock, Some((-80.0, -60.0)));
+    assert!(raised.warnings.is_empty(), "{:?}", raised.warnings);
+    let sunk = hello(
+        "mr92b-sunk",
+        &[
+            "--events",
+            &events(),
+            "--config",
+            &fixture_config(),
+            "--machine",
+            "offset-router",
+            "--material",
+            "pine-sunk",
+        ],
+    );
+    assert_eq!(sunk.stock, Some((-90.0, -70.0)));
+    let found: Vec<_> = sunk
+        .warnings
+        .iter()
+        .filter(|(code, _)| *code == WarningCode::StockInTable)
+        .collect();
+    assert_eq!(found.len(), 1, "{:?}", sunk.warnings);
+    assert_eq!(
+        found[0].1,
+        "The stock's bottom Z -90 is 30 mm below the table top -60"
+    );
+}
+
+#[test]
+fn c20_a_database_machine_has_its_table_and_the_stock_on_it() {
+    let seen = hello(
+        "mr92b-vf1",
+        &[
+            "--events",
+            &events(),
+            "--machine",
+            "db:unclephil-volksfraese-vf1",
+        ],
+    );
+    assert_eq!(
+        (
+            seen.table.x0.0,
+            seen.table.x1.0,
+            seen.table.y0.0,
+            seen.table.y1.0
+        ),
+        (-120.0, 680.0, -145.0, 1055.0)
+    );
+    assert_eq!(seen.table.top_z, Some(machsim_core::Mm(-145.0)));
+    // The default stock lies on it: Z -145..-125.
+    assert_eq!(seen.stock, Some((-145.0, -125.0)));
+}
+
+fn warnings_in(client: &mut Client) -> Vec<(u64, String)> {
+    client.max_and_play();
+    client
+        .until_ended()
+        .into_iter()
+        .filter_map(|message| match message {
+            ServerMessage::Warning {
+                at_ns,
+                code: WarningCode::ToolInTable,
+                text,
+            } => Some((at_ns.0, text)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn c24_the_dip_gives_two_warnings_and_a_second_connection_the_same() {
+    let mut server = Server::start(
+        &scratch("mr92b-dip"),
+        &[
+            "--events",
+            &dip(),
+            "--config",
+            &config(),
+            "--machine",
+            "probe-router",
+            "--tools",
+            "probe-tools",
+            "--material",
+            "pine-probe",
+        ],
+    );
+    let first = warnings_in(&mut server.connect());
+    assert_eq!(first.len(), 2, "{first:?}");
+    assert!(first[0].1.contains("X 100 Y 100"), "{}", first[0].1);
+    assert!(first[0].1.contains("-100.004"), "{}", first[0].1);
+    let second = warnings_in(&mut server.connect());
+    assert_eq!(first, second);
+}

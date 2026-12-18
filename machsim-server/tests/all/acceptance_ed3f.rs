@@ -35,6 +35,8 @@ x1 = 100
 y1 = 60
 thickness = 20
 cell = 0.5
+# Spec mr92 part B: a blank without `top_z` lies on the table (here Z -100); the program cuts at Z 0, so the blank says so.
+top_z = 0
 "##;
 
 // Lines: 1 format_version, 5 x steps, 7 x travel_max, 14 [axis.z], 20 kind, 21 change_time_s.
@@ -603,12 +605,13 @@ fn c3_hobby_tools_and_pine_have_the_values_of_the_spec() {
     assert_eq!(leaf(&t4, &["angle"]).unwrap().as_f64(), Some(60.0));
 
     let stock = &hello["stock"];
+    // Spec mr92 part B: the pine blank lies on the hobby router's table (top at Z -60): it was Z -20..0.
     assert_eq!(
         stock["bottom_z"].as_f64(),
-        Some(-20.0),
-        "pine is 20 mm thick"
+        Some(-60.0),
+        "pine lies on the table"
     );
-    assert_eq!(stock["top_z"].as_f64(), Some(0.0));
+    assert_eq!(stock["top_z"].as_f64(), Some(-40.0), "pine is 20 mm thick");
     for (word, value) in [
         ("x0", 0.0),
         ("y0", 0.0),
@@ -1437,7 +1440,7 @@ fn c16_without_flags_the_config_is_null_and_the_machine_is_generic() {
         &["--events".into(), stdin_min().display().to_string()],
     );
     let hello = srv.connect().next();
-    assert_eq!(hello["format_version"], 13);
+    assert_eq!(hello["format_version"], 14);
     for key in ["machine", "tools", "material"] {
         assert!(
             hello["config"][key].is_null(),
@@ -1632,7 +1635,8 @@ fn c21_flags_win_over_files_and_the_other_flags_still_apply() {
         Some(50.0),
         "the flag wins"
     );
-    assert_eq!(hello["stock"]["bottom_z"].as_f64(), Some(-10.0));
+    // Spec mr92 part B: the flag's box states no Z, it lies on the table (this machine's: Z -100).
+    assert_eq!(hello["stock"]["bottom_z"].as_f64(), Some(-100.0));
     assert_eq!(
         hello["config"]["material"], "test-material",
         "the rest comes from the files"

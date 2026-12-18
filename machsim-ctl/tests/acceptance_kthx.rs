@@ -532,7 +532,8 @@ fn c04_the_machine_flag_wins_over_the_machine_of_the_job() {
     sender.raw(&[0x06]);
     drop(sender);
     assert!(ctl.exit(WITHIN).0.success());
-    // Tools and material come from the job; the stock's top is the job's block's (-2): 18 mm on the 20 mm blank.
+    // Tools and material come from the job; the stock's top is the job's block's: 18 mm on the 20 mm blank, which lies on the
+    // probe router's table (Z -100, spec mr92 part B), so -82 (it was -2 with the blank's top at Z 0).
     assert_eq!(
         rules_in(&events),
         rules_of(
@@ -540,7 +541,7 @@ fn c04_the_machine_flag_wins_over_the_machine_of_the_job() {
             "hobby-tools",
             "pine",
             [None, None],
-            Some(-2.0)
+            Some(-82.0)
         )
     );
 }
@@ -623,13 +624,13 @@ fn c06_the_start_tool_and_the_work_zero_of_the_job_go_to_the_firmware_after_the_
     let mut sender = Sender::connect(ctl.tcp_address());
     assert!(sender.send("$G")[0].contains(" T2 "));
     let offsets = sender.send("$#");
-    assert_eq!(offsets[0], "[G54:50.000,40.000,-2.000]", "{offsets:?}");
+    assert_eq!(offsets[0], "[G54:50.000,40.000,-42.000]", "{offsets:?}");
     sender.raw(&[0x06]);
     drop(sender);
     assert!(ctl.exit(WITHIN).0.success());
     assert_eq!(
         received_lines(&events)[..3],
-        ["$110=5000", "M61 Q2", "G10 L2 P1 X50.000 Y40.000 Z-2.000"]
+        ["$110=5000", "M61 Q2", "G10 L2 P1 X50.000 Y40.000 Z-42.000"]
     );
 }
 

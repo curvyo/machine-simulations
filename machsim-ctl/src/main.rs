@@ -113,6 +113,7 @@ fn execute(run: &Run) -> Result<()> {
             plan.sheet.clone(),
             plan.scenario.clone(),
             plan.job.clone(),
+            plan.tools.clone(),
         ),
         (&events, idle_gap_ticks(run)),
         simulator.prober(),

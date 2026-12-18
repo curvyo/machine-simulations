@@ -71,7 +71,7 @@ fn c13_c14_the_client_grid_equals_the_core_stock_at_every_position() {
     else {
         panic!("not a Hello");
     };
-    assert_eq!(format_version, 13);
+    assert_eq!(format_version, 14);
     assert_eq!(stock.unwrap().flat_stock().unwrap(), default_stock());
     let cpu_before = server.cpu_seconds();
     client.max_and_play();
@@ -257,7 +257,8 @@ fn c16_tool_and_stock_flags_reach_the_hello() {
     assert_eq!((stock.nx, stock.ny, stock.cell.0), (400, 200, 0.25));
     assert_eq!(
         (stock.x0.0, stock.y1.0, stock.top_z.0, stock.bottom_z.0),
-        (-10.0, 45.0, 0.0, -12.0)
+        // Spec mr92 part B: the flag's box lies on the built-in machine's table (top at Z -20); it was Z -12..0.
+        (-10.0, 45.0, -8.0, -20.0)
     );
     let summary: Vec<String> = tools
         .iter()

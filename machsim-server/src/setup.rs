@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use crate::args::Controller;
 use crate::files::{Kind, available, programs, read};
 use crate::setup_db::{DbMachine, db_machine};
-use crate::setup_stock::{sheet_of, stock, travel_warning};
+use crate::setup_stock::{sheet_of, stock, table_warning, travel_warning};
 use machsim_core::catalog::{MachineFacts, db_id};
 use machsim_core::changer::Changer;
 use machsim_core::config::{
@@ -142,9 +142,8 @@ impl Setup {
             names.machine = Some(db.name.clone());
         }
         let (mut tools, material) = libraries(request, &names, &job)?;
-        let blank = material
-            .as_ref()
-            .map_or_else(StockBox::default_box, |m| m.bounds);
+        let table_top = machine.table().top_z;
+        let blank = blank_of(material.as_ref(), table_top);
         let wanted = match &job {
             JobInput::File(_, file) => file.clone().fill(&blank),
             JobInput::Values(values) => values.clone(),
@@ -163,7 +162,12 @@ impl Setup {
             tools.insert(*number, *tool);
         }
         let laser = machine.laser().is_some();
-        let (stock, stock_values) = stock(request, material.as_ref(), wanted.stock, laser)?;
+        let (stock, stock_values) = stock(
+            request,
+            material.as_ref(),
+            wanted.stock,
+            (blank, table_top, laser),
+        )?;
         let sheet = sheet_of(request, &names, material.as_ref(), stock.as_ref(), &machine)?;
         if let Some(sheet) = sheet
             .as_ref()
@@ -186,6 +190,7 @@ impl Setup {
         };
         warnings.extend(plate_warnings);
         warnings.extend(travel_warning(&machine, stock.as_ref()));
+        warnings.extend(table_warning(&machine, stock.as_ref()));
         // The firmware's tool number selects the thresholds; a mounted tool's lines go under the number the program asks for.
         let contact = ContactModel::new(&machine, probes, &tools);
         let rules = contact
@@ -260,6 +265,16 @@ impl Setup {
             .with_tool_plan(ToolPlan::of(&self.values))
             .with_changer(self.changer.clone())
             .with_config(self.hello.clone())
+    }
+}
+
+/// A mill's blank without `top_z` lies on its table (spec mr92 part B); a laser's sheet stays where the file says.
+fn blank_of(material: Option<&Material>, table_top: Option<Mm>) -> StockBox {
+    match material {
+        Some(material) => material.blank_on(table_top),
+        None => table_top.map_or_else(StockBox::default_box, |top| {
+            StockBox::default_box().resting_on(top)
+        }),
     }
 }
 
