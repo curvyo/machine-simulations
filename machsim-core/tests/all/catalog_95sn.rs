@@ -338,8 +338,9 @@ fn c6_the_database_check_script_refuses_every_bad_fixture_too() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("data/machine-database/scripts/check.py");
     for (stem, _, _) in BAD {
         let file = fixtures().join("bad").join(format!("{stem}.toml"));
+        // `-B`: check.py imports machines.py, and no bytecode cache may land in the snapshot folder.
         let out = Command::new("python3")
-            .arg("-I")
+            .args(["-I", "-B"])
             .arg(&script)
             .arg(&file)
             .output()

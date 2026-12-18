@@ -392,7 +392,7 @@ fn c6_the_database_check_script_reports_a_problem_for_every_bad_fixture() {
     for (stem, _, _) in BAD {
         let file = fixtures().join("bad").join(format!("{stem}.toml"));
         let out = Command::new("python3")
-            .arg("-I")
+            .args(["-I", "-B"])
             .arg(&script)
             .arg(&file)
             .output()
