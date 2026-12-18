@@ -27,19 +27,34 @@ pub fn text(sim: &Sim) -> Option<String> {
     Some(travel_label(min, max, top, !info.phantom_z))
 }
 
-/// Where the plate goes: its corner stands `LIFT` above `anchor`, and it slides inside `free`.
+/// Where the plate goes: its corner stands `LIFT` above `anchor`, and it slides inside `free`, never under `chip` (the
+/// status chip is an opaque card at the view's top left): beside it when the plate fits there, else below it.
 #[must_use]
-pub fn plate_at(anchor: egui::Pos2, size: egui::Vec2, free: egui::Rect) -> egui::Rect {
+pub fn plate_at(
+    anchor: egui::Pos2,
+    size: egui::Vec2,
+    free: egui::Rect,
+    chip: egui::Rect,
+) -> egui::Rect {
     let wanted = egui::Rect::from_min_size(egui::pos2(anchor.x, anchor.y - LIFT - size.y), size);
     let max_x = (free.max.x - size.x).max(free.min.x);
     let max_y = (free.max.y - size.y).max(free.min.y);
-    egui::Rect::from_min_size(
-        egui::pos2(
-            wanted.min.x.clamp(free.min.x, max_x),
-            wanted.min.y.clamp(free.min.y, max_y),
-        ),
-        size,
-    )
+    let inside = |x: f32, y: f32| {
+        egui::Rect::from_min_size(
+            egui::pos2(x.clamp(free.min.x, max_x), y.clamp(free.min.y, max_y)),
+            size,
+        )
+    };
+    let plate = inside(wanted.min.x, wanted.min.y);
+    let avoid = chip.expand(theme::SPACE_S);
+    if !plate.intersects(avoid) {
+        return plate;
+    }
+    let beside = inside(avoid.max.x, plate.min.y);
+    if !beside.intersects(avoid) {
+        return beside;
+    }
+    inside(plate.min.x, avoid.max.y)
 }
 
 /// Paints the label into `free`, the part of the window the panels leave for the 3D view (points).
@@ -69,7 +84,10 @@ pub(super) fn paint(ctx: &egui::Context, sim: &Sim, camera: &OrbitCamera, free: 
         .with_clip_rect(free);
     let galley = painter.layout_no_wrap(text, theme::font_chip(), theme::TEXT_SECONDARY);
     let size = galley.size() + theme::CHIP_PADDING;
-    let plate = plate_at(egui::pos2(at.x, at.y), size, free);
+    let chip = ctx
+        .memory(|memory| memory.area_rect(egui::Id::new("chip")))
+        .unwrap_or(egui::Rect::NOTHING);
+    let plate = plate_at(egui::pos2(at.x, at.y), size, free, chip);
     painter.rect_filled(
         plate,
         egui::CornerRadius::same(theme::RADIUS),

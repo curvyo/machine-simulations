@@ -290,7 +290,12 @@ fn issue32_the_stock_lies_on_the_table_and_the_head_clears_the_cutter() {
         }
     }
     let bare = MachineShape::new(ShapeInput {
-        table: TableBox::around((Vec3::new(0.0, 0.0, -100.0), Vec3::new(300.0, 200.0, 0.0))),
+        // A table as the server states it (here: the travel plus 20 mm, its top at -100); the app draws what it is told.
+        table: TableBox {
+            min: (-20.0, -20.0),
+            max: (320.0, 220.0),
+            top: Some(-100.0),
+        },
         travel: (Vec3::new(0.0, 0.0, -100.0), Vec3::new(300.0, 200.0, 0.0)),
         stock: None,
         rack: None,
