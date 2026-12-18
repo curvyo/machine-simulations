@@ -153,7 +153,8 @@ fn c1_c4_pine_sign_gives_the_stock_the_machine_and_the_work_zero() {
     assert_eq!((job.name.as_deref(), job.dirty), (Some("pine-sign"), false));
     assert_eq!(job.cell, Some(Mm(0.15)));
     let zero = job.origin_point.unwrap();
-    assert_eq!((zero.x, zero.y, zero.z), (Mm(50.0), Mm(40.0), Mm(-2.0)));
+    // Spec mr92 part B (criterion 18): the work zero is the block's front-left top corner, Z -42 (was -2).
+    assert_eq!((zero.x, zero.y, zero.z), (Mm(50.0), Mm(40.0), Mm(-42.0)));
     assert_eq!(job.values.anchor, Anchor::FrontLeft);
     assert_eq!((job.values.start_tool, job.values.confirm), (Some(2), true));
     assert_eq!(hello.jobs, sorted_jobs(&config));

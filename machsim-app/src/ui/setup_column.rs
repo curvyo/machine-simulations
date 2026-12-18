@@ -85,7 +85,7 @@ fn detail_row(ui: &mut egui::Ui, detail: &Detail) {
     // An assumed value is italic and its last glyph leans over the cell's edge: it stands 3 px inside.
     let mut cell = child(ui, value, egui::Layout::right_to_left(egui::Align::Center));
     if matches!(detail.tag, Tag::Assumed) {
-        cell.add_space(3.0);
+        cell.add_space(theme::ITALIC_INSET);
     }
     cell.add(egui::Label::new(value_text).truncate());
     let (text, colour) = match &detail.tag {
