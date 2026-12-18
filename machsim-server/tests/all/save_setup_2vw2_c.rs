@@ -209,3 +209,29 @@ fn c39_a_file_created_after_hello_is_refused_without_replace_and_overwritten_wit
     assert_eq!(saved["t"], "SetupSaved", "{saved}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), want);
 }
+
+/// Spec mr92 part A, Names: a saved setup carries the full combination name of an entry with variants, also when the
+/// server was started with the short `db:<entry>` (criterion 4; the file would otherwise open another machine once the
+/// database orders its variants differently).
+#[test]
+fn a_saved_setup_of_an_entry_with_variants_names_the_combination() {
+    let dir = folder("mr92a-save-combination");
+    let mut running = start(
+        &dir,
+        "s",
+        &[
+            "--config",
+            "config",
+            "--machine",
+            "db:ortur-laser-master-3",
+            "--live",
+            "--sender",
+        ],
+    );
+    let path = save(&mut running, "mine");
+    let text = std::fs::read_to_string(path).unwrap();
+    assert!(
+        text.contains("machine = \"db:ortur-laser-master-3--lu2-10a--none\""),
+        "{text}"
+    );
+}

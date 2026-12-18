@@ -125,7 +125,13 @@ fn request_for(base: &Request, wanted: &Wanted<'_>) -> Result<Request, String> {
         request.saved = None;
     } else {
         // The machine already in use is no change: the job's values stay.
-        let changed = (request.names.machine.as_deref() != Some(wanted.machine)).then_some(machine);
+        let same = request
+            .names
+            .machine
+            .as_deref()
+            .map(crate::setup_db::canonical_name)
+            == Some(crate::setup_db::canonical_name(wanted.machine));
+        let changed = (!same).then_some(machine);
         choose(&mut request, [&changed.flatten(), &None, &None], None)
             .map_err(|text| open_error(OpenField::Job, &text))?;
     }

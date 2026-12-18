@@ -57,7 +57,11 @@ pub fn effective_of(request: &Request, cwd: &Path) -> Option<Effective> {
     };
     Some(Effective {
         config: absolute(cwd, &request.dir.display().to_string()),
-        machine: request.names.machine.clone(),
+        machine: request
+            .names
+            .machine
+            .as_deref()
+            .map(crate::setup_db::canonical_name),
         tools: request.names.tools.clone(),
         material: request.names.material.clone(),
         job: request.names.job.clone(),
