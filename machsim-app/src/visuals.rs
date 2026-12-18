@@ -24,6 +24,7 @@ use crate::scene::{
 };
 use crate::stock_draw::sync_stock;
 use crate::tool_shape::{ShownTool, ToolDetail};
+use crate::travel_box::travel_edges;
 
 const TRAIL: Color = Color::srgb(1.0, 0.55, 0.1);
 // The travel box is a guide, not the product: 35 percent (design-system.md, "3D view").
@@ -44,6 +45,9 @@ const NOSE: Color = Color::srgb(0.22, 0.25, 0.3);
 const TABLE: Color = Color::srgb(0.2, 0.21, 0.23);
 /// Spindle diameter before the first `Hello` (mm).
 const DEFAULT_SPINDLE: f32 = 52.0;
+/// The dash and the gap of the travel box below the table top, in pixels.
+const DASH_PX: f32 = 6.0;
+const GAP_PX: f32 = 4.0;
 /// The trail's lines: thicker than the box and the grid, so that the path reads over the stock.
 #[derive(Default, Reflect, GizmoConfigGroup)]
 struct TrailGizmos;
@@ -210,9 +214,14 @@ fn sync_machine(
             Transform::from_translation(item.centre),
         )
     };
-    // The first base part is the table, the others the rack stand.
-    for (index, item) in shape.base.iter().enumerate() {
-        let colour = if index == 0 { &table } else { &frame };
+    // The first base part is the table, the others the rack stand; the risers under a raised stock are the table's colour.
+    let base = shape
+        .base
+        .iter()
+        .enumerate()
+        .map(|(index, item)| (item, index == 0));
+    for (item, is_table) in base.chain(shape.risers.iter().map(|item| (item, true))) {
+        let colour = if is_table { &table } else { &frame };
         let child = commands
             .spawn((cuboid(&mut meshes, item), MeshMaterial3d(colour.clone())))
             .id();
@@ -259,13 +268,22 @@ fn draw_lines(
     machine: Res<Machine>,
     frame: Res<FrameShown>,
     sim: Res<crate::model::Sim>,
+    (orbit, view): (Res<crate::camera::OrbitCamera>, Res<ViewRect>),
 ) {
     if let (Some((min, max)), Some(shape)) = (travel.0, &machine.0) {
+        // The size of a pixel on the box, to dash it in pixels (ux-notes: dash 6 px, gap 4 px).
+        #[allow(clippy::cast_precision_loss)]
+        let height = view.0.map_or(800.0, |(_, size)| size.y.max(1) as f32);
+        let mm_per_px = 2.0 * orbit.distance * (FOV_Y_DEGREES.to_radians() / 2.0).tan() / height;
         let grid_z = shape.floor;
-        gizmos.cube(
-            Transform::from_translation((min + max) / 2.0).with_scale(max - min),
-            BOX,
-        );
+        let top = shape.input.table.top;
+        for edge in travel_edges(min, max, top) {
+            if edge.below_table {
+                dashed(&mut gizmos, edge.from, edge.to, mm_per_px);
+            } else {
+                gizmos.line(edge.from, edge.to, BOX);
+            }
+        }
         // The grid lies on the floor under the whole machine.
         let (low, high) = shape.bounds(frame.0);
         let (x0, x1) = (
@@ -295,6 +313,22 @@ fn draw_lines(
     // A laser's trail is its beam-off travel (`laser_visuals`): beam-on motion is shown by the dose, not by a line.
     if trail.visible && trail.len() > 1 && !crate::laser_head::is_laser(&sim) {
         trail_gizmos.linestrip(trail.points().copied(), TRAIL);
+    }
+}
+
+/// `from` to `to` as dashes of [`DASH_PX`] pixels with gaps of [`GAP_PX`], `mm_per_px` the size of a pixel.
+fn dashed(gizmos: &mut Gizmos, from: Vec3, to: Vec3, mm_per_px: f32) {
+    let (dash, gap) = (DASH_PX * mm_per_px, GAP_PX * mm_per_px);
+    let length = from.distance(to);
+    if length <= f32::EPSILON || dash <= f32::EPSILON {
+        return;
+    }
+    let direction = (to - from) / length;
+    let mut at = 0.0;
+    while at < length {
+        let end = (at + dash).min(length);
+        gizmos.line(from + direction * at, from + direction * end, BOX);
+        at += dash + gap;
     }
 }
 

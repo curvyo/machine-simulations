@@ -18,7 +18,7 @@ use crate::framing::{Framing, with_cutter, with_point, work_box};
 use crate::gcode_panel::{GcodePanel, follow_gcode};
 use crate::job_edit::{JobIntent, JobUi};
 use crate::left_column::{LeftColumn, LeftTab};
-use crate::machine_shape::{MachineShape, ShapeInput};
+use crate::machine_shape::{MachineShape, ShapeInput, TableBox};
 use crate::model::{Connection, Sim, Trail};
 use crate::net::NetEvent;
 use crate::pad_edit::{PadEdit, pad_pointer};
@@ -390,7 +390,13 @@ fn shape_on_hello(
         };
         Some((at(first), at(last)))
     });
+    let table = info.table;
     let shape = MachineShape::new(ShapeInput {
+        table: TableBox {
+            min: (table.x0.0 as f32, table.y0.0 as f32),
+            max: (table.x1.0 as f32, table.y1.0 as f32),
+            top: table.top_z.map(|top| top.0 as f32),
+        },
         travel: (min, max),
         stock: stock_box(&stock),
         rack,

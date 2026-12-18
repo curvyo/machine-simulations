@@ -196,6 +196,9 @@ pub struct Details {
 fn label(key: &str) -> String {
     match key {
         "travel_z" => "Z travel",
+        "table" => "Table",
+        "table_offset" => "Table offset",
+        "table_top_z" => "Table top",
         "max_rate_z" => "Max Z",
         "steps_per_mm" => "Steps/mm",
         "acceleration_xy" => "Accel X/Y",
@@ -259,6 +262,9 @@ fn detail_of(fact: &FactRow, label: String, value: String) -> Detail {
     }
 }
 
+/// The Z travel and the table facts of a catalog entry, shown under the work area, in this order.
+const TABLE_KEYS: [&str; 4] = ["travel_z", "table", "table_offset", "table_top_z"];
+
 /// The keys of the laser facts of a catalog entry.
 const LASER_KEYS: [&str; 4] = ["optical_power_w", "wavelength_nm", "s_max", "air_assist"];
 
@@ -267,17 +273,22 @@ fn fact_rows(facts: &[FactRow]) -> Vec<Detail> {
     let find = |key: &str| facts.iter().find(|fact| fact.key == key);
     let mut out = Vec::new();
     // What the entry says about its laser (power, S max, air assist) comes right after the work area: the details list shows
-    // few rows and these are what a laser buyer looks for.
+    // few rows and these are what a laser buyer looks for. The Z travel and the three table rows follow (spec mr92 part B,
+    // ux-notes "Facts"), then the rest.
     let laser_key = |fact: &&FactRow| LASER_KEYS.contains(&fact.key.as_str());
+    let early = |fact: &&FactRow| {
+        fact.key == "travel_x" || laser_key(fact) || TABLE_KEYS.contains(&fact.key.as_str())
+    };
     let ordered: Vec<&FactRow> = facts
         .iter()
         .filter(|fact| fact.key == "travel_x")
         .chain(facts.iter().filter(laser_key))
         .chain(
-            facts
+            TABLE_KEYS
                 .iter()
-                .filter(|fact| fact.key != "travel_x" && !laser_key(fact)),
+                .filter_map(|key| facts.iter().find(|fact| fact.key == *key)),
         )
+        .chain(facts.iter().filter(|fact| !early(fact)))
         .collect();
     for fact in ordered {
         match fact.key.as_str() {
@@ -422,6 +433,24 @@ fn file_details(row: &Row, sim: &Sim) -> Details {
                 laser.air_assist_assumed,
                 if laser.air_assist { "yes" } else { "no" }.to_owned(),
             ));
+        }
+        // The table as the machine file and its defaults make it (spec mr92 part B, ux-notes "Facts").
+        let table = &info.table;
+        let size = (table.x1.0 - table.x0.0, table.y1.0 - table.y0.0);
+        rows.push(file(
+            "Table",
+            format!("{} × {} mm", number(size.0), number(size.1)),
+        ));
+        rows.push(file(
+            "Table offset",
+            format!(
+                "{}, {} mm",
+                number(info.travel[0].0 - table.x0.0),
+                number(info.travel[1].0 - table.y0.0)
+            ),
+        ));
+        if let Some(top) = table.top_z {
+            rows.push(file("Table top", format!("{} mm", number(top.0))));
         }
     }
     Details {

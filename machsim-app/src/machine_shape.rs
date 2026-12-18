@@ -1,8 +1,9 @@
 //! The machine's primitive parts as derived from its travel box.
 //!
 //! Pure, also taking the stock and the rack into account: `scene` computes a [`MachineShape`] at every `Hello` and
-//! `visuals` draws its boxes. The stock lies on the table (the table top is the stock's bottom; without a stock the
-//! lowest tip), the gantry spans the travel in X and its beam runs behind the spindle (+Y) and above everything the
+//! `visuals` draws its boxes. The table is the machine's own (`MachineInfo.table`, spec mr92 part B): a stock that stands
+//! higher is drawn on two risers, one that sits lower is drawn as it is; a laser's bed has no top and lies under its
+//! sheet. The gantry spans the travel in X and its beam runs behind the spindle (+Y) and above everything the
 //! tool can pass over, so that the beam never hides the tool from the default camera in front. The gantry is the
 //! machine frame, drawn only on request (issue 32); the round cutter assembly under the head is `cutter`'s.
 
@@ -64,9 +65,39 @@ impl Part {
     }
 }
 
-/// What the shape is made from: the travel box, and the stock and rack if there are any.
+/// The table in machine coordinates (mm); `top` is none for a laser, whose bed lies under the sheet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TableBox {
+    /// Lowest X and Y.
+    pub min: (f32, f32),
+    /// Highest X and Y.
+    pub max: (f32, f32),
+    /// Machine Z of the top face.
+    pub top: Option<f32>,
+}
+
+impl TableBox {
+    /// The table a machine without a `[table]` has: the travel plus 20 mm on every side, its top at the lowest Z.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn around(travel: (Vec3, Vec3)) -> TableBox {
+        let margin = machsim_core::table::TABLE_MARGIN.0 as f32;
+        TableBox {
+            min: (travel.0.x - margin, travel.0.y - margin),
+            max: (travel.1.x + margin, travel.1.y + margin),
+            top: Some(travel.0.z),
+        }
+    }
+}
+
+/// Width (X) of a riser under the stock's end (mm).
+pub const RISER_WIDTH: f32 = 20.0;
+
+/// What the shape is made from: the travel box, the table, and the stock and rack if there are any.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShapeInput {
+    /// The table.
+    pub table: TableBox,
     /// Travel minimum and maximum of the tool tip (mm).
     pub travel: (Vec3, Vec3),
     /// The stock box (lowest and highest corner).
@@ -88,6 +119,8 @@ pub struct MachineShape {
     pub head: Vec<Part>,
     /// The spindle's diameter (mm); the cutter assembly is sized from it.
     pub spindle: f32,
+    /// The two blocks under a stock that stands above the table, in the table's colour; none otherwise.
+    pub risers: Vec<Part>,
     /// The table top (Z, mm).
     pub table_top: f32,
     /// The floor: the bottom of the table and the side plates (Z, mm).
@@ -142,30 +175,30 @@ impl Sizes {
     }
 }
 
-/// The table: under the travel, the stock, the rack and the side plates' run along Y, its top at `top`.
+/// The table: the machine's own, its top at `top`.
 fn table_box(input: &ShapeInput, s: Sizes, top: f32) -> (Vec3, Vec3) {
-    let (min, max) = input.travel;
-    let mut table = (
-        Vec3::new(min.x - s.margin, min.y - s.margin, top),
-        Vec3::new(
-            max.x + s.margin,
-            max.y + s.behind + s.side.1 / 2.0 + s.margin,
-            top,
-        ),
-    );
-    if let Some((low, high)) = input.stock {
-        table = union(
-            table,
-            (low - Vec3::splat(s.margin), high + Vec3::splat(s.margin)),
-        );
-    }
-    if let Some((first, last)) = input.rack {
-        let reach = Vec3::new(HOLDER.x, HOLDER.y, 0.0) / 2.0 + Vec3::splat(s.margin);
-        table = union(table, (first.min(last) - reach, first.max(last) + reach));
-    }
-    table.0.z = top - s.thickness;
-    table.1.z = top;
-    table
+    let table = input.table;
+    (
+        Vec3::new(table.min.0, table.min.1, top - s.thickness),
+        Vec3::new(table.max.0, table.max.1, top),
+    )
+}
+
+/// Two blocks under the ends of a stock whose bottom is above the table top.
+fn risers(stock: Option<(Vec3, Vec3)>, table_top: f32) -> Vec<Part> {
+    let Some((low, high)) = stock.filter(|(low, _)| low.z > table_top + TOLERANCE) else {
+        return Vec::new();
+    };
+    let width = RISER_WIDTH.min((high.x - low.x) / 2.0);
+    [(low.x, low.x + width), (high.x - width, high.x)]
+        .into_iter()
+        .map(|(x0, x1)| {
+            Part::between(
+                Vec3::new(x0, low.y, table_top),
+                Vec3::new(x1, high.y, low.z),
+            )
+        })
+        .collect()
 }
 
 /// Bottom and top of the beam: above the tool's highest tip, the stock top and the tools standing in the rack.
@@ -231,7 +264,11 @@ impl MachineShape {
     pub fn new(input: ShapeInput) -> MachineShape {
         let s = Sizes::of(input.travel);
         let lowest = input.travel.0.z;
-        let table_top = input.stock.map_or(lowest, |(low, _)| low.z);
+        // A laser's bed has no top: it lies under the sheet (qrdr).
+        let table_top = input
+            .table
+            .top
+            .unwrap_or_else(|| input.stock.map_or(lowest, |(low, _)| low.z));
         let table = table_box(&input, s, table_top);
         let beam = beam_heights(&input, s);
 
@@ -248,6 +285,10 @@ impl MachineShape {
         );
 
         MachineShape {
+            risers: input
+                .table
+                .top
+                .map_or_else(Vec::new, |top| risers(input.stock, top)),
             base,
             bridge: bridge_parts(input.travel, table, s, beam),
             carriage: vec![carriage],

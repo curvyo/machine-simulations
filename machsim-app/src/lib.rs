@@ -65,6 +65,7 @@ pub mod stock_pick;
 pub mod tool_pick;
 pub mod tool_shape;
 pub mod trail;
+pub mod travel_box;
 pub mod ui;
 pub mod visuals;
 
