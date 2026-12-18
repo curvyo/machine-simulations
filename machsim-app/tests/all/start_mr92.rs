@@ -281,3 +281,74 @@ fn a_machine_without_a_simulator_says_it_runs_on_grblhal() {
         .unwrap();
     assert_eq!(hal.label, "grblHAL (for redline)");
 }
+
+#[test]
+fn clicking_the_chosen_row_again_keeps_the_picked_combination() {
+    let sim = sim_full();
+    let mut screen = StartScreen::default();
+    screen.select_machine(ORTUR, &sim);
+    screen.choose_variant(0, "lu3-40a-40w", &sim);
+    screen.choose_variant(1, "y-850", &sim);
+    let picked = screen.machine.clone();
+    assert_eq!(
+        picked.as_deref(),
+        Some("db:ortur-laser-master-3--lu3-40a-40w--y-850")
+    );
+    // The list sends the row's own id on every click, also on the row that is already chosen.
+    screen.select_machine(ORTUR, &sim);
+    assert_eq!(screen.machine, picked);
+    // Another row and back is a new choice: the default combination.
+    screen.select_machine("db:unclephil-volksfraese-vf1", &sim);
+    screen.select_machine(ORTUR, &sim);
+    assert_eq!(screen.machine.as_deref(), Some(ORTUR_DEFAULT));
+}
+
+#[test]
+fn the_controller_filter_leaves_out_placeholders_that_name_no_controller() {
+    let sim = sim_full();
+    let all = rows(&sim);
+    let filters = Filters {
+        controller: Some("redline".to_owned()),
+        ..Filters::default()
+    };
+    let shown = visible(&all, "", &filters);
+    // The three Elite machines, and the machine files, which name no controller and match any.
+    let ids: Vec<&str> = shown.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids.len(), 6, "{ids:?}");
+    assert_eq!(shown.iter().filter(|row| row.file).count(), 3, "{ids:?}");
+    assert!(
+        shown
+            .iter()
+            .all(|row| row.file || row.id.contains("onefinity-elite")),
+        "{ids:?}"
+    );
+    assert!(shown.iter().all(|row| !row.placeholder), "{ids:?}");
+}
+
+#[test]
+fn a_recent_setup_of_a_combination_finds_its_row_and_opens() {
+    let sim = sim_full();
+    for machine in [
+        ORTUR,
+        ORTUR_DEFAULT,
+        "db:ortur-laser-master-3--lu2-10a--y-850",
+    ] {
+        let setup = machsim_core::recent::RecentSetup {
+            machine: machine.to_owned(),
+            controller: Some(ControllerId::Grblhal),
+            program: Some("grblhal-3axis.nc".to_owned()),
+            recording: None,
+            sender: None,
+            job: None,
+            pace: machsim_core::stream::Pace::RealTime,
+            at: 1,
+        };
+        assert_eq!(
+            machsim_app::start_open::recent_missing(&setup, &sim),
+            None,
+            "{machine}"
+        );
+        let (name, _) = machsim_app::start_open::recent_lines(&setup, &sim);
+        assert_eq!(name, "Ortur Laser Master 3", "{machine}");
+    }
+}

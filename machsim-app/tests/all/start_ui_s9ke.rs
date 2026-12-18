@@ -713,3 +713,83 @@ fn a_disabled_open_names_what_is_missing() {
     screen.choose_file("m0-change.nc");
     assert_eq!(screen.open_blocker(&sim), None);
 }
+
+#[test]
+fn the_whole_catalog_at_1280_by_800_cuts_no_cell_but_names_and_no_stand_in_line() {
+    let sim = sim_with_catalog(&[ControllerId::Grblhal], false);
+    let mut screen = StartScreen::default();
+    screen.shown = true;
+    let (shown, _, _) = run(
+        &context(),
+        &sim,
+        &mut screen,
+        Vec::new(),
+        (1280.0, 800.0),
+        4,
+    );
+    let cells: Vec<String> = machsim_app::start_machines::rows(&sim)
+        .iter()
+        .flat_map(|row| [row.vendor.clone(), row.controller_text(), row.area_text()])
+        .collect();
+    for text in shown.iter().filter(|t| t.elided) {
+        assert!(
+            !cells.contains(&text.words),
+            "a vendor, controller or area cell is cut: {:?}",
+            text.words
+        );
+    }
+    // The list shows only the rows that fit: the widest area cell and the longest controller are looked at on their own.
+    for search in ["woodworker", "nomad", "genmitsu"] {
+        screen.set_search(search.to_owned());
+        let (rows, _, _) = run(
+            &context(),
+            &sim,
+            &mut screen,
+            Vec::new(),
+            (1280.0, 800.0),
+            4,
+        );
+        for text in rows.iter().filter(|t| t.elided) {
+            assert!(
+                !cells.contains(&text.words),
+                "{search}: a vendor, controller or area cell is cut: {:?}",
+                text.words
+            );
+        }
+        assert!(
+            rows.iter().any(|t| cells.contains(&t.words)),
+            "{search}: no row is shown"
+        );
+    }
+    screen.set_search(String::new());
+    // The vendor has its own column: no name repeats it, so Shapeoko 5 Pro 4x4 / 4x2 / 2x2 differ at their start.
+    assert!(
+        !shown
+            .iter()
+            .any(|t| t.words.starts_with("Carbide 3D Shapeoko")),
+        "{:?}",
+        words(&shown)
+    );
+    // Nomad 3: the line that says why it runs on grblHAL is whole.
+    screen.set_search("nomad".to_owned());
+    screen.select_machine("db:carbide3d-nomad-3", &sim);
+    let (shown, _, _) = run(
+        &context(),
+        &sim,
+        &mut screen,
+        Vec::new(),
+        (1280.0, 800.0),
+        4,
+    );
+    let line = shown
+        .iter()
+        .find(|t| t.words.contains("simulated with grblHAL"))
+        .unwrap_or_else(|| panic!("{:?}", words(&shown)));
+    assert!(!line.elided, "{:?}", line.words);
+    assert!(
+        line.words.ends_with("(no simulator for carbide-motion)"),
+        "{:?}",
+        line.words
+    );
+    assert_fits("nomad details", &shown, (1280.0, 800.0));
+}

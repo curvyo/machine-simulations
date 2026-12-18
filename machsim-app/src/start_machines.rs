@@ -59,8 +59,12 @@ impl Filters {
         if !self.vendors.is_empty() && !self.vendors.contains(&row.vendor) {
             return false;
         }
-        if let (Some(wanted), Some(own)) = (&self.controller, &row.controller)
-            && wanted != own
+        // A machine file matches any controller; a placeholder that names none matches none.
+        if let Some(wanted) = &self.controller
+            && match &row.controller {
+                Some(own) => wanted != own,
+                None => row.placeholder,
+            }
         {
             return false;
         }

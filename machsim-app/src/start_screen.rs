@@ -139,11 +139,16 @@ impl StartScreen {
     /// choice, the machine's own is preselected when none is.
     pub fn select_machine(&mut self, id: &str, sim: &Sim) {
         self.changed();
-        let name = rows(sim)
-            .into_iter()
-            .find(|row| row.id == id)
-            .map_or_else(|| id.to_owned(), |row| row.default_machine().to_owned());
-        self.machine = Some(name);
+        let row = rows(sim).into_iter().find(|row| row.id == id);
+        // The row already chosen keeps its combination: a click on it must not drop the variants picked.
+        let kept = self
+            .machine
+            .as_deref()
+            .filter(|machine| row.as_ref().is_some_and(|row| row.holds(machine)))
+            .map(str::to_owned);
+        self.machine = Some(kept.unwrap_or_else(|| {
+            row.map_or_else(|| id.to_owned(), |row| row.default_machine().to_owned())
+        }));
         if self.choice.is_none() {
             self.choice = self.preferred_controller(sim);
         }
