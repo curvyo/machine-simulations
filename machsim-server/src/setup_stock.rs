@@ -29,24 +29,12 @@ pub(crate) fn travel_warning(machine: &Machine, stock: Option<&Stock>) -> Option
 
 /// One `stock_in_table` warning when a mill's stock has its bottom below the table top.
 pub(crate) fn table_warning(machine: &Machine, stock: Option<&Stock>) -> Option<WarningLine> {
-    let top = machine.table().top_z?.0;
-    let bottom = stock?.bounds().bottom_z.0;
-    let depth = top - bottom;
-    (depth > machsim_core::table_run::TOLERANCE).then(|| WarningLine {
+    let top = machine.table().top_z?;
+    let bottom = stock?.bounds().bottom_z;
+    machsim_core::table::stock_in_table(top, bottom).map(|text| WarningLine {
         code: WarningCode::StockInTable,
-        text: format!(
-            "The stock's bottom Z {} is {} mm below the table top {}",
-            number(bottom),
-            number(depth),
-            number(top)
-        ),
+        text,
     })
-}
-
-/// A number with at most three decimals and no trailing zeros.
-fn number(value: f64) -> String {
-    let text = format!("{value:.3}");
-    text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// The stock and its job values: `--no-stock`, else the flags' box and cell over the job's over the material's over

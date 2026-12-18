@@ -57,6 +57,8 @@ impl Playback {
         }
         self.table_run = Some(run);
         self.table_next = count;
+        // The replay starts over: a warning the client was sent before the seek comes again when the run passes it.
+        self.table_warned = 0;
         let mut out = Vec::new();
         self.send_table_warnings(&mut out);
         out
