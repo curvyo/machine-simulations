@@ -13,6 +13,17 @@ pub struct DbMachine {
     pub lines: Vec<String>,
 }
 
+/// The full name of a `db:` machine (an entry with variants: its default combination); any other name, and a name the
+/// snapshot does not resolve, comes back as it is.
+pub(crate) fn canonical_name(name: &str) -> String {
+    db_id(name)
+        .and_then(|id| Catalog::load().ok()?.resolve(id).ok())
+        .map_or_else(
+            || name.to_owned(),
+            |mapped| format!("{PREFIX}{}", mapped.id),
+        )
+}
+
 /// The machine of the entry or combination `name` (`db:<id>`; an entry with variants is its default combination), its changer, facts and setup lines. `blame` words an error for the place
 /// the name came from.
 ///
@@ -34,4 +45,18 @@ pub(crate) fn db_machine(
     };
     let facts = mapped.machine_facts();
     Ok((mapped.config.machine, mapped.config.changer, facts, db))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::canonical_name;
+
+    #[test]
+    fn an_entry_with_variants_is_named_by_its_default_combination() {
+        let full = "db:ortur-laser-master-3--lu2-10a--none";
+        assert_eq!(canonical_name("db:ortur-laser-master-3"), full);
+        assert_eq!(canonical_name(full), full);
+        assert_eq!(canonical_name("hobby-router"), "hobby-router");
+        assert_eq!(canonical_name("db:gone"), "db:gone");
+    }
 }
