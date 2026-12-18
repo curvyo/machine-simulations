@@ -347,5 +347,9 @@ fn c26_the_shipped_tables() {
         );
     }
     // The rack at Y 380 stands on the ATC router's table.
-    assert!(shipped_machine("atc-router").table().covers(Mm(150.0), Mm(380.0)));
+    assert!(
+        shipped_machine("atc-router")
+            .table()
+            .covers(Mm(150.0), Mm(380.0))
+    );
 }

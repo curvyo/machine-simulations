@@ -4,8 +4,9 @@
 use std::path::Path;
 
 use machsim_core::FirmwareEvent;
+use machsim_core::Mm;
 use machsim_core::Program;
-use machsim_core::job::{JobInfo, JobValues};
+use machsim_core::job::{JobInfo, JobValues, StockValues};
 use machsim_core::mount::with_mount;
 use machsim_core::playback::Playback;
 use machsim_core::stream::{ClientMessage, ErrorCode, LiveState, ServerMessage};
@@ -355,6 +356,14 @@ pub(crate) fn choose(
     {
         request.job = Some(Setup::load(request)?.values);
     }
+    let old_top = match (machine, &request.job) {
+        (Some(_), Some(values)) if values.stock.is_some() => Some(
+            Setup::load(request)
+                .ok()
+                .and_then(|setup| setup.machine.table().top_z),
+        ),
+        _ => None,
+    };
     for (name, slot) in [
         (machine, &mut request.names.machine),
         (tools, &mut request.names.tools),
@@ -375,8 +384,50 @@ pub(crate) fn choose(
             values.tools = None;
         }
     }
+    if let Some(old_top) = old_top {
+        follow_table(request, old_top);
+    }
     Ok(())
 }
+
+/// A job stock that lay on the old machine's table (or whose machine had none) lies on the new machine's table: the job
+/// values carry its `top_z`, but it was never positioned in Z (spec mr92 part B). A stock above or below the old table
+/// was, so it stays where it is.
+fn follow_table(request: &mut Request, old_top: Option<Mm>) {
+    let Some(values) = request.job.as_ref() else {
+        return;
+    };
+    let Some(stock) = values.stock else {
+        return;
+    };
+    let rested = old_top.is_none_or(|top| {
+        (stock.top_z.0 - stock.thickness.0 - top.0).abs() <= TABLE_REST_TOLERANCE.0
+    });
+    if !rested {
+        return;
+    }
+    // The new machine's table: the same job with the stock left to the machine's blank.
+    let mut probe = request.clone();
+    probe.job = Some(JobValues {
+        stock: None,
+        ..values.clone()
+    });
+    let Some(new_top) = Setup::load(&probe)
+        .ok()
+        .and_then(|setup| setup.machine.table().top_z)
+    else {
+        return;
+    };
+    if let Some(values) = &mut request.job {
+        values.stock = Some(StockValues {
+            top_z: Mm(new_top.0 + stock.thickness.0),
+            ..stock
+        });
+    }
+}
+
+/// How far (mm) a stock's bottom may be from the table top to count as resting on it.
+const TABLE_REST_TOLERANCE: Mm = Mm(1e-6);
 
 /// Writes the job and answers with the `Job` message; the client's `playback` takes the new name.
 fn save(
