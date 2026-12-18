@@ -16,6 +16,7 @@ mod acceptance_b9zd;
 mod acceptance_ed3f;
 mod acceptance_hzak;
 mod acceptance_mr92a;
+mod acceptance_mr92b_tester;
 mod acceptance_s9ke;
 mod acceptance_s9ke_b;
 mod catalog_95sn;
