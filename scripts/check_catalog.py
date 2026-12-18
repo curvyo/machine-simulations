@@ -50,6 +50,10 @@ def check(root: Path) -> tuple[list[str], str]:
         problems.append(f"{sync.FOLDER}/SOURCE.toml: commit_date is missing")
     listed = {entry.get("path", ""): entry.get("sha256", "") for entry in source.get("file", [])}
     actual = set(sync.snapshot_files(folder))
+    # Nothing else may sit in the folder (a bytecode cache, an editor's backup): it is what SOURCE.toml describes.
+    on_disk = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
+    for path in sorted(on_disk - actual - {"SOURCE.toml"}):
+        problems.append(f"{sync.FOLDER}/{path}: is not a file of the snapshot (SOURCE.toml does not list it)")
     for path in sorted(actual | set(listed)):
         name = f"{sync.FOLDER}/{path}"
         if path not in listed:
@@ -73,7 +77,7 @@ def check(root: Path) -> tuple[list[str], str]:
     checker = folder / "scripts" / "check.py"
     if checker.is_file():
         done = subprocess.run(
-            [sys.executable, "-I", str(checker)], capture_output=True, text=True, check=False, cwd=folder
+            [sys.executable, "-I", "-B", str(checker)], capture_output=True, text=True, check=False, cwd=folder
         )
         reported = done.stdout.strip().splitlines()
         if done.returncode != 0 or not reported or not reported[-1].endswith(" 0 problems"):

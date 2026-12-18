@@ -294,3 +294,27 @@ fn review_the_sync_refuses_a_commit_that_does_not_descend_from_the_pinned_one_un
     let shown = problems(&root);
     assert!(shown.contains("repository must be"), "{shown}");
 }
+
+#[test]
+fn c10_a_stray_file_in_the_snapshot_folder_fails_and_a_check_leaves_none() {
+    let root = tree("c10-stray");
+    let stray = root
+        .join("machsim-core/data/machine-database/scripts/__pycache__/machines.cpython-399.pyc");
+    std::fs::create_dir_all(stray.parent().unwrap()).unwrap();
+    std::fs::write(&stray, b"\0").unwrap();
+    let shown = problems(&root);
+    assert!(
+        shown.contains("machines.cpython-399.pyc: is not a file of the snapshot"),
+        "{shown}"
+    );
+
+    // The copied check.py imports machines.py: the check must not leave a bytecode cache next to it.
+    let root = tree("c10-no-cache");
+    assert!(check(&root).status.success());
+    assert!(
+        !root
+            .join("machsim-core/data/machine-database/scripts/__pycache__")
+            .exists(),
+        "check_catalog.py left a __pycache__ in the snapshot folder"
+    );
+}
