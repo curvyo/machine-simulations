@@ -53,12 +53,3 @@ pub struct WarningLine {
     /// For people.
     pub text: String,
 }
-
-impl From<&crate::table_run::TableWarning> for WarningLine {
-    fn from(warning: &crate::table_run::TableWarning) -> Self {
-        WarningLine {
-            code: WarningCode::ToolInTable,
-            text: warning.text(),
-        }
-    }
-}

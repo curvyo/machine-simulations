@@ -6,11 +6,11 @@
 //! Pure: the state follows the events and nothing else.
 
 use crate::cut::ToolTable;
-use crate::table::Table;
+use crate::table::{Table, number};
 use crate::{FirmwareEvent, Machine, MachineState, Mm, Ns, ToolNumber};
 
 /// The tip must be this far (mm) below the table top to count.
-pub const TOLERANCE: f64 = 0.001;
+pub const TOLERANCE: Mm = Mm(0.001);
 
 /// One `tool_in_table` warning: where and when the tip went below the top.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,13 +25,6 @@ pub struct TableWarning {
     pub tip_z: Mm,
     /// Machine Z of the table top.
     pub top_z: Mm,
-}
-
-/// A number with at most three decimals and no trailing zeros.
-fn number(value: f64) -> String {
-    let text = format!("{value:.3}");
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text == "-0" { "0" } else { text }.to_owned()
 }
 
 impl TableWarning {
@@ -112,7 +105,7 @@ impl TableRun {
         };
         let (x, y, z) = (at_mm(0), at_mm(1), at_mm(2));
         let tip = z - self.tools.gauge_length(self.state.tool()).0;
-        let below = tip < self.top - TOLERANCE && self.table.covers(x, y);
+        let below = tip < self.top - TOLERANCE.0 && self.table.covers(Mm(x), Mm(y));
         if below && !self.inside {
             self.warnings.push(TableWarning {
                 at,

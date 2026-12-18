@@ -12,6 +12,34 @@ pub const TABLE_CENTRED: bool = true;
 /// The table top of a catalog mill is the lowest Z the axis reaches: the database has no key for it (Proposal).
 pub const TABLE_TOP_AT_TRAVEL_MIN: bool = true;
 
+/// How far (mm) past the table's edge a tool still stands on it: the step count over the steps per mm is not exact.
+pub const EDGE_TOLERANCE: Mm = Mm(1e-6);
+
+/// How far (mm) a stock's bottom must be below the table top to count as in it.
+pub const STOCK_TOLERANCE: Mm = Mm(0.001);
+
+/// A number with at most three decimals and no trailing zeros; no `-0`.
+#[must_use]
+pub fn number(value: f64) -> String {
+    let text = format!("{value:.3}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" { "0" } else { text }.to_owned()
+}
+
+/// The `stock_in_table` text when a stock's `bottom` is more than [`STOCK_TOLERANCE`] below the table `top`.
+#[must_use]
+pub fn stock_in_table(top: Mm, bottom: Mm) -> Option<String> {
+    let depth = top.0 - bottom.0;
+    (depth > STOCK_TOLERANCE.0).then(|| {
+        format!(
+            "The stock's bottom Z {} is {} mm below the table top {}",
+            number(bottom.0),
+            number(depth),
+            number(top.0)
+        )
+    })
+}
+
 /// What a machine states about its table; every part may be left out.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TableSpec {
@@ -39,10 +67,13 @@ pub struct Table {
 }
 
 impl Table {
-    /// Whether X and Y lie over the table (its edge counts).
+    /// Whether X and Y lie over the table (its edge counts, within [`EDGE_TOLERANCE`]).
     #[must_use]
-    pub fn covers(&self, x: f64, y: f64) -> bool {
-        (self.x0.0..=self.x1.0).contains(&x) && (self.y0.0..=self.y1.0).contains(&y)
+    pub fn covers(&self, x: Mm, y: Mm) -> bool {
+        let within = |value: Mm, low: Mm, high: Mm| {
+            value.0 >= low.0 - EDGE_TOLERANCE.0 && value.0 <= high.0 + EDGE_TOLERANCE.0
+        };
+        within(x, self.x0, self.x1) && within(y, self.y0, self.y1)
     }
 }
 
