@@ -378,7 +378,7 @@ fn c6_the_database_check_reports_a_problem_for_each_bad_fixture() {
     // The copied `check.py` runs on each bad fixture file by its own name: one problem at least for each.
     for (stem, _) in BAD {
         let out = std::process::Command::new("python3")
-            .args(["-I", "scripts/check.py"])
+            .args(["-I", "-B", "scripts/check.py"])
             .arg(fixtures().join(format!("bad/{stem}.toml")))
             .current_dir(database())
             .output()
@@ -400,12 +400,19 @@ fn c7_a_cnc_table_and_the_linuxcnc_and_redline_controllers_parse() {
 #[test]
 fn c7_edge_a_controller_name_the_simulator_does_not_know_maps_to_the_stand_in_line() {
     // edge: a controller name the simulator does not know: the entry parses, runs on grblHAL with its stand-in line.
+    // `masso` is in the SCHEMA.md table of controller names, so its <Name> is the table's "MASSO".
     let entry = Catalog::read_entry("mr92a-masso", &fixture("mr92a-masso")).unwrap();
-    let mapped = Mapped::of(&entry).unwrap();
-    let facts = serde_json::to_string(&mapped.machine_facts()).unwrap();
-    // The spec's text: "<Name> controller, simulated with grblHAL (no simulator for <name>)", the name itself when unlisted.
+    let facts = serde_json::to_string(&Mapped::of(&entry).unwrap().machine_facts()).unwrap();
     assert!(
-        facts.contains("masso controller, simulated with grblHAL (no simulator for masso)"),
+        facts.contains("MASSO, simulated with grblHAL (no simulator for masso)"),
+        "{facts}"
+    );
+    // A name the table does not list stands for itself.
+    let entry =
+        Catalog::read_entry("mr92a-unlisted", &fixture("mr92a-unlisted-controller")).unwrap();
+    let facts = serde_json::to_string(&Mapped::of(&entry).unwrap().machine_facts()).unwrap();
+    assert!(
+        facts.contains("xyzctl, simulated with grblHAL (no simulator for xyzctl)"),
         "{facts}"
     );
 }
@@ -471,7 +478,7 @@ fn c8_edge_an_entry_without_settings_sends_each_setup_key_once() {
 #[test]
 fn c9_the_check_script_of_the_database_accepts_the_pinned_snapshot() {
     let out = std::process::Command::new("python3")
-        .args(["-I", "scripts/check.py"])
+        .args(["-I", "-B", "scripts/check.py"])
         .current_dir(database())
         .output()
         .unwrap();
