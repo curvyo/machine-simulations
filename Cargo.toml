@@ -73,5 +73,13 @@ expect_used = "deny"
 
 # The acceptance tests replay the 72 000-step fixtures thousands of times (`Run::position_at`);
 # unoptimised that takes over the 90 s test limit. Only the deterministic core is optimised.
+# Test builds link dozens of test binaries; full debug info made each link take minutes and the target folder grow past
+# 60 GB. Line tables keep file and line in backtraces; dependencies carry none.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.dev.package.machsim-core]
 opt-level = 3
