@@ -1,8 +1,8 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..b424291 100644
+index 246471e..bf32d58 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,397 @@
+@@ -32,6 +32,468 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -307,14 +307,85 @@ index 246471e..b424291 100644
 +    return (state != STATE_IDLE && state != STATE_TOOL_CHANGE) || plan_get_current_block() != NULL || driver_delay_pending();
 +}
 +
-+// Called at the start of every SysTick: its 1 ms grid is exact, so a delay counts a whole number of ms between the marks.
++// Spec anjs part A1: the steppers stop in a homing cycle (the grbl thread's st_reset after a seek or locate press, the
++// stepper ISR after a pull-off) and the grbl thread starts the debounce delay a host-dependent moment later. If a SysTick
++// fell into that gap the delay lay inside an idle group, if not it did not, and the rebased ticks of two runs differed by
++// the whole delay. The idle mark is therefore written here, when the steppers stop, so that every homing delay lies inside
++// an open group (the poll then writes `I 0` when it starts and `I 1` when it ends).
++static void sim_tap_delay_close (void);
++
++static void sim_tap_homing_idle (void)
++{
++    if(!args.event_out_file)
++        return;
++    sim_tap_delay_close(); // a delay stretch ends with its exact length, not at this moment
++    pthread_mutex_lock(&event_lock);
++    if(!idle) {
++        idle = true;
++        EVENT_WRITE("I %u", 1u);
++    }
++    pthread_mutex_unlock(&event_lock);
++}
++
++// Spec anjs part A1: a debounce delay of a homing cycle counts a whole number of SysTicks, but the poll that sees it start
++// can be the one before or the one after the tick that begins to count it, and a poll or a step can come before the poll that
++// sees it end, so the span between the marks varied by up to a millisecond between two runs. The grbl thread adds the length
++// it asks for to `tap_delay_ms`; the mark that ends the stretch the poll opened for it is written at exactly that length after
++// the mark that began it (never before the last event written), by the poll that finds the delay over or by the first step.
++static uint32_t tap_delay_ms;
++static bool tap_delay_open;
++static uint64_t tap_delay_from;
++
++static void sim_tap_delay_started (uint32_t ms)
++{
++    if(args.event_out_file && ms > 0 && state_get() == STATE_HOMING) {
++        pthread_mutex_lock(&event_lock);
++        tap_delay_ms += ms;
++        pthread_mutex_unlock(&event_lock);
++    }
++}
++
++// Ends the open delay stretch with its exact length (either thread).
++static void sim_tap_delay_close (void)
++{
++    if(!tap_delay_open || !args.event_out_file)
++        return;
++    pthread_mutex_lock(&event_lock);
++    if(!tap_delay_open) {
++        pthread_mutex_unlock(&event_lock);
++        return;
++    }
++    uint64_t end = tap_delay_from + (uint64_t)tap_delay_ms * (systick_timer.load + 1u);
++
++    if(end < event_last_tick)
++        end = event_last_tick;
++    event_last_tick = end;
++    fprintf(args.event_out_file, "%" PRIu64 " I 1\n", end);
++    fflush(args.event_out_file);
++    tap_delay_open = false;
++    tap_delay_ms = 0;
++    idle = true;
++    pthread_mutex_unlock(&event_lock);
++}
++
++// Called at the start of every SysTick.
 +static void sim_tap_poll (void)
 +{
 +    bool wait = !busy();
 +
++    if(wait && tap_delay_open) {
++        sim_tap_delay_close();
++        return;
++    }
 +    if(wait != idle) {
 +        idle = wait;
 +        EVENT("I %u", (unsigned)idle);
++        if(!wait && args.event_out_file && tap_delay_ms && !stepping && state_get() == STATE_HOMING) {
++            pthread_mutex_lock(&event_lock);
++            tap_delay_from = event_last_tick;
++            tap_delay_open = true;
++            pthread_mutex_unlock(&event_lock);
++        }
 +    }
 +}
 +
@@ -400,19 +471,31 @@ index 246471e..b424291 100644
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -131,6 +522,7 @@ static void stepperWakeUp (void)
+@@ -62,6 +524,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
+ 
+ static void driver_delay_ms (uint32_t ms, void (*callback)(void))
+ {
++    sim_tap_delay_started(ms);
+     if((delay.ms = ms) > 0) {
+         systick_timer.enable = 1;
+         if(!(delay.callback = callback))
+@@ -131,6 +594,9 @@ static void stepperWakeUp (void)
  // Disables stepper driver interrupts
  static void stepperGoIdle (bool clear_signals)
  {
 +    stepping = false;
++    if(state_get() == STATE_HOMING)
++        sim_tap_homing_idle();
      timer[STEPPER_TIMER].value = 0;
      timer[STEPPER_TIMER].load = 0;
      mcu_timer_enable(STEPPER_TIMER, false);  // disable + keep timer_enabled_mask in sync
-@@ -159,6 +551,19 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +625,21 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
 +        stepping = true;
++        sim_tap_delay_close();
++        tap_delay_ms = 0;
 +        if(idle) {
 +            idle = false;
 +            EVENT("I %u", 0u);
@@ -428,7 +511,7 @@ index 246471e..b424291 100644
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -229,7 +634,9 @@ static limit_signals_t limitsGetHomeState()
+@@ -229,7 +710,9 @@ static limit_signals_t limitsGetHomeState()
  
  static void limitsEnable (bool on, axes_signals_t homing_cycle)
  {
@@ -439,7 +522,7 @@ index 246471e..b424291 100644
      gpio[LIMITS_PORT0].irq_state.mask = 0;
  
    #if SQUARING_ENABLED
-@@ -267,34 +674,56 @@ probe_state_t probeGetState (void)
+@@ -267,34 +750,56 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -498,15 +581,15 @@ index 246471e..b424291 100644
  }
  
  // Returns spindle state in a spindle_state_t variable
-@@ -312,17 +741,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -312,17 +817,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
      if(spindle == NULL)
          return false;
  
 -	static spindle_pwm_t spindle_pwm;
+-
+-	spindle_precompute_pwm_values(spindle, &spindle_pwm, &settings.pwm_spindle, 1000000);
 +	spindle_precompute_pwm_values(spindle, &sim_spindle_pwm, &settings.pwm_spindle, 1000000);
  
--	spindle_precompute_pwm_values(spindle, &spindle_pwm, &settings.pwm_spindle, 1000000);
--
 -//    spindle_update_caps(spindle, spindle->cap.variable ? &spindle_pwm : NULL);
 +    // Spec qrdr part A: $30, $31 and $32 take effect without a restart (ADR aafb open problem 3).
 +    spindle_update_caps(spindle, spindle->cap.variable ? &sim_spindle_pwm : NULL);
@@ -520,7 +603,7 @@ index 246471e..b424291 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -444,6 +873,17 @@ __attribute__((weak)) void board_init (void)
+@@ -444,7 +949,24 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
@@ -536,9 +619,16 @@ index 246471e..b424291 100644
 +    }
 +
      mcu_reset();
++    // Spec anjs part A1: a switch pressed at the power-on position (step count 0) is active from the start, as the core says.
++    if(limit_rule_count) {
++        pthread_mutex_lock(&event_lock);
++        limit_update();
++        pthread_mutex_unlock(&event_lock);
++    }
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
-@@ -460,6 +900,23 @@ bool driver_init ()
+ 
+@@ -460,6 +982,23 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -562,7 +652,7 @@ index 246471e..b424291 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -561,6 +1018,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +1100,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
@@ -871,10 +961,11 @@ diff --git a/machine_limits.c b/machine_limits.c
 index 1e6bb14..0a976ba 100644
 --- a/machine_limits.c
 +++ b/machine_limits.c
-@@ -101,12 +101,15 @@ ISR_CODE void ISR_FUNC(limit_interrupt_handler)(limit_signals_t state) // DEFAUL
+@@ -101,12 +101,19 @@ ISR_CODE void ISR_FUNC(limit_interrupt_handler)(limit_signals_t state) // DEFAUL
        #if HARD_LIMIT_FORCE_STATE_CHECK
          // Check limit pin state.
          if (limit_signals_merge(state).value) {
++            st_go_idle(); // the steppers stop in this tick: the grbl thread may take the alarm and leave the cycle state first
 +            system_set_exec_alarm(Alarm_HardLimit); // Indicate hard limit critical event (first: see below)
              mc_reset(); // Initiate system kill.
 -            system_set_exec_alarm(Alarm_HardLimit); // Indicate hard limit critical event
@@ -884,6 +975,9 @@ index 1e6bb14..0a976ba 100644
 +        // Spec anjs part A1: on a microcontroller this handler runs without the main loop in between; in the simulator the
 +        // grbl thread runs beside it and could read the alarm mc_reset() sets for an aborted cycle before this one is set,
 +        // so the hard limit is set first and mc_reset() leaves a pending alarm alone.
++        // The steppers stop in this tick too: mc_reset() does it only while the state is still a motion state, which the grbl
++        // thread may have left by then (the press then cost a host-dependent number of steps more).
++        st_go_idle();
          system_set_exec_alarm(Alarm_HardLimit); // Indicate hard limit critical event
 +        mc_reset(); // Initiate system kill.
        #endif
