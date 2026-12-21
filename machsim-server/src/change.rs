@@ -400,10 +400,27 @@ fn follow_table(request: &mut Request, old_top: Option<Mm>) {
     let Some(stock) = values.stock else {
         return;
     };
-    let rested = old_top.is_none_or(|top| {
-        (stock.top_z.0 - stock.thickness.0 - top.0).abs() <= TABLE_REST_TOLERANCE.0
+    // The job values store `top_z` resolved; only the job file says whether it was given (and an edit of the height
+    // makes it the customer's own).
+    let file = request
+        .names
+        .job
+        .as_deref()
+        .and_then(|name| read_job(&request.dir, name).ok());
+    let given = file.as_ref().is_some_and(|file| {
+        file.top_given()
+            && file
+                .values
+                .stock
+                .is_some_and(|saved| saved.top_z == stock.top_z)
     });
-    if !rested {
+    // Without a table on the old machine nothing says where the stock lay: only a file that left `top_z` out does.
+    let ungiven_file = file.as_ref().is_some_and(|file| !file.top_given());
+    let rested = match old_top {
+        Some(top) => (stock.top_z.0 - stock.thickness.0 - top.0).abs() <= TABLE_REST_TOLERANCE.0,
+        None => ungiven_file,
+    };
+    if given || !rested {
         return;
     }
     // The new machine's table: the same job with the stock left to the machine's blank.

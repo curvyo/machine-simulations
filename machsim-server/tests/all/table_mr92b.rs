@@ -255,9 +255,8 @@ fn c18_a_job_stock_without_top_z_follows_a_machine_change_to_the_new_table() {
     assert_eq!(back.stock, Some((-100.0, -82.0)));
 }
 
-#[test]
-fn c18_an_explicit_top_z_of_a_job_stays_when_the_machine_changes() {
-    let dir = scratch("mr92b-explicit-job");
+fn explicit_job_stays(top_z: f64, expected: (f64, f64), dir_name: &str) {
+    let dir = scratch(dir_name);
     std::fs::create_dir_all(dir.join("jobs")).unwrap();
     let source = root().join("config");
     let copy = dir.join("config");
@@ -270,7 +269,7 @@ fn c18_an_explicit_top_z_of_a_job_stays_when_the_machine_changes() {
     }
     std::fs::write(
         copy.join("jobs/raised.toml"),
-        "format_version = 1\nmachine = \"hobby-router\"\n\n[stock]\nx = 0\ny = 0\nlength = 100\nwidth = 60\nthickness = 18\ntop_z = -30\n",
+        format!("format_version = 1\nmachine = \"hobby-router\"\n\n[stock]\nx = 0\ny = 0\nlength = 100\nwidth = 60\nthickness = 18\ntop_z = {top_z}\n"),
     )
     .unwrap();
     let copy = copy.to_string_lossy().into_owned();
@@ -281,7 +280,18 @@ fn c18_an_explicit_top_z_of_a_job_stays_when_the_machine_changes() {
     let mut client = server.connect();
     assert!(matches!(client.read(), ServerMessage::Hello { .. }));
     let moved = configure_machine(&mut client, "probe-router");
-    assert_eq!(moved.stock, Some((-48.0, -30.0)), "explicit top_z stays");
+    assert_eq!(moved.stock, Some(expected), "explicit top_z stays");
+}
+
+#[test]
+fn c18_an_explicit_top_z_of_a_job_stays_when_the_machine_changes() {
+    explicit_job_stays(-30.0, (-48.0, -30.0), "mr92b-explicit-job");
+}
+
+#[test]
+fn c18_an_explicit_top_z_that_rests_on_the_old_table_stays_too() {
+    // hobby-router's table top is -60: -42 - 18 rests on it, yet the job file says -42 (spec part B: explicit stays).
+    explicit_job_stays(-42.0, (-60.0, -42.0), "mr92b-explicit-resting-job");
 }
 
 #[test]

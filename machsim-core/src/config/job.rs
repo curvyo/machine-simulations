@@ -42,6 +42,12 @@ pub struct JobFile {
 }
 
 impl JobFile {
+    /// Whether the file's `[stock]` gives `top_z` itself.
+    #[must_use]
+    pub fn top_given(&self) -> bool {
+        self.top_given
+    }
+
     /// The values with the default stock height filled in: without `top_z` the stock's bottom stays where the
     /// material's `blank` has it and the thickness moves only the top.
     #[must_use]
