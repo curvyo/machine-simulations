@@ -344,3 +344,46 @@ fn c28_a_machine_without_switches_warns_once_and_ends_in_alarm_9() {
 fn c28_a_machine_without_switches_warns_once_and_ends_in_alarm_9_on_the_built_simulator() {
     no_switch(&real(), "anjs-c28-real");
 }
+
+/// The inputs file the server's firmware was started with: `machsim-<server pid>-<stamp>/probe.rules` of the temp folder.
+fn inputs_file_of(server: &Server) -> String {
+    let prefix = format!("machsim-{}-", server.child.id());
+    let end = Instant::now() + WITHIN;
+    loop {
+        let found = std::fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+            .find_map(|entry| std::fs::read_to_string(entry.path().join("probe.rules")).ok());
+        if let Some(text) = found {
+            return text;
+        }
+        assert!(Instant::now() < end, "no inputs file of the server");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Criterion 14: the server's run writes the inputs file of criterion 2 and the firmware answers `$H` with `ok` and a zero
+/// `MPos`.
+fn inputs_file_and_home(firmware: &Path, name: &str) {
+    let (server, _client, mut sender, _) = start(name, firmware, "limits-router", &HOME_SETTINGS);
+    assert_eq!(
+        inputs_file_of(&server),
+        std::fs::read_to_string(root().join("tests/fixtures/inputs/limits-router.txt")).unwrap()
+    );
+    assert_eq!(sender.line("$H"), "ok");
+    sender.write("?");
+    let status = sender.read_until(">\r\n");
+    assert!(status.contains("MPos:0.000,0.000,0.000"), "{status}");
+}
+
+#[test]
+fn c14_the_server_writes_the_inputs_file_of_the_fixture_and_homes() {
+    inputs_file_and_home(&stand_in(), "anjs-c14");
+}
+
+#[test]
+#[ignore = "anjs criterion 14 on the built simulator: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c14_the_server_writes_the_inputs_file_of_the_fixture_and_homes_on_the_built_simulator() {
+    inputs_file_and_home(&real(), "anjs-c14-real");
+}

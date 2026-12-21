@@ -854,3 +854,47 @@ fn live_c15_the_rules_cost_at_most_10_percent_of_the_simulators_cpu_time() {
     );
     assert!(with <= without * 1.10, "{with} s against {without} s");
 }
+
+/// Spec anjs part A1, criterion 12 (second half): with `start` X 10 the machine stands 10 mm off the firmware's zero, so the
+/// probe box moves with it: the firmware drives to its X 10 (its own `MPos`, not homed), the machine is at X 20 on the plate,
+/// and the `PRB` line says X 10.000.
+#[test]
+#[ignore = "live: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn live_anjs_c12_the_plate_is_found_at_machine_x_20_while_prb_says_x_10() {
+    assert!(live_available());
+    let dir = scratch("anjs-c12");
+    let config = dir.join("config");
+    assert!(
+        Command::new("cp")
+            .arg("-r")
+            .arg(self::config())
+            .arg(&dir)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let machine = config.join("machines/probe-router.toml");
+    let text = std::fs::read_to_string(&machine).unwrap();
+    let from = "[axis.x]\nsteps_per_mm = 250\ntravel_min = 0\ntravel_max = 300\n";
+    assert!(text.contains(from));
+    std::fs::write(&machine, text.replace(from, &format!("{from}start = 10\n"))).unwrap();
+    let (transcript, events, _) = run_lines(
+        "anjs-c12-run",
+        &config,
+        &[],
+        &["G21 G90 G49", "G53 G0 X10 Y30", "G91 G38.2 Z-60 F200"],
+    );
+    assert!(
+        transcript
+            .iter()
+            .any(|line| line.starts_with("[PRB:10.000,30.000,") && line.ends_with(":1]")),
+        "the firmware's PRB says X 10.000: {transcript:?}"
+    );
+    // The firmware drove 10 mm (2 500 steps at 250 steps/mm) from its zero; the machine began at X 10, so it stands at X 20.
+    let machine = machsim_core::Machine::generic_3axis();
+    let mut state = MachineState::new(&machine);
+    for event in &events {
+        state.apply(event).unwrap();
+    }
+    assert_eq!(state.steps()[0].0, 2_500, "X steps since power-on");
+}
