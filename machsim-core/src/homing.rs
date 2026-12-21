@@ -191,7 +191,10 @@ impl HomingRun {
             FirmwareEvent::State { at, state } => self.enter(at, state, &mut out),
             FirmwareEvent::Homed { at, axes, ok } => {
                 let axes: Vec<Axis> = axes.axes().collect();
-                self.homed = ok.then(|| (axes.clone(), ok));
+                // The last successful cycle stays (spec: "axes of the last successful H"), as in the dump and the app.
+                if ok {
+                    self.homed = Some((axes.clone(), ok));
+                }
                 out.push(ServerMessage::Homed {
                     at_ns: at,
                     axes,
@@ -283,6 +286,13 @@ impl HomingRun {
         };
         if self.cycle[index].phase != Some(phase) {
             self.cycle[index].phase = Some(phase);
+            // The axes of one phase move together: an axis still in another phase has finished (Z's pull-off before the
+            // seek of X and Y), so a client that joins now is not told of it.
+            for (other, cycle) in self.cycle.iter_mut().enumerate() {
+                if other != index && cycle.phase.is_some_and(|p| p != phase) {
+                    cycle.phase = None;
+                }
+            }
             out.push(ServerMessage::Homing {
                 at_ns: at,
                 axis,

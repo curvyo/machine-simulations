@@ -33,6 +33,8 @@ struct Prev {
 pub struct LaserRun {
     laser: LaserSpec,
     per_mm: [f64; 2],
+    /// Where the head stands at power-on (mm).
+    start: [f64; 2],
     steps: [i64; 2],
     on: bool,
     s: SpindleS,
@@ -61,9 +63,11 @@ impl LaserRun {
                 .axis(crate::Axis(axis))
                 .map_or(1.0, |config| config.steps_per_mm.0)
         });
+        let start = [0_u8, 1].map(|axis| machine.start(crate::Axis(axis)).0);
         Some(LaserRun {
             laser,
             per_mm,
+            start,
             steps: [0; 2],
             on: false,
             s: SpindleS(0),
@@ -111,8 +115,8 @@ impl LaserRun {
         // Step counts are far below 2^53.
         #[allow(clippy::cast_precision_loss)]
         [
-            self.steps[0] as f64 / self.per_mm[0],
-            self.steps[1] as f64 / self.per_mm[1],
+            self.start[0] + self.steps[0] as f64 / self.per_mm[0],
+            self.start[1] + self.steps[1] as f64 / self.per_mm[1],
         ]
     }
 
