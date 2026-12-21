@@ -29,6 +29,7 @@ pub fn text(sim: &Sim) -> Option<String> {
 
 /// Where the plate goes: its corner stands `LIFT` above `anchor`, and it slides inside `free`, never under `chip` (the
 /// status chip is an opaque card at the view's top left): beside it when the plate fits there, else below it.
+/// When no spot is clear of it, the plate covers the least of it.
 #[must_use]
 pub fn plate_at(
     anchor: egui::Pos2,
@@ -67,7 +68,16 @@ pub fn plate_at(
     if !overlaps(aside, avoid) {
         return aside;
     }
-    below
+    // Nothing is clear of the chip: the spot that covers the least of it.
+    let area = |a: egui::Rect| {
+        let w = (a.max.x.min(avoid.max.x) - a.min.x.max(avoid.min.x)).max(0.0);
+        let h = (a.max.y.min(avoid.max.y) - a.min.y.max(avoid.min.y)).max(0.0);
+        w * h
+    };
+    [inside(max_x, max_y), below, aside]
+        .into_iter()
+        .min_by(|a, b| area(*a).total_cmp(&area(*b)))
+        .unwrap_or(below)
 }
 
 /// Paints the label into `free`, the part of the window the panels leave for the 3D view (points).

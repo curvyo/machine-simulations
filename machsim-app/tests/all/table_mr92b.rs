@@ -307,4 +307,15 @@ mod label_plate {
         assert!(!plate.intersects(chip), "{plate:?}");
         assert!(free.contains_rect(plate), "{plate:?}");
     }
+
+    #[test]
+    fn a_view_too_short_and_a_chip_too_wide_for_any_free_spot_overlaps_the_chip_least() {
+        // Free 400 x 60, chip 12..380: beside, aside and below all overlap the chip. The plate then takes the spot
+        // with the least overlap (the bottom right), not the one under the chip's left end.
+        let free = Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 60.0));
+        let chip = Rect::from_min_max(pos2(12.0, 12.0), pos2(380.0, 44.0));
+        let plate = plate_at(pos2(50.0, -50.0), vec2(200.0, 24.0), free, chip);
+        assert!(free.contains_rect(plate), "{plate:?}");
+        assert_eq!(plate.max, pos2(400.0, 60.0), "{plate:?}");
+    }
 }
