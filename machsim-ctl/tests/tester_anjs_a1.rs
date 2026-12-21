@@ -830,6 +830,10 @@ fn c08_hard_limit_alarm_1_then_unlock_and_back_off_is_the_same_in_two_runs() {
     struct Outcome {
         alarm: Vec<String>,
         pressed_x: String,
+        /// The firmware's answer to `$X` in the hard-limit alarm and the status after it.
+        unlock: (Vec<String>, String),
+        /// After a soft reset: the answer to `$X`, the status, and the status once `G91 G0 X2` has ended.
+        after_reset: (Vec<String>, String, String),
         run: Ran,
     }
     let mut outcomes = Vec::new();
@@ -839,10 +843,37 @@ fn c08_hard_limit_alarm_1_then_unlock_and_back_off_is_the_same_in_two_runs() {
         assert_eq!(sender.line("$H").last().unwrap(), "ok");
         let alarm = sender.line_until("G0 X-5", |l| l.starts_with("ALARM:"));
         let pressed_x = pn_letters(&sender.status());
+        // What the pinned core answers (adrs.md, 2026-12-21, "`$X` after a hard limit"): the hard limit is a critical event,
+        // `$X` is answered `ok` or `error:79` and the alarm stays, so nothing moves; after a soft reset `$X` unlocks and the back-off
+        // of the spec's second half runs.
+        let unlock_reply = sender.line("$X");
+        let unlock_status = sender.status();
+        sender.write_raw(&[0x18]);
+        let reset_status = loop {
+            let status = sender.status();
+            if status.starts_with("<Alarm") {
+                break status;
+            }
+            thread::sleep(Duration::from_millis(50));
+        };
+        assert!(reset_status.contains("Pn:X"), "{reset_status}");
+        let unlocked = sender.line("$X");
+        let back_off = sender.line("G91 G0 X2");
+        assert_eq!(back_off.last().unwrap(), "ok", "{back_off:?}");
+        let end = Instant::now() + Duration::from_secs(60);
+        let backed_off = loop {
+            let status = sender.status();
+            if status.starts_with("<Idle") || Instant::now() > end {
+                break status;
+            }
+            thread::sleep(Duration::from_millis(100));
+        };
         let run = sender.finish();
         outcomes.push(Outcome {
             alarm,
             pressed_x,
+            unlock: (unlock_reply, unlock_status),
+            after_reset: (unlocked, reset_status, backed_off),
             run,
         });
     }
@@ -868,9 +899,34 @@ fn c08_hard_limit_alarm_1_then_unlock_and_back_off_is_the_same_in_two_runs() {
             .iter()
             .map(|s| s["state"].as_str().unwrap().to_lowercase())
             .collect();
+        // The spec reads the dump at the alarm ("states ends with an Alarm entry"); this run goes on to the unlock, whose
+        // `idle` is the only entry after the alarm.
         assert!(
-            names.last().is_some_and(|n| n.contains("alarm")),
-            "criterion 8: states end with an Alarm entry: {names:?}"
+            names.ends_with(&["alarm".to_owned(), "idle".to_owned()]),
+            "criterion 8: states have the Alarm entry, then the unlock's idle: {names:?}"
+        );
+        assert_eq!(
+            outcome.unlock.0.last().unwrap(),
+            "ok",
+            "{:?}",
+            outcome.unlock
+        );
+        assert!(
+            outcome.unlock.1.starts_with("<Alarm") && outcome.unlock.1.contains("Pn:X"),
+            "the hard limit stays: {}",
+            outcome.unlock.1
+        );
+        assert_eq!(
+            outcome.after_reset.0.last().unwrap(),
+            "ok",
+            "$X after a soft reset: {:?}",
+            outcome.after_reset
+        );
+        assert!(
+            outcome.after_reset.2.contains("MPos:1.000,")
+                && !pn_letters(&outcome.after_reset.2).contains('X'),
+            "G91 G0 X2 backs off to X 1.000 and Pn: loses X: {}",
+            outcome.after_reset.2
         );
         let alarm_tick = outcome
             .run
@@ -898,11 +954,9 @@ fn c08_hard_limit_alarm_1_then_unlock_and_back_off_is_the_same_in_two_runs() {
         })
         .collect();
     assert_eq!(runs[0], runs[1], "the two runs step for step");
-    // Review finding: the spec's second half of criterion 8 (`$X` ok, `G91 G0 X2` backs off, `Pn:` loses X) is not
-    // reproducible on grblHAL, so it is not asserted (`adrs.md` note of 2026-12-21): the hard limit is a critical event,
-    // `$X` does not lift it (`G91 G0 X2` then answers error:79), and after a soft reset with the switch still pressed the
-    // firmware unlocks or raises the alarm again depending on host timing. What holds, and is asserted above and below,
-    // is the press at X -1.000, ALARM:1, `Pn:X`, the alarm in the dump and the same steps in two runs.
+    // Criterion 8's second half reads `$X` ok, `G91 G0 X2` moves X to 1.000, `Pn:` loses X. On the pinned core that holds with
+    // a soft reset between the press and `$X` (asserted above); without it `$X` is answered `ok` and nothing changes. The
+    // spec text is not changed until the customer decides (Frage in the report of 2026-12-21; adrs.md).
 }
 
 // ---- criterion 9: hard limits off, the machine passes the switch --------------------------------------------------------
