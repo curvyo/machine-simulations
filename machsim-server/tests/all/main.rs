@@ -54,5 +54,6 @@ mod tester_2vw2_edges;
 mod tester_2vw2_support;
 mod tester_8s5x;
 mod tester_95sn_b;
+mod tester_anjs_a1;
 mod tester_hzak;
 mod tester_hzak_c;
