@@ -96,3 +96,11 @@ At 1280 x 800, default camera, the tester views (criteria 34 and 41):
    sender's next line, and the readout has the row Homing "no home switches" in `TEXT_SECONDARY`. The no-switch line
    remains for a scenario that sets `$22=9` on such a machine.)*
 6. Part A2: `volksfraese-vf1` with its shut-off markers; after the power cut, the power-cut line and chip "Live · Off".
+
+*(2026-12-21, lead-proposal, review round of part A1, Proposal)* Markers of one corner: the three home switches of a catalog
+machine lie within a millimetre of the front left top corner, so the ticks point three ways: X out of the front face, Y out
+of the left face, Z upward, 11 px long. Released markers are painted first, a pressed one is never covered, and the hover
+takes the square nearest the pointer. The tooltip flips above the square when there is no room below and stays inside the
+view on both sides. The chip names only the axes of the latest phase (an axis that finished in an earlier phase drops out),
+and the line under the chip names two or three axes as "Z, X and Y ... drives them on until each stops with its own alarm".
+The Firmware and Homing rows are shown for grblHAL only (the other controllers write no state events).

@@ -65,3 +65,31 @@ Dated notes (2026-12-21, architect, Proposal; the spec's "Amendment 2026-12-21" 
 - **Shut-off switch as a power cut.** Alternatives: grblHAL's e-stop input (the controller stays on, `ALARM:10`), which is
   not what the customer's machine does; only the motor power (Frage 7d31 B), which needs steps the firmware sends but the
   tap drops. The exit keeps the tap simple and deterministic: nothing after that step exists.
+
+Dated notes (2026-12-21, lead-proposal, from the tester and review round of part A1; Proposal, vetoable at the demo):
+
+- **Wire form of an axis.** `MachineInfo.switches`, `Switch`, `Homing` and `Homed` carry an axis as the index 0, 1, 2, as every
+  existing message does (`Position`, `Step` arrays); the letters in the spec's examples (`axis: y`) are prose. The app and
+  the dump turn the index into a letter for the customer.
+- **`$X` after a hard limit.** Criterion 8 says `$X` is `ok` (verify), `G91 G0 X2` backs off and `Pn:` loses X. That half is
+  not reproducible on the pinned core: the hard limit is a critical event (`sys.blocking_event`); `$X` does not lift it
+  (`G91 G0 X2` then answers `error:79`), and after a soft reset with the switch still pressed the firmware either unlocks or
+  raises the alarm again, depending on host timing; `$21=0` is refused in the alarm (`error:9`). The real-firmware test
+  asserts what holds: the press at X -1.000, ALARM:1, `Pn:X`, the alarm and `Firmware` `alarm` in the stream and the dump, and
+  the same steps in two runs. The stand-in answers `$X` with `error:79` until a soft reset and then unlocks, so that the
+  default suite sees the unlock and the release. A limits-override input would be a later spec (a new input kind, so the
+  customer's call).
+- **Steps after a hard limit.** The limit ISR of the simulator set the alarm first and called `mc_reset()` second, and
+  `mc_reset()` stops the steppers only while the state is still a motion state; when the grbl thread took the alarm in
+  between, the stepper ran on for a host-dependent number of steps (0 to 10 after the press). The tap now stops the steppers
+  in the ISR itself (`st_go_idle()`), as on a microcontroller, where the handler cannot be interrupted by the main loop.
+- **Homed after a failed cycle.** "Axes of the last successful `H`" is the rule everywhere: the core's snapshot, the folded
+  stream, the dump and the Homed row keep the last successful cycle; a failed `$H` does not clear it (the Alarm line
+  says it failed).
+- **Z marker tick.** The three home switches of a catalog machine lie within a millimetre of the front left top corner, so
+  ticks that all point out of the box drew them on one another. X ticks point out of the front, Y ticks out of the left
+  face and Z ticks upward (along the edge); the markers stay on the edges the ux-notes name.
+- **Idle marks in a homing cycle.** The tap writes `I 1` when the steppers stop in a homing cycle (not at the next SysTick),
+  so every debounce delay lies inside an open group and the rebased ticks no longer depend on the host. It also evaluates
+  the limit thresholds at power-on, so a switch pressed at step count 0 is active in the firmware from the start (`N`
+  at tick 0), as the core's `HomingRun` already assumes.
