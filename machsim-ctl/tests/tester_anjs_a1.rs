@@ -860,10 +860,14 @@ fn c08_hard_limit_alarm_1_then_unlock_and_back_off_is_the_same_in_two_runs() {
         let unlocked = sender.line("$X");
         let back_off = sender.line("G91 G0 X2");
         assert_eq!(back_off.last().unwrap(), "ok", "{back_off:?}");
+        // `ok` means the line is in the planner, not that it moved: an `Idle` right after it can still show X at -1.000, so
+        // wait for the move's end position (or the timeout, whose status the assertion below reports).
         let end = Instant::now() + Duration::from_secs(60);
         let backed_off = loop {
             let status = sender.status();
-            if status.starts_with("<Idle") || Instant::now() > end {
+            if (status.starts_with("<Idle") && status.contains("MPos:1.000,"))
+                || Instant::now() > end
+            {
                 break status;
             }
             thread::sleep(Duration::from_millis(100));

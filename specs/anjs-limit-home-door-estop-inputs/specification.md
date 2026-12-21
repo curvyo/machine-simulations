@@ -1,6 +1,6 @@
 # Limit, home, door and e-stop inputs from the machine model
 
-Status: In progress (part A1); Frage 8jfp answered 2026-12-21, Frage 7d31 answered B plus a limit alarm (part A2)
+Status: In progress (part A1 Done: PR #92; criterion 8's recovery after a hard limit is timing-dependent on the pinned grblHAL, issue #91); parts A2 and B open; Frage 8jfp answered (no home switches: `$22=0`), Frage 7d31 answered B with a limit alarm (part A2)
 Priority: Must (2026-12-17: next after #83)
 Origin: Customer (issue #54, filed by the Curvyo lead session, 2026-12-13; the customer's homing report and his Volksfräse
 VF1 case, issue comments of 2026-12-17); the machine-file keys, the physical start position, the input kinds of the fault
@@ -281,6 +281,11 @@ the Amendment adds 25 to 35 to A1 and 36 to 41 to A2)*
    (the press step), the dump's `alarms` has code 1 and `states` ends with an `Alarm` entry, `?` shows `Pn:` with `X`; then
    `$X` is answered `ok` (verify the message), `G91 G0 X2` moves X to 1.000 and `Pn:` no longer shows `X`. The same in two
    runs (step for step).
+   (2026-12-21, lead: the spec's text was wrong about the firmware. On grblHAL a hard limit is a critical event, as in Grbl:
+   the first `$X` does not lift the alarm (answered `[MSG:Reset to continue]` and `error:79`, or `ok`, depending on timing);
+   after a soft reset (`0x18`) a second `$X` is answered `ok`, then `G91 G0 X2` moves X to 1.000 and `Pn:` no longer shows
+   `X`. The simulator shows what the firmware does; this reading
+   replaces the second half above.)
 9. Given `limits-home.toml` (hard limits off), `$H`, then `G0 X-5`, then no alarm is raised and the machine passes the switch;
    the core reports `out_of_travel` for X below -2 in the dump's `warnings`, as for any move past the travel.
 10. Given `limits-home.toml` plus `$20=1` after `$H`, then `G0 X400` is refused by the firmware's soft limit as today
@@ -360,6 +365,7 @@ Part A1 additions (2026-12-21; the stand-in of yq50 criterion 11 and recorded ev
     line of the sender takes the line away; on a machine with switches the line never shows.)*
 29. Given criterion 8's run, then the stream has `Switch` X `min` pressed at the step to X -1.000, `Firmware` `alarm` and
     `Alarm { code: 1, text }` with the table's text; after `$X` `Firmware` `idle`, after `G91 G0 X2` `Switch` released.
+    (2026-12-21, lead: as criterion 8's note, `Firmware` `idle` comes after the soft reset and the second `$X`.)
     Given every code 1 to 22, then the table has a non-empty text for it, and an unknown code gets "Alarm <n>".
 30. Given `limits-router` in the server (start 150, 100, -50), then the first `Position` is X 150, Y 100, Z -50 and,
     after `$H` with `limits-home.toml`'s settings, the last is 0, 0, 0 within one step; `MachineInfo.switches` lists X `min`
