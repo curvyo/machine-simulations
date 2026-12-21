@@ -174,7 +174,7 @@ fn e11_fluidnc_with_a_setter_machine_is_refused_before_a_firmware_starts() {
     assert_ne!(run.status.code(), Some(0), "stderr {}", run.stderr);
     assert!(
         run.stderr
-            .contains("a machine with a tool setter or a touch plate needs --controller grblhal"),
+            .contains("a machine with a tool setter, a touch plate or limit switches needs --controller grblhal"),
         "stderr {:?}",
         run.stderr
     );

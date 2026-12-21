@@ -53,7 +53,6 @@ impl TableWarning {
 pub struct TableRun {
     table: Table,
     top: f64,
-    per_mm: [f64; 3],
     state: MachineState,
     tools: ToolTable,
     inside: bool,
@@ -66,15 +65,9 @@ impl TableRun {
     pub fn new(machine: &Machine, tools: ToolTable, start: Option<ToolNumber>) -> Option<TableRun> {
         let table = machine.table();
         let top = table.top_z?.0;
-        let per_mm = [0_u8, 1, 2].map(|axis| {
-            machine
-                .axis(crate::Axis(axis))
-                .map_or(1.0, |config| config.steps_per_mm.0)
-        });
         Some(TableRun {
             table,
             top,
-            per_mm,
             state: MachineState::new(machine).with_tool(start),
             tools,
             inside: false,
@@ -96,13 +89,8 @@ impl TableRun {
         let FirmwareEvent::Step { at, .. } = *event else {
             return;
         };
-        let steps = self.state.steps();
-        let at_mm = |axis: usize| {
-            // Step counts are far below 2^53.
-            #[allow(clippy::cast_precision_loss)]
-            let steps = steps.get(axis).map_or(0.0, |steps| steps.0 as f64);
-            steps / self.per_mm[axis]
-        };
+        let position = self.state.position();
+        let at_mm = |axis: usize| position.get(axis).map_or(0.0, |mm| mm.0);
         let (x, y, z) = (at_mm(0), at_mm(1), at_mm(2));
         let tip = z - self.tools.gauge_length(self.state.tool()).0;
         let below = tip < self.top - TOLERANCE.0 && self.table.covers(Mm(x), Mm(y));

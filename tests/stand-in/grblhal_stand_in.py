@@ -23,6 +23,14 @@ answered only after `~` and the status says `Hold:0` meanwhile (real grblHAL, 20
 Spec 2vw2: with the environment variable STAND_IN_STRICT_FEED set, `G1` before any feed rate was given is `error:22`
 (like grblHAL; older tests send `G1` without one); `!` puts the status in `Hold:0` (a feed hold,
 no reply is owed), `~` ends it.
+Spec anjs part A1: the inputs file (`-P`, `machsim-inputs 1`) may hold `limit <axis> <min|max> <steps> no` lines: a switch is
+pressed at or beyond that step count of its axis (counted from power-on), a change of the level is written as `N <axes>`
+after the step. `$H` (when `$22` bit 0 is set, else `error:5`) runs grblHAL's default cycles, Z and then X Y together, in the
+direction `$23` says: seek until a switch, pull off `$27` mm, locate, pull off; an axis without a switch is driven on for
+1.5 x `$13x` mm and ends the cycle with `ALARM:9`. It writes `R home`, `H <axes> <0|1>` and `R idle` (`R alarm` and `A 9`
+after a failure) and sets MPos to 0 on the axes it homed (force_set_origin, `$22` bit 3). With `$21=1` a move that presses a
+switch stops there with `ALARM:1` (`R alarm`, `A 1`; `$X` is `error:79` until a soft reset, as the firmware's critical alarm wants); `$X` unlocks (`R idle`). The status shows `Pn:` with the pressed
+axes. Plain moves write no `R` lines (the real firmware writes `R run` and `R idle` around them).
 A line with the comment `(run <seconds>)` leaves the firmware in `Run` for that many wall seconds after its `ok` (a planner
 buffer that is still executing; a soft reset ends it), and one with `(die)` makes it exit with status 1 before it answers.
 """
@@ -46,6 +54,15 @@ received = open(args[args.index("-E") + 1] + ".received", "w")  # every line the
 realtime = open(args[args.index("-E") + 1] + ".realtime", "w")  # every `~` (cycle start), for the tests
 if "-P" in args:  # the probe rule file (spec n030), kept next to the event file for the tests
     shutil.copy(args[args.index("-P") + 1], args[args.index("-E") + 1] + ".rules")
+
+limits = []  # (axis index, "min"|"max", steps) from the inputs file
+limit_level = 0  # the axes whose limit input is active
+mpos_origin = [0, 0, 0]  # steps: the physical position that is MPos 0 (set by a homing cycle)
+if "-P" in args:
+    for text in open(args[args.index("-P") + 1]).read().splitlines()[1:]:
+        words = text.split()
+        if words and words[0] == "limit":
+            limits.append(("xyz".index(words[1]), words[2], int(words[3])))
 
 tick = HZ  # the simulator waits one simulated second before it reads its input
 pos = [0, 0, 0]
@@ -73,6 +90,7 @@ settings = {
     0: "5.0", 1: "25", 2: "0", 3: "0", 4: "7", 5: "0", 6: "0", 9: "1", 10: "511", 100: "250.00000", 101: "250.00000",
     102: "250.00000", 110: "500.000", 111: "500.000", 112: "500.000", 120: "10.000", 121: "10.000", 122: "10.000",
     130: "200.000", 131: "200.000", 132: "200.000", 341: "0",
+    21: "0", 22: "0", 23: "0", 24: "25.000", 25: "500.000", 26: "250", 27: "1.000",
     30: "1000.000", 31: "0.000", 32: "0", 33: "5000.000",
 }
 
@@ -114,6 +132,114 @@ def emit(text):
     events.flush()
 
 
+class HardLimit(Exception):
+    """A move pressed a switch with hard limits on."""
+
+
+def pressed_axes():
+    """The axes whose limit input is active: a switch is pressed at or beyond its step count."""
+    mask = 0
+    for axis, end, steps in limits:
+        if (pos[axis] <= steps) if end == "min" else (pos[axis] >= steps):
+            mask |= 1 << axis
+    return mask
+
+
+def update_limits():
+    """Writes `N` when the level changed; returns the axes that became active."""
+    global limit_level
+    level = pressed_axes()
+    if level == limit_level:
+        return 0
+    risen = level & ~limit_level
+    limit_level = level
+    emit("N " + ("".join("XYZ"[a] for a in range(3) if level >> a & 1) or "-"))
+    return risen
+
+
+def hard_limit_hit():
+    return int(float(settings[21])) & 1 == 1
+
+
+def emit_state(name):
+    emit(f"R {name}")
+
+
+critical = False  # a hard limit's alarm: `$X` is refused until a soft reset ("Reset to continue")
+
+
+def alarm(code):
+    """The firmware's alarm: state, `R alarm`, `A <code>`."""
+    global state, critical
+    state = "Alarm"
+    critical = code == 1
+    emit_state("alarm")
+    emit(f"A {code}")
+
+
+def home_cycle(axes):
+    """One cycle of `$H` for `axes`: seek, pull off, locate, pull off. Returns the failure's alarm code or None."""
+    global tick
+    dirs = int(float(settings[23]))
+    pulloff = round(setting(27) * PER_MM)
+    # An axis homes toward positive unless `$23` has its bit; the pull-off goes the other way.
+    toward = {a: (-1 if dirs >> a & 1 else 1) for a in axes}
+    limit = {a: round(1.5 * setting(130 + a) * PER_MM) for a in axes}
+    for phase in ("seek", "locate"):
+        free, count = set(axes), 0
+        while free:
+            if count >= (limit[min(free)] if phase == "seek" else 2 * pulloff):
+                return 9
+            mask = sum(1 << a for a in free)
+            negative = sum(1 << a for a in free if toward[a] < 0)
+            busy()
+            tick += STEP_TICKS
+            emit(f"S {mask} {negative}")
+            for a in free:
+                pos[a] += toward[a]
+            count += 1
+            update_limits()
+            free -= {a for a in free if limit_level >> a & 1}
+        for _ in range(pulloff):
+            tick += STEP_TICKS
+            mask = sum(1 << a for a in axes)
+            emit(f"S {mask} {sum(1 << a for a in axes if toward[a] > 0)}")
+            for a in axes:
+                pos[a] -= toward[a]
+            update_limits()
+        if limit_level & mask_of(axes):
+            return 8
+    return None
+
+
+def mask_of(axes):
+    return sum(1 << a for a in axes)
+
+
+homed = 0
+
+
+def home():
+    """`$H`: the default cycles `$44..$46` are Z, then X and Y together."""
+    global state, homed, tick
+    if int(float(settings[22])) & 1 == 0:
+        return "error:5\r\n"
+    state = "Home"
+    emit_state("home")
+    for axes in ([2], [0, 1]):
+        code = home_cycle(axes)
+        if code:
+            alarm(code)
+            return f"ALARM:{code}\r\n"
+        for a in axes:
+            mpos_origin[a] = pos[a]
+    homed = 7
+    emit("H " + "".join("XYZ"[a] for a in range(3) if homed >> a & 1) + " 1")
+    state = "Idle"
+    emit_state("idle")
+    return "[MSG:]\r\nok\r\n"
+
+
 def busy():
     """The core stops waiting for the sender: `I 0`, like the tap's first step pulse or dwell."""
     global idle
@@ -145,6 +271,8 @@ def move(target, lit):
             emit(f"S {1 << axis} {(1 << axis) if deltas[axis] < 0 else 0}")
             pos[axis] += 1 if deltas[axis] > 0 else -1
             done += 1
+            if update_limits() and hard_limit_hit():
+                raise HardLimit()
     if laser_mode() and total and spindle_ccw:  # only rate-adjusted (M4) blocks end with the PWM off; M3 keeps its power
         emit_q(0)
 
@@ -196,11 +324,16 @@ def run_line(line):
     if 0 in gs or 1 in gs:
         motion_g1 = 1 in gs
     if 0 in gs or 1 in gs or 38 in gs:
-        target = [pos[i] / PER_MM for i in range(3)]
+        # Machine coordinates: the homing cycle moved their zero (`mpos_origin`).
+        target = [(pos[i] - mpos_origin[i]) / PER_MM for i in range(3)]
         for i, axis in enumerate("XYZ"):
             if axis in words:
                 target[i] = (target[i] if relative else 0.0) + words[axis][0]
-        move(target, 1 in gs)
+        try:
+            move([target[i] + mpos_origin[i] / PER_MM for i in range(3)], 1 in gs)
+        except HardLimit:
+            alarm(1)
+            return "ok\r\nALARM:1\r\n[MSG:Reset to continue]\r\n"
         if 38 in gs:
             # No contact: the move ends where it ends, the probe fails and the firmware raises ALARM:5.
             probe_result = ([p / PER_MM for p in pos], 0)
@@ -237,7 +370,17 @@ def run_line(line):
 
 
 def run_system_line(line):
-    """`$I`, `$$`, `$#`, `$G` and `$n=v`."""
+    """`$I`, `$$`, `$#`, `$G`, `$H`, `$X` and `$n=v`."""
+    global state
+    if line == "$H":
+        return home()
+    if line == "$X":
+        if critical:
+            return "error:79\r\n"
+        if state == "Alarm":
+            state = "Idle"
+            emit_state("idle")
+        return "[MSG:Caution: Unlocked]\r\nok\r\n"
     if line == "$I":
         return "[VER:1.1f.stand-in:]\r\n[OPT:V,15,128]\r\nok\r\n"
     if line == "$$":
@@ -268,11 +411,12 @@ def run_system_line(line):
 
 
 def status(full=False):
-    mpos = ",".join(f"{p / PER_MM:.3f}" for p in pos)
+    mpos = ",".join(f"{(p - o) / PER_MM:.3f}" for p, o in zip(pos, mpos_origin))
     shown = "Run" if state == "Idle" and time.monotonic() < run_until else state
     # The real one adds Ln:, Ov:, WCO: and more now and then, and all of it, ending in the firmware's name, for 0x87.
     more = "|WCO:0.000,0.000,0.000|WCS:G54|Ov:100,100,100|FW:stand-in" if full else ""
-    return f"<{shown}|MPos:{mpos}|Bf:100,1023|FS:0,0{more}>\r\n"
+    pins = f"|Pn:{''.join('XYZ'[a] for a in range(3) if limit_level >> a & 1)}" if limit_level else ""
+    return f"<{shown}|MPos:{mpos}|Bf:100,1023|FS:0,0{pins}{more}>\r\n"
 
 
 def go_idle():
@@ -316,6 +460,7 @@ while True:
         idle_since = time.monotonic()
     for byte in data:
         if byte == 0x18:
+            critical = False
             received.write("0x18\n")
             received.flush()
             if spindle_on:  # like grblHAL: a soft reset switches the spindle off

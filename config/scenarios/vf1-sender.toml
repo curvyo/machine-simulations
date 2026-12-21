@@ -1,0 +1,16 @@
+format_version = 1
+
+# A sender run on the Uncle Phil Volksfräse VF1 with grblHAL (spec anjs part A1): the Curvyo connector (or any G-code
+# sender) connects to 127.0.0.1:5000, jogs, sends `$H`, and `machsim-app` shows Z, then X and Y running to their switches.
+# The switches are assumed (-1, -1, +1 mm beyond the travel); the machine database says only that it has them.
+#
+#   machsim-server --scenario config/scenarios/vf1-sender.toml
+config = ".."
+machine = "db:unclephil-volksfraese-vf1"
+controller = "grblhal"
+speed = 1.0
+
+[sender]
+tcp = "127.0.0.1:5000"
+pty = false
+open_to_network = false

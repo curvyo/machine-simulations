@@ -6,6 +6,7 @@
 mod control;
 mod dose;
 mod hold;
+mod homing;
 mod live;
 mod run;
 mod table;
@@ -129,6 +130,10 @@ pub struct Playback {
     table_next: usize,
     /// The `tool_in_table` warnings sent so far (not again after a seek).
     table_warned: usize,
+    /// The switches, the firmware's state and the homing phases as of `now` (spec anjs part A1).
+    homing: crate::homing::HomingRun,
+    /// Events before this index are already in `homing`.
+    homing_next: usize,
     /// The meter as last sent, and when.
     meter_sent: Option<(Ns, crate::dose::Meter)>,
     /// The firmware time of the last pushed live event (before the changer's delay).
@@ -196,6 +201,7 @@ impl Playback {
     fn new(machine: Machine, events: Vec<FirmwareEvent>, live: bool) -> Playback {
         let state = MachineState::new(&machine);
         let table_run = crate::table_run::TableRun::new(&machine, ToolTable::new(), None);
+        let homing = crate::homing::HomingRun::new(&machine);
         Playback {
             table_start: table_run.clone(),
             table_run,
@@ -225,6 +231,8 @@ impl Playback {
             laser_start: None,
             laser_next: 0,
             dose_warned: 0,
+            homing,
+            homing_next: 0,
             meter_sent: None,
             raw_last: None,
             config: HelloConfig::default(),

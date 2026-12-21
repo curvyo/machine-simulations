@@ -161,5 +161,7 @@ fn c11_onefinity_elite_foreman_runs_on_the_grblhal_stand_in_with_twelve_setup_li
         .into_iter()
         .filter(|l| l.starts_with('$'))
         .collect();
-    assert_eq!(setup.len(), 12, "{setup:?}");
+    // The twelve, then the homing lines of its assumed home switches (spec anjs part A1).
+    assert_eq!(setup.len(), 15, "{setup:?}");
+    assert_eq!(setup[12..], ["$22=9", "$23=3", "$27=1.000"]);
 }

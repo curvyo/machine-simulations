@@ -169,7 +169,12 @@ fn c17_a_database_laser_gets_the_catalogs_lines_then_the_laser_lines() {
     );
     let lines = received(&events);
     assert_eq!(lines[0], "$100=250.000", "{lines:?}");
-    assert_eq!(lines[12..15], ["$32=1", "$30=1000", "$31=0"], "{lines:?}");
+    // A laser has no home switches in part A1 of spec anjs: `$22=0`, then the laser's lines.
+    assert_eq!(
+        lines[12..16],
+        ["$22=0", "$32=1", "$30=1000", "$31=0"],
+        "{lines:?}"
+    );
 }
 
 #[test]

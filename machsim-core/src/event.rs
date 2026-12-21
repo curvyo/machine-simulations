@@ -1,5 +1,6 @@
 //! The events a tapped firmware emits, as the core sees them.
 
+use crate::homing::FirmwareState;
 use crate::{AxisMask, Ns, SpindleS, ToolNumber};
 
 /// One thing the firmware did at a simulated instant.
@@ -75,6 +76,30 @@ pub enum FirmwareEvent {
         /// The alarm code (`ALARM:<code>`).
         code: u32,
     },
+    /// The limit inputs the firmware sees changed (spec anjs part A1, the tap's `N` event): the axes whose input is active.
+    /// It moves nothing; the machine's own switch levels come from the thresholds and the steps.
+    Inputs {
+        /// When the level changed (the step that crossed a threshold).
+        at: Ns,
+        /// The axes whose limit input is active now.
+        limits: AxisMask,
+    },
+    /// The firmware changed its state (spec anjs part A1, the tap's `R` event).
+    State {
+        /// When.
+        at: Ns,
+        /// The state it is in now.
+        state: FirmwareState,
+    },
+    /// A homing cycle ended (spec anjs part A1, the tap's `H` event).
+    Homed {
+        /// When.
+        at: Ns,
+        /// The axes of the cycle.
+        axes: AxisMask,
+        /// The cycle succeeded.
+        ok: bool,
+    },
     /// The simulator reached fault point `n` of the inputs file (spec kthx part D, the tap's `F` event). It changes
     /// nothing in the machine.
     FaultPoint {
@@ -107,6 +132,9 @@ impl FirmwareEvent {
             | FirmwareEvent::Probe { at, .. }
             | FirmwareEvent::Line { at, .. }
             | FirmwareEvent::Alarm { at, .. }
+            | FirmwareEvent::Inputs { at, .. }
+            | FirmwareEvent::State { at, .. }
+            | FirmwareEvent::Homed { at, .. }
             | FirmwareEvent::FaultPoint { at, .. }
             | FirmwareEvent::Idle { at, .. } => at,
         }
@@ -125,6 +153,9 @@ impl FirmwareEvent {
             | FirmwareEvent::Probe { at, .. }
             | FirmwareEvent::Line { at, .. }
             | FirmwareEvent::Alarm { at, .. }
+            | FirmwareEvent::Inputs { at, .. }
+            | FirmwareEvent::State { at, .. }
+            | FirmwareEvent::Homed { at, .. }
             | FirmwareEvent::FaultPoint { at, .. }
             | FirmwareEvent::Idle { at, .. } => *at = t,
         }

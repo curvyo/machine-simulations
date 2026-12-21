@@ -127,7 +127,8 @@ fn a_setup_line_that_is_no_setting_is_not_saved() {
             "--live",
             "--sender",
             "--setup",
-            "$H",
+            // No setting; `$H` would be refused: this machine has no home switches (spec anjs part A1, Frage 8jfp).
+            "$X",
             "--setup",
             "$110=5000",
             "--setup",
@@ -135,7 +136,7 @@ fn a_setup_line_that_is_no_setting_is_not_saved() {
         ],
     );
     assert!(text.contains("$110=5000"), "{text}");
-    assert!(!text.contains("$H"), "{text}");
+    assert!(!text.contains("$X"), "{text}");
 }
 
 #[test]

@@ -1,0 +1,4 @@
+format_version = 1
+
+# The limits router with nothing else changed: its switches, the power-on position in the middle of the travel.
+machine = "limits-router"

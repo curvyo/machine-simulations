@@ -261,6 +261,34 @@ fn c13_the_controller_filter_offers_the_names_the_catalog_has() {
     assert!(!shown.contains(&"db:sienci-altmill-4x8"));
 }
 
+/// Spec anjs part A1, ux-notes "Facts on the start screen": a catalog mill with home switches shows where they are assumed.
+#[test]
+fn anjs_a_mill_with_home_switches_shows_their_assumed_positions() {
+    let sim = sim_full();
+    let all = rows(&sim);
+    let vf1 = details_of(row_named(&all, "db:unclephil-volksfraese-vf1"), None, &sim);
+    let row = vf1
+        .rows
+        .iter()
+        .find(|detail| detail.label == "Switch positions")
+        .unwrap_or_else(|| panic!("{:?}", vf1.rows));
+    assert_eq!(row.value, "X \u{2212}1, Y \u{2212}1, Z +1 mm (home)");
+    assert_eq!(row.tag, machsim_app::start_machines::Tag::Assumed);
+    // A machine without `homing = true` has no such row.
+    let plain = all
+        .iter()
+        .filter(|row| !row.file && row.runnable)
+        .map(|row| details_of(row, None, &sim))
+        .filter(|shown| {
+            shown
+                .rows
+                .iter()
+                .all(|detail| detail.label != "Switch positions")
+        })
+        .count();
+    assert!(plain > 0);
+}
+
 #[test]
 fn a_machine_without_a_simulator_says_it_runs_on_grblhal() {
     let sim = sim_full();

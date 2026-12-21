@@ -26,6 +26,7 @@ impl Playback {
         let (history, _) = self.timeline.clone().rebase_with(history, steps);
         let mut dose = self.catch_up_laser(&history);
         dose.extend(self.catch_up_table(&history));
+        dose.extend(self.catch_up_homing(&history));
         let Some(run) = &mut self.stock else {
             return dose;
         };

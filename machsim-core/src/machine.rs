@@ -1,5 +1,6 @@
 //! The machine definition: per axis steps per millimetre and travel limits.
 
+use crate::switch::Switch;
 use crate::table::{Table, TableSpec};
 use crate::{Axis, LaserSpec, MAX_AXES, Mm, StepsPerMm};
 
@@ -38,6 +39,10 @@ pub struct Machine {
     phantom_z: bool,
     /// What the machine states about its table (spec mr92 part B).
     table: TableSpec,
+    /// Where each axis stands at power-on (spec anjs part A1); an axis past the end of the list stands at 0.
+    starts: Vec<Mm>,
+    /// The limit and home switches, X before Y before Z, `min` before `max` (spec anjs part A1).
+    switches: Vec<Switch>,
 }
 
 impl Machine {
@@ -64,6 +69,8 @@ impl Machine {
             laser: None,
             phantom_z: false,
             table: TableSpec::default(),
+            starts: Vec::new(),
+            switches: Vec::new(),
         })
     }
 
@@ -72,6 +79,61 @@ impl Machine {
     pub fn with_table(mut self, table: TableSpec) -> Machine {
         self.table = table;
         self
+    }
+
+    /// The same machine powering on at `starts` (one position per axis, machine mm; the axes past the list stand at 0).
+    #[must_use]
+    pub fn with_starts(mut self, starts: Vec<Mm>) -> Machine {
+        self.starts = starts;
+        self
+    }
+
+    /// The same machine with these switches, put in the order X, Y, Z and `min` before `max`.
+    #[must_use]
+    pub fn with_switches(mut self, mut switches: Vec<Switch>) -> Machine {
+        switches.sort_by_key(|switch| (switch.axis, switch.end));
+        self.switches = switches;
+        self
+    }
+
+    /// Where `axis` stands at power-on.
+    #[must_use]
+    pub fn start(&self, axis: Axis) -> Mm {
+        self.starts
+            .get(usize::from(axis.0))
+            .copied()
+            .unwrap_or(Mm(0.0))
+    }
+
+    /// The limit and home switches.
+    #[must_use]
+    pub fn switches(&self) -> &[Switch] {
+        &self.switches
+    }
+
+    /// How far `axis` may go before a step is out of the travel: the travel, widened to a switch beyond its end (spec anjs,
+    /// the switch zone: the warning starts past the switch). `None` for an axis the machine lacks.
+    #[must_use]
+    pub fn reach(&self, axis: Axis) -> Option<(Mm, Mm)> {
+        let config = self.axis(axis)?;
+        let (mut min, mut max) = (config.travel_min.0, config.travel_max.0);
+        for switch in self.switches.iter().filter(|switch| switch.axis == axis) {
+            min = min.min(switch.at.0);
+            max = max.max(switch.at.0);
+        }
+        Some((Mm(min), Mm(max)))
+    }
+
+    /// The switches as lines of the inputs file: thresholds in steps from the power-on position.
+    #[must_use]
+    pub fn limits(&self) -> Vec<crate::switch::Limit> {
+        self.switches
+            .iter()
+            .filter_map(|switch| {
+                let config = self.axis(switch.axis)?;
+                Some(switch.limit(self.start(switch.axis), config.steps_per_mm))
+            })
+            .collect()
     }
 
     /// What the machine states about its table (the keys it leaves out are none).
@@ -145,6 +207,8 @@ impl Machine {
                 size: None,
                 offset: None,
             },
+            starts: Vec::new(),
+            switches: Vec::new(),
         }
     }
 

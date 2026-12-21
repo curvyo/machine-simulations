@@ -81,13 +81,16 @@ impl Plan {
     }
 }
 
-/// Why a controller cannot take the rule file of a machine with a tool setter or a touch plate.
+/// Why a controller cannot take the inputs file of a machine with a tool setter, a touch plate or limit switches.
 ///
 /// # Errors
 /// The controller is not grblHAL and there are rules.
 pub fn check_rules(controller: Controller, probe_rules: Option<&String>) -> Result<()> {
     if controller != Controller::Grblhal && probe_rules.is_some() {
-        bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
+        bail!(
+            "a machine with a tool setter, a touch plate or limit switches needs --controller grblhal, not {}",
+            controller.name()
+        );
     }
     Ok(())
 }

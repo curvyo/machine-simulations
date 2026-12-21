@@ -63,7 +63,7 @@ pub struct MachineState {
 }
 
 impl MachineState {
-    /// The start state: every axis at 0 mm, outputs off, no tool.
+    /// The start state: every axis at its power-on position (0 mm unless the machine says), outputs off, no tool.
     #[must_use]
     pub fn new(machine: &Machine) -> Self {
         let axes = machine.axis_count();
@@ -103,10 +103,10 @@ impl MachineState {
                     self.steps[index].0 += if negative.contains(axis) { -1 } else { 1 };
                     self.totals[index] += 1;
                     let position = self.axis_position(index);
-                    let config = &self.machine.axes()[index];
+                    let (min, max) = self.machine.reach(axis).unwrap_or((Mm(0.0), Mm(0.0)));
                     if !self.machine.is_phantom(axis)
-                        && (position.0 < config.travel_min.0 - TRAVEL_TOLERANCE.0
-                            || position.0 > config.travel_max.0 + TRAVEL_TOLERANCE.0)
+                        && (position.0 < min.0 - TRAVEL_TOLERANCE.0
+                            || position.0 > max.0 + TRAVEL_TOLERANCE.0)
                     {
                         reports.push(OutOfTravel { at, axis, position });
                     }
@@ -121,6 +121,9 @@ impl MachineState {
             FirmwareEvent::Probe { triggered, .. } => self.probe = triggered,
             FirmwareEvent::Line { line, .. } => self.line = line,
             FirmwareEvent::Alarm { .. }
+            | FirmwareEvent::Inputs { .. }
+            | FirmwareEvent::State { .. }
+            | FirmwareEvent::Homed { .. }
             | FirmwareEvent::FaultPoint { .. }
             | FirmwareEvent::Idle { .. } => {}
         }
@@ -131,7 +134,9 @@ impl MachineState {
         if u8::try_from(index).is_ok_and(|index| self.machine.is_phantom(Axis(index))) {
             return Mm(0.0);
         }
-        self.steps[index].to_mm(self.machine.axes()[index].steps_per_mm)
+        let travelled = self.steps[index].to_mm(self.machine.axes()[index].steps_per_mm);
+        let start = u8::try_from(index).map_or(Mm(0.0), |index| self.machine.start(Axis(index)));
+        Mm(start.0 + travelled.0)
     }
 
     /// The position of every axis in mm (steps divided by steps per mm).

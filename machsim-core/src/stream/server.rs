@@ -10,8 +10,10 @@ use super::{
 use super::{HoldReason, LiveState};
 use crate::catalog::{CatalogEntry, MachineFacts, SnapshotInfo};
 use crate::dose::{Meter, SheetInfo};
+use crate::homing::{FirmwareState, Phase};
 use crate::job::JobInfo;
 use crate::probe::Probes;
+use crate::switch::End;
 use crate::{Axis, Mm, Ns, SpindleS, ToolNumber, Um, Watts};
 
 /// The end of the `Error save` text that answers `SaveSetup { replace: false }` for a file that exists (spec 2vw2, part C).
@@ -204,6 +206,51 @@ pub enum ServerMessage {
         at_ns: Ns,
         /// The input is triggered.
         triggered: bool,
+    },
+    /// A limit or home switch changed (spec anjs part A1): the machine's position is at or beyond it, or no longer.
+    Switch {
+        /// When.
+        at_ns: Ns,
+        /// The axis.
+        axis: Axis,
+        /// The end of the axis.
+        end: End,
+        /// Pressed now.
+        pressed: bool,
+    },
+    /// The firmware's state changed (spec anjs part A1, the tap's `R` event).
+    Firmware {
+        /// When.
+        at_ns: Ns,
+        /// The new state.
+        state: FirmwareState,
+    },
+    /// An axis of a homing cycle is in this phase from `at_ns` on (spec anjs part A1).
+    Homing {
+        /// When.
+        at_ns: Ns,
+        /// The axis.
+        axis: Axis,
+        /// The phase.
+        phase: Phase,
+    },
+    /// A homing cycle ended (spec anjs part A1).
+    Homed {
+        /// When.
+        at_ns: Ns,
+        /// The axes of the cycle.
+        axes: Vec<Axis>,
+        /// The cycle succeeded; the axes are homed.
+        ok: bool,
+    },
+    /// The firmware raised an alarm (spec anjs part A1, the tap's `A` event).
+    Alarm {
+        /// When.
+        at_ns: Ns,
+        /// `ALARM:<code>`.
+        code: u32,
+        /// Our own words for the code.
+        text: String,
     },
     /// The machine stops for a tool change; `Tool` follows at `at_ns + duration_ns`.
     ToolChange {

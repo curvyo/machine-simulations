@@ -91,18 +91,27 @@ fn execute(run: &Run) -> Result<()> {
     }
     if run.controller == Controller::Linuxcnc {
         if plan.rules.is_some() {
-            bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
+            bail!(
+                "a machine with a tool setter, a touch plate or limit switches needs --controller grblhal, not {}",
+                run.controller.name()
+            );
         }
         return execute_linuxcnc(run, &events, &signalled);
     }
     if run.controller == Controller::G2core {
         if plan.rules.is_some() {
-            bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
+            bail!(
+                "a machine with a tool setter, a touch plate or limit switches needs --controller grblhal, not {}",
+                run.controller.name()
+            );
         }
         return execute_g2core(run, &events, &signalled);
     }
     if run.controller == Controller::Fluidnc && plan.rules.is_some() {
-        bail!("a machine with a tool setter or a touch plate needs --controller grblhal");
+        bail!(
+            "a machine with a tool setter, a touch plate or limit switches needs --controller grblhal, not {}",
+            run.controller.name()
+        );
     }
     let program = read_program(run)?;
     let mut simulator = start_simulator(run, &plan, &events, program.clone())

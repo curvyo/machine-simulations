@@ -78,6 +78,7 @@ impl Playback {
             self.announce_event(index, event, out);
             self.feed_laser(&event, out);
             self.feed_table(out);
+            self.feed_homing(&event, out);
             // invariant: every step's axes were checked against the machine when the events came in.
             if let Ok(reports) = self.state.apply(&event)
                 && out_of_travel
@@ -145,6 +146,9 @@ impl Playback {
                 }
             }
             FirmwareEvent::Alarm { .. }
+            | FirmwareEvent::Inputs { .. }
+            | FirmwareEvent::State { .. }
+            | FirmwareEvent::Homed { .. }
             | FirmwareEvent::FaultPoint { .. }
             | FirmwareEvent::Idle { .. } => {}
         }

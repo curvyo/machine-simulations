@@ -146,6 +146,7 @@ fn c13_an_idle_server_says_source_none_and_has_no_controls_then_sends_the_catalo
             "diode-laser-10w",
             "diode-laser-curve",
             "hobby-router",
+            "limits-router",
             "probe-router"
         ]
     );

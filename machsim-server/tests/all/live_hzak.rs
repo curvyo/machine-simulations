@@ -205,15 +205,17 @@ fn c23_start_sends_the_setup_lines_in_order_before_the_program() {
     assert!(matches!(out[0], ServerMessage::Reset { .. }), "{out:?}");
     let lines = received(&server, 1);
     assert_eq!(
-        lines[..4],
+        lines[..5],
         [
+            // The machine has no home switches (spec anjs part A1, Frage 8jfp).
+            "$22=0",
             "$341=0",
             "M61 Q2",
             "G10 L2 P1 X50.000 Y40.000 Z-42.000",
-            lines[3].as_str()
+            lines[4].as_str()
         ]
     );
-    assert!(lines[3].starts_with("N1 "), "{lines:?}");
+    assert!(lines[4].starts_with("N1 "), "{lines:?}");
 }
 
 #[test]
@@ -223,8 +225,8 @@ fn c23_anchor_machine_without_a_start_tool_sends_only_the_setting() {
     hello(&mut client);
     client.send(&ClientMessage::Start);
     let lines = received(&server, 1);
-    assert_eq!(lines[0], "$341=0");
-    assert!(lines[1].starts_with("N1 "), "{lines:?}");
+    assert_eq!(lines[..2], ["$22=0", "$341=0"]);
+    assert!(lines[2].starts_with("N1 "), "{lines:?}");
 }
 
 #[test]

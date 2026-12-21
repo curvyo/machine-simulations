@@ -100,7 +100,7 @@ fn c15_the_firmware_gets_the_entrys_lines_before_the_scenarios_settings() {
     );
     let lines = received(&events);
     assert_eq!(
-        lines[..13],
+        lines[..16],
         [
             "$100=250.000",
             "$101=250.000",
@@ -114,6 +114,10 @@ fn c15_the_firmware_gets_the_entrys_lines_before_the_scenarios_settings() {
             "$130=380.000",
             "$131=380.000",
             "$132=50.000",
+            // The homing lines of its home switches (spec anjs part A1), then the scenario's setting.
+            "$22=9",
+            "$23=3",
+            "$27=1.000",
             "$110=5000"
         ]
     );

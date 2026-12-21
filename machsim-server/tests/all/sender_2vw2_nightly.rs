@@ -289,7 +289,7 @@ fn c17_fluidnc_takes_a_sender_without_holds_and_refuses_a_machine_with_a_plate()
     let (status, stderr) = refused.wait(20);
     assert_ne!(status.code(), Some(0));
     assert!(
-        stderr.contains("a machine with a tool setter or a touch plate needs --controller grblhal"),
+        stderr.contains("a machine with a tool setter, a touch plate or limit switches needs --controller grblhal"),
         "{stderr}"
     );
 }

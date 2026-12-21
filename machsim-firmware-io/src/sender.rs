@@ -148,6 +148,11 @@ fn send(
             }
             _ => read_reply(&mut reader, cancel)?,
         };
+        if reply.starts_with(ALARM) {
+            // The firmware raised an alarm instead of answering (a homing cycle that failed resets it): it takes no
+            // further line, so the sending ends here; the alarm is in the event file.
+            return Ok(());
+        }
         if !reply.starts_with("ok") {
             return Err(Error::LineRejected {
                 line: line.clone(),
@@ -245,11 +250,14 @@ fn wait_for_tool_change(
         .map_err(Error::io("send the tool change acknowledgement"))
 }
 
-/// Lines until `ok` or `error`; returns that line.
+/// How grblHAL reports an alarm on the line protocol (`ALARM:9`).
+const ALARM: &str = "ALARM:";
+
+/// Lines until `ok`, `error` or an alarm; returns that line.
 fn read_reply(reader: &mut impl BufRead, cancel: &AtomicBool) -> Result<String, Error> {
     loop {
         let line = read_line(reader, cancel)?;
-        if line.starts_with("ok") || line.starts_with("error") {
+        if line.starts_with("ok") || line.starts_with("error") || line.starts_with(ALARM) {
             return Ok(line);
         }
     }

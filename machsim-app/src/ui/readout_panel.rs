@@ -72,6 +72,15 @@ fn footer(ui: &mut egui::Ui, sim: &Sim) {
     if let Some(line) = readout::probe(sim) {
         row_text(ui, &line);
     }
+    for (label, value, colour) in readout::homing_rows(sim) {
+        let text = match colour {
+            readout::RowColour::Text => theme::mono(value),
+            readout::RowColour::Secondary => theme::mono(value).color(theme::TEXT_SECONDARY),
+            readout::RowColour::Ok => theme::mono(value).color(theme::OK),
+            readout::RowColour::Error => theme::mono(value).color(theme::ERROR),
+        };
+        row(ui, label, text);
+    }
     for note in readout::travel_notes(sim) {
         ui.add_space(theme::SPACE_XS);
         ui.label(theme::coloured(note, WARN));

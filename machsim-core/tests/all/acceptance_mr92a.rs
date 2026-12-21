@@ -429,8 +429,10 @@ fn c8_vf1_has_its_travel_and_its_exact_twelve_setup_lines() {
     assert_eq!((axis(0).travel_min.0, axis(0).travel_max.0), (0.0, 560.0));
     assert_eq!((axis(1).travel_min.0, axis(1).travel_max.0), (0.0, 910.0));
     assert_eq!((axis(2).travel_min.0, axis(2).travel_max.0), (-145.0, 0.0));
+    // Spec anjs part A1 adds the homing lines after the twelve: `$22=9`, `$23=3`, `$27=1.000` (home switches).
+    assert_eq!(&vf1.setup_lines()[12..], machsim_core::catalog::HOME_LINES);
     assert_eq!(
-        vf1.setup_lines(),
+        vf1.setup_lines()[..12],
         [
             "$100=250.000",
             "$101=250.000",
@@ -503,10 +505,10 @@ fn c12_the_catalog_message_round_trips_as_one_line_with_64_items() {
 #[test]
 fn c12_a_format_12_hello_fails_naming_both_versions() {
     let hello = Playback::live(Machine::generic_3axis()).hello();
-    let line = encode_server(&hello).replace(r#""format_version":14"#, r#""format_version":12"#);
+    let line = encode_server(&hello).replace(r#""format_version":15"#, r#""format_version":12"#);
     let error = decode_server(1, &line).unwrap_err().to_string();
     assert!(
-        error.contains("format 12") && error.contains("speaks 14"),
+        error.contains("format 12") && error.contains("speaks 15"),
         "{error}"
     );
 }

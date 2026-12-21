@@ -102,6 +102,8 @@ pub struct Sim {
     pub sender: Option<SenderShown>,
     /// What the sender sent, oldest first, at most [`RECEIVED_CAP`] rows.
     pub received: VecDeque<ReceivedRow>,
+    /// The switches, the firmware's state and the homing phases (spec anjs part A1).
+    pub homing: crate::homing_view::HomingShown,
     /// What the start screen reads: the catalog, the controllers, the programs, how the run was opened (spec s9ke part B).
     pub start: crate::start_data::StartData,
 }
@@ -147,6 +149,7 @@ impl Sim {
             server_bin: None,
             sender: None,
             received: VecDeque::new(),
+            homing: crate::homing_view::HomingShown::default(),
             start: crate::start_data::StartData::default(),
         }
     }
@@ -346,6 +349,7 @@ impl Sim {
         self.line = 0;
         self.line_seen = false;
         self.received.clear();
+        self.homing.clear();
         self.sender = sender.map(|info| SenderShown {
             tcp: info.tcp,
             pty: info.pty,
@@ -363,6 +367,13 @@ impl Sim {
             laser: machine.laser,
             sheet,
             phantom_z: machine.phantom_z,
+            switches_assumed: machine_facts.as_ref().is_some_and(|facts| {
+                facts.facts.iter().any(|row| {
+                    row.key == "switch_positions"
+                        && row.origin == machsim_core::stream::Origin::Assumed
+                })
+            }),
+            switches: machine.switches,
             laser_assumed: machine_facts
                 .into_iter()
                 .flat_map(|facts| facts.facts)
@@ -407,6 +418,8 @@ impl Sim {
                 self.line = 0;
                 // A power-on of the sender source (or a late join) starts the Received log over.
                 self.received.clear();
+                // The replay that follows tells the switches and the phase of its time again.
+                self.homing.clear();
             }
             ServerMessage::OutOfTravel { .. } => self.out_of_travel = true,
             ServerMessage::State {
@@ -431,6 +444,15 @@ impl Sim {
             // `message` passes only the messages above.
             _ => {}
         }
+    }
+
+    /// Folds a message of the switches and of homing.
+    fn homing_message(&mut self, message: &ServerMessage) {
+        let switches = self
+            .info
+            .as_ref()
+            .map_or(&[][..], |info| &info.switches[..]);
+        self.homing.fold(message, switches);
     }
 
     /// Folds the messages of the sender source: who is connected, the lines it sent, the answers to them.
@@ -507,6 +529,11 @@ impl Sim {
                 });
             }
             ServerMessage::Probe { triggered, .. } => self.probe = triggered,
+            homing @ (ServerMessage::Switch { .. }
+            | ServerMessage::Firmware { .. }
+            | ServerMessage::Homing { .. }
+            | ServerMessage::Homed { .. }
+            | ServerMessage::Alarm { .. }) => self.homing_message(&homing),
             sender @ (ServerMessage::Sender { .. }
             | ServerMessage::SenderLine { .. }
             | ServerMessage::SenderAnswer { .. }) => self.sender_message(sender),

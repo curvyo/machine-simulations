@@ -303,10 +303,12 @@ impl LiveSource {
                 .db
                 .as_ref()
                 .map_or_else(Vec::new, |db| db.lines.clone());
-            if setup.db.is_none()
-                && let Some(laser) = setup.machine.laser()
-            {
-                lines.extend(laser.setup_lines());
+            if setup.db.is_none() {
+                // A machine without home switches cannot home: the firmware's own setting says so (Frage 8jfp).
+                lines.extend(machsim_core::catalog::homing_off_line(&setup.machine));
+                if let Some(laser) = setup.machine.laser() {
+                    lines.extend(laser.setup_lines());
+                }
             }
             let mut job = setup_lines(&setup.values, setup.hello.job.origin_point);
             // `$341=0` first, then the scenario's settings, then the job's start lines.

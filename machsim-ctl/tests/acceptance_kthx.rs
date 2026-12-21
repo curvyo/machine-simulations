@@ -259,9 +259,10 @@ fn c01_the_settings_are_answered_before_tcp_and_control_are_printed_and_show_in_
     let address = ctl.tcp_address();
     // By the time `tcp` is printed the firmware has answered all settings: the stand-in logged them in order.
     let received = received_lines(&events);
+    // `$22=0` first: the built-in machine has no home switches (spec anjs part A1, Frage 8jfp).
     assert_eq!(
-        &received[..4],
-        ["$110=5000", "$111=4000", "$112=3000", "M61 Q1"],
+        &received[..5],
+        ["$22=0", "$110=5000", "$111=4000", "$112=3000", "M61 Q1"],
         "{received:?}"
     );
     assert_eq!(ctl.line(), format!("control {}", control.display()));
@@ -501,7 +502,7 @@ fn c04_a_setup_flag_comes_after_the_scenario_and_wins() {
     drop(sender);
     assert!(ctl.exit(WITHIN).0.success());
     assert_eq!(
-        received_lines(&events)[..5],
+        received_lines(&events)[1..6],
         ["$110=5000", "$111=4000", "$112=3000", "M61 Q1", "$110=4000"]
     );
 }
@@ -629,7 +630,7 @@ fn c06_the_start_tool_and_the_work_zero_of_the_job_go_to_the_firmware_after_the_
     drop(sender);
     assert!(ctl.exit(WITHIN).0.success());
     assert_eq!(
-        received_lines(&events)[..3],
+        received_lines(&events)[1..4],
         ["$110=5000", "M61 Q2", "G10 L2 P1 X50.000 Y40.000 Z-42.000"]
     );
 }

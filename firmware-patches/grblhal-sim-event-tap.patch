@@ -1,8 +1,8 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..50b7552 100644
+index 246471e..b424291 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,262 @@
+@@ -32,6 +32,397 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -49,6 +49,24 @@ index 246471e..50b7552 100644
 +    int64_t a, b, c, d, z; // disc: xc yc rx ry; box: x0 y0 x1 y1
 +} probe_rule_t;
 +
++// Spec anjs part A1 (ADR f8dh): the same file may hold "machsim-inputs 1" as its first line and then, after the probe rules,
++// "limit <x|y|z> <min|max> <steps> <no>" lines: a switch at a step count of its axis, pressed at or below (min) or at or
++// above (max) it, counted from the power-on position. The level of each axis (min and max wired to one input) is set on the
++// limits port after every step, so a rising edge raises the limit interrupt in the same tick, and a changed level is
++// written as "<tick> N <axes>" (letters X, Y, Z of the active inputs, "-" for none). The stepper then waits for the grbl
++// thread (mcu_input_changed): homing reads the switches there and locks the axis before the next step.
++#define LIMIT_RULES_MAX 6
++
++typedef struct {
++    uint8_t axis;
++    bool max;
++    int64_t steps;
++} limit_rule_t;
++
++static limit_rule_t limit_rules[LIMIT_RULES_MAX];
++static unsigned limit_rule_count;
++static uint8_t limit_level;
++
 +static probe_rule_t probe_rules[PROBE_RULES_MAX];
 +static unsigned probe_rule_count;
 +static volatile bool probe_level;
@@ -65,10 +83,11 @@ index 246471e..50b7552 100644
 +        printf("Error opening : %s\n", name);
 +        exit(-1);
 +    }
-+    if(!fgets(line, sizeof(line), file) || strcmp(line, "machsim-probe 1\n") != 0) {
-+        printf("Error: %s is not a machsim-probe 1 file\n", name);
++    if(!fgets(line, sizeof(line), file) || (strcmp(line, "machsim-probe 1\n") != 0 && strcmp(line, "machsim-inputs 1\n") != 0)) {
++        printf("Error: %s is not a machsim-probe 1 or machsim-inputs 1 file\n", name);
 +        exit(-1);
 +    }
++    limit_rule_count = 0;
 +    while(fgets(line, sizeof(line), file)) {
 +        probe_rule_t rule = {0};
 +        char kind[8];
@@ -76,6 +95,19 @@ index 246471e..50b7552 100644
 +
 +        if(line[0] == '\n' || line[0] == '\0')
 +            continue;
++        if(strncmp(line, "limit ", 6) == 0) {
++            char axis, end[4], contact[3];
++            long long steps;
++
++            if(sscanf(line, "limit %c %3s %lld %2s", &axis, end, &steps, contact) != 4 || (axis != 'x' && axis != 'y' && axis != 'z') ||
++               (strcmp(end, "min") != 0 && strcmp(end, "max") != 0) || strcmp(contact, "no") != 0 ||
++               steps < -PROBE_VALUE_MAX || steps > PROBE_VALUE_MAX || limit_rule_count == LIMIT_RULES_MAX) {
++                printf("Error: bad limit in %s: %s", name, line);
++                exit(-1);
++            }
++            limit_rules[limit_rule_count++] = (limit_rule_t){ .axis = (uint8_t)(axis - 'x'), .max = end[1] == 'a', .steps = steps };
++            continue;
++        }
 +        if(sscanf(line, "%7s %lld %lld %lld %lld %lld %lld", kind, &tool, &v[0], &v[1], &v[2], &v[3], &v[4]) != 7 ||
 +           (strcmp(kind, "disc") != 0 && strcmp(kind, "box") != 0) || tool < 0 || probe_rule_count == PROBE_RULES_MAX) {
 +            printf("Error: bad rule in %s: %s", name, line);
@@ -143,6 +175,33 @@ index 246471e..50b7552 100644
 +    }
 +}
 +
++// With event_lock held: the level of each axis's limit input from the step counters, set on the limits port.
++static void limit_update (void)
++{
++    uint8_t level = 0;
++
++    for(unsigned i = 0; i < limit_rule_count; i++) {
++        int64_t steps = probe_steps[limit_rules[i].axis];
++
++        if(limit_rules[i].max ? steps >= limit_rules[i].steps : steps <= limit_rules[i].steps)
++            level |= 1u << limit_rules[i].axis;
++    }
++    if(level != limit_level) {
++        char letters[4] = "";
++        unsigned count = 0;
++
++        limit_level = level;
++        for(unsigned axis = 0; axis < 3; axis++) {
++            if(level >> axis & 1)
++                letters[count++] = "XYZ"[axis];
++        }
++        if(args.event_out_file)
++            EVENT_WRITE("N %s", count ? letters : "-");
++        mcu_gpio_in(&gpio[LIMITS_PORT0], level, AXES_BITMASK);
++        mcu_input_changed();
++    }
++}
++
 +// Spec hzak part C: the rule file is read again when the core leaves a tool change or a hold, so that the sender can mount
 +// another tool than the program asks for: it writes a whole new file (rename) before it sends the cycle start, and the
 +// tool number the firmware has then selects the new thresholds. A bad file ends the simulator, as at the start.
@@ -152,14 +211,56 @@ index 246471e..50b7552 100644
 +    probe_rule_count = 0;
 +    probe_load(probe_rules_name);
 +    probe_update();
++    limit_update(); // the same lines: the level, and so the N event and the barrier, do not change by a reload
 +    pthread_mutex_unlock(&event_lock);
 +}
 +
 +static on_state_change_ptr on_state_change;
 +static sys_state_t tap_state;
 +
++// Spec anjs part A1: the firmware's state as the app shows it, written as "<tick> R <state>" on every change. The grbl thread
++// raises it and reads the clock whenever it gets to it, which depends on the host; the machine does not move without a tap
++// event, so the line takes the tick of the event before it, as the alarm line does.
++static const char *tap_state_name (sys_state_t state)
++{
++    if(state & (STATE_ALARM|STATE_ESTOP))
++        return "alarm";
++    if(state & STATE_CHECK_MODE)
++        return "check";
++    if(state & STATE_HOMING)
++        return "home";
++    if(state & STATE_CYCLE)
++        return "run";
++    if(state & STATE_HOLD)
++        return "hold";
++    if(state & STATE_JOG)
++        return "jog";
++    if(state & STATE_SAFETY_DOOR)
++        return "door";
++    if(state & STATE_SLEEP)
++        return "sleep";
++    if(state & STATE_TOOL_CHANGE)
++        return "tool";
++    return "idle";
++}
++
++// Only the stretch from a homing cycle or an alarm until the firmware is idle again is written: the other states would put
++// a line into every run, and none of the recordings of runs without switches may change (spec anjs part A1, Proposal).
++static bool tap_state_tracking;
++static const char *tap_state_written = "idle";
++
 +static void onStateChange (sys_state_t state)
 +{
++    const char *name = tap_state_tracking || (state & (STATE_HOMING|STATE_ALARM|STATE_ESTOP)) ? tap_state_name(state) : NULL;
++
++    if(args.event_out_file && name && name != tap_state_written && strcmp(name, tap_state_written) != 0) {
++        tap_state_written = name;
++        tap_state_tracking = strcmp(name, "idle") != 0;
++        pthread_mutex_lock(&event_lock);
++        fprintf(args.event_out_file, "%" PRIu64 " R %s\n", event_last_tick, name);
++        fflush(args.event_out_file);
++        pthread_mutex_unlock(&event_lock);
++    }
 +    if(probe_rules_name && (tap_state & (STATE_TOOL_CHANGE|STATE_HOLD)) && state != tap_state)
 +        probe_reload();
 +    tap_state = state;
@@ -170,14 +271,15 @@ index 246471e..50b7552 100644
 +// After the S line of a step pulse: count the step, evaluate, write a change.
 +static void probe_stepped (unsigned axes, unsigned dirs)
 +{
-+    if(!probe_rule_count)
-+        return;
 +    pthread_mutex_lock(&event_lock);
 +    for(unsigned axis = 0; axis < 3; axis++) {
 +        if(axes >> axis & 1)
 +            probe_steps[axis] += (dirs >> axis & 1) ? -1 : 1;
 +    }
-+    probe_update();
++    if(probe_rule_count)
++        probe_update();
++    if(limit_rule_count)
++        limit_update();
 +    pthread_mutex_unlock(&event_lock);
 +}
 +
@@ -190,9 +292,17 @@ index 246471e..50b7552 100644
 +// The program line (the block's N word) the last L event reported; written by the simulator thread only.
 +static line_number_t tap_line;
 +
++// Spec anjs part A1: a homing cycle stops and starts the stepper between its phases, and what the core does in between
++// (it plans the next move) takes host time. The steppers are "stepping" from a step pulse until the core stops them.
++static bool stepping;
++
 +static bool busy (void)
 +{
 +    sys_state_t state = state_get();
++
++    // A homing cycle is busy while it steps or counts a delay (its debounce); the rest of it is host time like a wait.
++    if(state == STATE_HOMING)
++        return stepping || driver_delay_pending();
 +
 +    return (state != STATE_IDLE && state != STATE_TOOL_CHANGE) || plan_get_current_block() != NULL || driver_delay_pending();
 +}
@@ -220,6 +330,31 @@ index 246471e..50b7552 100644
 +        EVENT("I %u", 1u);
 +    }
 +    return on_probe_start ? on_probe_start(axes, target, pl_data) : true;
++}
++
++// Spec anjs part A1: a homing cycle ended, "<tick> H <axes> <0|1>" (letters of the homed axes after a success, of the cycle after a failure, "-" for none), at the tick of
++// the event before it like the state line.
++static on_homing_completed_ptr on_homing_completed;
++
++static void onHomingCompleted (axes_signals_t cycle, bool success)
++{
++    if(args.event_out_file) {
++        char letters[4] = "";
++        unsigned count = 0;
++        // A success reports every axis that is homed now (the cycle argument is the last of several), a failure the cycle.
++        unsigned mask = success ? sys.homed.mask : cycle.mask;
++
++        for(unsigned axis = 0; axis < 3; axis++) {
++            if(mask >> axis & 1)
++                letters[count++] = "XYZ"[axis];
++        }
++        pthread_mutex_lock(&event_lock);
++        fprintf(args.event_out_file, "%" PRIu64 " H %s %u\n", event_last_tick, count ? letters : "-", (unsigned)success);
++        fflush(args.event_out_file);
++        pthread_mutex_unlock(&event_lock);
++    }
++    if(on_homing_completed)
++        on_homing_completed(cycle, success);
 +}
 +
 +static on_tool_changed_ptr on_tool_changed;
@@ -265,10 +400,19 @@ index 246471e..50b7552 100644
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -159,6 +415,18 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -131,6 +522,7 @@ static void stepperWakeUp (void)
+ // Disables stepper driver interrupts
+ static void stepperGoIdle (bool clear_signals)
+ {
++    stepping = false;
+     timer[STEPPER_TIMER].value = 0;
+     timer[STEPPER_TIMER].load = 0;
+     mcu_timer_enable(STEPPER_TIMER, false);  // disable + keep timer_enabled_mask in sync
+@@ -159,6 +551,19 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
++        stepping = true;
 +        if(idle) {
 +            idle = false;
 +            EVENT("I %u", 0u);
@@ -284,7 +428,18 @@ index 246471e..50b7552 100644
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -267,34 +535,56 @@ probe_state_t probeGetState (void)
+@@ -229,7 +634,9 @@ static limit_signals_t limitsGetHomeState()
+ 
+ static void limitsEnable (bool on, axes_signals_t homing_cycle)
+ {
+-    gpio[LIMITS_PORT0].irq_mask.mask = on ? AXES_BITMASK : 0;
++    // Spec anjs part A1: as the real drivers do, the pin change interrupt of the axes of a homing cycle stays off for its
++    // duration, so that the switch the cycle is looking for is not a hard limit (the simulator's driver ignored the argument).
++    gpio[LIMITS_PORT0].irq_mask.mask = on ? AXES_BITMASK & ~homing_cycle.mask : 0;
+     gpio[LIMITS_PORT0].irq_state.mask = 0;
+ 
+   #if SQUARING_ENABLED
+@@ -267,34 +674,56 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -343,15 +498,15 @@ index 246471e..50b7552 100644
  }
  
  // Returns spindle state in a spindle_state_t variable
-@@ -312,17 +602,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -312,17 +741,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
      if(spindle == NULL)
          return false;
  
 -	static spindle_pwm_t spindle_pwm;
--
--	spindle_precompute_pwm_values(spindle, &spindle_pwm, &settings.pwm_spindle, 1000000);
 +	spindle_precompute_pwm_values(spindle, &sim_spindle_pwm, &settings.pwm_spindle, 1000000);
  
+-	spindle_precompute_pwm_values(spindle, &spindle_pwm, &settings.pwm_spindle, 1000000);
+-
 -//    spindle_update_caps(spindle, spindle->cap.variable ? &spindle_pwm : NULL);
 +    // Spec qrdr part A: $30, $31 and $32 take effect without a restart (ADR aafb open problem 3).
 +    spindle_update_caps(spindle, spindle->cap.variable ? &sim_spindle_pwm : NULL);
@@ -365,7 +520,7 @@ index 246471e..50b7552 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -444,6 +734,17 @@ __attribute__((weak)) void board_init (void)
+@@ -444,6 +873,17 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
@@ -383,7 +538,7 @@ index 246471e..50b7552 100644
      mcu_reset();
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
-@@ -460,6 +761,20 @@ bool driver_init ()
+@@ -460,6 +900,23 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -392,6 +547,9 @@ index 246471e..50b7552 100644
 +
 +    on_state_change = grbl.on_state_change;
 +    grbl.on_state_change = onStateChange;
++
++    on_homing_completed = grbl.on_homing_completed;
++    grbl.on_homing_completed = onHomingCompleted;
 +
 +    on_probe_start = grbl.on_probe_start;
 +    grbl.on_probe_start = onProbeStart;
@@ -404,7 +562,7 @@ index 246471e..50b7552 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -561,6 +876,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +1018,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
@@ -465,7 +623,7 @@ index a992e7d..6cc1e59 100644
  		fclose(args.step_out_file);
  	if (args.serial_out_file != stdout && args.serial_out_file != args.block_out_file)
 diff --git a/src/mcu.c b/src/mcu.c
-index f45a809..37e115d 100644
+index f45a809..a7fcd31 100644
 --- a/src/mcu.c
 +++ b/src/mcu.c
 @@ -24,11 +24,13 @@
@@ -482,7 +640,7 @@ index f45a809..37e115d 100644
  
  static volatile bool irq_enable = false;
  static volatile bool booted = false;
-@@ -131,6 +133,65 @@ void mcu_enable_interrupts (void)
+@@ -131,6 +133,90 @@ void mcu_enable_interrupts (void)
  // Only the stepper waits: serial, SysTick and dwell keep their simulated time.
  #define STEPPER_PACE_TICKS (F_CPU / 1000) // 1 ms of machine time; a segment is ~10 ms and the buffer holds several
  
@@ -545,20 +703,45 @@ index f45a809..37e115d 100644
 +    return rx_line_open;
 +}
 +
++// Spec anjs part A1 (ADR f8dh 1): after an input level changed (a limit switch), the stepper waits for two heartbeats of the
++// grbl thread, so that the homing cycle has read the new level and locked the axis before the next step, in every run. A
++// grbl thread that never beats is let go after INPUT_BARRIER_NS of real time.
++#define INPUT_BARRIER_NS 200000000ull
++
++static volatile bool input_barrier;
++static volatile uint32_t input_barrier_pulse;
++static volatile uint64_t input_barrier_ns;
++
++void mcu_input_changed (void)
++{
++    input_barrier_pulse = sim.grbl_pulse + 2;
++    input_barrier_ns = host_ns();
++    input_barrier = true;
++}
++
++static bool input_barrier_holds (void)
++{
++    if(!input_barrier)
++        return false;
++    if((int32_t)(sim.grbl_pulse - input_barrier_pulse) >= 0 || host_ns() - input_barrier_ns > INPUT_BARRIER_NS)
++        input_barrier = false;
++    return input_barrier;
++}
++
  static bool stepper_may_fire (void)
  {
      static uint32_t pulse_seen = 0;
-@@ -138,6 +199,9 @@ static bool stepper_may_fire (void)
+@@ -138,6 +224,9 @@ static bool stepper_may_fire (void)
  
      uint32_t pulse = sim.grbl_pulse;
  
-+    if(rx_line_holds())
++    if(rx_line_holds() || input_barrier_holds())
 +        return false;
 +
      if(pulse != pulse_seen) {
          pulse_seen = pulse;
          pulse_clock = sim.masterclock;
-@@ -187,7 +251,13 @@ void mcu_master_clock (void)
+@@ -187,7 +276,13 @@ void mcu_master_clock (void)
                  else if(--timer[i].value == 0) {
                      if(i == STEPPER_TIMER && timer[i].irq_enable && atomic_load(&irq_on) && !stepper_may_fire()) {
                          timer[i].value = 1;      // still due, fires once grbl has run
@@ -573,7 +756,7 @@ index f45a809..37e115d 100644
                          continue;
                      }
                      if(timer[i].irq_enable && isr_enter()) {
-@@ -367,6 +437,7 @@ void simulate_serial (void)
+@@ -367,6 +462,7 @@ void simulate_serial (void)
              }
              if(char_in) {
                  pulse_seen = sim.grbl_pulse;
@@ -581,6 +764,20 @@ index f45a809..37e115d 100644
                  uart.rx_data = char_in;
                  uart.rx_irq = 1;
                  isr[UART_IRQ]();
+diff --git a/src/mcu.h b/src/mcu.h
+index 922ad1e..90a1e82 100644
+--- a/src/mcu.h
++++ b/src/mcu.h
+@@ -125,6 +125,9 @@ void mcu_reset (void);
+ void mcu_enable_interrupts (void);
+ void mcu_disable_interrupts (void);
+ void mcu_master_clock (void);
++void mcu_rx_expect (void);
++void mcu_input_changed (void);
++bool mcu_rx_realtime (uint8_t c);
+ uint32_t mcu_ticks_to_event (uint32_t max);
+ void mcu_skip_ticks (uint32_t ticks);
+ void mcu_timer_enable (uint_fast8_t timer_id, bool on);
 diff --git a/src/simulator.c b/src/simulator.c
 index 1a2bd3a..3c05416 100644
 --- a/src/simulator.c
@@ -670,6 +867,45 @@ index 6f9f3e6..fd4dede 100644
      float speedup;          // desired factor how much faster/slower sim time is compared to real time. 0 means "a fast at possible"
      double step_time;       // Minimum time step for printing stepper values, in sim time. Given by user via command line
      uint8_t comment_char;   // Char to prefix comments; default  '#' 
+diff --git a/machine_limits.c b/machine_limits.c
+index 1e6bb14..0a976ba 100644
+--- a/machine_limits.c
++++ b/machine_limits.c
+@@ -101,12 +101,15 @@ ISR_CODE void ISR_FUNC(limit_interrupt_handler)(limit_signals_t state) // DEFAUL
+       #if HARD_LIMIT_FORCE_STATE_CHECK
+         // Check limit pin state.
+         if (limit_signals_merge(state).value) {
++            system_set_exec_alarm(Alarm_HardLimit); // Indicate hard limit critical event (first: see below)
+             mc_reset(); // Initiate system kill.
+-            system_set_exec_alarm(Alarm_HardLimit); // Indicate hard limit critical event
+         }
+       #else
+-        mc_reset(); // Initiate system kill.
++        // Spec anjs part A1: on a microcontroller this handler runs without the main loop in between; in the simulator the
++        // grbl thread runs beside it and could read the alarm mc_reset() sets for an aborted cycle before this one is set,
++        // so the hard limit is set first and mc_reset() leaves a pending alarm alone.
+         system_set_exec_alarm(Alarm_HardLimit); // Indicate hard limit critical event
++        mc_reset(); // Initiate system kill.
+       #endif
+     }
+ }
+diff --git a/motion_control.c b/motion_control.c
+index c06ab47..bfc3f8a 100644
+--- a/motion_control.c
++++ b/motion_control.c
+@@ -1175,8 +1175,10 @@ ISR_CODE void ISR_FUNC(mc_reset)(void)
+         // violated, by which, all bets are off.
+         if((sys.position_lost = (state_get() & (STATE_CYCLE|STATE_HOMING|STATE_JOG)) || sys.step_control.execute_hold || sys.step_control.execute_sys_motion)) {
+ 
+-            if(state_get() != STATE_HOMING)
+-                system_set_exec_alarm(Alarm_AbortCycle);
++            if(state_get() != STATE_HOMING) {
++                if(!sys.rt_exec_alarm) // a hard limit sets its alarm first (spec anjs part A1)
++                    system_set_exec_alarm(Alarm_AbortCycle);
++            }
+             else if(!sys.rt_exec_alarm)
+                 system_set_exec_alarm(Alarm_HomingFailReset);
+ 
 diff --git a/stepper.c b/stepper.c
 index 95b807d..ee6b29a 100644
 --- a/stepper.c
@@ -694,16 +930,3 @@ index 57a1c68..b0066f7 100644
  } st_block_t;
  
  typedef struct st_segment {
-diff --git a/src/mcu.h b/src/mcu.h
-index 922ad1e..1b399f6 100644
---- a/src/mcu.h
-+++ b/src/mcu.h
-@@ -125,6 +125,8 @@ void mcu_reset (void);
- void mcu_enable_interrupts (void);
- void mcu_disable_interrupts (void);
- void mcu_master_clock (void);
-+void mcu_rx_expect (void);
-+bool mcu_rx_realtime (uint8_t c);
- uint32_t mcu_ticks_to_event (uint32_t max);
- void mcu_skip_ticks (uint32_t ticks);
- void mcu_timer_enable (uint_fast8_t timer_id, bool on);

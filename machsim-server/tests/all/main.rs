@@ -25,6 +25,7 @@ mod config_ed3f;
 mod dependencies;
 mod dose_qrdr;
 mod hold_hzak;
+mod homing_anjs;
 mod idle_s9ke;
 mod job_hzak;
 mod laser_qrdr;
