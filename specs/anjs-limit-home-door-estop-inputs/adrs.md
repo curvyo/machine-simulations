@@ -33,3 +33,35 @@ Dated notes (2026-12-13, architect, Proposal; each reversible in one PR):
 - **The barrier, measured before relying on it.** Part A's first nightly test records the homing steps with and without the
   barrier under load; if the lock still varies, the fallback (f8dh D: the tap clears the axis in `sys.homing_axis_lock`) is
   built for homing and the barrier kept for door, hold and cycle start; the lead decides, the criteria stay.
+
+Dated notes (2026-12-21, architect, Proposal; the spec's "Amendment 2026-12-21" has the details):
+
+- **No new ADR.** [f8dh](../../docs/adr/f8dh-switches-and-control-inputs-from-the-model.md) is the decision on input pins in
+  the tap and gets a dated note: part A split into A1 and A2; the inputs file built in A1; the switch zone; the state event
+  `R` (dnm7 took `Q`); shut-off switches as a power cut (`O` event, exit status 3); the app's display.
+- **Part A without kthx part D.** A switch is a step threshold, like the probe; the probe rule file already reaches the tap
+  in `machsim-ctl run` and in the server's program and sender sources. A1 grows it into `machsim-inputs 1` and counts every
+  step; it builds no fault point, run clock, freeze or command pipe. kthx part D reuses the file
+  ([kjrm](../../docs/adr/kjrm-test-harness-scenario-dump-faults.md) gets a dated note); part B still needs kthx B and D.
+- **[dnm7](../../docs/adr/dnm7-laser-model-and-power-from-the-firmware.md)**: its `Q` (power) event stays; nothing changes
+  there. The tap patch it grew is the one A1 extends; lasers home X and Y only (part A2, `$44=3`, `$45=0`, `$46=0`).
+- **[aafb](../../docs/adr/aafb-reuse-real-firmware-tap-at-the-step-layer.md)**: unchanged; the customer's "real firmware
+  or nothing" is why a machine without switches gets a warning and not a refused `$H` or a changed setting, and why a
+  shut-off switch ends the firmware process rather than faking an alarm.
+- **[whf1](../../docs/adr/whf1-machine-config-and-stock-model.md)**: dated note for the keys (`stop_min`, `stop_max` in A2) and
+  the switch zone; `format_version` stays 1.
+- **[0nvx](../../docs/adr/0nvx-crate-layout-core-io-app.md)**: the bullet above saying "no change in `machsim-app`" no longer
+  holds: the app draws switches and shows the homing state. Switch states, homing phases and alarm texts are pure functions
+  in `machsim-core` (from events and thresholds); the app only draws them. No new crate, no new dependency.
+- **The switch zone.** grblHAL with `$22` bit 3 (`force_set_origin`) and `$23` homing X and Y toward negative has the
+  envelope X 0..`$130`, Y 0..`$131`, Z -`$132`..0 after `$H` (`limits_set_work_envelope`, pinned core), and its switch
+  closes `$27` beyond that. Putting a catalog machine's switches at -1/-1/+1 mm (outside the 95sn travel) makes the
+  firmware's `MPos` and the machine's position agree before and after homing and leaves the travel box as it is. The other
+  option, switches at the travel's end, would leave the two 1 mm apart after every homing and let the firmware's envelope
+  reach 1 mm past `travel_max`; extending the catalog travel by 1 mm would change the box and its label ("561 x 911").
+- **`start` 0 for catalog machines.** A catalog machine powers on 1 mm off its switches: every existing run on it (program
+  source without `$H`) cuts where it cut before. A machine file sets `start` to show a long homing (`limits-router`,
+  `volksfraese-vf1`).
+- **Shut-off switch as a power cut.** Alternatives: grblHAL's e-stop input (the controller stays on, `ALARM:10`), which is
+  not what the customer's machine does; only the motor power (Frage 7d31 B), which needs steps the firmware sends but the
+  tap drops. The exit keeps the tap simple and deterministic: nothing after that step exists.

@@ -93,3 +93,10 @@ The dump:
 - Scenarios, faults, the dump and the control socket are grblHAL only; FluidNC, LinuxCNC and g2core refuse `--scenario`
   with a message until a spec adds them (their taps have no fault points).
 - No new crate; no new dependency (`serde_json` and `toml` are in the workspace).
+
+## Dated notes
+
+- 2026-12-21 (architect, spec [anjs](../../specs/anjs-limit-home-door-estop-inputs/specification.md) "Amendment
+  2026-12-21"): the inputs file of decision 3 is first built by anjs part A1, as `machsim-inputs 1` with the probe lines and
+  anjs's `limit` lines, passed with `-P`; kthx part D adds `gap` and `at` lines and bumps the header to the next number when
+  it merges. Everything else of decisions 3 and 4 (fault points, the freeze, the command pipe, `F`) stays kthx part D's.

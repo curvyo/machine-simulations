@@ -1,0 +1,93 @@
+# UX notes: switches, homing, alarms
+
+Spec: [specification.md](specification.md) ("Amendment 2026-12-21"). Author: architect for the lead, 2026-12-21; the
+ux-engineer reviews them before part A1's app work starts. Only what the app adds: colours, alphas, sizes and type are
+tokens of [docs/design-system.md](../../docs/design-system.md); the chip, the readout and the line under the chip are those
+of [hzak's](../hzak-job-setup-in-the-app/ux-notes.md) and [2vw2's](../2vw2-sender-mode-and-server-file/ux-notes.md) notes;
+the travel box and its label are [mr92's](../mr92-table-travel-and-database-update/ux-notes.md). Nothing new in the token
+table. Everything here is a **(Proposal)**, vetoable at the demo. Reference points: ioSender's and UGS's state field and
+`Pn:` lamps, Carbide Motion's "Initialize machine" (homing shown as the machine moving, not as a dialog), LinuxCNC's Axis
+GUI (homed axes marked in the position display).
+
+## 3D view: switch markers (part A1)
+
+- One marker per switch of `MachineInfo.switches`, on an edge of the travel box so it reads as "the end of this axis":
+  X switches on the box's front top edge (Y `travel_min`, Z `travel_max`), Y switches on its left top edge (X `travel_min`,
+  Z `travel_max`), Z switches on its front left vertical edge (X `travel_min`, Y `travel_min`), each at the switch's own
+  coordinate. A switch in the switch zone thus sits just outside the box's face, where the real one is.
+- Shape: a filled square, 8 x 8 px at constant screen size, facing the camera, joined to the box edge by a 1.5 px tick
+  across the edge. Released: `TEXT_SECONDARY` at `theme::MARKER_ALPHA`. Pressed: `OK`, full opacity (the probe's
+  "triggered" colour: a switch doing its job). Part A2: a shut-off switch is a square outlined 1.5 px instead of filled,
+  released `TEXT_SECONDARY` at `MARKER_ALPHA`, pressed `ERROR` filled.
+- Hover tooltip (12 px chip style): "Home switch X− at X −1 mm (assumed)", "Shut-off switch Y+ at Y 911 mm" (part A2);
+  "(assumed)" only for a catalog machine's mapped switches. No label on the view: the box label of mr92 stays the only text.
+- Hidden whenever the travel box is hidden (the frame toggle), like the box label.
+
+## Chip: state and homing phase (part A1)
+
+The chip's state word comes from `Firmware` when the firmware is not idle, after the source part of today's chip:
+
+```text
+Live · Sender connected · Homing Z · seek · Volksfräse VF1 · grblHAL · 127.0.0.1:5000
+Live · Sender connected · Alarm 1 · Volksfräse VF1 · grblHAL · 127.0.0.1:5000
+```
+
+- `home`: "Homing <axes of the latest `Homing` messages> · <phase>" with the phase as "seek", "pull-off", "locate"; two
+  axes in the same phase read "Homing X Y · seek".
+- `alarm`: "Alarm <code>"; `door`, `hold`, `jog`, `check`, `sleep`, `tool`: the word with its first letter upper case.
+  `idle` and `run`: nothing added (the chip stays as today).
+
+## Lines under the chip (part A1, part A2)
+
+The 32 px line of 2vw2's connect strip, docked under the chip (below the strip when both show), one at a time, newest wins:
+
+```text
++------------------------------------------------------------------------------------------------------+
+| ! No switch on Z in this machine's model: homing cannot find one; the firmware drives Z on until    |
+|   it stops with its own alarm.                                                                       |
++------------------------------------------------------------------------------------------------------+
+| x ALARM 9 · Homing failed: the switch was not found within the search distance.                     |
++------------------------------------------------------------------------------------------------------+
+| x Power cut: the shut-off switch Y max at Y 911.000. Start switches the controller on again.         |
++------------------------------------------------------------------------------------------------------+
+```
+
+- **No switch** (`homing_without_switch`): `WARN` text with the warning icon on `BG_RAISED`; shown from the warning until
+  the cycle ends (`Homed` or `Alarm`), then replaced by the alarm line. Names every axis it was raised for ("on Z and X").
+  The same text goes to the Warnings list, as every warning does.
+- **Alarm** (`Alarm`): `ERROR` text with the error icon: "ALARM <code> · <text>"; shown while `Firmware` is `alarm`,
+  removed when the state leaves it (`$X`, reset, a successful `$H`).
+- **Power cut** (`PowerCut`, part A2): `ERROR` text with the error icon; shown while `LiveState` is `ended` after it.
+- No close button: each line goes away with the state it names (design system: a label names a state).
+
+## Readout (part A1)
+
+Three rows below Probe, same column, labels `TEXT_SECONDARY`, values `TEXT` monospace right-aligned:
+
+```text
+| Probe      open     |
+| Firmware   Home     |   Idle, Run, Home, Alarm 9, ... (from Firmware)
+| Homed      X Y Z    |   "no" in TEXT_SECONDARY until a Homed ok; an axis homed in the last cycle in OK
+| Switches   Z+       |   the pressed switches (X−, X+, Y−, ... in axis order), "none" in TEXT_SECONDARY
+```
+
+- X, Y, Z keep showing the machine's position (machine coordinates from the steps), so after a matching homing they read
+  0.000 while the sender shows `MPos:0.000,...`.
+- Rows Homed and Switches only when the machine has switches; Firmware only in a live run (a recording shows it too when
+  its event file has state events).
+
+## Facts on the start screen (part A1)
+
+The catalog's facts gain the row "Switch positions" with "X −1, Y −1, Z +1 mm (home)" and the s9ke tag `assumed`; a machine
+file shows its switches with the tag `file` ("X −1 home, Y 911 shut-off, ..." in part A2).
+
+## Screenshot check
+
+At 1280 x 800, default camera, the tester views (criteria 34 and 41):
+
+1. VF1 in the sender source at rest: three released markers at the front left corner of the travel box, label legible.
+2. VF1 during the Z seek: chip "Homing Z · seek", Z marker released, then lit at the press.
+3. VF1 after `$H`: readout Homed "X Y Z" in `OK`, Switches "none", X Y Z 0.000.
+4. `limits-router` after `G0 X-5` with hard limits: alarm line, chip "Alarm 1", X− marker lit.
+5. The built-in machine during `$H`: the no-switch line, chip "Homing Z · seek", Z moving above the box.
+6. Part A2: `volksfraese-vf1` with its shut-off markers; after the power cut, the power-cut line and chip "Live · Off".

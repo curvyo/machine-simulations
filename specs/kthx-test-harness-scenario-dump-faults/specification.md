@@ -13,6 +13,10 @@ Depends on: [yq50](../yq50-front-ends-run-alone/specification.md) (broker, sende
 [n030](../n030-tool-length-sensor/specification.md) (rule file in the tap, Done),
 [hzak](../hzak-job-setup-in-the-app/specification.md) part A (job files `config/jobs/*.toml`, being built; must be merged before
 part A here) and part B for the start tool and work zero (criterion 6).
+*(2026-12-21, architect: kthx now blocks only anjs part B. anjs part A1 builds the inputs file first, as `machsim-inputs 1`
+with the probe and `limit` lines through `-P`; part D here adds its `gap` and `at` lines and bumps the header to the next
+number when it merges, so criterion 34's fixture starts with that number. Everything else of part D stays here. See anjs
+"Amendment 2026-12-21" and ADR kjrm's dated note.)*
 
 ## Goal
 

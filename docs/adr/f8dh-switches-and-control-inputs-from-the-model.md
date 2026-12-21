@@ -81,3 +81,22 @@ Motion samples them in the servo thread, so there a switch is late by up to one 
 - Separate home switches (grblHAL's home inputs beside the limits), two inputs per axis, switch hysteresis and debounce
   bounce are not modelled; the switch releases at the first step back.
 - No new crate, no new dependency.
+
+## Dated notes
+
+- 2026-12-21 (architect, spec anjs "Amendment 2026-12-21"; Proposal): the decision stands; five amendments. (1) Order: part A
+  is split into A1 and A2 and no longer waits for kjrm's fault points: A1 grows the probe rule file into `machsim-inputs 1`
+  (probe lines unchanged, `limit` lines), passed with `-P` as today, and kjrm's `gap` and `at` lines, anjs B's `input`
+  action and A2's `stop` lines each bump the internal header to the next number when they merge (decision 3 above names
+  `machsim-inputs 2`; read "the next number"). The barrier is built like the tap's existing wait for a planned line (issue
+  68). (2) Decision 1: a switch may lie up to 10 mm beyond the travel's end (the switch zone), because grblHAL's envelope
+  after homing with `force_set_origin` is the travel and the switch closes the pull-off beyond it; the core does not report
+  `out_of_travel` between the travel and such a switch. (3) Decision 5: the state event is `<tick> R <state>`, since ADR
+  [dnm7](dnm7-laser-model-and-power-from-the-firmware.md) took `Q` for power. (4) Shut-off switches (`stop_min`,
+  `stop_max`, part A2) are not a firmware input: at the step that reaches one the tap writes `<tick> O <axis> <min|max>` and
+  the simulator exits with status 3 (the controller lost power; spec Frage 7d31, default A); the firmware's e-stop of
+  decision 4 is another thing and stays for part B. (5) The app now draws switches and shows the homing state (from the
+  `R`, `H` and `A` events and the core's own threshold check); `machsim-app` changes, still no new crate (ADR
+  [0nvx](0nvx-crate-layout-core-io-app.md): the switch states and phases are pure functions in `machsim-core`). Catalog
+  machines with `homing = true` get assumed home switches at -1/-1/+1 mm and the setup lines `$22=9`, `$23=3`, `$27=1.000`.
+  No new ADR is needed for the input pins in the tap: this ADR is that decision.

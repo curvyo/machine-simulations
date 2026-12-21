@@ -1,15 +1,24 @@
 # Limit, home, door and e-stop inputs from the machine model
 
-Status: Ready; no open Fragen
-Priority: Must
-Origin: Customer (issue #54, filed by the Curvyo lead session, 2026-12-13); the machine-file keys, the physical start
-position and the input kinds of the fault script are Proposals
+Status: Ready (amended 2026-12-21: part A split into A1, built next, and A2); Fragen 8jfp and 7d31 open with defaults
+Priority: Must (2026-12-17: next after #83)
+Origin: Customer (issue #54, filed by the Curvyo lead session, 2026-12-13; the customer's homing report and his Volksfräse
+VF1 case, issue comments of 2026-12-17); the machine-file keys, the physical start position, the input kinds of the fault
+script, the assumed catalog switches, the switch zone and the app's display are Proposals
 
 Issue: https://github.com/curvyo/machine-simulations/issues/54. Blocks #55 (grblHAL automatic tool change). Decisions:
 [adrs.md](adrs.md), ADR [f8dh](../../docs/adr/f8dh-switches-and-control-inputs-from-the-model.md).
 Depends on: [kthx](../kthx-test-harness-scenario-dump-faults/specification.md) Part B (line triggers) for Part B here, and
 kthx Part D (inputs file, fault points, command pipe) for both parts; [n030](../n030-tool-length-sensor/specification.md)
 (probe rules, Done); [ed3f](../ed3f-configuration-files-and-tool-changer/specification.md) (machine file, Done).
+*(2026-12-21, architect: part A no longer depends on kthx part D. A switch is a step threshold like the probe, so part A
+needs only a threshold file handed to the tap and step counters that count every step; both exist since n030 (`-P`,
+`machsim-probe 1`) and part A1 grows that file into the inputs file `machsim-inputs 1` itself (see "Amendment
+2026-12-21"); kthx part D reuses it and adds its `gap` and `at` lines. Part A1 depends on
+[mr92](../mr92-table-travel-and-database-update/specification.md) (catalog machines, table, travel box, Done),
+[2vw2](../2vw2-sender-mode-and-server-file/specification.md) and [s9ke](../s9ke-one-start-and-machine-picker/specification.md)
+(sender mode, the app starts the server, scenario files, Done) and kthx part A (dump, `A` event, Done). Part A2 depends on
+A1 only. Part B still depends on kthx parts B and D.)*
 
 ## Goal
 
@@ -33,6 +42,137 @@ input changes at the same step in every run.
 - **Part B: scripted control inputs.** The fault kind `input` (door, e-stop, reset, feed hold, cycle start), the e-stop
   mapping, the barrier for door, hold and cycle start, `Pn:` letters. Demo: the door opens at X 50 during a cut, the machine
   holds, the door closes 2 s later, `~` resumes; an e-stop at X 30 stops at once with the firmware's e-stop alarm.
+
+## Amendment 2026-12-21 (architect)
+
+Why: the customer ran `$H` in the simulator and Z travelled up without end (no switch reaches the firmware); he wants
+homing as on a real machine, first with grblHAL, driven by his sender (the Curvyo connector) in sender mode and visible in
+the app; his Volksfräse VF1 (`db:unclephil-volksfraese-vf1`) homes on the front switch of each axis while the rear ones
+switch the machine off; until a machine has switches the app must say so. Since this spec was written, mr92 (table,
+travel box, catalog `homing`), s9ke and 2vw2 (sender mode, the app starts the server, scenario files) and qrdr (lasers,
+which took the tap's `Q` event for power) were merged; kthx parts B, C and D were not. Nothing above is rewritten; where
+this section differs, it wins.
+
+**Build order (Proposal):**
+
+1. **Part A1 (next): switches, homing and hard limits with grblHAL, shown in the app, in every source.** Criteria 1 to 10
+   and 12 to 15 (with their dated notes) and 25 to 35. Demo: open `db:unclephil-volksfraese-vf1` with "Nothing: a sender
+   connects", connect the connector, jog away, `$H`: the app shows Z, then X and Y running to their switches, the switch
+   markers lighting, the pull-off, "Homed X Y Z" and the machine at 0, 0, 0; on the built-in machine the same `$H` gives
+   the "no switch" line on the view instead of an axis silently leaving the box.
+2. **Part A2: shut-off switches, normally closed contacts, lasers.** Criteria 11 and 36 to 41. Demo: the VF1 machine file
+   runs into its rear shut-off switch and the controller goes off with the reason in the app; a catalog laser homes X and Y.
+3. kthx part B, then kthx part D (it grows the inputs file A1 builds by `gap` and `at` lines, the run clock, the freeze, the
+   command pipe and the `F` event).
+4. **Part B** here, unchanged, after kthx B and D.
+5. Later, each its own issue: FluidNC switches (its tap's pin hooks, `fluidnc-tap-pins.patch`), LinuxCNC (#57, f8dh's HAL
+   netlist); g2core is not planned. Until then criteria 15 and 33 apply.
+
+**What part A takes from kthx part D: only the inputs file, built here.** Part A needs no fault point, run clock, freeze,
+command pipe or `F` event: switches are thresholds the tap evaluates after every step, like the probe rules. The probe rule
+file already goes everywhere part A needs it: `machsim-core` writes it, `machsim-ctl run` and `machsim-server` pass it with
+`-P` in the program and the sender source, and the tap reads it again after a tool change (the server rewrites it for the
+mounted tool). Part A1 therefore builds, and kthx part D reuses:
+
+- the file `machsim-inputs 1`: the header line, the probe lines of `machsim-probe 1` unchanged, and `limit <axis> <min|max>
+  <steps> <no|nc>` lines as the Scope says (criterion 2's fixture starts with this header). The tap reads both headers;
+  `machsim-core` writes `machsim-inputs 1` whenever the machine has a switch and `machsim-probe 1` otherwise, so every n030
+  fixture stays. The file is internal: each later part that adds a line kind bumps the header to the next number when it
+  merges (A2 `stop`, kthx D `gap` and `at`, part B `input`), as the stream does. Every rewrite of the file for a mounted
+  tool keeps its `limit` lines; a reload changes no switch level by itself, so it writes no `N` event;
+- step counters in the tap that count every step, with or without probe or limit lines;
+- the barrier in `stepper_may_fire` (f8dh 1), built like the existing wait for a planned line (issue 68): after a limit
+  level changes, the stepper waits for two increments of `sim.grbl_pulse`.
+
+kthx part D keeps everything else it specifies (fault points, `gap`, `at`, the freeze, the command pipe on stdin, `F`).
+
+**Switch positions and the switch zone (Proposal; amends criterion 1).** A real machine's home switch sits just beyond the
+travel the firmware may use: with grblHAL's `$22` bit 3 (origin at the pulled-off position) and `$23` set for X and Y, the
+firmware's envelope after `$H` is X 0..`$130`, Y 0..`$131`, Z -`$132`..0 (`limits_set_work_envelope` of the pinned core),
+and the switch closes `$27` beyond it. So a `limit_min` may lie up to 10 mm below `travel_min` and a `limit_max` up to
+10 mm above `travel_max` (`SWITCH_ZONE_MM`). Between the travel's end and a switch beyond it the axis is not
+`out_of_travel` (the warning and `OutOfTravel` start past the switch); the travel box stays the travel. `start` stays
+inside the travel.
+
+**Catalog machines (Proposal, tagged `assumed`).** A catalog mill with `homing = true` gets from the mapping a home switch at
+X `limit_min = -1`, Y `limit_min = -1` and Z `limit_max = 1` (`HOME_SWITCHES`: X and Y home toward their low end, Z up,
+at the travel origin of 95sn; 1 mm is grblHAL's default pull-off), contact `"no"`, and `start` 0 on every axis: the machine
+stands 1 mm off its switches at power-on, like one that was homed before it was switched off, so the firmware's `MPos` and
+the machine's position agree from the start and every existing run on such a machine cuts where it cut before. Its grblHAL
+setup lines gain `$22=9`, `$23=3` and `$27=1.000` after the twelve derived lines and before the entry's own `[settings]`,
+which win (`$22=9` is bits 0 and 3, `enabled` and `force_set_origin` of `homing_settings_flags_t` in the pinned core; `$21`
+stays the firmware's default, off). After `$H` the firmware's `MPos` and the machine's position are both 0, 0, 0. A catalog
+mill with `homing = false` or without `homing` gets no switch and no line: it behaves as today. A catalog laser gets
+switches in part A2 (criterion 39) and none in A1. 95sn's mapping row "Limit switches: not simulated, `$22` stays off" is
+replaced by this (a dated note in 95sn when A1 merges).
+
+**The Volksfräse (part A2).** `db:unclephil-volksfraese-vf1` has the assumed home switches above from part A1 on (the
+database has no key for shut-off switches; its `at` text names them). Part A2 ships `config/machines/volksfraese-vf1.toml`,
+the customer's machine as a file: travel X 0..560, Y 0..910, Z -145..0, home switches X -1, Y -1, Z 1, shut-off switches
+`stop_max` X 561, Y 911 and `stop_min` Z -146 (the rear and lower ends; positions assumed until measured), `start` X 280,
+Y 455, Z 0, and the settings the database states for it.
+
+**Shut-off switches (part A2; Frage 7d31, default A).** New optional axis keys `stop_min`, `stop_max` (mm, the range rules
+of `limit_min`/`limit_max`, switch zone included): a switch wired into the machine's power, not to a firmware input. At
+the step that reaches it the tap writes `<tick> O <axis> <min|max>` and the simulator exits with status 3: the controller
+has lost power, no further step happens, the sender's connection closes. `machsim-ctl run` exits non-zero with "Power cut:
+the shut-off switch <AXIS> <min|max> at <AXIS> <position>"; the server ends the run with the stream message `PowerCut` and
+`LiveState` `ended`; Start powers the machine on again at its `start` (the operator moved it off the switch). Inputs file:
+`stop <axis> <min|max> <steps>` lines (header: next number). Part B's `estop` is the firmware's own e-stop input, a
+different thing: the controller stays on.
+
+**A machine without switches (need 3; Frage 8jfp, default A).** The firmware's homing cycle stays the real one: an axis
+without a switch is driven on until the firmware gives up (search distance 1.5 x `$13x`, `HOMING_AXIS_SEARCH_SCALAR`;
+`ALARM:9`, criterion 7). At the first step of a homing cycle on an axis that has no switch wired to the firmware, the core
+raises the warning `homing_without_switch`, once per axis per cycle, and the app shows it on the view ([ux-notes.md](ux-notes.md)).
+The harness refuses no line and changes no setting: it does not answer for the firmware (ADR aafb).
+
+**Homing in the app (Proposal; [ux-notes.md](ux-notes.md)).** The core derives from the events alone:
+- switch states: a switch is pressed while the machine's position is at or beyond it (the same integer thresholds as the
+  inputs file); `Switch { at_ns, axis, end, pressed }` on every change. The tap's `N` event is the firmware's view and goes
+  to the dump and the tests; both agree for `"no"` contacts and differ only by the inversion for `"nc"`;
+- the firmware's state from the tap's state event: `Firmware { at_ns, state }`, `state` one of `idle`, `run`, `hold`,
+  `jog`, `home`, `alarm`, `door`, `check`, `tool`, `sleep`;
+- the homing phase while the state is `home`: per axis, a step toward its switch while it is released is `seek` until that
+  switch was pressed once in this cycle and `locate` after; a step away is `pull_off`; `Homing { at_ns, axis, phase }` on
+  every change (an axis without a switch is `seek` throughout);
+- `Homed { at_ns, axes, ok }` from the tap's `H` event, and `Alarm { at_ns, code, text }` from the tap's `A` event (kthx),
+  `text` from one table in `machsim-core`, our own words for grblHAL's codes 1 to 22 (`alarms.h` of the pinned core).
+The app draws each switch beside the travel box, lights it while pressed, names the state and the phase in the chip, shows
+"Homed" and the alarm; the readout keeps showing the machine's position, which equals the firmware's `MPos` after a homing
+whose settings match the model.
+
+**Events (amends f8dh 5).** `N` and `H` as f8dh says; the state event is `<tick> R <state>` (the names above), because `Q`
+is the power event of ADR dnm7 (qrdr, merged 2026-12-16). Part A2 adds `<tick> O <axis> <min|max>`.
+
+**Stream.** Part A1: format 15 (the next free number at merge, [specs/README.md](../README.md)): `MachineInfo.switches`
+(`[{ "axis", "end", "at" }]`, mm, X before Y before Z, `min` before `max`), the messages `Switch`, `Firmware`, `Homing`,
+`Homed` and `Alarm`, the warning codes `homing_without_switch` and `switches_not_simulated`. Part A2: the next free number
+(16 if no other bump merged in between): `switches[].kind` (`"limit"`, `"stop"`) and `contact` (`"no"`, `"nc"`), the
+message `PowerCut { at_ns, axis, end, position }`.
+
+**Dump** (kthx, `format_version` stays 1): part A1 adds `inputs`, `states` and `homed` as the Scope says; part A2 adds
+`power_cut` (`{ "time_ns", "axis", "end" }` or null).
+
+**Sender mode and scenario files.** Homing from an outside sender needs nothing new from the sender: the switches come from
+the machine, the server passes the inputs file in the sender source as it passes the probe rules today, and the catalog
+homing lines are setup lines. A scenario needs no new key: its `settings` (and `--setup`) are sent after the machine's lines
+and win, so `$22=0` turns homing off and `$21=1` turns hard limits on. Part A1 ships `config/scenarios/vf1-sender.toml`
+(`machine = "db:unclephil-volksfraese-vf1"`, sender on 127.0.0.1:5000, like `longmill-sender.toml`). `[[fault]]` stays kthx's.
+
+**Other controllers.** grblHAL only in parts A1 and A2. A machine file with switch keys under `fluidnc`, `linuxcnc` or
+`g2core` stays refused (criterion 15); a catalog machine's assumed switches are dropped there with the `Hello` warning
+`switches_not_simulated` (criterion 33), so a catalog machine that ran under FluidNC before still runs.
+
+**Lasers (part A2).** A catalog laser with `homing = true` gets X and Y home switches as a mill does, and the setup lines
+`$44=3`, `$45=0`, `$46=0` beside `$22`, `$23`, `$27` (one cycle with X and Y; Z, a phantom axis on most lasers, is never
+homed; verify the cycle settings' numbers in the pinned core). A laser machine file may give X and Y switches already in
+A1; its homing settings are then the scenario's.
+
+**Changes to "Out".** Drawing switches in the 3D app is In (part A1). Still Out: the door or e-stop drawn or pressed from
+the app; the firmware's `MPos` beside the machine's position in the app; homing automatically at Start in the program
+source; a `start` other than 0 for catalog machines; a mechanical end stop that stalls an axis (Frage 8jfp option B);
+FluidNC and LinuxCNC switches.
 
 ## Scope
 
@@ -99,12 +239,17 @@ Out:
 As in kthx: real-simulator tests are `#[ignore]` (nightly) and name the criterion; values come from this spec and the example
 files; firmware texts marked "verify" are read from the firmware first and the criterion records what it says.
 
-Part A: switches, homing, hard limits
+Part A: switches, homing, hard limits *(2026-12-21: criteria 1 to 10 and 12 to 15 are part A1, criterion 11 is part A2;
+the Amendment adds 25 to 35 to A1 and 36 to 41 to A2)*
 1. Given machine files with `limit_min` outside the travel, `limit_max` at or below `limit_min`, `start` outside the travel,
    `limit_contact = "maybe"` or `limit_min = "a"`, then loading fails with one ed3f error line naming the key; given a machine
-   without the keys, every existing machine test passes unchanged.
+   without the keys, every existing machine test passes unchanged. *(2026-12-21: "outside the travel" for `limit_min` and
+   `limit_max` reads "more than 10 mm beyond the travel's end" (the switch zone of the Amendment); a `limit_min` 10 mm below
+   `travel_min` loads, 10.001 mm below fails; `start` outside the travel still fails.)*
 2. Given `limits-router`, then `machsim-core` writes `limit x min -37750 no`, `limit y min -25250 no` and `limit z max 12750 no`
    (with `start` 150, 100, -50 at 250 steps/mm) and the file equals `tests/fixtures/inputs/limits-router.txt` byte for byte.
+   *(2026-12-21: its first line is `machsim-inputs 1`, the file part A1 builds; given n030's `probe-router` without
+   switches, the file is still `machsim-probe 1` byte for byte as n030's fixtures.)*
 3. Given `limits-router` at power-on, then `?` shows no `Pn:` field (or one without X, Y, Z) and the dump's `position` is
    150.000, 100.000, -50.000 while `firmware.status.mpos` is 0.000, 0.000, 0.000.
 4. Given `limits-home.toml` and a sender that sends `$H`, then it is answered `ok`, `?` shows `Idle` and
@@ -116,7 +261,8 @@ Part A: switches, homing, hard limits
 6. Given two runs of criterion 4, one with 7 busy loops on the host, then the rebased event files are identical in every `S`,
    `N` and `H` line, and the two dumps are byte-identical.
 7. Given the built-in machine (no switches) with `$22=9`, then `$H` ends in the firmware's homing alarm for a switch not found
-   (`ALARM:9`; verify); with `$22=0`, `$H` is answered as today (`error:5`; verify).
+   (`ALARM:9`; verify); with `$22=0`, `$H` is answered as today (`error:5`; verify). *(2026-12-21: the app's side of this
+   run is criterion 28.)*
 8. Given `limits-hard.toml`, `$H`, then `G0 X-5`, then the firmware raises `ALARM:1`, the last `S` event moves X to -1.000
    (the press step), the dump's `alarms` has code 1 and `states` ends with an `Alarm` entry, `?` shows `Pn:` with `X`; then
    `$X` is answered `ok` (verify the message), `G91 G0 X2` moves X to 1.000 and `Pn:` no longer shows `X`. The same in two
@@ -126,17 +272,21 @@ Part A: switches, homing, hard limits
 10. Given `limits-home.toml` plus `$20=1` after `$H`, then `G0 X400` is refused by the firmware's soft limit as today
     (`ALARM:2` or `error:15` for a jog; verify) and no switch changes.
 11. Given `limits-router` with `limit_contact = "nc"` on X and `$5=0`, then `?` shows `X` in `Pn:` at power-on; with `$5=1`
-    (verify the mask) it does not, and `$H` homes as in criterion 4.
+    (verify the mask) it does not, and `$H` homes as in criterion 4. *(2026-12-21: part A2; in part A1 `limit_contact`
+    accepts only `"no"` and `"nc"` fails with "normally closed switches come with part A2", so no half-built key ships.)*
 12. Given n030's `probe-router` and `tests/fixtures/tool-length.nc` (no `start` keys), then the run's events and probe results
     are those of n030 criterion 12 unchanged; given `probe-router` with `start` X 10 added, then the probe rule's box moves by
     -2 500 steps and the plate is still found at machine X 20 (dump `position`), while the firmware's `PRB` says X 10.000
     (its own `MPos`, not homed).
 13. Given an event file with `N`, `Q` and `H` lines, then `machsim-core` parses them, applying them changes no position, and
-    rebasing moves them like `M` and `C`; files without them parse as before.
+    rebasing moves them like `M` and `C`; files without them parse as before. *(2026-12-21: the state event is `R`, not
+    `Q`, here and in criterion 17; `Q` stays dnm7's power event and its lines parse as before.)*
 14. (Nightly) Given `machsim-server --live --machine limits-router` and a sender that sends `$H`, then the server's run writes
-    the same inputs file as criterion 2 and the firmware answers `ok` with `MPos:0.000,0.000,0.000`.
+    the same inputs file as criterion 2 and the firmware answers `ok` with `MPos:0.000,0.000,0.000`. *(2026-12-21: in the
+    program source and in the sender source (`--sender`, a test client over TCP) alike; the catalog case is criterion 27.)*
 15. Given `limits-router` with `--controller fluidnc` (or `linuxcnc`, `g2core`), then the run exits non-zero with one line
-    naming the controller.
+    naming the controller. *(2026-12-21: for machine files; a catalog machine's assumed switches are dropped instead,
+    criterion 33.)*
 
 Part B: scripted control inputs (after `$H` with `limits-home.toml`, sender with an `ok` handshake)
 16. Given `door.toml` (`input`, `pin = "door"`, `level = "on"`, `duration = 2.0`, `position = { x = [50, 300] }`) and
@@ -165,14 +315,102 @@ Part B: scripted control inputs (after `$H` with `limits-home.toml`, sender with
 24. Given the spike program on `limits-router` after `$H`, with and without a door input that never fires (position outside
     the program's path), then the simulator's CPU time differs by at most 5 percent.
 
+Part A1 additions (2026-12-21; the stand-in of yq50 criterion 11 and recorded event files unless marked nightly)
+25. Given `db:unclephil-volksfraese-vf1`, then its machine has switches at X -1.000 (`min`), Y -1.000 (`min`) and Z 1.000
+    (`max`), contact `"no"`, `start` 0, 0, 0; its facts keep the row `limit_switches` "fitted" (`own`) and gain the row
+    `switch_positions` "X −1, Y −1, Z +1 mm (home)" tagged `assumed` (`HOME_SWITCHES`); `machsim-core` writes the inputs file
+    `machsim-inputs 1` with `limit x min -250 no`, `limit y min -250 no`, `limit z max 250 no` (250 steps/mm `assumed`),
+    equal to `tests/fixtures/inputs/vf1.txt`. Given every catalog mill of the pinned snapshot, then exactly those with
+    `homing = true` have switches; one with `homing = false` and one without `homing` have none and write no inputs file
+    (or `machsim-probe 1` where it has probe rules), as today.
+26. Given the VF1's grblHAL setup lines, then the twelve derived lines are followed by `$22=9`, `$23=3`, `$27=1.000`, then the
+    entry's own `[settings]` (verify in the pinned core that `$22` bit 3 is `force_set_origin` and `$23` bits 0 and 1 home X
+    and Y toward negative); a catalog machine without switches gets exactly 95sn criterion 8's lines; a scenario's
+    `settings` come after the machine's lines, so `settings = ["$22=0"]` makes `$H` answer `error:5` (verify).
+27. (Nightly) Given `machsim-server --scenario config/scenarios/vf1-sender.toml` (port 0), a test client over TCP that sends
+    `$J=G91 X200 Y300 Z-50 F3000`, waits for `Idle` and sends `$H`, then `$H` is answered `ok`, `?` shows `Idle` and
+    `MPos:0.000,0.000,0.000`; the stream's last `Position` is X 0, Y 0, Z 0 within one step; the stream has, in this order,
+    `Firmware` `home`; for Z `Homing` `seek`, `Switch` `max` pressed, `Homing` `pull_off`, `Switch` released, `Homing`
+    `locate`, `Switch` pressed, `Homing` `pull_off`, `Switch` released; the same for X and Y in one cycle (grblHAL's default
+    `$44`, `$45`; verify); `Homed` X, Y, Z `ok`; `Firmware` `idle`. No `OutOfTravel` message and no `out_of_travel` warning
+    (the switch zone). Run twice, one under load: the rebased stream is the same message for message.
+28. Given the built-in machine in the sender source with `$22=9` and `$H` (nightly), then the stream has `Firmware` `home`
+    and, at the first step of the cycle, the warning `homing_without_switch` for Z with the text of ux-notes, once (not at
+    every step), then the same for X and for Y when their cycle starts; then `Alarm` with the code of criterion 7 and its
+    text, and `Firmware` `alarm`. Given a recorded event file of that run, then the same messages come out (no firmware
+    needed). Given a machine with switches on every homed axis, then the warning never appears.
+29. Given criterion 8's run, then the stream has `Switch` X `min` pressed at the step to X -1.000, `Firmware` `alarm` and
+    `Alarm { code: 1, text }` with the table's text; after `$X` `Firmware` `idle`, after `G91 G0 X2` `Switch` released.
+    Given every code 1 to 22, then the table has a non-empty text for it, and an unknown code gets "Alarm <n>".
+30. Given `limits-router` in the server (start 150, 100, -50), then the first `Position` is X 150, Y 100, Z -50 and,
+    after `$H` with `limits-home.toml`'s settings, the last is 0, 0, 0 within one step; `MachineInfo.switches` lists X `min`
+    -1, Y `min` -1, Z `max` 1.
+31. Given every new message, the new warning codes and a `MachineInfo` with and without `switches`, then each encodes and
+    decodes to itself, one line each; a `Hello` of format 14 to this decoder fails with the existing version error;
+    `FORMAT_VERSION` is the next free number at merge (15 if nothing else merged).
+32. Given the event file of criterion 4's run as a recording, then playing it gives the same `Switch`, `Firmware`, `Homing`
+    and `Homed` messages as the live run of criterion 30, and seeking to any time gives the switch states and the homing
+    phase of that time (pure functions of the events up to it).
+33. Given `db:unclephil-volksfraese-vf1` with `--controller fluidnc` (and `linuxcnc`), then it starts as before this spec,
+    with no switches, no homing lines and the `Hello` warning `switches_not_simulated` ("Switches are simulated with
+    grblHAL only: FluidNC runs this machine without them").
+34. Given the app at 1280 x 800 with the shots of ux-notes "Screenshot check" (VF1 at rest; during the Z seek; after `$H`;
+    after a hard limit on `limits-router`; the built-in machine during `$H`), then the tester views each and finds what
+    ux-notes describes; the headless panel test finds no clipped text in the chip, the readout rows and the two view lines.
+35. (Nightly) Given `machsim-ctl run --machine db:unclephil-volksfraese-vf1 --gcode` with a program whose first line is
+    `$H` followed by `G0 X100 Y100`, then the dump's `homed` is X, Y, Z, `position` is 100, 100, 0 and `alarms` is empty:
+    homing works in the program source too.
+
+Part A2 additions (2026-12-21)
+36. Given machine files with `stop_min = "a"`, `stop_max` more than 10 mm beyond `travel_max`, or `stop_max` at or below
+    `stop_min`, then loading fails with one ed3f error line naming the key; given `config/machines/volksfraese-vf1.toml`,
+    then `machsim-core` writes the inputs file with its `limit` and `stop` lines (header: the next number) equal to
+    `tests/fixtures/inputs/volksfraese-vf1.txt`, the `stop y max` line at (911 - 455) x 250 = 114 000 steps.
+37. Given `volksfraese-vf1` (hard and soft limits off) and `G0 Y500` before any homing (the machine at Y 455), then the last
+    `S` event is the step that reaches Y 911.000, the event file ends with `O y max` at that tick, the simulator exits with
+    status 3, `machsim-ctl run` exits non-zero with "Power cut: the shut-off switch Y max at Y 911.000" and the dump has
+    `power_cut` `{ time_ns, "y", "max" }`; two runs (one under load) give the same last step.
+38. Given the run of criterion 37 in the server's sender source, then the sender's connection closes, the stream has
+    `PowerCut { axis: y, end: max, position: 911 }` and `LiveState` `ended`; Start brings the controller on at the machine's
+    `start` (Y 455) on the same address (Frage 7d31, default A).
+39. Given a catalog laser with `homing = true`, then it has switches X `min` -1 and Y `min` -1 only, its setup lines add
+    `$22=9`, `$23=3`, `$27=1.000`, `$44=3`, `$45=0`, `$46=0` (verify the numbers), and `$H` homes X and Y to 0, 0 with no Z
+    step and no `homing_without_switch` warning; a laser with `homing = false` has none.
+40. Given `MachineInfo.switches[].kind` and `contact` and the message `PowerCut`, then they encode and decode to themselves;
+    a `Hello` of A1's format fails with the version error; `FORMAT_VERSION` is the next free number at merge.
+41. Given the app with `volksfraese-vf1` (shut-off markers drawn as ux-notes says) and after the power cut of criterion 38,
+    then the tester finds the markers and the power-cut line of ux-notes; the headless panel test finds no clipped text.
+
 ## Fragen
 
-None. The customer's decisions this spec touches (firmware reuse, the tap) are covered by Frage yw06 A; Frage j8t0 of kthx
-(alarms only from the firmware) applies here too and its default A is what this spec builds on.
+None in the original spec. The customer's decisions this spec touches (firmware reuse, the tap) are covered by Frage yw06 A;
+Frage j8t0 of kthx (alarms only from the firmware) applies here too and its default A is what this spec builds on.
+
+Added 2026-12-21 (architect):
+
+**Frage 8jfp (ENDSTOP)**: What does the simulated machine do when the firmware drives an axis that has no switch, as in a
+homing cycle on a machine without switches? A: the firmware's real cycle runs on: the axis leaves the travel box until the
+firmware gives up with `ALARM:9`, and the app says at once that the axis has no switch (criterion 28). B: the machine gets a
+mechanical end stop a little beyond each travel end: the axis stops there and the motor loses steps, the firmware still
+believes it moved, the app shows the stall; this applies to every move past the travel, not only to homing (a new
+simulation-model rule with its own criteria, built after A1). C: both: A now, B as its own issue later. Recommendation: A
+(after A1 every catalog machine with `homing = true` has switches, and switches are one key per axis in a machine file, so
+the case is rare and the message tells why). Default: A.
+
+**Frage 7d31 (SHUTOFF)**: What happens when the Volksfräse reaches a rear shut-off switch? A: the whole controller loses
+power: no further step, the sender's connection closes, the app shows "Power cut" with the switch, and Start switches it on
+again at its power-on position (as if you had moved it off the switch by hand). B: only the motors lose power: the
+controller stays on and connected and keeps believing it moves, the axes stand still, its position no longer matches the
+machine until you home again; the app shows "Motor power cut". Recommendation: A (what "switches the machine off" means,
+and the simplest to see). Default: A.
 
 Decided as **(Proposal)**, vetoable at the demo: one limit input per axis for both ends; the physical start position and the
 core never adopting the firmware's `MPos`; the input kinds and `duration`; line-triggered inputs change while the firmware is
-idle; the barrier instead of the tap locking the homing axis (ADR f8dh D stays the fallback).
+idle; the barrier instead of the tap locking the homing axis (ADR f8dh D stays the fallback). Added 2026-12-21: the build
+order A1, A2, kthx B and D, B; the inputs file built in A1; the switch zone of 10 mm; the assumed catalog switches at
+-1/-1/+1 mm with `$22=9`, `$23=3`, `$27=1.000` and `start` 0; the shut-off switch keys and the exit status 3; the state event
+`R`; the homing phases derived in the core; the stream messages and warning codes; the app's display of
+[ux-notes.md](ux-notes.md); the VF1 machine file's assumed positions.
 
 ## Links
 

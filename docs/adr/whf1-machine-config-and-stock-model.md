@@ -37,3 +37,11 @@ own tool-change event (M6) triggers the swap.
   kind (rotary A, lathe) is specified.
 - Material properties (hardness, chip load) are not simulated; stock colour and name only, until a
   spec asks for forces or feeds.
+
+## Dated notes
+
+- 2026-12-21 (architect, spec [anjs](../../specs/anjs-limit-home-door-estop-inputs/specification.md) "Amendment
+  2026-12-21"; Proposal): the axis tables gain the optional keys `start`, `limit_min`, `limit_max`, `limit_contact` (part A1)
+  and `stop_min`, `stop_max` (part A2), same `format_version` 1, every existing file keeps its meaning. A switch may lie up to
+  10 mm beyond the travel's end; between the travel and such a switch an axis is not out of travel. Catalog mills with
+  `homing = true` get assumed home switches from the mapping.
