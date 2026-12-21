@@ -237,6 +237,28 @@ touch plate and the tool setter; see [`docs/config-formats.md`](docs/config-form
 A tool change (`M6 T2`) in the program swaps the tool after the machine's change time; on an ATC
 machine the view shows the rack and the slot in use.
 
+### 6a. Homing and limit switches
+
+A machine can have limit or home switches (spec [anjs](specs/anjs-limit-home-door-estop-inputs/specification.md) part A1):
+`limit_min` and `limit_max` per axis in a machine file ([`docs/config-formats.md`](docs/config-formats.md), "Switches and homing"),
+and for every catalog mill with `homing = true` assumed ones at X -1, Y -1, Z +1 mm (the start screen tags them `assumed`; the
+Uncle Phil Volksfräse VF1 is one). The switches go into the real grblHAL through the simulator's inputs, so `$H` is the
+firmware's own homing cycle and a move into a switch with `$21=1` is its own `ALARM:1`.
+
+1. `machsim-server --scenario config/scenarios/vf1-sender.toml`, then `machsim-app` (or **Start server**, pick the VF1 and
+   **Nothing: a sender connects**), and connect your sender to `127.0.0.1:5000`.
+2. Jog away from the corner (`$J=G91 X200 Y300 Z-50 F3000`), then send `$H`. The chip says `Homing Z · seek`, the Z switch's
+   square beside the travel box lights while it is pressed, then X and Y run to theirs (`Homing X Y · seek`, `pull-off`,
+   `locate`); at the end the readout shows `Homed X Y Z` and the machine at 0, 0, 0 as the firmware's `MPos` says.
+3. A machine without home switches (the built-in one, a machine file without switch keys, a catalog machine whose `homing`
+   is false or unstated) cannot home, as on the real thing: its setup has `$22=0`, the firmware answers `$H` with `error:5`,
+   and the app says `The firmware refused $H (error:5): this machine has no home switches, so homing is off ($22=0).`; the
+   readout shows `Homing: no home switches`. (2026-12-21, the customer's answer to Frage 8jfp. Only a scenario that sets
+   `$22=9` itself gets the firmware's endless seek and `ALARM:9`, with `No switch on Z in this machine's model` on the view.)
+
+The same works from a program (`machsim-ctl run --machine db:unclephil-volksfraese-vf1 --gcode` with `$H` as its first line)
+and in a recording. The state dump has `inputs`, `states` and `homed`.
+
 ### 6b. Test a laser cutter
 
 A laser machine is a machine file with `kind = "laser"` and a `[laser]` table (power, `S` of full power, an optional power curve,

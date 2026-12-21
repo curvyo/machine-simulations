@@ -101,7 +101,7 @@ In:
   | Acceleration X, Y / Z | never in schema 1 | 500 / 200 mm/s² (`ACCELERATION_XY`, `ACCELERATION_Z`) |
   | Tool changer | (`[tool_change]` is read, not applied yet) | manual, change time 0 s (`CHANGER`) |
   | Tool setter, touch plate | | none (`NO_SETTER`, `NO_PLATE`) |
-  | Limit switches | `machine.homing` shown | not simulated (spec anjs adds switches); `$22` stays off |
+  | Limit switches | `machine.homing` shown | not simulated (spec anjs adds switches); `$22` stays off. *(2026-12-21, anjs part A1: a mill with `homing = true` gets assumed home switches at X -1, Y -1, Z +1 mm (`HOME_SWITCHES`, row `switch_positions`) and the setup lines `$22=9`, `$23=3`, `$27=1.000` after the twelve derived ones; everything else stays as written. A machine without switches gets the one line `$22=0` after its own `[settings]`, the customer's answer to Frage 8jfp.)* |
   | Spindle, laser, connection | shown as the vendor states them | "not stated" when absent; never a setting |
 
   The machine's name is the entry's `name` (the database's names already carry the brand: "Sienci AltMill 4x8").

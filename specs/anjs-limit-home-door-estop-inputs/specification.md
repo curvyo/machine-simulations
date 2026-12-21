@@ -1,6 +1,6 @@
 # Limit, home, door and e-stop inputs from the machine model
 
-Status: Ready (amended 2026-12-21: part A split into A1, built next, and A2); Fragen 8jfp and 7d31 open with defaults
+Status: In progress (part A1); Frage 8jfp answered 2026-12-21, Frage 7d31 answered B plus a limit alarm (part A2)
 Priority: Must (2026-12-17: next after #83)
 Origin: Customer (issue #54, filed by the Curvyo lead session, 2026-12-13; the customer's homing report and his Volksfräse
 VF1 case, issue comments of 2026-12-17); the machine-file keys, the physical start position, the input kinds of the fault
@@ -102,7 +102,8 @@ the machine's position agree from the start and every existing run on such a mac
 setup lines gain `$22=9`, `$23=3` and `$27=1.000` after the twelve derived lines and before the entry's own `[settings]`,
 which win (`$22=9` is bits 0 and 3, `enabled` and `force_set_origin` of `homing_settings_flags_t` in the pinned core; `$21`
 stays the firmware's default, off). After `$H` the firmware's `MPos` and the machine's position are both 0, 0, 0. A catalog
-mill with `homing = false` or without `homing` gets no switch and no line: it behaves as today. A catalog laser gets
+mill with `homing = false` or without `homing` gets no switch and no line: it behaves as today. *(2026-12-21, lead, the customer's answer to Frage 8jfp: it gets the
+one line `$22=0` after its own `[settings]`, see "A machine without switches".)* A catalog laser gets
 switches in part A2 (criterion 39) and none in A1. 95sn's mapping row "Limit switches: not simulated, `$22` stays off" is
 replaced by this (a dated note in 95sn when A1 merges).
 
@@ -126,6 +127,18 @@ without a switch is driven on until the firmware gives up (search distance 1.5 x
 `ALARM:9`, criterion 7). At the first step of a homing cycle on an axis that has no switch wired to the firmware, the core
 raises the warning `homing_without_switch`, once per axis per cycle, and the app shows it on the view ([ux-notes.md](ux-notes.md)).
 The harness refuses no line and changes no setting: it does not answer for the firmware (ADR aafb).
+
+*(2026-12-21, lead, the customer's answer to Frage 8jfp: "A machine that cannot home is normally built so that you cannot home on it, e.g. with $H."
+This replaces default A as the normal case.)* A machine without home switches has homing disabled in the firmware's own
+settings: `$22=0` is among its grblHAL setup lines (`HOMING_OFF_LINE`): first for the built-in machine and for a machine
+file without switch keys, after the entry's own `[settings]` for a catalog machine whose `homing` is false or unstated
+(every catalog laser in A1). The real firmware then refuses `$H` itself (`error:5`, homing cycle is not enabled); nothing
+is emulated and the harness refuses no line. The app shows the firmware's answer in the Received log and, while that `$H`
+is the sender's latest line, the line "The firmware refused $H (error:5): this machine has no home switches, so homing is
+off ($22=0)." under the chip; the readout has the row `Homing: no home switches` beside `Firmware` in program, recording
+and sender mode (Proposal: the row, because a recording carries no answers). A machine with switches is unchanged. A
+scenario's `settings` still come later and win: `$22=9` on a machine without switches is the paragraph above (endless seek,
+`ALARM:9`, the warning `homing_without_switch`), now the deliberate exception and not what a machine does by itself.
 
 **Homing in the app (Proposal; [ux-notes.md](ux-notes.md)).** The core derives from the events alone:
 - switch states: a switch is pressed while the machine's position is at or beyond it (the same integer thresholds as the
@@ -262,7 +275,8 @@ the Amendment adds 25 to 35 to A1 and 36 to 41 to A2)*
    `N` and `H` line, and the two dumps are byte-identical.
 7. Given the built-in machine (no switches) with `$22=9`, then `$H` ends in the firmware's homing alarm for a switch not found
    (`ALARM:9`; verify); with `$22=0`, `$H` is answered as today (`error:5`; verify). *(2026-12-21: the app's side of this
-   run is criterion 28.)*
+   run is criterion 28.)* *(2026-12-21, lead, the customer's answer to Frage 8jfp: without any setting the built-in machine's own setup has `$22=0`: `$H` is
+   `error:5`, no step, no alarm. `ALARM:9` needs the explicit `$22=9`.)*
 8. Given `limits-hard.toml`, `$H`, then `G0 X-5`, then the firmware raises `ALARM:1`, the last `S` event moves X to -1.000
    (the press step), the dump's `alarms` has code 1 and `states` ends with an `Alarm` entry, `?` shows `Pn:` with `X`; then
    `$X` is answered `ok` (verify the message), `G91 G0 X2` moves X to 1.000 and `Pn:` no longer shows `X`. The same in two
@@ -326,7 +340,9 @@ Part A1 additions (2026-12-21; the stand-in of yq50 criterion 11 and recorded ev
 26. Given the VF1's grblHAL setup lines, then the twelve derived lines are followed by `$22=9`, `$23=3`, `$27=1.000`, then the
     entry's own `[settings]` (verify in the pinned core that `$22` bit 3 is `force_set_origin` and `$23` bits 0 and 1 home X
     and Y toward negative); a catalog machine without switches gets exactly 95sn criterion 8's lines; a scenario's
-    `settings` come after the machine's lines, so `settings = ["$22=0"]` makes `$H` answer `error:5` (verify).
+    `settings` come after the machine's lines, so `settings = ["$22=0"]` makes `$H` answer `error:5` (verify). *(2026-12-21, lead, the customer's answer to Frage 8jfp: a machine without switches gets `$22=0`: a catalog
+    machine as the line after its own `[settings]` (95sn criterion 8's lines, then this one), the built-in machine and a
+    machine file without switch keys as their first line; a machine with switches never gets it.)*
 27. (Nightly) Given `machsim-server --scenario config/scenarios/vf1-sender.toml` (port 0), a test client over TCP that sends
     `$J=G91 X200 Y300 Z-50 F3000`, waits for `Idle` and sends `$H`, then `$H` is answered `ok`, `?` shows `Idle` and
     `MPos:0.000,0.000,0.000`; the stream's last `Position` is X 0, Y 0, Z 0 within one step; the stream has, in this order,
@@ -338,7 +354,10 @@ Part A1 additions (2026-12-21; the stand-in of yq50 criterion 11 and recorded ev
     and, at the first step of the cycle, the warning `homing_without_switch` for Z with the text of ux-notes, once (not at
     every step), then the same for X and for Y when their cycle starts; then `Alarm` with the code of criterion 7 and its
     text, and `Firmware` `alarm`. Given a recorded event file of that run, then the same messages come out (no firmware
-    needed). Given a machine with switches on every homed axis, then the warning never appears.
+    needed). Given a machine with switches on every homed axis, then the warning never appears. *(2026-12-21, lead, the customer's answer to Frage 8jfp: given
+    the built-in machine in the sender source with no setting and `$H`, then the answer is `error:5`, no `Firmware` `home`
+    and no step follow, and the app shows the refused line and the readout row of "A machine without switches"; the next
+    line of the sender takes the line away; on a machine with switches the line never shows.)*
 29. Given criterion 8's run, then the stream has `Switch` X `min` pressed at the step to X -1.000, `Firmware` `alarm` and
     `Alarm { code: 1, text }` with the table's text; after `$X` `Firmware` `idle`, after `G91 G0 X2` `Switch` released.
     Given every code 1 to 22, then the table has a non-empty text for it, and an unknown code gets "Alarm <n>".
@@ -396,6 +415,12 @@ believes it moved, the app shows the stall; this applies to every move past the 
 simulation-model rule with its own criteria, built after A1). C: both: A now, B as its own issue later. Recommendation: A
 (after A1 every catalog machine with `homing = true` has switches, and switches are one key per axis in a machine file, so
 the case is rare and the message tells why). Default: A.
+
+**Answered 2026-12-21 (lead, the customer's answer to Frage 8jfp)**: neither as the normal case. "A machine that cannot
+home is normally built so that you cannot home on it, e.g. with $H." A machine without home switches gets `$22=0` among its
+setup lines and the firmware refuses `$H` itself (`error:5`); the app shows the answer and says that the machine has no
+home switches. Option A's run remains only for a scenario that sets `$22=9` on such a machine. See "A machine without
+switches" and criteria 7, 26 and 28.
 
 **Frage 7d31 (SHUTOFF)**: What happens when the Volksfräse reaches a rear shut-off switch? A: the whole controller loses
 power: no further step, the sender's connection closes, the app shows "Power cut" with the switch, and Start switches it on

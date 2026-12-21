@@ -56,6 +56,33 @@ machsim-app          # second terminal: the Connect strip, the Received log, the
 - A sender that leaves while the machine still moves does not end the run; the next one is let in and the log goes on.
 - Non-loopback addresses need `--open-to-network` (also for `machsim-ctl run --tcp`); the server prints the warning once.
 
+## Homing and limit switches
+
+Spec [anjs](../../specs/anjs-limit-home-door-estop-inputs/specification.md), part A1. A machine with switches (a machine file with
+`limit_min`/`limit_max`, or a catalog mill with `homing = true`: the Volksfräse VF1 among them) lets your sender home the way it
+does on the real machine:
+
+```text
+machsim-server --scenario config/scenarios/vf1-sender.toml
+tcp 127.0.0.1:5000
+```
+
+- Send `$H`: it is answered `ok` when the cycle ends, `?` shows `Home` meanwhile and `Idle` with `MPos:0.000,0.000,0.000` after.
+  Z is homed first, then X and Y together (grblHAL's default cycles); the app lights each switch while it is pressed and
+  shows the phase (`seek`, `pull-off`, `locate`) in the chip. Without `$22` (`$22=0` in the scenario's `settings`) `$H` is
+  `error:5`; the scenario's `settings` come after the machine's own lines. A machine without home switches has `$22=0` by
+  itself: `$H` is `error:5` there and the app says that the machine has no home switches. (grblHAL then answers every
+  G-code line with that error until a `$` line such as `$X` or an empty line comes: its own rule after any error.)
+- `$21=1` turns the hard limits on: a move into a switch stops on it with `ALARM:1`, `?` shows `Pn:X` while it is pressed.
+  The firmware calls this alarm critical (`[MSG:Reset to continue]`): `$X` is `error:79` until a soft reset (0x18), then it
+  unlocks, and a move off the switch releases it.
+- A machine without switches (the built-in one) answers `$H` with the firmware's own `ALARM:9` after it drove the axis on for
+  1.5 times `$13x`; the app says at once that the axis has no switch.
+- The dump (`--dump`, `--control`) has `inputs`, `states` and `homed`; `position` is the machine's, `firmware.status.mpos` the
+  firmware's belief, and they agree after a homing whose settings match the machine file.
+- A catalog machine runs without its assumed switches under FluidNC (`switches_not_simulated` in `Hello`); a machine file with
+  switch keys is refused there.
+
 ## The same setup from one file
 
 Spec [2vw2](../../specs/2vw2-sender-mode-and-server-file/specification.md), part C. The flags above can live in a scenario
