@@ -47,6 +47,21 @@ pub(crate) struct Capture {
 }
 
 impl Capture {
+    /// A capture that waits for `expect`.
+    pub(crate) fn new(expect: Expect) -> Capture {
+        Capture {
+            expect,
+            lines: Vec::new(),
+            done: None,
+        }
+    }
+
+    /// Whether the reply was seen (`Some(true)`) or the firmware answered `error` (`Some(false)`).
+    #[cfg(test)]
+    pub(crate) fn done(&self) -> Option<bool> {
+        self.done
+    }
+
     #[cfg(test)]
     pub(crate) fn finished_for_test() -> Capture {
         Capture {
@@ -198,11 +213,7 @@ impl Prober {
     }
 
     fn ask_within(&self, bytes: &[u8], expect: Expect, wait: Duration) -> Option<Vec<String>> {
-        self.shared.lock().capture = Some(Capture {
-            expect,
-            lines: Vec::new(),
-            done: None,
-        });
+        self.shared.lock().capture = Some(Capture::new(expect));
         self.shared.send_upstream(bytes);
         let end = Instant::now() + wait;
         let mut state = self.shared.lock();
