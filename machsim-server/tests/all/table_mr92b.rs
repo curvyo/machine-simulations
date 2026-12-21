@@ -315,3 +315,24 @@ fn c18_a_default_stock_after_set_job_follows_a_machine_change() {
     assert_eq!(moved.stock.map(|(bottom, _)| bottom), Some(-60.0));
     assert!(moved.warnings.is_empty(), "{:?}", moved.warnings);
 }
+
+#[test]
+fn c18_a_stock_from_set_job_on_a_machine_without_a_table_follows_to_the_new_table() {
+    // The laser has no table, so nothing says where the stock lay; with no job file it was never positioned in Z
+    // either, and lies on the new machine's table (hobby-router: top -60).
+    let args = [
+        "--events",
+        &events(),
+        "--config",
+        &config(),
+        "--machine",
+        "diode-laser-10w",
+    ];
+    let mut server = Server::start(&scratch("mr92b-follow-tableless"), &args);
+    let mut client = server.connect();
+    assert!(matches!(client.read(), ServerMessage::Hello { .. }));
+    client.send_raw(r#"{"t":"SetJob","job":{"anchor":"front-left","stock":{"x":0,"y":0,"length":100,"width":60,"thickness":20,"top_z":-100}}}"#);
+    while !matches!(client.read(), ServerMessage::Hello { .. }) {}
+    let moved = configure_machine(&mut client, "hobby-router");
+    assert_eq!(moved.stock, Some((-60.0, -40.0)));
+}
