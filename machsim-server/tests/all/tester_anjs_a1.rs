@@ -448,6 +448,10 @@ fn c33_the_vf1_under_fluidnc_and_linuxcnc_has_no_switches_and_says_so() {
                 "db:unclephil-volksfraese-vf1",
                 "--speed",
                 speed,
+                // The Hello comes before any firmware starts; a stand-in path keeps the test free of a built FluidNC or
+                // LinuxCNC (the CI runner has none, and the server refuses a controller whose firmware is missing).
+                "--firmware",
+                stand_in_path().to_str().unwrap(),
             ],
         );
         let mut stream = server.connect();
@@ -816,4 +820,9 @@ fn c27_vf1_home_in_the_stream_is_seek_press_pull_off_locate_per_axis_and_twice_t
         runs[0], runs[1],
         "the stream, message for message without times, is the same under load"
     );
+}
+
+/// The grblHAL stand-in of `tests/stand-in/`, given as `--firmware` where only the path has to exist.
+fn stand_in_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/stand-in/grblhal_stand_in.py")
 }
