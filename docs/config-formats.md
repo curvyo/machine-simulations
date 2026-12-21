@@ -44,6 +44,10 @@ mill) and the default stock (X 0..100, Y 0..60, 20 mm thick, cells of 0.15 mm, i
 | `steps_per_mm` | number | above 0, at most 100 000 | Motor steps per mm. Must match the firmware's `$100..$102`; a mismatch is not detected. |
 | `travel_min` | number | -100 000 to 100 000 mm | Lowest position of the axis. |
 | `travel_max` | number | -100 000 to 100 000 mm, above `travel_min` | Highest position of the axis. |
+| `start` | number | `travel_min` to `travel_max`; default 0 | Where the axis stands at power-on (machine mm), spec anjs part A1. The core's position is `start` plus the tapped steps; the firmware's `MPos` starts at 0 whatever `start` is. |
+| `limit_min` | number | 10 mm below `travel_min` to 10 mm above `travel_max` | The switch at the low end is pressed at this position and below (spec anjs part A1). |
+| `limit_max` | number | as `limit_min`, above `limit_min` | The switch at the high end is pressed at this position and above. |
+| `limit_contact` | string | `"no"` (default) | Normally open: the input is active while a switch is pressed. `"nc"` comes with part A2 and is an error now. |
 | `changer` | table | optional (mills) | The tool changer (`[changer]`); without it: manual, no wait. |
 | `kind` (in `[changer]`) | string | `"manual"` (default), `"magazine"` | How tools are changed. |
 | `change_time_s` | number | 0 to 600 s; default 0 for manual, required for magazine | How long the machine stands still per tool change (simulated time). |
@@ -94,6 +98,29 @@ pitch = 50
 slot = 1
 tool = 1
 ```
+
+### Switches and homing (spec anjs part A1)
+
+`limit_min` and `limit_max` put a limit or home switch at an end of an axis: the machine presses it when its position is at
+or beyond the value. A switch may lie up to 10 mm beyond the travel (the switch zone): grblHAL with `$22` bit 3
+(`force_set_origin`) works in the travel after `$H` and its switch closes the pull-off (`$27`) beyond it, so the switches of a
+catalog machine sit at X -1, Y -1 and Z +1 mm. Both ends of an axis drive the axis's one limit input (grblHAL's `Pn:X`), as on
+most GRBL boards. The tapped firmware compares whole steps counted from the power-on position, so the file the core hands it
+(`machsim-inputs 1`) holds `limit <axis> <min|max> <steps> no` lines: `floor((limit_min - start) * steps_per_mm)` for `min`,
+`ceil((limit_max - start) * steps_per_mm)` for `max`. The core derives the switch states and the homing phases from the same
+numbers and shows them in the app (a square beside the travel box that lights while the switch is pressed).
+
+Nothing else is simulated: homing is grblHAL's own cycle. The settings that make the firmware agree with the file are the
+scenario's `settings` (they follow the machine's lines and win): `$22=9` (homing on, origin at the pulled-off position), `$23`
+(the axes that home toward their low end: `3` for X and Y), `$27` (the pull-off, mm), `$130..$132` (the travel the firmware
+works in). `$21=1` turns the hard limits on: a move into a switch is the firmware's `ALARM:1`. A catalog mill with
+`homing = true` gets `$22=9`, `$23=3`, `$27=1.000` after its derived lines; `tests/fixtures/scenarios/limits-home.toml` and
+`limits-hard.toml` show the same for `config/machines/limits-router.toml`, whose machine powers on in the middle of its
+travel (`start`). A machine without switches gets `$22=0` among its setup lines (first for a machine file or the built-in machine,
+after the entry's own `[settings]` for a catalog machine), so the firmware refuses `$H` itself with `error:5` and the app says
+that the machine has no home switches (2026-12-21, the customer's answer to Frage 8jfp). Only a scenario whose `settings` turn
+homing on again (`$22=9`) gets the warning `homing_without_switch` and the firmware's drive to its own `ALARM:9`. Switches are simulated with grblHAL only: a machine file with these keys under another controller is
+refused, a catalog machine runs without them there (the `Hello` warning `switches_not_simulated`).
 
 ### Table (spec mr92 part B)
 
@@ -478,6 +505,7 @@ meaning bumps it. The keys:
 - `firmware.settings`: `{ read_at_ns, stale, values }`: the last `$$` reply, `values` maps the number to the value as the firmware printed it (`"110": "5000.000"`); `stale` is true when the machine was not idle and the values are from an earlier read (or never read: `read_at_ns` is `null`)
 - `firmware.offsets`: the last `$#` reply by name (`"G54": [x, y, z]`, `"TLO": [...]`, `"PRB": { "position": [...], "ok": true }`) and `raw`, the lines as printed; `null` when never read
 - `firmware.parser`: `{ raw, tool }`: the last `$G` line and its `T` word, or `null`
+- `inputs`, `states`, `homed` (spec anjs part A1; left out when empty, so older dumps are unchanged): `inputs` is `{ time_ns, active }` per change of the limit inputs the firmware sees (`active`: the axes as `"x"`, `"y"`, `"z"`), `states` is `{ time_ns, state }` per change of the firmware's state (`idle`, `run`, `hold`, `jog`, `home`, `alarm`, `door`, `check`, `tool`, `sleep`), `homed` the axes of the last successful homing cycle
 - `alarms`: `{ code, time_ns }` per alarm the firmware raised (the tap's `A <code>` event), in order; never an alarm the firmware did not raise
 - `faults`: always `[]` until spec kthx part B
 - `lines`: `{ started, forwarded, answered }`: the sender's lines (blank ones left out) and the `ok` and `error` answers, counted by the broker since the start

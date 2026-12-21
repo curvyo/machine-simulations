@@ -90,4 +90,9 @@ At 1280 x 800, default camera, the tester views (criteria 34 and 41):
 3. VF1 after `$H`: readout Homed "X Y Z" in `OK`, Switches "none", X Y Z 0.000.
 4. `limits-router` after `G0 X-5` with hard limits: alarm line, chip "Alarm 1", X− marker lit.
 5. The built-in machine during `$H`: the no-switch line, chip "Homing Z · seek", Z moving above the box.
+   *(2026-12-21, lead, the customer's answer to Frage 8jfp: a machine without home switches has `$22=0`; the view is now
+   `$H` refused there: Received shows `$H` with `error:5`, the line under the strip says "The firmware refused $H
+   (error:5): this machine has no home switches, so homing is off ($22=0)." in `WARN` with the warning icon until the
+   sender's next line, and the readout has the row Homing "no home switches" in `TEXT_SECONDARY`. The no-switch line
+   remains for a scenario that sets `$22=9` on such a machine.)*
 6. Part A2: `volksfraese-vf1` with its shut-off markers; after the power cut, the power-cut line and chip "Live · Off".
