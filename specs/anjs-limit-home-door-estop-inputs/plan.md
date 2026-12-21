@@ -67,3 +67,15 @@ refused `$H`, and the start screen's facts).
   `$H`: error:5`, exit 1 from `machsim-ctl`, the `Error` message in the app): the existing rule for a rejected line.
 - **Older tests.** Tests of 95sn, mr92, hzak, kthx, qrdr and yq50 that list setup lines now expect the homing lines
   (`$22=9`, `$23=3`, `$27=1.000` or `$22=0`); stream format tests expect 15.
+
+## Found in the second review round (2026-12-21)
+
+- **The broker took the sender's status report.** During a homing cycle grblHAL answers no status request (`$10` bit for
+  reports when homing is off) and writes one report for all that came meanwhile; the broker's own full-report query took it
+  and the sender's `?` was never answered (the nightly c27 under load, which waited its 300 s). The broker hands the line to the
+  sender too when it asked (`machsim-firmware-io`, `broker.rs`).
+- **After a hard limit** the recorded answers of the pinned core are in `adrs.md` (note of this date); c08 runs the whole chain
+  on the built simulator.
+- **New tests**: the power-on limit levels (`acceptance_anjs.rs`, stand-in and built simulator), criterion 12's second half
+  (`acceptance_n030.rs`, nightly), criterion 14 (`homing_anjs.rs`, both), the alarm table (distinct text per code), the
+  catalog cases of criterion 25.

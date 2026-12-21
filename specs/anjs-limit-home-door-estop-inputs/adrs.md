@@ -93,3 +93,20 @@ Dated notes (2026-12-21, lead-proposal, from the tester and review round of part
   so every debounce delay lies inside an open group and the rebased ticks no longer depend on the host. It also evaluates
   the limit thresholds at power-on, so a switch pressed at step count 0 is active in the firmware from the start (`N`
   at tick 0), as the core's `HomingRun` already assumes.
+
+Dated notes (2026-12-21, lead-proposal, second review round of part A1; Proposal, vetoable at the demo):
+
+- **What grblHAL answers after a hard limit (the spec's verify rule for criterion 8, recorded).** Measured on the built
+  simulator with `limits-hard.toml`, 3 runs of the same sequence and 5 more with 50 ms after the reset, all the same:
+  `$H` ok; `G0 X-5` answers `ok`, then `ALARM:1`; `?` shows `<Alarm|MPos:-1.000,...|Pn:X>`; `$X` answers `ok` (some runs and
+  hosts `error:79`, the lead's earlier measurement; the c08 test accepts both) and the state stays `Alarm` with `Pn:X`;
+  `G91 G0 X2` then answers `ok` and does nothing (no step, MPos stays -1.000). After `0x18` the state is still `Alarm` (banner,
+  `Pn:X`), `$X` answers `ok` and the state is `Idle`, and `G91 G0 X2` moves X to 1.000 (state `Run`, then `Idle` with no `X`
+  in `Pn:`). So the criterion's second half holds on the pinned core with one soft reset between the press and `$X`. The
+  earlier note above ("after a soft reset ... depending on host timing") was not reproduced in these 8 runs; the c08 test now
+  runs the whole chain on the built simulator and compares both runs step for step including the back-off. The spec text of
+  criterion 8 (and 29) still says `$X` is ok; changing it to "after a soft reset" is the customer's call (acceptance criteria).
+- **The broker steals no status report.** A homing cycle answers no status request until it ends and then writes one report for
+  all that came meanwhile; the broker's own full-report query (`0x87`, every 500 ms of quiet) took that line for itself and
+  the sender's `?` waited for ever (the nightly c27 under load). The broker now hands the line to the sender too when it asked.
+
