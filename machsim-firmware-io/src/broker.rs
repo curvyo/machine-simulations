@@ -14,7 +14,7 @@ use machsim_core::dump::LineCounts;
 use crate::Error;
 use crate::activity::{Activity, Connected, Via};
 use crate::ports::{self, Target};
-use crate::query::{Capture, Expect, Hold};
+use crate::query::{Capture, Hold};
 
 /// Ctrl-F: the firmware shuts down cleanly once it is idle.
 const SHUTDOWN: u8 = 0x06;
@@ -588,6 +588,7 @@ impl Drop for Broker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::query::Expect;
     use std::net::TcpListener;
 
     #[test]
