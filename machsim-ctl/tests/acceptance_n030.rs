@@ -891,10 +891,17 @@ fn live_anjs_c12_the_plate_is_found_at_machine_x_20_while_prb_says_x_10() {
         "the firmware's PRB says X 10.000: {transcript:?}"
     );
     // The firmware drove 10 mm (2 500 steps at 250 steps/mm) from its zero; the machine began at X 10, so it stands at X 20.
-    let machine = machsim_core::Machine::generic_3axis();
-    let mut state = MachineState::new(&machine);
+    // The machine is the edited probe-router file itself (its steps per mm and its start), as the dump's position reads it.
+    let parsed =
+        parse_machine("probe-router", &std::fs::read_to_string(&machine).unwrap()).unwrap();
+    let mut state = MachineState::new(&parsed.machine);
     for event in &events {
         state.apply(event).unwrap();
     }
     assert_eq!(state.steps()[0].0, 2_500, "X steps since power-on");
+    let x = state.position()[0].0;
+    assert!(
+        (x - 20.0).abs() < 0.001,
+        "the dump's position is X 20.000, not {x}"
+    );
 }

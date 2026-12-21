@@ -151,6 +151,8 @@ fn fails(name: &str, extra: &[&str]) -> (PathBuf, String) {
 struct Sender {
     writer: TcpStream,
     reader: BufReader<TcpStream>,
+    /// What went each way so far (`>` sent, `<` received), printed when a read fails.
+    trace: Vec<String>,
 }
 
 impl Sender {
@@ -160,17 +162,26 @@ impl Sender {
             .set_read_timeout(Some(Duration::from_secs(20)))
             .unwrap();
         let reader = BufReader::new(writer.try_clone().unwrap());
-        Sender { writer, reader }
+        Sender {
+            writer,
+            reader,
+            trace: Vec::new(),
+        }
     }
 
     fn raw(&mut self, bytes: &[u8]) {
+        self.trace.push(format!("> {bytes:?}"));
         self.writer.write_all(bytes).unwrap();
     }
 
     fn read_line(&mut self) -> String {
         let mut line = String::new();
-        let n = self.reader.read_line(&mut line).unwrap();
+        let n = match self.reader.read_line(&mut line) {
+            Ok(n) => n,
+            Err(error) => panic!("{error}: the sender's trace\n{}", self.trace.join("\n")),
+        };
         assert!(n > 0, "connection closed");
+        self.trace.push(format!("< {}", line.trim_end()));
         line.trim_end_matches(['\r', '\n']).to_owned()
     }
 

@@ -110,3 +110,14 @@ Dated notes (2026-12-21, lead-proposal, second review round of part A1; Proposal
   all that came meanwhile; the broker's own full-report query (`0x87`, every 500 ms of quiet) took that line for itself and
   the sender's `?` waited for ever (the nightly c27 under load). The broker now hands the line to the sender too when it asked.
 
+
+Dated notes (2026-12-21, lead-proposal, third review round of part A1; Proposal, vetoable at the demo):
+
+- **Criterion 8 and 29 read "after a soft reset" (taken by the lead as a dated note on both criteria, 2026-12-21: it is the firmware's behaviour, not a choice).** The spec text still says `$X` is
+  `ok` and then `G91 G0 X2` backs off; the pinned grblHAL answers that first `$X` with `ok` but stays in `Alarm` with `Pn:X`
+  (a hard limit is a critical event), and the back-off moves only after a soft reset (`0x18`) and a second `$X`. This is a
+  fact of the firmware, not a defect of the simulator, so the tests keep the soft reset and the spec text is wrong as
+  written. Proposed wording for both criteria: "... `Pn:` shows `X`; `$X` is answered `ok` and the alarm stays; after a soft
+  reset (`0x18`) a second `$X` is answered `ok` and `G91 G0 X2` moves X to 1.000 and `Pn:` no longer shows `X`"; in
+  criterion 29 "after the second `$X` `Firmware` `idle`". The first `$X` is answered `[MSG:Reset to continue]` and
+  `error:79` or `ok` depending on timing (lead's run of c29, 2026-12-21: `error:79`), so the tests accept both.

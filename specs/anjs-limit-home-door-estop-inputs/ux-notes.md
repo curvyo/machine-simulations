@@ -104,3 +104,9 @@ takes the square nearest the pointer. The tooltip flips above the square when th
 view on both sides. The chip names only the axes of the latest phase (an axis that finished in an earlier phase drops out),
 and the line under the chip names two or three axes as "Z, X and Y ... drives them on until each stops with its own alarm".
 The Firmware and Homing rows are shown for grblHAL only (the other controllers write no state events).
+
+*(2026-12-21, lead-proposal, third review round of part A1, Proposal; for the ux-engineer)* `homing-vf1-rest.png` at the screenshot
+camera: the three ticks of the corner are drawn, 11 px each in their projected directions, but at this camera the projected X
+and Y directions lie within about 30 degrees of each other and the 8 px squares overlap, so the corner reads as one small
+grey rectangle over the tool tip. The code follows this file as written; whether the released markers need a minimum angle
+between neighbouring ticks (spread the three directions on screen) is a design call, not a defect of the build.
