@@ -237,6 +237,8 @@ fn c25_the_vf1_has_its_assumed_home_switches() {
 fn c25_exactly_the_mills_with_homing_have_switches() {
     let catalog = Catalog::load().unwrap();
     let (mut with, mut without) = (0, 0);
+    // The spec's two cases without switches: `homing = false`, and no `homing` at all (a mill of the snapshot).
+    let (mut homing_false, mut homing_missing) = (0, 0);
     for entry in catalog.entries() {
         let Ok(mapped) = catalog.resolve(&format!("db:{}", entry.id).replace("db:", "")) else {
             continue;
@@ -245,6 +247,13 @@ fn c25_exactly_the_mills_with_homing_have_switches() {
         let mill = mapped.config.machine.laser().is_none();
         let has = !mapped.config.machine.switches().is_empty();
         assert_eq!(has, homing && mill, "{}", entry.id);
+        if mill {
+            match &entry.homing {
+                Some(homing) if !homing.value => homing_false += 1,
+                None => homing_missing += 1,
+                Some(_) => {}
+            }
+        }
         if has {
             with += 1;
             assert!(mapped.facts.iter().any(|row| row.key == "switch_positions"));
@@ -262,6 +271,10 @@ fn c25_exactly_the_mills_with_homing_have_switches() {
         }
     }
     assert!(with > 0 && without > 0);
+    assert!(
+        homing_false > 0 && homing_missing > 0,
+        "the snapshot has mills with homing = false ({homing_false}) and without homing ({homing_missing})"
+    );
 }
 
 #[test]

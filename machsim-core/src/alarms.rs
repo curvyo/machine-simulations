@@ -44,6 +44,17 @@ mod tests {
             let text = alarm_text(code);
             assert!(text.len() > 1 && !text.starts_with("Alarm "), "code {code}");
         }
+        // Each code has a text of its own, and the two the app shows in its examples read as the ux-notes say.
+        let texts: std::collections::BTreeSet<String> = (1..=ALARM_MAX).map(alarm_text).collect();
+        assert_eq!(texts.len(), ALARM_MAX as usize, "one text per code");
+        assert_eq!(
+            alarm_text(9),
+            "Homing failed: the switch was not found within the search distance."
+        );
+        assert_eq!(
+            alarm_text(1),
+            "Hard limit: a limit switch was hit during a move."
+        );
         assert_eq!(alarm_text(0), "Alarm 0");
         assert_eq!(alarm_text(23), "Alarm 23");
     }
