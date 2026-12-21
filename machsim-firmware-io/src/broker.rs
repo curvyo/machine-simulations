@@ -14,7 +14,7 @@ use machsim_core::dump::LineCounts;
 use crate::Error;
 use crate::activity::{Activity, Connected, Via};
 use crate::ports::{self, Target};
-use crate::query::{Capture, Hold};
+use crate::query::{Capture, Expect, Hold};
 
 /// Ctrl-F: the firmware shuts down cleanly once it is idle.
 const SHUTDOWN: u8 = 0x06;
@@ -49,6 +49,10 @@ pub(crate) struct State {
     swallow: u32,
     /// Lines of the owner the firmware has not answered yet (every line end counts, blank lines too).
     outstanding: u32,
+    /// `?` the owner sent that no status report has answered yet. A firmware that answers status requests late (a homing
+    /// cycle answers none until it ends) writes one report for all that came meanwhile, so a report the broker's own
+    /// query takes is shared with the owner when this is not zero.
+    status_wanted: u32,
     /// The last byte of the owner was a carriage return: a line feed right behind it ends nothing (grblHAL answers a
     /// CR LF pair once).
     after_cr: bool,
@@ -85,6 +89,7 @@ impl State {
                 self.outstanding = 0;
                 self.swallow = 0;
                 self.partial = 0;
+                self.status_wanted = 0;
                 self.after_cr = false;
                 self.activity.realtime(byte);
                 self.activity.reset();
@@ -105,6 +110,7 @@ impl State {
                 self.after_cr = false;
                 if is_realtime(byte) {
                     self.activity.realtime(byte);
+                    self.status_wanted += u32::from(byte == b'?');
                 } else {
                     self.activity.text_byte(byte);
                     if byte > b' ' && byte < 0x80 {
@@ -132,6 +138,7 @@ impl State {
             if is_realtime(byte) {
                 if byte != SOFT_RESET {
                     self.activity.realtime(byte);
+                    self.status_wanted += u32::from(byte == b'?');
                 }
                 now.push(byte);
             } else {
@@ -347,6 +354,7 @@ impl Shared {
         state.activity.left(id);
         if state.owner == Some(id) {
             state.owner = None;
+            state.status_wanted = 0;
             state.senders_done += 1;
             let held_lines = !state.held.is_empty();
             if held_lines {
@@ -446,6 +454,11 @@ impl State {
                 .capture
                 .as_mut()
                 .is_some_and(|capture| capture.takes(text));
+        // One report answers every status request that came before it: the one the query took is the owner's `?` too.
+        let shared_report = taken && text.starts_with('<') && self.status_wanted > 0;
+        if text.starts_with('<') {
+            self.status_wanted = 0;
+        }
         let mut dropped = false;
         if !taken && (text.starts_with("ok") || text.starts_with("error")) {
             if self.swallow > 0 {
@@ -459,7 +472,7 @@ impl State {
         }
         // What of the line was held back (while a capture waits or an answer is to be dropped) goes now, unless it was
         // the broker's own reply or the answer to drop.
-        if !taken && !dropped {
+        if (!taken && !dropped) || shared_report {
             out.extend_from_slice(line.get(sent..).unwrap_or_default());
         }
     }
@@ -865,6 +878,44 @@ mod tests {
                 .closers
                 .contains_key(&(MAX_TCP_SENDERS as u64 + 1))
         );
+    }
+
+    /// Review finding (spec anjs, c27 under load): during a homing cycle the firmware answers no status request and, when the
+    /// cycle ends, one report for every request that came meanwhile, so the broker's own full report and the sender's `?`
+    /// share one line, which the broker's query took for itself and the sender waited for in vain.
+    #[test]
+    fn one_report_for_the_brokers_request_and_the_senders_question_reaches_both() {
+        let (shared, _firmware) = pair();
+        let received = Received::default();
+        let id = shared.register(Box::new(received.clone()), who());
+        shared.lock().capture = Some(Capture::new(Expect::Status));
+        shared.client_wrote(id, b"?");
+        let (mut line, mut sent) = (Vec::new(), 0);
+        shared.firmware_wrote(
+            b"<Idle|MPos:0.000,0.000,0.000|FS:0,0|FW:grblHAL>\r\n",
+            &mut line,
+            &mut sent,
+        );
+        assert_eq!(
+            *received.0.lock().unwrap(),
+            b"<Idle|MPos:0.000,0.000,0.000|FS:0,0|FW:grblHAL>\r\n",
+            "the sender's `?` is answered"
+        );
+        assert_eq!(shared.lock().capture.as_ref().unwrap().done(), Some(true));
+    }
+
+    #[test]
+    fn a_report_the_sender_has_had_is_not_given_to_it_twice() {
+        let (shared, _firmware) = pair();
+        let received = Received::default();
+        let id = shared.register(Box::new(received.clone()), who());
+        shared.client_wrote(id, b"?");
+        let (mut line, mut sent) = (Vec::new(), 0);
+        shared.firmware_wrote(b"<Idle|MPos:0.000>\r\n", &mut line, &mut sent);
+        shared.lock().capture = Some(Capture::new(Expect::Status));
+        shared.firmware_wrote(b"<Idle|MPos:0.000|FW:grblHAL>\r\n", &mut line, &mut sent);
+        assert_eq!(*received.0.lock().unwrap(), b"<Idle|MPos:0.000>\r\n");
+        assert_eq!(shared.lock().capture.as_ref().unwrap().done(), Some(true));
     }
 
     #[test]
