@@ -56,6 +56,13 @@ impl HomingShown {
                 self.firmware = *state;
             }
             ServerMessage::Homing { axis, phase, .. } => {
+                // The axes of one phase move together: an axis in another phase has finished (Z's pull-off before the
+                // seek of X and Y) and no longer belongs to the chip.
+                for (index, slot) in self.phases.iter_mut().enumerate() {
+                    if index != usize::from(axis.0) && slot.is_some_and(|other| other != *phase) {
+                        *slot = None;
+                    }
+                }
                 if let Some(slot) = self.phases.get_mut(usize::from(axis.0)) {
                     *slot = Some(*phase);
                 }
@@ -129,14 +136,17 @@ impl HomingShown {
                 .iter()
                 .map(|axis| axis_letter(*axis).to_uppercase())
                 .collect();
-            let list = names.join(" and ");
-            let verb = if names.len() == 1 { "" } else { " each" };
-            return Some(Line {
-                error: false,
-                text: format!(
-                    "No switch on {list} in this machine's model: homing cannot find one; the firmware drives it on{verb} until it stops with its own alarm."
-                ),
-            });
+            let text = if let [only] = self.unswitched.as_slice() {
+                machsim_core::homing::without_switch_text(*only)
+            } else if let [first @ .., last] = names.as_slice() {
+                format!(
+                    "No switch on {} and {last} in this machine's model: homing cannot find one; the firmware drives them on until each stops with its own alarm.",
+                    first.join(", ")
+                )
+            } else {
+                return None;
+            };
+            return Some(Line { error: false, text });
         }
         None
     }
@@ -302,6 +312,46 @@ mod tests {
         );
         shown.fold(&firmware(FirmwareState::Idle), &[]);
         assert_eq!(shown.chip_word(), None);
+    }
+
+    #[test]
+    fn the_chip_does_not_name_an_axis_that_finished_in_an_earlier_phase() {
+        // VF1's `$H`: Z seek, pull-off, locate, pull-off; then X and Y.
+        let mut shown = HomingShown::default();
+        shown.fold(&firmware(FirmwareState::Home), &[]);
+        for phase in [Phase::Seek, Phase::PullOff, Phase::Locate, Phase::PullOff] {
+            shown.fold(&homing(2, phase), &[]);
+        }
+        shown.fold(&homing(0, Phase::Seek), &[]);
+        shown.fold(&homing(1, Phase::Seek), &[]);
+        assert_eq!(shown.chip_word().as_deref(), Some("Homing X Y \u{b7} seek"));
+        shown.fold(&homing(0, Phase::PullOff), &[]);
+        assert_eq!(
+            shown.chip_word().as_deref(),
+            Some("Homing X \u{b7} pull-off")
+        );
+        shown.fold(&homing(1, Phase::PullOff), &[]);
+        assert_eq!(
+            shown.chip_word().as_deref(),
+            Some("Homing X Y \u{b7} pull-off")
+        );
+    }
+
+    #[test]
+    fn the_missing_switch_line_reads_as_a_sentence_for_one_two_and_three_axes() {
+        let mut shown = HomingShown::default();
+        shown.fold(&firmware(FirmwareState::Home), &[]);
+        shown.fold(&homing(2, Phase::Seek), &[]);
+        assert_eq!(
+            shown.line().unwrap().text,
+            machsim_core::homing::without_switch_text(Axis(2))
+        );
+        shown.fold(&homing(0, Phase::Seek), &[]);
+        shown.fold(&homing(1, Phase::Seek), &[]);
+        assert_eq!(
+            shown.line().unwrap().text,
+            "No switch on Z, X and Y in this machine's model: homing cannot find one; the firmware drives them on until each stops with its own alarm."
+        );
     }
 
     #[test]

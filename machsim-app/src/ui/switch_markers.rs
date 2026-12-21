@@ -20,7 +20,7 @@ use crate::stock_pick::View;
 /// The side of the square, in points.
 pub const SIDE: f32 = 8.0;
 /// The length of the tick across the box edge, in points.
-const TICK: f32 = 6.0;
+const TICK: f32 = 11.0;
 
 /// Where the marker of `switch` stands in machine coordinates (mm); `None` for an axis beyond Z or a missing travel.
 #[must_use]
@@ -36,12 +36,14 @@ pub fn anchor(switch: &Switch, travel: &[(f64, f64)]) -> Option<Vec3> {
     })
 }
 
-/// The direction the tick crosses the edge in, on screen terms: along the machine axis perpendicular to the edge
-/// that points out of the box.
+/// The direction the tick leaves the edge in: X switches out of the front face, Y switches out of the left face, Z
+/// switches upward. The three differ, because the home switches of a catalog machine all stand within a millimetre of
+/// the front left top corner and would otherwise be drawn on one another.
 fn outward(switch: &Switch) -> Vec3 {
     match switch.axis.0 {
         0 => Vec3::new(0.0, -1.0, 0.0),
-        _ => Vec3::new(-1.0, 0.0, 0.0),
+        1 => Vec3::new(-1.0, 0.0, 0.0),
+        _ => Vec3::new(0.0, 0.0, 1.0),
     }
 }
 
@@ -63,7 +65,8 @@ pub(super) fn paint(ctx: &egui::Context, sim: &Sim, camera: &OrbitCamera, free: 
         ))
         .with_clip_rect(free);
     let mouse = ctx.pointer_hover_pos();
-    let mut hovered = None;
+    // (square, pressed, the switch): released ones are painted first so that a pressed one is never covered.
+    let mut markers: Vec<(egui::Pos2, egui::Rect, bool, &Switch)> = Vec::new();
     for switch in &info.switches {
         let Some(point) = anchor(switch, &info.travel) else {
             continue;
@@ -72,11 +75,6 @@ pub(super) fn paint(ctx: &egui::Context, sim: &Sim, camera: &OrbitCamera, free: 
             continue;
         };
         let pressed = sim.homing.pressed.contains(&(switch.axis, switch.end));
-        let colour = if pressed {
-            theme::OK
-        } else {
-            theme::TEXT_SECONDARY.gamma_multiply_u8(theme::MARKER_ALPHA)
-        };
         let centre = egui::pos2(at.x, at.y);
         // The tick: from the edge to the square's middle, along where the box's outside is on screen.
         let away =
@@ -90,20 +88,44 @@ pub(super) fn paint(ctx: &egui::Context, sim: &Sim, camera: &OrbitCamera, free: 
                     }
                 });
         let square = centre + away * TICK;
-        painter.line_segment([centre, square], egui::Stroke::new(1.5, colour));
         let rect = egui::Rect::from_center_size(square, egui::Vec2::splat(SIDE));
-        painter.rect_filled(rect, 0.0, colour);
-        if mouse.is_some_and(|mouse| rect.expand(2.0).contains(mouse)) {
-            hovered = Some((rect, tooltip(switch, info.switches_assumed)));
+        markers.push((centre, rect, pressed, switch));
+    }
+    markers.sort_by_key(|(_, _, pressed, _)| *pressed);
+    let mut hovered: Option<(f32, egui::Rect, String)> = None;
+    for (centre, rect, pressed, switch) in &markers {
+        let colour = if *pressed {
+            theme::OK
+        } else {
+            theme::TEXT_SECONDARY.gamma_multiply_u8(theme::MARKER_ALPHA)
+        };
+        painter.line_segment([*centre, rect.center()], egui::Stroke::new(1.5, colour));
+        painter.rect_filled(*rect, 0.0, colour);
+        if let Some(mouse) = mouse
+            && rect.expand(2.0).contains(mouse)
+        {
+            // The nearest square under the pointer wins, not the one painted last.
+            let distance = rect.center().distance(mouse);
+            if hovered.as_ref().is_none_or(|(best, ..)| distance < *best) {
+                hovered = Some((distance, *rect, tooltip(switch, info.switches_assumed)));
+            }
         }
     }
+    let hovered = hovered.map(|(_, rect, text)| (rect, text));
     if let Some((rect, text)) = hovered {
         let galley = painter.layout_no_wrap(text, theme::font_chip(), theme::TEXT);
         let size = galley.size() + theme::CHIP_PADDING;
         let mut plate =
             egui::Rect::from_min_size(egui::pos2(rect.min.x, rect.max.y + theme::SPACE_S), size);
+        if plate.max.y > free.max.y {
+            // No room below: above the square.
+            plate = plate.translate(egui::vec2(0.0, rect.min.y - theme::SPACE_S - plate.max.y));
+        }
         if plate.max.x > free.max.x {
             plate = plate.translate(egui::vec2(free.max.x - plate.max.x, 0.0));
+        }
+        if plate.min.x < free.min.x {
+            plate = plate.translate(egui::vec2(free.min.x - plate.min.x, 0.0));
         }
         painter.rect_filled(
             plate,
