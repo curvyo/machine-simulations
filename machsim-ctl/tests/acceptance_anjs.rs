@@ -424,3 +424,93 @@ fn c7_homing_a_machine_without_switches_ends_in_alarm_9() {
 fn c7_homing_a_machine_without_switches_ends_in_alarm_9_on_the_built_simulator() {
     without_switches(true, "c7-real");
 }
+
+/// Review finding (power-on limit levels): a switch that is pressed at the power-on position is active from the first tick on:
+/// the event file's first `N` line lies at tick 0, and the firmware's pins in the dump show it before any step.
+fn pressed_at_power_on(real: bool, name: &str) {
+    let dir = scratch(name);
+    let config = dir.join("config");
+    let copied = Command::new("cp")
+        .arg("-r")
+        .arg(root().join("config"))
+        .arg(&dir)
+        .status()
+        .unwrap();
+    assert!(copied.success());
+    let machine = config.join("machines/limits-router.toml");
+    let text = std::fs::read_to_string(&machine).unwrap();
+    assert!(text.contains("start = 150"));
+    // X starts on its switch (-1 mm), Y and Z where they were.
+    std::fs::write(&machine, text.replace("start = 150", "start = -1")).unwrap();
+    let scenario = dir.join("on.toml");
+    std::fs::write(
+        &scenario,
+        format!(
+            "format_version = 1\nconfig = \"{}\"\nmachine = \"limits-router\"\njob = \"limits-demo\"\n",
+            config.display()
+        ),
+    )
+    .unwrap();
+    let out = run(
+        &format!("{name}-run"),
+        real,
+        &["G4 P0"],
+        &["--scenario", scenario.to_str().unwrap()],
+    );
+    let first = tagged(&out.events, "N");
+    assert!(!first.is_empty(), "an N line at power-on: {}", out.events);
+    assert!(
+        first[0].ends_with(" N X"),
+        "the first input change is X: {}",
+        first[0]
+    );
+    // Before the program's first step, whatever the firmware's boot time.
+    let first_step = out
+        .events
+        .lines()
+        .position(|l| l.split_whitespace().nth(1) == Some("S"));
+    let first_n = out
+        .events
+        .lines()
+        .position(|l| l.split_whitespace().nth(1) == Some("N"))
+        .unwrap();
+    assert!(
+        first_step.is_none_or(|step| first_n < step),
+        "{}",
+        out.events
+    );
+    if real {
+        // The tap evaluates the switches in driver_init: the rebased event file has them at tick 0.
+        let rebased = tagged(&out.rebased, "N");
+        assert!(rebased[0].starts_with("0 N X"), "{}", out.rebased);
+    }
+    let inputs = out.dump["inputs"].as_array().unwrap();
+    if real {
+        assert_eq!(inputs[0]["time_ns"], 0, "{}", out.dump_text);
+    }
+    assert_eq!(
+        inputs[0]["active"],
+        serde_json::json!(["x"]),
+        "{}",
+        out.dump_text
+    );
+    assert!(
+        out.dump["firmware"]["status"]["pins"]
+            .to_string()
+            .to_lowercase()
+            .contains('x'),
+        "the firmware's pins show X: {}",
+        out.dump["firmware"]["status"]
+    );
+}
+
+#[test]
+fn a_switch_pressed_at_the_power_on_position_is_active_from_tick_0() {
+    pressed_at_power_on(false, "pwr");
+}
+
+#[test]
+#[ignore = "anjs power-on limit levels: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn a_switch_pressed_at_the_power_on_position_is_active_from_tick_0_on_the_built_simulator() {
+    pressed_at_power_on(true, "pwr-real");
+}
