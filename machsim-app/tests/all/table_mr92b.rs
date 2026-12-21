@@ -296,4 +296,15 @@ mod label_plate {
         assert!(!plate.intersects(chip), "{plate:?}");
         assert!(free.contains_rect(plate), "{plate:?}");
     }
+
+    #[test]
+    fn a_view_shorter_than_chip_and_plate_puts_the_plate_beside_or_clear_of_the_chip_not_under_it()
+    {
+        // Chip bottom 44 + gap 8 + plate 24 would need 76; the view is 60 high and the chip spans most of its width.
+        let free = Rect::from_min_max(pos2(0.0, 0.0), pos2(600.0, 60.0));
+        let chip = Rect::from_min_max(pos2(12.0, 12.0), pos2(380.0, 44.0));
+        let plate = plate_at(pos2(50.0, -50.0), vec2(200.0, 24.0), free, chip);
+        assert!(!plate.intersects(chip), "{plate:?}");
+        assert!(free.contains_rect(plate), "{plate:?}");
+    }
 }
