@@ -29,7 +29,7 @@ after the step. `$H` (when `$22` bit 0 is set, else `error:5`) runs grblHAL's de
 direction `$23` says: seek until a switch, pull off `$27` mm, locate, pull off; an axis without a switch is driven on for
 1.5 x `$13x` mm and ends the cycle with `ALARM:9`. It writes `R home`, `H <axes> <0|1>` and `R idle` (`R alarm` and `A 9`
 after a failure) and sets MPos to 0 on the axes it homed (force_set_origin, `$22` bit 3). With `$21=1` a move that presses a
-switch stops there with `ALARM:1` (`R alarm`, `A 1`; `$X` is `error:79` until a soft reset, as the firmware's critical alarm wants); `$X` unlocks (`R idle`). The status shows `Pn:` with the pressed
+switch stops there with `ALARM:1` (`R alarm`, `A 1`; `$X` is `error:79` until a soft reset, as the firmware's critical alarm wants; the real firmware stays refused after the reset while the switch is pressed, the stand-in lets `$X` through then so that a stream test can see the unlock and the release); `$X` unlocks (`R idle`). The status shows `Pn:` with the pressed
 axes. Plain moves write no `R` lines (the real firmware writes `R run` and `R idle` around them).
 A line with the comment `(run <seconds>)` leaves the firmware in `Run` for that many wall seconds after its `ok` (a planner
 buffer that is still executing; a soft reset ends it), and one with `(die)` makes it exit with status 1 before it answers.
@@ -428,6 +428,8 @@ def go_idle():
         idle_since = time.monotonic()
         emit("I 1")
 
+
+update_limits()  # a switch pressed at the power-on position is active from the start (the tap does the same)
 
 server = socket.socket()
 server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
