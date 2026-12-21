@@ -589,17 +589,20 @@ fn c29_the_hard_limit_run_in_the_stream_has_the_press_the_alarm_and_the_release(
     assert_eq!(sender.line("$H").last().unwrap(), "ok");
     let reply = sender.line_until("G0 X-5", |l| l.starts_with("ALARM:"));
     assert!(reply.iter().any(|l| l.starts_with("ALARM:1")), "{reply:?}");
-    // The spec says `$X` is ok (verify); the firmware answers error:79 after a hard limit until a soft reset (0x18).
-    let unlock = sender.line("$X");
-    let spec_unlock = unlock.last().map(String::as_str) == Some("ok");
-    if !spec_unlock {
-        sender.soft_reset();
-        assert_eq!(
-            sender.line("$X").last().map(String::as_str),
-            Some("ok"),
-            "after a soft reset $X is ok"
-        );
-    }
+    // The spec says `$X` is ok (verify). On grblHAL the hard limit is a critical event: `$X` does not lift it (it is answered
+    // `error:79` or `ok` and the alarm stays; adrs.md, 2026-12-21) and a soft reset (0x18) comes first. The customer has not
+    // yet decided whether the criterion's text changes to say so.
+    let refused = sender.line("$X");
+    assert!(
+        ["ok", "error:79"].contains(&refused.last().unwrap().as_str()),
+        "{refused:?}"
+    );
+    sender.soft_reset();
+    assert_eq!(
+        sender.line("$X").last().map(String::as_str),
+        Some("ok"),
+        "after a soft reset $X is ok"
+    );
     assert_eq!(sender.line("G91 G0 X2").last().unwrap(), "ok");
     drop(sender);
     messages.extend(stream.drain_messages());
@@ -640,9 +643,8 @@ fn c29_the_hard_limit_run_in_the_stream_has_the_press_the_alarm_and_the_release(
             && s["pressed"] == false
             && s["at_ns"].as_u64().unwrap() > at
     });
-    // Review finding: the spec's "`$X` ok" after the hard limit does not hold on grblHAL (error:79, a critical event, until
-    // a soft reset; `adrs.md` note of 2026-12-21), and the stand-in answers like it. The unlock above went through the soft
-    // reset, so the assertions on `Firmware idle` and the released switch are the criterion's part that holds.
+    // The unlock above went through the soft reset (see there); `Firmware idle` and the released switch are what the
+    // criterion's second half asks for.
     assert!(released, "the Switch is released after the back-off");
 }
 
