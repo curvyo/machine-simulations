@@ -414,11 +414,12 @@ fn follow_table(request: &mut Request, old_top: Option<Mm>) {
                 .stock
                 .is_some_and(|saved| saved.top_z == stock.top_z)
     });
-    // Without a table on the old machine nothing says where the stock lay: only a file that left `top_z` out does.
-    let ungiven_file = file.as_ref().is_some_and(|file| !file.top_given());
+    // Without a table on the old machine nothing says where the stock lay: a job file that gave `top_z` says it was
+    // placed; with no file (SetJob, NewJob, `--stock`) or one that left it out, it never was.
+    let ungiven = file.as_ref().is_none_or(|file| !file.top_given());
     let rested = match old_top {
         Some(top) => (stock.top_z.0 - stock.thickness.0 - top.0).abs() <= TABLE_REST_TOLERANCE.0,
-        None => ungiven_file,
+        None => ungiven,
     };
     if given || !rested {
         return;
