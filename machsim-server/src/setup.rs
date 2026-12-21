@@ -55,16 +55,28 @@ pub struct Request {
     pub setup: Vec<String>,
 }
 
-/// The `Hello` warning of a catalog machine whose assumed switches were left out for a controller that simulates none.
-pub const SWITCHES_NOT_SIMULATED: &str =
-    "Switches are simulated with grblHAL only: FluidNC runs this machine without them";
+/// The `Hello` warning of a catalog machine whose assumed switches were left out for the controller `label` (one that
+/// simulates none).
+#[must_use]
+pub fn switches_not_simulated(label: &str) -> String {
+    format!("Switches are simulated with grblHAL only: {label} runs this machine without them")
+}
 
-/// The `Hello` warning for a catalog machine whose assumed switches were left out.
-fn switches_warning(db: Option<&DbMachine>) -> Option<WarningLine> {
-    db.filter(|db| db.switches_dropped).map(|_| WarningLine {
-        code: WarningCode::SwitchesNotSimulated,
-        text: SWITCHES_NOT_SIMULATED.to_owned(),
-    })
+/// The `Hello` warning for a catalog machine whose assumed switches were left out, naming the controller that runs it.
+fn switches_warning(
+    db: Option<&(MachineFacts, DbMachine)>,
+    request: &Request,
+) -> Option<WarningLine> {
+    let label = request
+        .run
+        .as_ref()
+        .and_then(|run| run.controller)
+        .map_or("The controller", machsim_core::stream::ControllerId::label);
+    db.filter(|(_, db)| db.switches_dropped)
+        .map(|_| WarningLine {
+            code: WarningCode::SwitchesNotSimulated,
+            text: switches_not_simulated(label),
+        })
 }
 
 /// Everything a playback needs from the configuration.
@@ -201,7 +213,7 @@ impl Setup {
             None => (Probes::default(), Vec::new()),
         };
         warnings.extend(plate_warnings);
-        warnings.extend(switches_warning(db.as_ref().map(|(_, db)| db)));
+        warnings.extend(switches_warning(db.as_ref(), request));
         warnings.extend(travel_warning(&machine, stock.as_ref()));
         warnings.extend(table_warning(&machine, stock.as_ref()));
         // The firmware's tool number selects the thresholds; a mounted tool's lines go under the number the program asks for.
