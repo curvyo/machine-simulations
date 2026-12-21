@@ -45,16 +45,29 @@ pub fn plate_at(
             size,
         )
     };
+    // Touching edges do not overlap (`Rect::intersects` counts them).
+    let overlaps = |a: egui::Rect, b: egui::Rect| {
+        a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y
+    };
     let plate = inside(wanted.min.x, wanted.min.y);
     let avoid = chip.expand(theme::SPACE_S);
-    if !plate.intersects(avoid) {
+    if !overlaps(plate, avoid) {
         return plate;
     }
     let beside = inside(avoid.max.x, plate.min.y);
-    if !beside.intersects(avoid) {
+    if !overlaps(beside, avoid) {
         return beside;
     }
-    inside(plate.min.x, avoid.max.y)
+    let below = inside(plate.min.x, avoid.max.y);
+    if !overlaps(below, avoid) {
+        return below;
+    }
+    // The view is too short for a plate under the chip: the first free spot beside it, from the bottom up.
+    let aside = inside(avoid.max.x, max_y);
+    if !overlaps(aside, avoid) {
+        return aside;
+    }
+    below
 }
 
 /// Paints the label into `free`, the part of the window the panels leave for the 3D view (points).
