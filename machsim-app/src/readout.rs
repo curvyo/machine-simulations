@@ -262,7 +262,15 @@ pub fn homing_rows(sim: &Sim) -> Vec<(&'static str, String, RowColour)> {
         return Vec::new();
     };
     let mut rows = Vec::new();
-    if info.source == Source::Live || sim.homing.firmware_seen {
+    // Only the grblHAL tap writes the state events: under another controller no `Firmware` message ever comes, and the
+    // row would say a default "Idle" the app does not know.
+    let grblhal = sim
+        .start
+        .run
+        .as_ref()
+        .and_then(|run| run.controller)
+        .is_none_or(|controller| controller == machsim_core::stream::ControllerId::Grblhal);
+    if (info.source == Source::Live && grblhal) || sim.homing.firmware_seen {
         let colour = if sim.homing.firmware == machsim_core::homing::FirmwareState::Alarm {
             RowColour::Error
         } else {
