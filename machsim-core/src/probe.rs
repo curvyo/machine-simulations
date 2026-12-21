@@ -1,4 +1,5 @@
-//! The probe input's contact model: where a tool setter and a touch plate trigger, as geometry and as integer rules.
+//! The probe input's contact model: where a tool setter and a touch plate trigger, as geometry and as integer rules, and
+//! the inputs file the tap reads (the probe rules and, since spec anjs part A1, the limit switches).
 //!
 //! Spec n030, ADR neer. The tool axis (X, Y of the machine position) must be over the pad and the tool tip, which is
 //! machine Z minus the tool's gauge length, at or below the pad's top. The rule file is the same test in steps
@@ -8,12 +9,16 @@
 use serde::{Deserialize, Serialize};
 
 use crate::cut::ToolTable;
+use crate::switch::Limit;
 use crate::{FirmwareEvent, Machine, MachineState, Mm, Ns, Steps, ToolNumber};
 
 /// Slack (mm) of the geometric comparisons, far below one step.
 const TOLERANCE: f64 = 1e-6;
-/// The first line of a rule file; the patched simulator checks it.
+/// The first line of a rule file without switches; the patched simulator checks it.
 pub const RULE_HEADER: &str = "machsim-probe 1";
+/// The first line of an inputs file that has `limit` lines (spec anjs part A1): the probe lines of [`RULE_HEADER`]'s file
+/// unchanged, then the switches.
+pub const INPUTS_HEADER: &str = "machsim-inputs 1";
 /// The largest disc radius per axis in steps. With it every product of the disc test stays below 2^64, so the
 /// patched simulator needs no wider integers: `(rx * ry)^2 <= (2^16 - 1)^4 < 2^64`, and `dx` is bounded by `rx`
 /// before it is squared.
@@ -123,17 +128,33 @@ struct Rule {
     z: i64,
 }
 
-/// The contact rules in steps; the same values the rule file carries.
+/// The contact rules and the switches in steps; the same values the inputs file carries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Rules(Vec<Rule>);
+pub struct Rules {
+    rules: Vec<Rule>,
+    limits: Vec<Limit>,
+}
 
 impl Rules {
-    /// The rule file text: [`RULE_HEADER`], then one `disc <tool> <xc> <yc> <rx> <ry> <z>` or
-    /// `box <tool> <x0> <y0> <x1> <y1> <z>` line per area and tool.
+    fn with_rules(&self, rules: Vec<Rule>) -> Rules {
+        Rules {
+            rules,
+            limits: self.limits.clone(),
+        }
+    }
+
+    /// The inputs file text: [`RULE_HEADER`] (or [`INPUTS_HEADER`] when the machine has switches), then one
+    /// `disc <tool> <xc> <yc> <rx> <ry> <z>` or `box <tool> <x0> <y0> <x1> <y1> <z>` line per area and tool, then one
+    /// `limit <axis> <min|max> <steps> no` line per switch.
     #[must_use]
     pub fn text(&self) -> String {
-        let mut out = format!("{RULE_HEADER}\n");
-        for rule in &self.0 {
+        let header = if self.limits.is_empty() {
+            RULE_HEADER
+        } else {
+            INPUTS_HEADER
+        };
+        let mut out = format!("{header}\n");
+        for rule in &self.rules {
             let line = match rule.area {
                 Area::Disc { xc, yc, rx, ry } => {
                     format!("disc {} {xc} {yc} {rx} {ry} {}\n", rule.tool, rule.z)
@@ -143,6 +164,10 @@ impl Rules {
                 }
             };
             out.push_str(&line);
+        }
+        for limit in &self.limits {
+            out.push_str(&limit.line());
+            out.push('\n');
         }
         out
     }
@@ -155,19 +180,19 @@ impl Rules {
         if number == 0 || number == source {
             return self.clone();
         }
-        let of = if self.0.iter().any(|rule| rule.tool == source) {
+        let of = if self.rules.iter().any(|rule| rule.tool == source) {
             source
         } else {
             0
         };
         let mut rules: Vec<Rule> = self
-            .0
+            .rules
             .iter()
             .filter(|rule| rule.tool != number)
             .copied()
             .collect();
         rules.extend(
-            self.0
+            self.rules
                 .iter()
                 .filter(|rule| rule.tool == of)
                 .map(|rule| Rule {
@@ -176,7 +201,7 @@ impl Rules {
                 }),
         );
         rules.sort_by_key(|rule| rule.tool);
-        Rules(rules)
+        self.with_rules(rules)
     }
 
     /// The rules with every pair `(number, source)` of `pairs` applied against these rules, not against each other's
@@ -196,19 +221,19 @@ impl Rules {
             return self.clone();
         }
         let mut rules: Vec<Rule> = self
-            .0
+            .rules
             .iter()
             .filter(|rule| !chosen.iter().any(|(number, _)| *number == rule.tool))
             .copied()
             .collect();
         for (number, source) in chosen {
-            let of = if self.0.iter().any(|rule| rule.tool == source) {
+            let of = if self.rules.iter().any(|rule| rule.tool == source) {
                 source
             } else {
                 0
             };
             rules.extend(
-                self.0
+                self.rules
                     .iter()
                     .filter(|rule| rule.tool == of)
                     .map(|rule| Rule {
@@ -218,7 +243,7 @@ impl Rules {
             );
         }
         rules.sort_by_key(|rule| rule.tool);
-        Rules(rules)
+        self.with_rules(rules)
     }
 
     /// Whether the probe input is triggered with `tool` current and the axes at `steps` (X, Y, Z).
@@ -227,9 +252,9 @@ impl Rules {
         let steps = steps.map(|steps| steps.0);
         let own = tool
             .map(|tool| tool.0)
-            .filter(|number| *number != 0 && self.0.iter().any(|rule| rule.tool == *number));
+            .filter(|number| *number != 0 && self.rules.iter().any(|rule| rule.tool == *number));
         let wanted = own.unwrap_or(0);
-        self.0
+        self.rules
             .iter()
             .filter(|rule| rule.tool == wanted)
             .any(|rule| steps[2] <= rule.z && contains(rule.area, steps))
@@ -261,16 +286,20 @@ fn contains(area: Area, [x, y, _]: [i64; 3]) -> bool {
 pub struct ContactModel {
     probes: Probes,
     per_mm: [f64; 3],
+    /// Where X, Y and Z stand at power-on (mm): the rules count steps from there.
+    start: [f64; 3],
+    /// The machine's switches in steps.
+    limits: Vec<Limit>,
     /// Gauge length per tool number of the library, lowest number first.
     gauges: Vec<(ToolNumber, Mm)>,
 }
 
 impl ContactModel {
-    /// The model of `probes` on `machine` with the gauge lengths of `tools`; `None` without a pad or without three
-    /// axes.
+    /// The model of `probes` on `machine` with the gauge lengths of `tools`; `None` without a pad and without a switch, or
+    /// without three axes.
     #[must_use]
     pub fn new(machine: &Machine, probes: Probes, tools: &ToolTable) -> Option<ContactModel> {
-        if probes.is_empty() {
+        if probes.is_empty() && machine.switches().is_empty() {
             return None;
         }
         let per_mm = [0_u8, 1, 2].map(|axis| {
@@ -288,6 +317,8 @@ impl ContactModel {
         Some(ContactModel {
             probes,
             per_mm: [x, y, z],
+            start: [0_u8, 1, 2].map(|axis| machine.start(crate::Axis(axis)).0),
+            limits: machine.limits(),
             gauges,
         })
     }
@@ -337,24 +368,28 @@ impl ContactModel {
                 rules.push(Rule {
                     tool: *tool,
                     area,
-                    z: steps_floor((top + gauge) * self.per_mm[2]),
+                    z: steps_floor((top + gauge - self.start[2]) * self.per_mm[2]),
                 });
             }
         }
         // Setter lines first, then the plate's, each in tool order.
-        Rules(rules)
+        Rules {
+            rules,
+            limits: self.limits.clone(),
+        }
     }
 
     /// The areas of the pads in steps with their top (mm).
     fn areas(&self) -> Vec<(Area, f64)> {
         let [sx, sy, _] = self.per_mm;
+        let [ox, oy, _] = self.start;
         let mut out = Vec::new();
         if let Some(setter) = self.probes.setter {
             let radius = setter.diameter.0 / 2.0;
             out.push((
                 Area::Disc {
-                    xc: round(setter.x.0 * sx),
-                    yc: round(setter.y.0 * sy),
+                    xc: round((setter.x.0 - ox) * sx),
+                    yc: round((setter.y.0 - oy) * sy),
                     rx: round(radius * sx),
                     ry: round(radius * sy),
                 },
@@ -365,10 +400,10 @@ impl ContactModel {
             let (hw, hd) = (plate.width.0 / 2.0, plate.depth.0 / 2.0);
             out.push((
                 Area::Box {
-                    x0: round((plate.x.0 - hw) * sx),
-                    y0: round((plate.y.0 - hd) * sy),
-                    x1: round((plate.x.0 + hw) * sx),
-                    y1: round((plate.y.0 + hd) * sy),
+                    x0: round((plate.x.0 - hw - ox) * sx),
+                    y0: round((plate.y.0 - hd - oy) * sy),
+                    x1: round((plate.x.0 + hw - ox) * sx),
+                    y1: round((plate.y.0 + hd - oy) * sy),
                 },
                 plate.top_z.0,
             ));

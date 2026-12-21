@@ -41,6 +41,8 @@ pub enum Icon {
     Copy,
     /// A triangle with an exclamation mark: a warning.
     Warning,
+    /// A circle with a cross: an error.
+    Error,
 }
 
 /// The points of the open circle of the replay icon, in unit coordinates.
@@ -113,6 +115,15 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, icon: Icon, colour: Colo
                 egui::Stroke::new(1.5, pen.colour),
                 egui::StrokeKind::Inside,
             );
+        }
+        Icon::Error => {
+            pen.painter.circle_stroke(
+                pen.at(0.5, 0.5),
+                pen.rect.width() * 0.42,
+                egui::Stroke::new(1.5, pen.colour),
+            );
+            pen.line(&[(0.34, 0.34), (0.66, 0.66)]);
+            pen.line(&[(0.66, 0.34), (0.34, 0.66)]);
         }
         Icon::Warning => {
             pen.line(&[(0.5, 0.1), (0.95, 0.88), (0.05, 0.88), (0.5, 0.1)]);

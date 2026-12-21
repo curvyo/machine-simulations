@@ -10,7 +10,8 @@ use super::{ConfigError, Source};
 use crate::changer::{Changer, ChangerKind, Rack, Slot};
 use crate::job::Point;
 use crate::probe::{DISC_RADIUS_MAX, PlateSpec, ToolSetter};
-use crate::{AxisConfig, Machine, MachineKind, Mm, Ns, StepsPerMm, ToolNumber};
+use crate::switch::{End, SWITCH_ZONE, Switch};
+use crate::{Axis, AxisConfig, Machine, MachineKind, Mm, Ns, StepsPerMm, ToolNumber};
 
 /// Limits of the machine file (Proposal, spec ed3f): steps per mm, travel and rack coordinates (mm), change time (s).
 const STEPS_PER_MM_MAX: f64 = 100_000.0;
@@ -112,6 +113,13 @@ struct RawAxis {
     steps_per_mm: Spanned<f64>,
     travel_min: Spanned<f64>,
     travel_max: Spanned<f64>,
+    /// Where the axis stands at power-on (spec anjs part A1).
+    start: Option<Spanned<f64>>,
+    /// The low end's switch is pressed at this position and below.
+    limit_min: Option<Spanned<f64>>,
+    /// The high end's switch is pressed at this position and above.
+    limit_max: Option<Spanned<f64>>,
+    limit_contact: Option<Spanned<String>>,
 }
 
 #[derive(Deserialize)]
@@ -148,6 +156,11 @@ pub fn parse_machine(file: &str, text: &str) -> Result<MachineConfig, ConfigErro
         .flatten()
         .map(|axis| axis_config(&source, axis))
         .collect::<Result<Vec<_>, _>>()?;
+    let (starts, switches) = switches_of(
+        &source,
+        &[Some(&raw.axis.x), Some(&raw.axis.y), raw.axis.z.as_ref()],
+        &axes,
+    )?;
     let laser = raw
         .laser
         .as_ref()
@@ -160,6 +173,7 @@ pub fn parse_machine(file: &str, text: &str) -> Result<MachineConfig, ConfigErro
     // invariant: the axes were checked above with the same rules as `Machine::new`.
     let mut machine = Machine::new(raw.name, axes.clone())
         .map_err(|error| source.error(&(0..0), error.to_string()))?;
+    machine = machine.with_starts(starts).with_switches(switches);
     if let Some(laser) = laser {
         machine = machine.with_laser(laser).with_phantom_z();
     }
@@ -282,6 +296,73 @@ fn axis_config(source: &Source<'_>, axis: &RawAxis) -> Result<AxisConfig, Config
         travel_min: Mm(min),
         travel_max: Mm(max),
     })
+}
+
+/// The power-on position of every axis and the switches of the axes that have `limit_min` or `limit_max` (spec anjs part
+/// A1). A switch may lie up to [`SWITCH_ZONE`] beyond the travel's end; the start stays inside the travel.
+fn switches_of(
+    source: &Source<'_>,
+    raw: &[Option<&RawAxis>],
+    axes: &[AxisConfig],
+) -> Result<(Vec<Mm>, Vec<Switch>), ConfigError> {
+    let mut starts = Vec::new();
+    let mut switches = Vec::new();
+    // The Z of a laser without `[axis.z]` is absent in `raw` and in `axes` alike.
+    for (index, (raw, axis)) in raw.iter().flatten().zip(axes).enumerate() {
+        // At most three axes.
+        let number = u8::try_from(index).unwrap_or(0);
+        let travel = (axis.travel_min.0, axis.travel_max.0);
+        let start = match &raw.start {
+            Some(start) => source.within(start, "start", travel, " mm")?,
+            None => 0.0,
+        };
+        starts.push(Mm(start));
+        let zone = (travel.0 - SWITCH_ZONE.0, travel.1 + SWITCH_ZONE.0);
+        let mut found: [Option<f64>; 2] = [None, None];
+        for (slot, (key, value)) in found
+            .iter_mut()
+            .zip([("limit_min", &raw.limit_min), ("limit_max", &raw.limit_max)])
+        {
+            if let Some(value) = value {
+                *slot = Some(source.within(value, key, zone, " mm")?);
+            }
+        }
+        if let ([Some(min), Some(max)], Some(at)) = (found, &raw.limit_max)
+            && max <= min
+        {
+            return Err(source.error(
+                &at.span(),
+                format!("`limit_max` {max} mm must be above `limit_min` {min} mm"),
+            ));
+        }
+        if let Some(contact) = &raw.limit_contact {
+            check_contact(source, contact)?;
+        }
+        for (end, at) in [(End::Min, found[0]), (End::Max, found[1])] {
+            if let Some(at) = at {
+                switches.push(Switch {
+                    axis: Axis(number),
+                    end,
+                    at: Mm(at),
+                });
+            }
+        }
+    }
+    Ok((starts, switches))
+}
+
+fn check_contact(source: &Source<'_>, contact: &Spanned<String>) -> Result<(), ConfigError> {
+    match contact.get_ref().as_str() {
+        "no" => Ok(()),
+        "nc" => Err(source.error(
+            &contact.span(),
+            "`limit_contact` \"nc\": normally closed switches come with part A2",
+        )),
+        other => Err(source.error(
+            &contact.span(),
+            format!("`limit_contact` is \"{other}\"; allowed: \"no\" or \"nc\""),
+        )),
+    }
 }
 
 fn changer_of(source: &Source<'_>, spanned: &Spanned<RawChanger>) -> Result<Changer, ConfigError> {

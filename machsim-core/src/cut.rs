@@ -218,11 +218,11 @@ impl StockRun {
     }
 
     fn position(&self) -> [f64; 3] {
-        let steps = self.state.steps();
+        let position = self.state.position();
         let mut out = [0.0; 3];
         for (axis, per_mm) in self.per_mm.iter().enumerate() {
-            if let (Some(per_mm), Some(steps)) = (per_mm, steps.get(axis)) {
-                out[axis] = steps.to_mm(*per_mm).0;
+            if let (Some(_), Some(position)) = (per_mm, position.get(axis)) {
+                out[axis] = position.0;
             }
         }
         out

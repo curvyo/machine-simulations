@@ -155,7 +155,7 @@ pub fn status(sim: &Sim) -> String {
                     Some(_) => crate::job_panel::title(sim),
                     None => info.machine.clone(),
                 };
-                format!("{source} \u{b7} {what}")
+                format!("{source}{} \u{b7} {what}", firmware_part(sim))
             }
             None => "Connected".to_owned(),
         },
@@ -173,13 +173,22 @@ fn live_status(sim: &Sim) -> String {
         Some(LiveState::Held) => "Held",
         Some(LiveState::Ended) => "Ended",
     };
+    let firmware = firmware_part(sim);
     match &sim.job.name {
         Some(_) => format!(
-            "Live \u{b7} {state} \u{b7} {}",
+            "Live \u{b7} {state}{firmware} \u{b7} {}",
             crate::job_panel::title(sim)
         ),
-        None => format!("Live \u{b7} {state}"),
+        None => format!("Live \u{b7} {state}{firmware}"),
     }
+}
+
+/// ` · Homing Z · seek` or ` · Alarm 1` for the chip when the firmware is in a state worth a word (spec anjs part A1);
+/// empty otherwise.
+fn firmware_part(sim: &Sim) -> String {
+    sim.homing
+        .chip_word()
+        .map_or_else(String::new, |word| format!(" \u{b7} {word}"))
 }
 
 /// The chip of the sender source (spec 2vw2): `Live · Waiting for a sender · <machine> · <address>`, `Sender connected`,
@@ -199,7 +208,8 @@ fn sender_status(sim: &Sim, sender: &crate::model::SenderShown, machine: &str) -
         .as_ref()
         .and_then(|run| run.controller)
         .map_or_else(String::new, |id| format!(" \u{b7} {}", id.label()));
-    format!("Live \u{b7} {state} \u{b7} {machine}{controller} \u{b7} {address}")
+    let firmware = firmware_part(sim);
+    format!("Live \u{b7} {state}{firmware} \u{b7} {machine}{controller} \u{b7} {address}")
 }
 
 /// The transport's first button of a live run: its label and whether it can be pressed; `None` for a source without
@@ -242,6 +252,56 @@ pub fn probe(sim: &Sim) -> Option<String> {
             "Probe: open".to_owned()
         }
     })
+}
+
+/// The rows of the switches and homing under Probe (spec anjs part A1): `Firmware` in a live run or one with state events,
+/// `Homed` and `Switches` only for a machine with switches, `Homing: no home switches` beside `Firmware` for one without. Each is the label, the value and the colour it takes.
+#[must_use]
+pub fn homing_rows(sim: &Sim) -> Vec<(&'static str, String, RowColour)> {
+    let Some(info) = &sim.info else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    if info.source == Source::Live || sim.homing.firmware_seen {
+        let colour = if sim.homing.firmware == machsim_core::homing::FirmwareState::Alarm {
+            RowColour::Error
+        } else {
+            RowColour::Text
+        };
+        rows.push(("Firmware", sim.homing.firmware_text(), colour));
+    }
+    if info.switches.is_empty() && !rows.is_empty() {
+        // Frage 8jfp: nothing to home on, and the firmware's setting says so (`$22=0`).
+        rows.push((
+            "Homing",
+            "no home switches".to_owned(),
+            RowColour::Secondary,
+        ));
+    }
+    if !info.switches.is_empty() {
+        rows.push(match sim.homing.homed_text() {
+            Some(text) => ("Homed", text, RowColour::Ok),
+            None => ("Homed", "no".to_owned(), RowColour::Secondary),
+        });
+        rows.push(match sim.homing.switches_text() {
+            Some(text) => ("Switches", text, RowColour::Text),
+            None => ("Switches", "none".to_owned(), RowColour::Secondary),
+        });
+    }
+    rows
+}
+
+/// The colour of a value in the readout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowColour {
+    /// The text colour.
+    Text,
+    /// The secondary colour.
+    Secondary,
+    /// A state that is as it should be.
+    Ok,
+    /// An alarm.
+    Error,
 }
 
 /// The axes that are outside their travel now, each as one sentence: `Z 5.000 mm is 5.000 mm above its travel (-60 to 0 mm)`.

@@ -1065,7 +1065,8 @@ while True:
     if not data:
         sys.exit(0)
     count += data.count(b'\n')
-    if count >= 2:
+    # The built-in machine's `$22=0` (spec anjs part A1) and the line before `tcp` are answered; the sender's is not.
+    if count >= 3:
         sys.exit(3)
     conn.sendall(b'ok\r\n')
 ",

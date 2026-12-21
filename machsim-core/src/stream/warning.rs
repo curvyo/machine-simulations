@@ -32,6 +32,10 @@ pub enum WarningCode {
     ToolInTable,
     /// The stock's bottom is below the table top (spec mr92 part B).
     StockInTable,
+    /// A homing cycle drives an axis that has no switch in the machine model (spec anjs part A1). Once per axis and cycle.
+    HomingWithoutSwitch,
+    /// The controller simulates no switches: a catalog machine's assumed ones were left out (spec anjs part A1).
+    SwitchesNotSimulated,
 }
 
 impl From<crate::dose::LaserWarningKind> for WarningCode {

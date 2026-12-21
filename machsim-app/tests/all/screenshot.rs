@@ -565,6 +565,9 @@ fn hzak_d_the_three_states_are_drawn_in_the_theme_at_1280_by_800() {
 /// What a sender thread does with the address the server printed.
 type SenderScript = Box<dyn FnOnce(String) + Send>;
 
+/// A line of a sender's script that sends nothing: the sender asks for the status until the firmware is idle.
+const WAIT_IDLE: &str = "(wait for idle)";
+
 /// A G-code sender for the pictures: connects, sends `lines` with the `ok` handshake and then `repeat` over and over.
 fn drip(address: &str, lines: &[&str], repeat: &[&str]) {
     use std::io::{BufRead, Write};
@@ -582,6 +585,23 @@ fn drip(address: &str, lines: &[&str], repeat: &[&str]) {
                 .take(if repeat.is_empty() { 0 } else { 100_000 }),
         );
     for line in program {
+        if *line == WAIT_IDLE {
+            // A sender waits for the motion to end before a `$` command: the firmware refuses `$H` while it moves.
+            loop {
+                std::thread::sleep(Duration::from_millis(100));
+                if writer.write_all(b"?").is_err() {
+                    return;
+                }
+                let mut status = String::new();
+                if !reader.read_line(&mut status).is_ok_and(|n| n > 0) {
+                    return;
+                }
+                if status.starts_with("<Idle") {
+                    break;
+                }
+            }
+            continue;
+        }
         if writer.write_all(format!("{line}\n").as_bytes()).is_err() {
             return;
         }
@@ -730,6 +750,124 @@ fn s2vw2_c24_a_sender_that_runs_a_job_fills_the_received_log_and_moves_the_tool(
         ],
         Some(script),
         &["--screenshot-key", "g", "--screenshot-job", "wait:9"],
+    );
+    assert!(picture.metadata().unwrap().len() > 1000);
+}
+
+/// Spec anjs part A1, criterion 34: a sender jogs the Volksfräse away from its switches and sends `$H`; the picture shows the
+/// Received log with `$H` and the firmware's answers, `Homed X Y Z` and the machine at 0, 0, 0.
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn anjs_c34_a_sender_that_homes_the_volksfraese_fills_the_received_log_and_shows_homed() {
+    let script: SenderScript = Box::new(|address| {
+        drip(
+            &address,
+            &["$J=G91 X20 Y20 Z-5 F3000", WAIT_IDLE, "$H"],
+            &[],
+        );
+    });
+    let picture = shoot_sender(
+        "homing-vf1-homed",
+        &VF1_SENDER,
+        Some(script),
+        &["--screenshot-key", "g", "--screenshot-job", "wait:16"],
+    );
+    assert!(picture.metadata().unwrap().len() > 1000);
+}
+
+const VF1_SENDER: [&str; 6] = [
+    "--machine",
+    "db:unclephil-volksfraese-vf1",
+    "--speed",
+    "1",
+    "--tcp",
+    "127.0.0.1:0",
+];
+
+/// Spec anjs part A1, criterion 34: the Volksfräse at rest, with its three assumed switches beside the travel box.
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn anjs_c34_the_volksfraese_at_rest_shows_its_switches() {
+    let picture = shoot_sender(
+        "homing-vf1-rest",
+        &VF1_SENDER,
+        None,
+        &["--screenshot-key", "g"],
+    );
+    assert!(picture.metadata().unwrap().len() > 1000);
+}
+
+/// Criterion 34: Z is on its way up to its switch: the chip says `Homing Z · seek`.
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn anjs_c34_the_chip_names_the_seek_of_z_while_the_volksfraese_homes() {
+    let script: SenderScript = Box::new(|address| {
+        // `$25=60` makes the seek last a minute: the picture falls into it however long the app takes to start.
+        drip(
+            &address,
+            &["$25=60", "$J=G91 X20 Y20 Z-60 F6000", WAIT_IDLE, "$H"],
+            &[],
+        );
+    });
+    let picture = shoot_sender(
+        "homing-vf1-seek",
+        &VF1_SENDER,
+        Some(script),
+        &["--screenshot-key", "g", "--screenshot-job", "wait:10"],
+    );
+    assert!(picture.metadata().unwrap().len() > 1000);
+}
+
+/// Criterion 34: a move into the X switch with the hard limits on: `ALARM 1` under the chip, the switch lit.
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn anjs_c34_a_hard_limit_shows_the_alarm_and_the_pressed_switch() {
+    let script: SenderScript = Box::new(|address| {
+        drip(&address, &["$H", "G0 X-5"], &[]);
+    });
+    let mut args = vec![
+        "--machine",
+        "limits-router",
+        "--speed",
+        "1",
+        "--tcp",
+        "127.0.0.1:0",
+    ];
+    for setting in [
+        "$21=1", "$22=9", "$23=3", "$24=100", "$25=1000", "$26=25", "$27=1", "$130=300",
+        "$131=200", "$132=100",
+    ] {
+        args.extend(["--setup", setting]);
+    }
+    let picture = shoot_sender(
+        "homing-hard-limit",
+        &args,
+        Some(script),
+        &["--screenshot-key", "g", "--screenshot-job", "wait:40"],
+    );
+    assert!(picture.metadata().unwrap().len() > 1000);
+}
+
+/// Criterion 34 and Frage 8jfp: a machine without home switches has homing off; the firmware answers `$H` with `error:5`
+/// and the app says that the machine has no home switches.
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn anjs_c34_a_machine_without_switches_refuses_h_and_the_app_says_why() {
+    let script: SenderScript = Box::new(|address| {
+        drip(&address, &["G0 X20 Y20", WAIT_IDLE, "$H"], &[]);
+    });
+    let picture = shoot_sender(
+        "homing-refused",
+        &[
+            "--machine",
+            "hobby-router",
+            "--speed",
+            "1",
+            "--tcp",
+            "127.0.0.1:0",
+        ],
+        Some(script),
+        &["--screenshot-key", "g", "--screenshot-job", "wait:8"],
     );
     assert!(picture.metadata().unwrap().len() > 1000);
 }

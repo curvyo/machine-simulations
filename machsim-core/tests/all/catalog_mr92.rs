@@ -475,8 +475,10 @@ fn c8_the_volksfraese_vf1_has_its_own_travel_rates_and_lines() {
             assert!(fact.at.is_some());
         }
     }
+    // Spec anjs part A1 adds the homing lines after the twelve: `$22=9`, `$23=3`, `$27=1.000` (home switches).
+    assert_eq!(&vf1.setup_lines()[12..], machsim_core::catalog::HOME_LINES);
     assert_eq!(
-        vf1.setup_lines(),
+        vf1.setup_lines()[..12],
         [
             "$100=250.000",
             "$101=250.000",
@@ -535,7 +537,11 @@ fn c10_the_listing_has_65_lines_sorted_by_name() {
 fn c11_a_machine_whose_controller_has_no_simulator_runs_on_grblhal() {
     let catalog = catalog();
     let foreman = catalog.resolve("onefinity-elite-foreman").unwrap();
-    assert_eq!(foreman.setup_lines().len(), 12);
+    assert_eq!(
+        foreman.setup_lines().len(),
+        15,
+        "the twelve and the homing lines (spec anjs)"
+    );
     assert_eq!(
         foreman.machine_facts().stand_in_line.as_deref(),
         Some("Redline CNC controller, simulated with grblHAL (no simulator for redline)")

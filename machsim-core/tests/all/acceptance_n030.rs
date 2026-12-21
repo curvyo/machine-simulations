@@ -489,6 +489,7 @@ fn hello(format_version: u32) -> machsim_core::stream::ServerMessage {
             laser: None,
             phantom_z: false,
             table: machsim_core::Machine::generic_3axis().table(),
+            switches: Vec::new(),
             name: "Probe router".to_owned(),
             axes: vec![
                 AxisTravel {
@@ -564,7 +565,7 @@ fn hello(format_version: u32) -> machsim_core::stream::ServerMessage {
 fn c16_every_format_4_message_round_trips_as_one_line() {
     use machsim_core::stream::ServerMessage;
     let messages = [
-        hello(14),
+        hello(15),
         ServerMessage::Probe {
             at_ns: Ns(468_750_000),
             triggered: true,
@@ -589,7 +590,7 @@ fn c16_a_hello_of_format_1_to_4_fails_naming_the_found_and_the_supported_version
         let line = encode_server(&hello(found));
         let error = decode_server(1, &line).unwrap_err().to_string();
         assert!(error.contains(&format!("format {found}")), "{error}");
-        assert!(error.contains("this build speaks 14"), "{error}");
+        assert!(error.contains("this build speaks 15"), "{error}");
     }
 }
 

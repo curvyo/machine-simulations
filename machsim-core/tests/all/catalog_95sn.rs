@@ -379,8 +379,10 @@ fn c7_the_full_fixtures_parse_and_their_tool_change_is_a_vendor_fact() {
 #[test]
 fn c8_the_setup_lines_of_an_altmill_and_a_foxalien() {
     let altmill = mapped("sienci-altmill-4x8").setup_lines();
+    // Spec anjs part A1 adds the homing lines after the twelve: `$22=9`, `$23=3`, `$27=1.000` (home switches).
+    assert_eq!(&altmill[12..], machsim_core::catalog::HOME_LINES);
     assert_eq!(
-        altmill,
+        altmill[..12],
         [
             "$100=250.000",
             "$101=250.000",
@@ -397,14 +399,18 @@ fn c8_the_setup_lines_of_an_altmill_and_a_foxalien() {
         ]
     );
     let fox = mapped("foxalien-masuter-pro").setup_lines();
-    assert_eq!(fox.len(), 12);
+    assert_eq!(
+        fox.len(),
+        15,
+        "the twelve and the homing lines (spec anjs part A1)"
+    );
     for (line, wanted) in fox[3..6]
         .iter()
         .zip(["$110=2000.000", "$111=2000.000", "$112=500.000"])
     {
         assert_eq!(line, wanted);
     }
-    for (line, wanted) in fox[9..]
+    for (line, wanted) in fox[9..12]
         .iter()
         .zip(["$130=380.000", "$131=380.000", "$132=50.000"])
     {
@@ -416,13 +422,30 @@ fn c8_the_setup_lines_of_an_altmill_and_a_foxalien() {
         .filter(|e| !e.is_placeholder() && e.work_area.is_some())
     {
         let lines = Mapped::of(entry).unwrap().setup_lines();
-        // A laser entry gets `$32=1`, `$30`, `$31=0` after the twelve (spec qrdr).
+        // After the twelve: the three homing lines of a machine with home switches or `$22=0` for one without (spec
+        // anjs part A1, Frage 8jfp), then a laser entry's `$32=1`, `$30`, `$31=0` (spec qrdr).
         let laser = entry.kind.value == machsim_core::stream::Kind::Laser;
-        assert_eq!(lines.len(), if laser { 15 } else { 12 }, "{}", entry.id);
+        let homing = if Mapped::of(entry)
+            .unwrap()
+            .config
+            .machine
+            .switches()
+            .is_empty()
+        {
+            1
+        } else {
+            3
+        };
+        assert_eq!(
+            lines.len(),
+            12 + homing + if laser { 3 } else { 0 },
+            "{}",
+            entry.id
+        );
         assert!(lines[0].starts_with("$100=") && lines[11].starts_with("$132="));
         if laser {
-            assert_eq!(lines[12], "$32=1");
-            assert_eq!(lines[14], "$31=0");
+            assert_eq!(lines[12 + homing], "$32=1");
+            assert_eq!(lines[14 + homing], "$31=0");
         }
     }
 }
@@ -432,12 +455,14 @@ fn c8_own_settings_replace_derived_lines_and_the_rest_follow_in_number_order() {
     let text = std::fs::read_to_string(fixtures().join("full-cnc.toml")).unwrap();
     let m = Mapped::of(&Catalog::read_entry("full-cnc", &text).unwrap()).unwrap();
     let lines = m.setup_lines();
-    assert_eq!(lines.len(), 13);
+    // The twelve, the homing lines of its switches (spec anjs part A1), then its own `$22`, which wins.
+    assert_eq!(lines.len(), 16);
+    assert_eq!(&lines[12..15], machsim_core::catalog::HOME_LINES);
     assert_eq!(lines[3], "$110=7500.000");
     assert_eq!(lines[4], "$111=9000.000", "max_speed for Y");
     assert_eq!(lines[6], "$120=800.000");
     assert_eq!(lines[7], "$121=500.000");
-    assert_eq!(lines[12], "$22=1.000");
+    assert_eq!(lines[15], "$22=1.000");
 }
 
 #[test]

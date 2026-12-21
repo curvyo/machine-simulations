@@ -65,6 +65,7 @@ mod stream_hzak;
 mod stream_n030;
 mod stream_s9ke;
 mod support;
+mod switches_anjs;
 mod table_edge_83b;
 mod table_mr92b;
 mod tester_8s5x;

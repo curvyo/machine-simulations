@@ -98,6 +98,10 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         .map_or_else(Vec::new, |(_, _, lines)| lines.clone());
     let mut setup = db_lines;
     if db.is_none() {
+        setup.extend(homing_off(
+            run,
+            files.config.as_ref().map(|(_, config)| &config.machine),
+        ));
         setup.extend(laser_lines(
             run,
             files.config.as_ref().map(|(_, config)| &config.machine),
@@ -150,6 +154,18 @@ fn sheet_of(
         laser.clone(),
         &material.color,
     )))
+}
+
+/// `$22=0` for a grblHAL run on a machine without home switches (spec anjs part A1, Frage 8jfp): the built-in machine, or a
+/// machine file without switch keys. The firmware then refuses `$H` itself.
+fn homing_off(run: &Run, machine: Option<&Machine>) -> Option<String> {
+    if run.controller != Controller::Grblhal {
+        return None;
+    }
+    match machine {
+        Some(machine) => machsim_core::catalog::homing_off_line(machine),
+        None => Some(machsim_core::catalog::HOMING_OFF_LINE.to_owned()),
+    }
 }
 
 /// The `$` lines of a machine file's laser; they go to grblHAL only (spec qrdr, Setup lines).
@@ -433,9 +449,31 @@ mod tests {
             "$110=4000",
         ])
         .unwrap();
-        let first: Vec<&str> = plan.setup.iter().map(String::as_str).take(3).collect();
-        assert_eq!(first, ["$110=5000", "$111=4000", "$112=3000"]);
+        // `$22=0` is the built-in machine's own line (no home switches); the scenario's follow.
+        let first: Vec<&str> = plan.setup.iter().map(String::as_str).take(4).collect();
+        assert_eq!(first, ["$22=0", "$110=5000", "$111=4000", "$112=3000"]);
         assert_eq!(plan.setup.last().map(String::as_str), Some("$110=4000"));
+    }
+
+    /// Spec anjs part A1, Frage 8jfp: a machine without home switches has homing off in the firmware's own settings.
+    #[test]
+    fn a_machine_without_switches_gets_homing_off_first_on_grblhal_only() {
+        let built_in = plan(&[]).unwrap();
+        assert_eq!(built_in.setup.first().map(String::as_str), Some("$22=0"));
+        let file = plan(&["--machine", "hobby-router"]).unwrap();
+        assert_eq!(file.setup.first().map(String::as_str), Some("$22=0"));
+        let switches = plan(&["--machine", "limits-router"]).unwrap();
+        assert!(
+            switches.setup.iter().all(|line| line != "$22=0"),
+            "{:?}",
+            switches.setup
+        );
+        let other = plan(&["--controller", "fluidnc"]).unwrap();
+        assert!(
+            other.setup.iter().all(|line| line != "$22=0"),
+            "{:?}",
+            other.setup
+        );
     }
 
     #[test]

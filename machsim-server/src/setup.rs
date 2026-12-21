@@ -55,6 +55,18 @@ pub struct Request {
     pub setup: Vec<String>,
 }
 
+/// The `Hello` warning of a catalog machine whose assumed switches were left out for a controller that simulates none.
+pub const SWITCHES_NOT_SIMULATED: &str =
+    "Switches are simulated with grblHAL only: FluidNC runs this machine without them";
+
+/// The `Hello` warning for a catalog machine whose assumed switches were left out.
+fn switches_warning(db: Option<&DbMachine>) -> Option<WarningLine> {
+    db.filter(|db| db.switches_dropped).map(|_| WarningLine {
+        code: WarningCode::SwitchesNotSimulated,
+        text: SWITCHES_NOT_SIMULATED.to_owned(),
+    })
+}
+
 /// Everything a playback needs from the configuration.
 #[derive(Clone, Debug)]
 pub struct Setup {
@@ -189,6 +201,7 @@ impl Setup {
             None => (Probes::default(), Vec::new()),
         };
         warnings.extend(plate_warnings);
+        warnings.extend(switches_warning(db.as_ref().map(|(_, db)| db)));
         warnings.extend(travel_warning(&machine, stock.as_ref()));
         warnings.extend(table_warning(&machine, stock.as_ref()));
         // The firmware's tool number selects the thresholds; a mounted tool's lines go under the number the program asks for.
@@ -445,7 +458,12 @@ fn machine_of(
             None,
         )),
         Some(name) if db_id(name).is_some() => {
-            let (machine, changer, facts, db) = db_machine(name, |message| {
+            let grblhal = request
+                .run
+                .as_ref()
+                .and_then(|run| run.controller)
+                .is_none_or(|controller| controller == machsim_core::stream::ControllerId::Grblhal);
+            let (machine, changer, facts, db) = db_machine(name, grblhal, |message| {
                 blame(request, Kind::Machine, job, |keys| keys.machine, message)
             })?;
             Ok((machine, changer, None, None, Some((facts, db))))

@@ -2,13 +2,16 @@
 //!
 //! Lines: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <S>`, `<tick> Q <S> <duty> <period>` (power change, spec qrdr; S with up to three decimals), `<tick> C <flood> <mist>`,
 //! `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50), `<tick> P <0|1>` (probe input, spec n030),
-//! `<tick> L <line>` (program line, spec 8s5x), `<tick> A <code>` (alarm raised) and `<tick> F <n>` (fault point,
-//! spec kthx; files without these parse as before); a set direction bit
+//! `<tick> L <line>` (program line, spec 8s5x), `<tick> A <code>` (alarm raised), `<tick> F <n>` (fault point,
+//! spec kthx), `<tick> N <axes>` (the limit inputs that are active, as letters `X`, `Y`, `Z`, or `-`),
+//! `<tick> R <state>` (the firmware's state) and `<tick> H <axes> <0|1>` (a homing cycle ended; spec anjs part A1;
+//! files without these parse as before); a set direction bit
 //! means negative. `0 G <n> <text>` is line `n` of the program the run was made from: the block of such lines (1 up,
 //! no gap) stands at tick 0 before every other event. Blank lines are ignored.
 
 use std::str::{FromStr, SplitWhitespace};
 
+use crate::homing::FirmwareState;
 use crate::{AxisMask, ClockRate, FirmwareEvent, Program, SpindleS, Ticks, ToolNumber};
 
 /// A line of the event file that could not be read.
@@ -24,7 +27,7 @@ pub struct ParseError {
 /// What is wrong with an event line.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParseErrorKind {
-    /// The tag is not `S`, `M`, `Q`, `C`, `T`, `I`, `P`, `L`, `A`, `F` or `G`.
+    /// The tag is not `S`, `M`, `Q`, `C`, `T`, `I`, `P`, `L`, `A`, `F`, `N`, `R`, `H` or `G`.
     #[error("unknown event tag `{0}`")]
     UnknownTag(String),
     /// The line ends before this field.
@@ -49,6 +52,12 @@ pub enum ParseErrorKind {
         /// The text found.
         text: String,
     },
+    /// A firmware state the core does not know.
+    #[error("unknown firmware state `{0}`")]
+    UnknownState(String),
+    /// Axis letters that are not `X`, `Y`, `Z` in order, or `-`.
+    #[error("axes `{0}` are not letters X, Y, Z or `-`")]
+    BadAxes(String),
     /// A step event without any axis.
     #[error("step mask is 0")]
     EmptyStepMask,
@@ -216,6 +225,23 @@ fn parse_line(line: &str, clock: ClockRate) -> Result<(u64, FirmwareEvent), Pars
             at,
             n: number(&mut fields, "fault point")?,
         },
+        "N" => FirmwareEvent::Inputs {
+            at,
+            limits: axis_letters(&mut fields, "axes")?,
+        },
+        "R" => {
+            let text = fields.next().ok_or(ParseErrorKind::MissingField("state"))?;
+            FirmwareEvent::State {
+                at,
+                state: FirmwareState::parse(text)
+                    .ok_or_else(|| ParseErrorKind::UnknownState(text.to_owned()))?,
+            }
+        }
+        "H" => FirmwareEvent::Homed {
+            at,
+            axes: axis_letters(&mut fields, "axes")?,
+            ok: flag(&mut fields, "success")?,
+        },
         "I" => FirmwareEvent::Idle {
             at,
             idle: flag(&mut fields, "idle")?,
@@ -249,6 +275,33 @@ fn spindle_s(
         field,
         text: text.to_owned(),
     })
+}
+
+/// Axis letters in the order X, Y, Z (no repeats), or `-` for none.
+fn axis_letters(
+    fields: &mut SplitWhitespace<'_>,
+    field: &'static str,
+) -> Result<AxisMask, ParseErrorKind> {
+    let text = fields.next().ok_or(ParseErrorKind::MissingField(field))?;
+    if text == "-" {
+        return Ok(AxisMask(0));
+    }
+    let mut mask = 0_u8;
+    let mut last = None;
+    for letter in text.chars() {
+        let bit = match letter {
+            'X' => 0_u8,
+            'Y' => 1,
+            'Z' => 2,
+            _ => return Err(ParseErrorKind::BadAxes(text.to_owned())),
+        };
+        if last.is_some_and(|last| last >= bit) {
+            return Err(ParseErrorKind::BadAxes(text.to_owned()));
+        }
+        last = Some(bit);
+        mask |= 1 << bit;
+    }
+    Ok(AxisMask(mask))
 }
 
 fn flag(fields: &mut SplitWhitespace<'_>, field: &'static str) -> Result<bool, ParseErrorKind> {

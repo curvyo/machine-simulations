@@ -78,7 +78,7 @@ fn c07_hello_names_the_laser_and_each_machine_files_kind() {
     else {
         unreachable!()
     };
-    assert_eq!(format_version, 14);
+    assert_eq!(format_version, 15);
     assert_eq!(machine.kind, MachineKind::Laser);
     let laser = machine.laser.expect("the laser head");
     assert_eq!(
@@ -123,8 +123,9 @@ fn c09_a_live_start_sends_the_laser_lines_before_the_jobs() {
     client.send(&ClientMessage::Start);
     let lines = received(&server);
     assert_eq!(
-        lines[..4],
-        ["$32=1", "$30=1000", "$31=0", "$341=0"],
+        lines[..5],
+        // `$22=0`: the laser has no home switches (spec anjs part A1, Frage 8jfp).
+        ["$22=0", "$32=1", "$30=1000", "$31=0", "$341=0"],
         "{lines:?}"
     );
 }

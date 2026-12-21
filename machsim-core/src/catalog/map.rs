@@ -9,6 +9,7 @@ use super::facts::Facts;
 use super::wire::{FactRow, Kind, MachineFacts, Origin};
 use crate::changer::Changer;
 use crate::config::MachineConfig;
+use crate::switch::{HOME_SWITCHES, Switch};
 use crate::table::TableSpec;
 use crate::{AxisConfig, FeedRate, Machine, Mm, SScale, StepsPerMm, Watts};
 
@@ -55,6 +56,39 @@ pub fn stand_in_line_for(controller: &ControllerName) -> Option<String> {
             controller.as_str()
         ))
     }
+}
+
+/// The setup lines of a machine with home switches, after the twelve derived ones (spec anjs part A1): `$22=9` is `enabled`
+/// and `force_set_origin` (bits 0 and 3 of `homing_settings_flags_t`), `$23=3` homes X and Y toward their low end, `$27`
+/// is the pull-off, 1 mm, the distance of the switches beyond the travel ([`HOME_SWITCHES`]).
+pub const HOME_LINES: [&str; 3] = ["$22=9", "$23=3", "$27=1.000"];
+
+/// The setup line of a machine without home switches (spec anjs part A1, Frage 8jfp): homing is off in the firmware's own
+/// settings, so the firmware itself refuses `$H` (`error:5`). It follows the entry's own `[settings]`, which cannot turn
+/// homing on for a machine that has nothing to home on; a scenario's `settings` come later and win.
+pub const HOMING_OFF_LINE: &str = "$22=0";
+
+/// [`HOMING_OFF_LINE`] for a machine without switches, nothing for one with.
+#[must_use]
+pub fn homing_off_line(machine: &Machine) -> Option<String> {
+    machine
+        .switches()
+        .is_empty()
+        .then(|| HOMING_OFF_LINE.to_owned())
+}
+
+/// The text of the fact row `switch_positions`: `X −1, Y −1, Z +1 mm (home)`.
+#[must_use]
+pub fn switch_positions_text() -> String {
+    let parts: Vec<String> = HOME_SWITCHES
+        .iter()
+        .map(|(axis, _, at)| {
+            let letter = crate::switch::axis_letter(*axis).to_uppercase();
+            let sign = if at.0 < 0.0 { '\u{2212}' } else { '+' };
+            format!("{letter} {sign}{}", crate::table::number(at.0.abs()))
+        })
+        .collect();
+    format!("{} mm (home)", parts.join(", "))
 }
 
 /// The settings the derived lines set, in the order they are sent.
@@ -123,6 +157,18 @@ impl Mapped {
         if entry.kind.value == Kind::Laser {
             machine = machine.with_laser(Facts::new(entry).laser_spec());
         }
+        if Facts::new(entry).has_home_switches() {
+            machine = machine.with_switches(
+                HOME_SWITCHES
+                    .iter()
+                    .map(|(axis, end, at)| Switch {
+                        axis: *axis,
+                        end: *end,
+                        at: *at,
+                    })
+                    .collect(),
+            );
+        }
         let table = entry
             .cnc
             .as_ref()
@@ -170,7 +216,8 @@ impl Mapped {
     }
 
     /// The lines grblHAL gets first: the twelve derived settings with three decimals, the entry's own `[settings]`
-    /// in their place, and any own setting beyond the twelve after them in number order.
+    /// in their place, and any own setting beyond the twelve after them in number order. A machine with home switches
+    /// gets [`HOME_LINES`] after the twelve, one without gets [`HOMING_OFF_LINE`] after its own settings.
     #[must_use]
     pub fn setup_lines(&self) -> Vec<String> {
         let mut lines: Vec<String> = DERIVED
@@ -178,11 +225,15 @@ impl Mapped {
             .zip(self.derived)
             .map(|(number, value)| format!("${number}={value:.3}"))
             .collect();
+        if !self.config.machine.switches().is_empty() {
+            lines.extend(HOME_LINES.iter().map(|line| (*line).to_owned()));
+        }
         lines.extend(
             self.own
                 .iter()
                 .map(|(number, value)| format!("${number}={value:.3}")),
         );
+        lines.extend(homing_off_line(&self.config.machine));
         if let Some(laser) = self.config.machine.laser() {
             lines.extend(laser.setup_lines());
         }

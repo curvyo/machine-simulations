@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::stock::{Stock, StockBox};
+use crate::switch::Switch;
 use crate::{Axis, LaserSpec, Machine, MachineKind, Mm};
 
 /// The travel of one axis.
@@ -32,6 +33,9 @@ pub struct MachineInfo {
     pub phantom_z: bool,
     /// The table under the travel (spec mr92 part B); `top_z` is `null` for a laser.
     pub table: crate::table::Table,
+    /// The limit and home switches, X before Y before Z, `min` before `max` (spec anjs part A1); absent without any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub switches: Vec<Switch>,
 }
 
 impl From<&Machine> for MachineInfo {
@@ -55,6 +59,7 @@ impl From<&Machine> for MachineInfo {
             laser: machine.laser().cloned(),
             phantom_z: machine.is_phantom(Axis(2)),
             table: machine.table(),
+            switches: machine.switches().to_vec(),
         }
     }
 }

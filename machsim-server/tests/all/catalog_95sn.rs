@@ -300,7 +300,7 @@ fn c15_start_sends_the_twelve_lines_first_then_the_hzak_setup_then_the_program()
     client.send(&ClientMessage::Start);
     let lines = received(&server);
     assert_eq!(
-        lines[..14],
+        lines[..17],
         [
             "$100=250.000",
             "$101=250.000",
@@ -314,11 +314,15 @@ fn c15_start_sends_the_twelve_lines_first_then_the_hzak_setup_then_the_program()
             "$130=1265.000",
             "$131=2460.000",
             "$132=210.000",
+            // The homing lines of its home switches (spec anjs part A1).
+            "$22=9",
+            "$23=3",
+            "$27=1.000",
             "$341=0",
-            lines[13].as_str()
+            lines[16].as_str()
         ]
     );
-    assert!(lines[13].starts_with("N1 "), "{lines:?}");
+    assert!(lines[16].starts_with("N1 "), "{lines:?}");
 }
 
 #[test]

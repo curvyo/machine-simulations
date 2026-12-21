@@ -177,11 +177,11 @@ fn t23_tester_start_sends_setup_lines_before_n1_in_a_new_run_directory() {
     until(&mut client, live_is(LiveState::Running));
     let lines = received(&server, 1);
     assert_eq!(
-        lines[..3],
+        lines[1..4],
         ["$341=0", "M61 Q2", "G10 L2 P1 X50.000 Y40.000 Z-42.000"],
         "{lines:?}"
     );
-    assert!(lines[3].starts_with("N1 "), "{lines:?}");
+    assert!(lines[4].starts_with("N1 "), "{lines:?}");
 }
 
 #[test]

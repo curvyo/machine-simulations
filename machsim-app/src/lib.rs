@@ -18,6 +18,7 @@ pub mod controls;
 pub mod cutter;
 pub mod framing;
 pub mod gcode_panel;
+pub mod homing_view;
 pub mod job_edit;
 pub mod job_panel;
 pub mod laser_head;

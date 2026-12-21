@@ -1,0 +1,9 @@
+format_version = 1
+
+# Homing with grblHAL on the limits router (spec anjs part A1): `$22=9` enables homing and sets the origin at the pulled-off
+# position, `$23=3` homes X and Y toward their low ends (Z up), `$27=1` is the pull-off, `$130..$132` the travel the firmware
+# works in after homing (X 0..300, Y 0..200, Z -100..0).
+config = "../../../config"
+machine = "limits-router"
+job = "limits-demo"
+settings = ["$22=9", "$23=3", "$24=100", "$25=1000", "$26=25", "$27=1", "$130=300", "$131=200", "$132=100"]

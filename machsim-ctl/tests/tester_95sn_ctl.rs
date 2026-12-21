@@ -200,8 +200,13 @@ fn c15_the_foxalien_twelve_lines_come_before_the_scenario_setting_which_wins() {
         FOXALIEN_LINES,
         "the entry's twelve lines"
     );
+    // The FoxAlien has home switches: its three homing lines come between (spec anjs part A1).
     assert_eq!(
-        lines.get(start + 12).map(String::as_str),
+        lines[start + 12..start + 15],
+        ["$22=9", "$23=3", "$27=1.000"]
+    );
+    assert_eq!(
+        lines.get(start + 15).map(String::as_str),
         Some("$110=5000"),
         "the scenario's setting follows and wins"
     );

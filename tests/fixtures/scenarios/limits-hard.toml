@@ -1,0 +1,7 @@
+format_version = 1
+
+# limits-home.toml with the hard limits on (`$21=1`): a move into a switch is the firmware's own ALARM:1.
+config = "../../../config"
+machine = "limits-router"
+job = "limits-demo"
+settings = ["$21=1", "$22=9", "$23=3", "$24=100", "$25=1000", "$26=25", "$27=1", "$130=300", "$131=200", "$132=100"]

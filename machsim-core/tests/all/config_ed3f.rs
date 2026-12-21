@@ -50,6 +50,7 @@ fn c1_every_shipped_file_parses_and_validates() {
             "diode-laser-10w",
             "diode-laser-curve",
             "hobby-router",
+            "limits-router",
             "probe-router"
         ]
     );

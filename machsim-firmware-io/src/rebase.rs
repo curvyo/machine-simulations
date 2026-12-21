@@ -165,4 +165,15 @@ mod tests {
             "16 S 1 0\n16 A 3\n16 F 1\n16 M 1000\n32 S 1 0\n48 A 5\n64 F 2\n"
         );
     }
+
+    /// Spec anjs part A1, criterion 6: the state `R` and the homing result `H` of a cycle that starts after a wait move like
+    /// an alarm; the input line `N` is written on the tick of its step and keeps its distance to it.
+    #[test]
+    fn state_input_and_homed_events_keep_their_place_around_an_idle_group() {
+        let text = "16 S 4 0\n32 I 1\n40 R home\n1000 I 0\n1000 S 4 0\n1000 N Z\n1016 S 4 4\n1016 N -\n1100 H XYZ 1\n1100 R idle\n";
+        assert_eq!(
+            rebase_idle(text, 16).unwrap(),
+            "16 S 4 0\n16 R home\n32 S 4 0\n32 N Z\n48 S 4 4\n48 N -\n132 H XYZ 1\n132 R idle\n"
+        );
+    }
 }

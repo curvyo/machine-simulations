@@ -22,6 +22,7 @@ impl Playback {
             out.push(self.line_message(Ns(0)));
         }
         out.extend(self.start_tool_message());
+        out.extend(self.homing.snapshot(Ns(0)));
         out.extend(self.run_to(Ns(0), true, Last::Always));
         out
     }
@@ -163,6 +164,7 @@ impl Playback {
         }
         out.extend(self.seek_laser(target));
         out.extend(self.seek_table(target));
+        out.extend(self.reset_homing());
         self.quiet_lines = true;
         out.extend(self.run_to(Ns(0), false, Last::Always));
         if target > Ns(0) {

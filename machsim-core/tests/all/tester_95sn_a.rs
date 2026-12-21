@@ -277,8 +277,10 @@ fn m_row<'a>(m: &'a Mapped, needles: &[&str]) -> &'a FactRow {
 #[test]
 fn c08_the_setup_lines_are_the_twelve_derived_lines_in_order_with_three_decimals() {
     let altmill = mapped("sienci-altmill-4x8").setup_lines();
+    // Spec anjs part A1 adds the homing lines after the twelve: `$22=9`, `$23=3`, `$27=1.000` (home switches).
+    assert_eq!(&altmill[12..], machsim_core::catalog::HOME_LINES);
     assert_eq!(
-        altmill,
+        altmill[..12],
         [
             "$100=250.000",
             "$101=250.000",
@@ -323,7 +325,19 @@ fn c08_the_setup_lines_are_the_twelve_derived_lines_in_order_with_three_decimals
             "{}",
             m.id
         );
-        assert_eq!(lines.len(), if laser { 15 } else { 12 }, "{}", m.id);
+        // After the twelve: the homing lines of a machine with home switches or `$22=0` for one without (spec anjs part
+        // A1, Frage 8jfp), then a laser's three lines.
+        let homing = if m.config.machine.switches().is_empty() {
+            1
+        } else {
+            3
+        };
+        assert_eq!(
+            lines.len(),
+            12 + homing + if laser { 3 } else { 0 },
+            "{}",
+            m.id
+        );
         for line in twelve {
             let value = line.split('=').nth(1).unwrap();
             let decimals = value.split('.').nth(1).unwrap_or("");

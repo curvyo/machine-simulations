@@ -195,6 +195,42 @@ struct AlarmOut {
     time_ns: u64,
 }
 
+/// A change of the limit inputs the firmware sees (the tap's `N` event; spec anjs part A1).
+#[derive(Serialize)]
+struct InputOut {
+    time_ns: u64,
+    active: Vec<String>,
+}
+
+/// A change of the firmware's state (the tap's `R` event).
+#[derive(Serialize)]
+struct StateOut {
+    time_ns: u64,
+    state: &'static str,
+}
+
+/// The inputs, the states and the axes of the last successful homing cycle.
+fn homing_of(events: &[FirmwareEvent]) -> (Vec<InputOut>, Vec<StateOut>, Vec<String>) {
+    let (mut inputs, mut states, mut homed) = (Vec::new(), Vec::new(), Vec::new());
+    for event in events {
+        match *event {
+            FirmwareEvent::Inputs { at, limits } => inputs.push(InputOut {
+                time_ns: at.0,
+                active: limits.axes().map(crate::switch::axis_letter).collect(),
+            }),
+            FirmwareEvent::State { at, state } => states.push(StateOut {
+                time_ns: at.0,
+                state: state.name(),
+            }),
+            FirmwareEvent::Homed { axes, ok: true, .. } => {
+                homed = axes.axes().map(crate::switch::axis_letter).collect();
+            }
+            _ => {}
+        }
+    }
+    (inputs, states, homed)
+}
+
 /// The dump: serialise it with [`Dump::to_line`] or [`Dump::to_pretty`].
 #[derive(Serialize)]
 pub struct Dump {
@@ -215,6 +251,15 @@ pub struct Dump {
     laser: Option<laser::LaserOut>,
     firmware: FirmwareOut,
     alarms: Vec<AlarmOut>,
+    /// The limit inputs per change; left out when the run has none (spec anjs part A1).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    inputs: Vec<InputOut>,
+    /// The firmware's states per change; left out when the run has none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    states: Vec<StateOut>,
+    /// The axes of the last successful homing cycle; left out when there was none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    homed: Vec<String>,
     /// Filled by spec kthx part B; always empty in part A.
     faults: Vec<serde_json::Value>,
     lines: LineCounts,
@@ -349,6 +394,7 @@ pub fn build(input: &Input<'_>) -> Dump {
     let steps = |index: usize| state.steps().get(index).map_or(0, |steps| steps.0);
     let spindle = state.spindle();
     let coolant = state.coolant();
+    let (inputs, states, homed) = homing_of(input.events);
     Dump {
         format: FORMAT,
         format_version: FORMAT_VERSION,
@@ -381,6 +427,9 @@ pub fn build(input: &Input<'_>) -> Dump {
         laser: laser.map(|(out, _)| out),
         firmware: firmware_of(input.reads),
         alarms,
+        inputs,
+        states,
+        homed,
         faults: Vec::new(),
         lines: input.lines,
         transport: input.transport.clone(),

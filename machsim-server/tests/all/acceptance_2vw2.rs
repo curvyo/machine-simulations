@@ -1095,12 +1095,12 @@ fn c18_linuxcnc_and_g2core_are_refused_with_the_text_of_out() {
 fn c19_the_stream_is_format_10_and_its_new_messages_round_trip() {
     let srv = start("a2vw2-c19", &hobby_args("127.0.0.1:0"));
     let line = first_raw_line(&srv.socket);
-    assert!(line.contains("\"format_version\":14"), "Hello {line}");
-    let old = line.replacen("\"format_version\":14", "\"format_version\":8", 1);
+    assert!(line.contains("\"format_version\":15"), "Hello {line}");
+    let old = line.replacen("\"format_version\":15", "\"format_version\":8", 1);
     let refused = decode_server(1, &old).expect_err("a format 8 Hello was accepted");
     let text = refused.to_string();
     assert!(
-        text.contains('8') && text.contains("14"),
+        text.contains('8') && text.contains("15"),
         "refusal {text:?} names not both numbers"
     );
 

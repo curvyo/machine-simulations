@@ -63,6 +63,10 @@ pub struct Info {
     pub probes: Probes,
     /// How many program lines `Hello` announced; `None` when the run has no program (spec 8s5x).
     pub program: Option<u32>,
+    /// The machine's limit and home switches (spec anjs part A1).
+    pub switches: Vec<machsim_core::switch::Switch>,
+    /// The switches are the mapping's assumption (a catalog machine), not a machine file's.
+    pub switches_assumed: bool,
 }
 
 /// A tool change the machine is waiting for.

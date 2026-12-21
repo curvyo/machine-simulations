@@ -1,0 +1,4 @@
+machsim-inputs 1
+limit x min -250 no
+limit y min -250 no
+limit z max 250 no

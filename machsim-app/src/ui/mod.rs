@@ -7,6 +7,7 @@ mod hold;
 mod icon_shapes;
 pub mod icons;
 pub mod job;
+mod lines;
 mod machine_column;
 mod pad_overlay;
 mod picker;
@@ -20,6 +21,7 @@ mod setup_save;
 pub mod start;
 mod stock_overlay;
 pub mod strip;
+mod switch_markers;
 pub mod theme;
 mod tool;
 mod tool_list;
@@ -124,6 +126,7 @@ pub fn draw(
 
     stock_overlay::paint(ctx, &sim, &edit, &camera, free);
     travel_label::paint(ctx, &sim, &camera, free);
+    switch_markers::paint(ctx, &sim, &camera, free);
     pad_overlay::paint(ctx, &sim, &pads, &camera, free);
     let rect = view_rect(ctx, free);
     if view.0 != rect {
@@ -208,12 +211,15 @@ pub fn layout(
     }
 
     let chip = chip::show(ctx, sim, free.min.x);
-    strip::show(
+    let strip_rect = strip::show(
         ctx,
         sim,
         (free, chip.bottom() + theme::SPACE_S),
         (strip, now),
     );
+    // The line about a homing axis or an alarm docks under the strip when there is one, else under the chip.
+    let under = strip_rect.map_or(chip.bottom() + theme::SPACE_S, |rect| rect.bottom());
+    lines::show(ctx, sim, free, under);
     hold::show(ctx, sim, picker, free, ask);
     free
 }

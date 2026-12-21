@@ -364,14 +364,32 @@ impl<'a> Facts<'a> {
 
     /// The changer, the setter, the plate and the limit switches.
     fn equipment_rows(&self) -> Vec<FactRow> {
-        vec![
+        let mut rows = vec![
             Facts::assumed("changer", "manual, change time 0 s".to_owned(), "CHANGER"),
             Facts::assumed("tool_setter", "none".to_owned(), "NO_SETTER"),
             Facts::assumed("touch_plate", "none".to_owned(), "NO_PLATE"),
             self.stated("limit_switches", self.entry.homing.as_ref(), |fitted| {
                 if *fitted { "fitted" } else { "not fitted" }.to_owned()
             }),
-        ]
+        ];
+        if self.has_home_switches() {
+            rows.push(Facts::assumed(
+                "switch_positions",
+                super::map::switch_positions_text(),
+                "HOME_SWITCHES",
+            ));
+        }
+        rows
+    }
+
+    /// Whether the mapping gives the machine home switches: a mill whose entry says it has limit switches (spec anjs part A1).
+    pub(super) fn has_home_switches(&self) -> bool {
+        self.entry.kind.value == Kind::Cnc
+            && self
+                .entry
+                .homing
+                .as_ref()
+                .is_some_and(|homing| homing.value)
     }
 
     /// The connection hints and the tool change of a mill.
