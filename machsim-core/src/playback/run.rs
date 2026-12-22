@@ -149,6 +149,7 @@ impl Playback {
             | FirmwareEvent::Inputs { .. }
             | FirmwareEvent::State { .. }
             | FirmwareEvent::Homed { .. }
+            | FirmwareEvent::PowerCut { .. }
             | FirmwareEvent::FaultPoint { .. }
             | FirmwareEvent::Idle { .. } => {}
         }

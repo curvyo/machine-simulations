@@ -384,7 +384,7 @@ fn c13_power_messages_carry_the_watts_of_s() {
 
 #[test]
 fn stream_format_11_names_the_laser_messages() {
-    assert_eq!(FORMAT_VERSION, 15);
+    assert_eq!(FORMAT_VERSION, 16);
     let message = ServerMessage::Power {
         at_ns: Ns(5),
         s: SpindleS(500_000),

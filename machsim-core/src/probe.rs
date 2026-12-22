@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::cut::ToolTable;
-use crate::switch::Limit;
+use crate::switch::{Kind, Limit};
 use crate::{FirmwareEvent, Machine, MachineState, Mm, Ns, Steps, ToolNumber};
 
 /// Slack (mm) of the geometric comparisons, far below one step.
@@ -19,6 +19,8 @@ pub const RULE_HEADER: &str = "machsim-probe 1";
 /// The first line of an inputs file that has `limit` lines (spec anjs part A1): the probe lines of [`RULE_HEADER`]'s file
 /// unchanged, then the switches.
 pub const INPUTS_HEADER: &str = "machsim-inputs 1";
+/// The first line of an inputs file that also has `stop` lines, the shut-off switches (spec anjs part A2).
+pub const INPUTS_HEADER_STOP: &str = "machsim-inputs 2";
 /// The largest disc radius per axis in steps. With it every product of the disc test stays below 2^64, so the
 /// patched simulator needs no wider integers: `(rx * ry)^2 <= (2^16 - 1)^4 < 2^64`, and `dx` is bounded by `rx`
 /// before it is squared.
@@ -143,13 +145,16 @@ impl Rules {
         }
     }
 
-    /// The inputs file text: [`RULE_HEADER`] (or [`INPUTS_HEADER`] when the machine has switches), then one
+    /// The inputs file text: [`RULE_HEADER`] (or [`INPUTS_HEADER`] when the machine has switches, [`INPUTS_HEADER_STOP`] with
+    /// shut-off switches), then one
     /// `disc <tool> <xc> <yc> <rx> <ry> <z>` or `box <tool> <x0> <y0> <x1> <y1> <z>` line per area and tool, then one
-    /// `limit <axis> <min|max> <steps> no` line per switch.
+    /// `limit <axis> <min|max> <steps> <no|nc>` or `stop <axis> <min|max> <steps>` line per switch.
     #[must_use]
     pub fn text(&self) -> String {
         let header = if self.limits.is_empty() {
             RULE_HEADER
+        } else if self.limits.iter().any(|limit| limit.kind == Kind::Stop) {
+            INPUTS_HEADER_STOP
         } else {
             INPUTS_HEADER
         };

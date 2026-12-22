@@ -1,6 +1,6 @@
 //! The machine definition: per axis steps per millimetre and travel limits.
 
-use crate::switch::Switch;
+use crate::switch::{Kind, Switch};
 use crate::table::{Table, TableSpec};
 use crate::{Axis, LaserSpec, MAX_AXES, Mm, StepsPerMm};
 
@@ -91,7 +91,7 @@ impl Machine {
     /// The same machine with these switches, put in the order X, Y, Z and `min` before `max`.
     #[must_use]
     pub fn with_switches(mut self, mut switches: Vec<Switch>) -> Machine {
-        switches.sort_by_key(|switch| (switch.axis, switch.end));
+        switches.sort_by_key(|switch| (switch.axis, switch.end, switch.kind));
         self.switches = switches;
         self
     }
@@ -109,6 +109,15 @@ impl Machine {
     #[must_use]
     pub fn switches(&self) -> &[Switch] {
         &self.switches
+    }
+
+    /// Whether the machine has a limit (home) switch, which a homing cycle looks for; a machine with only shut-off
+    /// switches has none.
+    #[must_use]
+    pub fn has_home_switches(&self) -> bool {
+        self.switches
+            .iter()
+            .any(|switch| switch.kind == Kind::Limit)
     }
 
     /// How far `axis` may go before a step is out of the travel: the travel, widened to a switch beyond its end (spec anjs,

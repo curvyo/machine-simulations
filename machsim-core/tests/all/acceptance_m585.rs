@@ -1288,8 +1288,8 @@ fn delta(at: u64, i0: u32, j0: u32, w: u32, h: u32, values: Vec<i32>) -> ServerM
 #[test]
 fn c12_hello_and_stock_delta_round_trip_as_one_line() {
     let messages = [
-        hello(15, Some(stock_info(200, 120))),
-        hello(15, None),
+        hello(16, Some(stock_info(200, 120))),
+        hello(16, None),
         delta(5, 3, 4, 2, 2, vec![-1, 0, -2000, -3]),
         ServerMessage::Reset { at_ns: Ns(0) },
     ];
@@ -1313,7 +1313,7 @@ fn c12_hello_of_format_1_is_a_version_error_naming_both() {
         } => {
             assert_eq!(line, 3);
             assert_eq!(found, 1);
-            assert_eq!(supported, 15);
+            assert_eq!(supported, 16);
         }
         other @ StreamError::Line { .. } => panic!("expected a version error, got {other}"),
     }
@@ -1329,7 +1329,7 @@ fn c12_delta_with_wrong_length_is_an_error_naming_the_line() {
 #[test]
 fn c12_delta_outside_the_hello_grid_is_an_error_naming_the_line() {
     let mut decoder = ServerDecoder::new();
-    let hello_line = encode_server(&hello(15, Some(stock_info(200, 120))));
+    let hello_line = encode_server(&hello(16, Some(stock_info(200, 120))));
     assert!(decoder.decode(1, &hello_line).unwrap().is_some());
     let inside = encode_server(&delta(5, 198, 118, 2, 2, vec![0, 0, 0, 0]));
     assert!(decoder.decode(2, &inside).is_ok());

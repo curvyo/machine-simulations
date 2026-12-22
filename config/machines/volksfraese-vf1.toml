@@ -1,0 +1,43 @@
+format_version = 1
+name = "Volksfräse VF1 (Uncle Phil)"
+
+# The customer's Uncle Phil Volksfräse VF1 as a machine file (spec anjs part A2): a 560 x 910 x 145 mm router with a
+# 800 x 1200 mm table, 250 steps/mm on every axis (grblHAL's $100..$102 must say the same). Like the machine of the
+# database entry `db:unclephil-volksfraese-vf1` (pinned commit 71ac7d9) it has a limit switch at both ends of each axis:
+# the front ones (X and Y at the low end, Z at the top) are the home switches, the rear ones (X and Y at the high end, Z at
+# the bottom) are shut-off switches that take the power from the motors. The positions are assumed until they are
+# measured: a home switch 1 mm beyond the travel (grblHAL's pull-off), a shut-off switch 1 mm beyond its far end.
+# The machine powers on in the middle of its travel. The firmware's settings (the rates and accelerations of the
+# database entry, the homing lines, hard limits on) are those of config/scenarios/vf1-file-sender.toml.
+[axis.x]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 560
+start = 280
+limit_min = -1
+stop_max = 561
+
+[axis.y]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 910
+start = 455
+limit_min = -1
+stop_max = 911
+
+[axis.z]
+steps_per_mm = 250
+travel_min = -145
+travel_max = 0
+start = 0
+limit_max = 1
+stop_min = -146
+
+# The operator changes the tool by hand; the simulation does not wait.
+[changer]
+kind = "manual"
+change_time_s = 0
+
+# The clamping surface, 800 x 1200 mm, centred under the travel.
+[table]
+size = [800, 1200]

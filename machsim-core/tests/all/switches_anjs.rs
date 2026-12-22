@@ -79,17 +79,10 @@ fn c1_a_switch_in_the_switch_zone_loads_and_so_does_a_file_without_keys() {
 }
 
 #[test]
-fn c1_normally_closed_switches_come_with_part_a2() {
-    let error = error_of("limit_min = 1\nlimit_contact = \"nc\"");
-    assert!(
-        error.contains("part A2") && error.contains("`limit_contact`"),
-        "{error}"
-    );
-    parse_machine(
-        "m.toml",
-        &file_with("limit_min = 1\nlimit_contact = \"no\""),
-    )
-    .unwrap();
+fn c1_normally_closed_switches_load_since_part_a2() {
+    // Part A1 refused "nc"; part A2 builds it (criterion 11, tests in shutoff_anjs.rs).
+    parse_machine("m.toml", &file_with("limit_min = 1\nlimit_contact = \"nc\"")).unwrap();
+    parse_machine("m.toml", &file_with("limit_min = 1\nlimit_contact = \"no\"")).unwrap();
 }
 
 fn inputs_text(machine: &Machine) -> String {
@@ -246,7 +239,8 @@ fn c25_exactly_the_mills_with_homing_have_switches() {
         let homing = entry.homing.as_ref().is_some_and(|homing| homing.value);
         let mill = mapped.config.machine.laser().is_none();
         let has = !mapped.config.machine.switches().is_empty();
-        assert_eq!(has, homing && mill, "{}", entry.id);
+        // Part A1 gave switches to mills only; part A2 gives a laser with `homing = true` its X and Y switches.
+        assert_eq!(has, homing, "{}", entry.id);
         if mill {
             match &entry.homing {
                 Some(homing) if !homing.value => homing_false += 1,
@@ -329,21 +323,9 @@ fn tiny() -> Machine {
     )
     .unwrap()
     .with_switches(vec![
-        Switch {
-            axis: Axis(0),
-            end: End::Min,
-            at: Mm(-1.0),
-        },
-        Switch {
-            axis: Axis(1),
-            end: End::Min,
-            at: Mm(-1.0),
-        },
-        Switch {
-            axis: Axis(2),
-            end: End::Max,
-            at: Mm(1.0),
-        },
+        Switch::home(Axis(0), End::Min, Mm(-1.0)),
+        Switch::home(Axis(1), End::Min, Mm(-1.0)),
+        Switch::home(Axis(2), End::Max, Mm(1.0)),
     ])
 }
 
@@ -673,13 +655,13 @@ fn c31_the_new_messages_round_trip_as_one_line_each() {
     let hello = Playback::live(limits_router()).hello();
     round_trip(&hello);
     assert!(encode_server(&hello).contains("\"switches\""));
-    assert_eq!(FORMAT_VERSION, 15);
-    let old = encode_server(&hello).replace("\"format_version\":15", "\"format_version\":14");
+    assert_eq!(FORMAT_VERSION, 16);
+    let old = encode_server(&hello).replace("\"format_version\":16", "\"format_version\":14");
     assert!(matches!(
         decode_server(1, &old),
         Err(StreamError::Version {
             found: 14,
-            supported: 15,
+            supported: 16,
             ..
         })
     ));

@@ -51,7 +51,8 @@ fn c1_every_shipped_file_parses_and_validates() {
             "diode-laser-curve",
             "hobby-router",
             "limits-router",
-            "probe-router"
+            "probe-router",
+            "volksfraese-vf1"
         ]
     );
     assert_eq!(stems("tools"), ["atc-tools", "hobby-tools", "probe-tools"]);

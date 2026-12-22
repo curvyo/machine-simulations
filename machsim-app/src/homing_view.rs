@@ -273,11 +273,7 @@ mod tests {
         assert_eq!(refused_line("$H", Some("error:9"), &[]), None);
         assert_eq!(refused_line("$H", None, &[]), None);
         assert_eq!(refused_line("G0 X1", Some("error:5"), &[]), None);
-        let switch = Switch {
-            axis: Axis(0),
-            end: End::Min,
-            at: machsim_core::Mm(-1.0),
-        };
+        let switch = Switch::home(Axis(0), End::Min, machsim_core::Mm(-1.0));
         assert_eq!(refused_line("$H", Some("error:5"), &[switch]), None);
     }
 

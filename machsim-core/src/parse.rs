@@ -4,15 +4,17 @@
 //! `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50), `<tick> P <0|1>` (probe input, spec n030),
 //! `<tick> L <line>` (program line, spec 8s5x), `<tick> A <code>` (alarm raised), `<tick> F <n>` (fault point,
 //! spec kthx), `<tick> N <axes>` (the limit inputs that are active, as letters `X`, `Y`, `Z`, or `-`),
-//! `<tick> R <state>` (the firmware's state) and `<tick> H <axes> <0|1>` (a homing cycle ended; spec anjs part A1;
-//! files without these parse as before); a set direction bit
+//! `<tick> R <state>` (the firmware's state), `<tick> H <axes> <0|1>` (a homing cycle ended; spec anjs part A1) and
+//! `<tick> O <x|y|z> <min|max>` (a shut-off switch took the power from the motors; part A2; files without these parse
+//! as before); a set direction bit
 //! means negative. `0 G <n> <text>` is line `n` of the program the run was made from: the block of such lines (1 up,
 //! no gap) stands at tick 0 before every other event. Blank lines are ignored.
 
 use std::str::{FromStr, SplitWhitespace};
 
 use crate::homing::FirmwareState;
-use crate::{AxisMask, ClockRate, FirmwareEvent, Program, SpindleS, Ticks, ToolNumber};
+use crate::switch::End;
+use crate::{Axis, AxisMask, ClockRate, FirmwareEvent, Program, SpindleS, Ticks, ToolNumber};
 
 /// A line of the event file that could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -27,7 +29,7 @@ pub struct ParseError {
 /// What is wrong with an event line.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParseErrorKind {
-    /// The tag is not `S`, `M`, `Q`, `C`, `T`, `I`, `P`, `L`, `A`, `F`, `N`, `R`, `H` or `G`.
+    /// The tag is not `S`, `M`, `Q`, `C`, `T`, `I`, `P`, `L`, `A`, `F`, `N`, `R`, `H`, `O` or `G`.
     #[error("unknown event tag `{0}`")]
     UnknownTag(String),
     /// The line ends before this field.
@@ -52,6 +54,9 @@ pub enum ParseErrorKind {
         /// The text found.
         text: String,
     },
+    /// A power-cut event whose axis is not `x`, `y` or `z`, or whose end is not `min` or `max`.
+    #[error("power cut `{0}` is not `<x|y|z> <min|max>`")]
+    BadSwitch(String),
     /// A firmware state the core does not know.
     #[error("unknown firmware state `{0}`")]
     UnknownState(String),
@@ -242,6 +247,25 @@ fn parse_line(line: &str, clock: ClockRate) -> Result<(u64, FirmwareEvent), Pars
             axes: axis_letters(&mut fields, "axes")?,
             ok: flag(&mut fields, "success")?,
         },
+        "O" => {
+            let axis = fields.next().ok_or(ParseErrorKind::MissingField("axis"))?;
+            let end = fields.next().ok_or(ParseErrorKind::MissingField("end"))?;
+            let bad = || ParseErrorKind::BadSwitch(format!("{axis} {end}"));
+            FirmwareEvent::PowerCut {
+                at,
+                axis: Axis(match axis {
+                    "x" => 0,
+                    "y" => 1,
+                    "z" => 2,
+                    _ => return Err(bad()),
+                }),
+                end: match end {
+                    "min" => End::Min,
+                    "max" => End::Max,
+                    _ => return Err(bad()),
+                },
+            }
+        }
         "I" => FirmwareEvent::Idle {
             at,
             idle: flag(&mut fields, "idle")?,

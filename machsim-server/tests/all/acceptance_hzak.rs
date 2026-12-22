@@ -426,7 +426,7 @@ fn c4_the_machine_flag_wins_over_the_job_and_the_rest_comes_from_it() {
 fn c5_without_a_job_the_values_come_from_the_files() {
     let (dir, config) = config_copy("hzak-a-c5-nojob");
     let (_server, _client, hello) = connected(&dir, &config, &[]);
-    assert_eq!(hello["format_version"], json!(15));
+    assert_eq!(hello["format_version"], json!(16));
     assert!(
         hello["job"]["name"].is_null(),
         "name: {}",

@@ -124,6 +124,7 @@ impl MachineState {
             | FirmwareEvent::Inputs { .. }
             | FirmwareEvent::State { .. }
             | FirmwareEvent::Homed { .. }
+            | FirmwareEvent::PowerCut { .. }
             | FirmwareEvent::FaultPoint { .. }
             | FirmwareEvent::Idle { .. } => {}
         }

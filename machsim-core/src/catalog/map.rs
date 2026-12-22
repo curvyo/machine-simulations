@@ -9,9 +9,9 @@ use super::facts::Facts;
 use super::wire::{FactRow, Kind, MachineFacts, Origin};
 use crate::changer::Changer;
 use crate::config::MachineConfig;
-use crate::switch::{HOME_SWITCHES, Switch};
+use crate::switch::{End, HOME_SWITCHES, Switch};
 use crate::table::TableSpec;
-use crate::{AxisConfig, FeedRate, Machine, Mm, SScale, StepsPerMm, Watts};
+use crate::{Axis, AxisConfig, FeedRate, Machine, Mm, SScale, StepsPerMm, Watts};
 
 /// An acceleration in mm/s².
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
@@ -63,6 +63,10 @@ pub fn stand_in_line_for(controller: &ControllerName) -> Option<String> {
 /// is the pull-off, 1 mm, the distance of the switches beyond the travel ([`HOME_SWITCHES`]).
 pub const HOME_LINES: [&str; 3] = ["$22=9", "$23=3", "$27=1.000"];
 
+/// What a laser adds to [`HOME_LINES`] (spec anjs part A2): one homing cycle with X and Y (`$44` is the axis mask of the first
+/// cycle, X is bit 0 and Y bit 1), no second and third cycle. Z, a laser's focus axis or a phantom one, is never homed.
+pub const LASER_HOME_LINES: [&str; 3] = ["$44=3", "$45=0", "$46=0"];
+
 /// The setup line of a machine without home switches (spec anjs part A1, Frage 8jfp): homing is off in the firmware's own
 /// settings, so the firmware itself refuses `$H` (`error:5`). It follows the entry's own `[settings]`, which cannot turn
 /// homing on for a machine that has nothing to home on; a scenario's `settings` come later and win.
@@ -71,19 +75,22 @@ pub const HOMING_OFF_LINE: &str = "$22=0";
 /// [`HOMING_OFF_LINE`] for a machine without switches, nothing for one with.
 #[must_use]
 pub fn homing_off_line(machine: &Machine) -> Option<String> {
-    machine
-        .switches()
-        .is_empty()
-        .then(|| HOMING_OFF_LINE.to_owned())
+    (!machine.has_home_switches()).then(|| HOMING_OFF_LINE.to_owned())
+}
+
+/// The home switches the mapping gives a machine of this kind: a mill's three, a laser's X and Y.
+pub fn home_switches(kind: Kind) -> impl Iterator<Item = (Axis, End, Mm)> {
+    HOME_SWITCHES
+        .into_iter()
+        .filter(move |(axis, ..)| kind != Kind::Laser || axis.0 < 2)
 }
 
 /// The text of the fact row `switch_positions`: `X −1, Y −1, Z +1 mm (home)`.
 #[must_use]
-pub fn switch_positions_text() -> String {
-    let parts: Vec<String> = HOME_SWITCHES
-        .iter()
+pub fn switch_positions_text(kind: Kind) -> String {
+    let parts: Vec<String> = home_switches(kind)
         .map(|(axis, _, at)| {
-            let letter = crate::switch::axis_letter(*axis).to_uppercase();
+            let letter = crate::switch::axis_letter(axis).to_uppercase();
             let sign = if at.0 < 0.0 { '\u{2212}' } else { '+' };
             format!("{letter} {sign}{}", crate::table::number(at.0.abs()))
         })
@@ -159,13 +166,8 @@ impl Mapped {
         }
         if Facts::new(entry).has_home_switches() {
             machine = machine.with_switches(
-                HOME_SWITCHES
-                    .iter()
-                    .map(|(axis, end, at)| Switch {
-                        axis: *axis,
-                        end: *end,
-                        at: *at,
-                    })
+                home_switches(entry.kind.value)
+                    .map(|(axis, end, at)| Switch::home(axis, end, at))
                     .collect(),
             );
         }
@@ -225,8 +227,11 @@ impl Mapped {
             .zip(self.derived)
             .map(|(number, value)| format!("${number}={value:.3}"))
             .collect();
-        if !self.config.machine.switches().is_empty() {
+        if self.config.machine.has_home_switches() {
             lines.extend(HOME_LINES.iter().map(|line| (*line).to_owned()));
+            if self.kind == Kind::Laser {
+                lines.extend(LASER_HOME_LINES.iter().map(|line| (*line).to_owned()));
+            }
         }
         lines.extend(
             self.own

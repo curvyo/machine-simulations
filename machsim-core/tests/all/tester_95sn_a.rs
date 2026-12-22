@@ -327,8 +327,11 @@ fn c08_the_setup_lines_are_the_twelve_derived_lines_in_order_with_three_decimals
         );
         // After the twelve: the homing lines of a machine with home switches or `$22=0` for one without (spec anjs part
         // A1, Frage 8jfp), then a laser's three lines.
+        // A laser with home switches adds its X and Y cycle: `$44=3`, `$45=0`, `$46=0` (spec anjs part A2).
         let homing = if m.config.machine.switches().is_empty() {
             1
+        } else if laser {
+            6
         } else {
             3
         };
