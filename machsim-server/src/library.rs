@@ -7,7 +7,7 @@ use machsim_core::config::{parse_tools_values, tools_toml, tools_toml_into};
 use machsim_core::job::{NAME_RULE, valid_name};
 use machsim_core::stream::{LibraryInfo, LibraryValues, SETUP_EXISTS};
 
-use crate::setup::Request;
+use crate::setup::{Request, Setup};
 
 /// A library the customer edited and has not read back from its file: its values, and the values of the file they started from.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,18 +33,25 @@ impl LibraryState {
         LibraryInfo {
             name: name.cloned(),
             title: self.values.name.clone(),
-            dirty: name.is_none() || self.saved.as_ref() != Some(&self.values),
+            dirty: name.is_none()
+                || !self
+                    .saved
+                    .as_ref()
+                    .is_some_and(|saved| saved.same_as(&self.values)),
         }
     }
 }
 
-/// Whether the library of `request` is an edit that is not in a file: `SaveJob` and `SaveSetup` name a file that would not hold
-/// what the run uses (spec a9j7 criterion 10).
+/// Whether the library in force for `request` is an edit that is not in a file: `SaveJob` and `SaveSetup` name a file that would
+/// not hold what the run uses (spec a9j7 criterion 10). It is the `dirty` flag `Hello` reports, so the refusal and the flag agree
+/// however the library got its name (a flag, the job, a save).
 #[must_use]
 pub fn unsaved(request: &Request) -> bool {
-    request.library.as_ref().is_some_and(|work| {
-        request.names.tools.is_none() || work.saved.as_ref() != Some(&work.values)
-    })
+    request.library.is_some()
+        && Setup::load(request)
+            .ok()
+            .and_then(|setup| setup.hello.library)
+            .is_some_and(|library| library.dirty)
 }
 
 /// The refusal of `SaveJob` and `SaveSetup` while the library is unsaved.
@@ -103,6 +110,6 @@ fn edited_text(path: &Path, values: &LibraryValues) -> String {
     std::fs::read_to_string(path)
         .ok()
         .and_then(|old| tools_toml_into(&old, values).ok())
-        .filter(|text| parse_tools_values("library", text).is_ok_and(|read| read == *values))
+        .filter(|text| parse_tools_values("library", text).is_ok_and(|read| read.same_as(values)))
         .unwrap_or_else(|| tools_toml(values))
 }

@@ -35,7 +35,7 @@ pub fn set(
     let Some(working) = working else {
         return refuse(ErrorCode::Tools, "no library: start one with New");
     };
-    if working.values == *values {
+    if working.values.same_as(values) {
         return Vec::new();
     }
     let mut request = current.request.clone();
@@ -43,7 +43,7 @@ pub fn set(
         values: values.clone(),
         saved: working.saved,
     });
-    let how = if working.values.tools == values.tools {
+    let how = if working.values.same_tools(values) {
         How::Title
     } else {
         How::Tools

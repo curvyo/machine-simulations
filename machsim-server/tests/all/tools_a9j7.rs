@@ -852,6 +852,201 @@ fn c10_a_library_that_was_never_saved_blocks_save_job_and_an_unedited_one_can_be
     assert_eq!(text, machsim_core::config::tools_toml(&seen.values()));
 }
 
+// ---- the order of the tools is not a difference (criteria 5, 10 and 19) -------------------------------------------------
+
+const COMMENTED: &str = "format_version = 1\nname = \"Commented\"\n\n# about this file\n\n# the big one\n[[tool]]\nnumber = 1\nname = \"A\"\nkind = \"flat\"\ndiameter = 6 # mm\n\n# the small one\n[[tool]]\nnumber = 3\nname = \"C\"\nkind = \"flat\"\ndiameter = 2\n";
+
+const BACKWARDS: &str = "format_version = 1\nname = \"Backwards\"\n\n# two first\n[[tool]]\nnumber = 2\nname = \"B\"\nkind = \"flat\"\ndiameter = 3\n\n# then one\n[[tool]]\nnumber = 1\nname = \"A\"\nkind = \"flat\"\ndiameter = 6\n";
+
+fn with_file(name: &str, stem: &str, text: &str) -> (Server, Client, ServerMessage, PathBuf) {
+    let (dir, config) = config_copy(name);
+    std::fs::write(config.join(format!("tools/{stem}.toml")), text).unwrap();
+    let events = fixture("3axis-lines.events.txt.gz");
+    let mut server = Server::start(
+        &dir,
+        &[
+            "--events",
+            events.to_str().unwrap(),
+            "--config",
+            config.to_str().unwrap(),
+            "--tools",
+            stem,
+        ],
+    );
+    let mut client = server.connect();
+    let hello = client.read();
+    settle(&mut client);
+    (server, client, hello, config)
+}
+
+fn sorted(mut library: LibraryValues) -> LibraryValues {
+    library.tools.sort_by_key(|tool| tool.number);
+    library
+}
+
+#[test]
+fn c19_a_save_keeps_the_comments_when_the_files_order_is_not_the_number_order() {
+    let (_server, mut client, hello, config) = with_file("a9j7-c19-order", "commented", COMMENTED);
+    // The app adds T2 and saves: the file is T1, T3, T2.
+    let mut library = sorted(Seen::of(&hello).values());
+    let mut two = library.tools[0].clone();
+    two.number = ToolNumber(2);
+    two.name = Some("B".to_owned());
+    library.tools.push(two);
+    set(&mut client, &sorted(library.clone()));
+    until(&mut client, |m| matches!(m, ServerMessage::State { .. }));
+    client.send(&ClientMessage::SaveTools {
+        name: "commented".to_owned(),
+        replace: true,
+    });
+    saved_hello(&mut client);
+    let text = std::fs::read_to_string(config.join("tools/commented.toml")).unwrap();
+    assert!(
+        text.contains("# about this file") && text.contains("# the big one"),
+        "{text}"
+    );
+    // The next edit comes in number order again, and the comments must survive it.
+    let mut library = sorted(library);
+    library.tools[0].diameter = Mm(8.0);
+    set(&mut client, &library);
+    until(&mut client, |m| matches!(m, ServerMessage::State { .. }));
+    client.send(&ClientMessage::SaveTools {
+        name: "commented".to_owned(),
+        replace: true,
+    });
+    saved_hello(&mut client);
+    let text = std::fs::read_to_string(config.join("tools/commented.toml")).unwrap();
+    assert!(text.contains("# about this file"), "{text}");
+    assert!(text.contains("# the big one"), "{text}");
+    assert!(text.contains("# the small one"), "{text}");
+    assert!(text.contains("diameter = 8"), "{text}");
+}
+
+#[test]
+fn c19_a_renumbered_tool_keeps_the_comments_of_the_others() {
+    let (_server, mut client, hello, config) =
+        with_file("a9j7-c19-renumber", "commented", COMMENTED);
+    let mut library = sorted(Seen::of(&hello).values());
+    library.tools[0].number = ToolNumber(5);
+    // The app renumbers in place: the tools stay in the order they were in.
+    set(&mut client, &library);
+    until(&mut client, |m| matches!(m, ServerMessage::State { .. }));
+    client.send(&ClientMessage::SaveTools {
+        name: "commented".to_owned(),
+        replace: true,
+    });
+    saved_hello(&mut client);
+    let text = std::fs::read_to_string(config.join("tools/commented.toml")).unwrap();
+    assert!(text.contains("# the small one"), "{text}");
+    assert!(text.contains("# about this file"), "{text}");
+    assert!(text.contains("number = 5"), "{text}");
+}
+
+#[test]
+fn c5_with_the_tools_in_the_files_order_a_title_is_one_library_message_and_an_undo_is_clean() {
+    let (_server, mut client, hello, _) = with_file("a9j7-c5-order", "backwards", BACKWARDS);
+    let first = Seen::of(&hello);
+    let library = sorted(first.values());
+    // The same tools in number order are no change at all.
+    set(&mut client, &library);
+    silent(&mut client);
+    let mut titled = library.clone();
+    titled.name = "Backwards, mine".to_owned();
+    set(&mut client, &titled);
+    match client.read() {
+        ServerMessage::Library { library: info, .. } => assert!(info.dirty),
+        other => panic!("{other:?}"),
+    }
+    silent(&mut client);
+    // Edit, then undo to the file's values: not dirty, so a job can be saved.
+    let mut edited = library.clone();
+    edited.tools[0].diameter = Mm(9.0);
+    set(&mut client, &edited);
+    until(&mut client, |m| matches!(m, ServerMessage::State { .. }));
+    set(&mut client, &library);
+    let out = until(&mut client, |m| matches!(m, ServerMessage::State { .. }));
+    let after = Seen::of(&out[0]);
+    assert!(!after.library.unwrap().dirty);
+}
+
+#[test]
+fn c10_after_an_undo_to_the_files_values_a_library_named_by_the_job_does_not_block_save_job() {
+    let (_server, mut client, hello, config) = recorded("a9j7-c10-undo", &["--job", "pine-sign"]);
+    let seen = Seen::of(&hello);
+    let original = seen.values();
+    let mut edited = original.clone();
+    edited.tools[0].diameter = Mm(8.0);
+    set(&mut client, &edited);
+    until(&mut client, |m| matches!(m, ServerMessage::State { .. }));
+    set(&mut client, &original);
+    let out = until(&mut client, |m| matches!(m, ServerMessage::State { .. }));
+    assert!(!Seen::of(&out[0]).library.unwrap().dirty);
+    for message in [
+        ClientMessage::SaveSetup {
+            name: "my-setup".to_owned(),
+            replace: false,
+        },
+        ClientMessage::SaveJob {
+            name: "my-job".to_owned(),
+        },
+    ] {
+        client.send(&message);
+        let answer = client.read();
+        assert!(
+            !matches!(answer, ServerMessage::Error { .. }),
+            "refused: {answer:?}"
+        );
+    }
+    assert!(config.join("jobs/my-job.toml").exists());
+}
+
+#[test]
+fn c10_another_library_named_by_set_job_is_that_librarys_file_not_the_working_copy() {
+    let (_server, mut client, hello, config) =
+        recorded("a9j7-c10-setjob", &["--tools", "hobby-tools"]);
+    let seen = Seen::of(&hello);
+    let original = seen.values();
+    let mut edited = original.clone();
+    edited.tools[0].diameter = Mm(8.0);
+    set(&mut client, &edited);
+    until(&mut client, |m| matches!(m, ServerMessage::State { .. }));
+    set(&mut client, &original);
+    until(&mut client, |m| matches!(m, ServerMessage::State { .. }));
+    let mut job = seen.job.values.clone();
+    job.tools = Some("atc-tools".to_owned());
+    client.send(&ClientMessage::SetJob { job });
+    let out = until(&mut client, |m| matches!(m, ServerMessage::State { .. }));
+    let after = Seen::of(&out[0]);
+    let library = after.library.unwrap();
+    assert_eq!(library.name.as_deref(), Some("atc-tools"));
+    let file = std::fs::read_to_string(config.join("tools/atc-tools.toml")).unwrap();
+    let want = machsim_core::config::parse_tools_values("atc-tools", &file).unwrap();
+    assert_eq!(library.title, want.name);
+    assert!(
+        after
+            .tools
+            .iter()
+            .map(|t| t.number)
+            .eq(want.tools.iter().map(|t| t.number))
+    );
+}
+
+#[test]
+fn c10_another_library_named_by_set_job_is_refused_while_the_working_copy_is_unsaved() {
+    let (_server, mut client, hello, _) =
+        recorded("a9j7-c10-setjob-dirty", &["--tools", "hobby-tools"]);
+    let seen = Seen::of(&hello);
+    let mut edited = seen.values();
+    edited.tools[0].diameter = Mm(8.0);
+    set(&mut client, &edited);
+    until(&mut client, |m| matches!(m, ServerMessage::State { .. }));
+    let mut job = seen.job.values.clone();
+    job.tools = Some("atc-tools".to_owned());
+    client.send(&ClientMessage::SetJob { job });
+    let text = error_text(&client.read(), ErrorCode::Job);
+    assert_eq!(text, "the tool library has unsaved changes: save it first");
+}
+
 // ---- criterion 23: a library of 99 tools costs a lookup per tool change, nothing per event ----------------------------------
 
 #[test]
