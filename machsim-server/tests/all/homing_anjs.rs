@@ -21,12 +21,12 @@ const HOME_SETTINGS: [&str; 9] = [
     "$22=9", "$23=3", "$24=100", "$25=1000", "$26=25", "$27=1", "$130=300", "$131=200", "$132=100",
 ];
 
-fn real() -> PathBuf {
+pub(crate) fn real() -> PathBuf {
     machsim_firmware_io::locate(None).expect("the built simulator")
 }
 
 /// A server of the sender source on `machine` with `setup` lines, the sender connected and a stream client past `Hello`.
-fn start(
+pub(crate) fn start(
     name: &str,
     firmware: &Path,
     machine: &str,
@@ -57,7 +57,7 @@ fn start(
 }
 
 /// Every message up to and including the first that `found` accepts (within `WITHIN`).
-fn until(client: &mut Client, found: impl Fn(&ServerMessage) -> bool) -> Vec<ServerMessage> {
+pub(crate) fn until(client: &mut Client, found: impl Fn(&ServerMessage) -> bool) -> Vec<ServerMessage> {
     let end = Instant::now() + WITHIN;
     let mut out = Vec::new();
     while let Some(left) = end.checked_duration_since(Instant::now()) {
@@ -73,7 +73,7 @@ fn until(client: &mut Client, found: impl Fn(&ServerMessage) -> bool) -> Vec<Ser
     panic!("the message never came: {out:?}");
 }
 
-fn firmware_is(state: FirmwareState) -> impl Fn(&ServerMessage) -> bool {
+pub(crate) fn firmware_is(state: FirmwareState) -> impl Fn(&ServerMessage) -> bool {
     move |message| matches!(message, ServerMessage::Firmware { state: s, .. } if *s == state)
 }
 
