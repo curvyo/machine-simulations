@@ -266,10 +266,10 @@ warning (`not_in_magazine`).
 | Key | Type | Range | Meaning |
 |---|---|---|---|
 | `format_version` | integer | 1 | File format. |
-| `name` | string | | The library's name. |
+| `name` | string | 1 to 64 characters, no control characters | The library's name, its title in the Tools tab. |
 | `tool` | array of tables | at least one | One `[[tool]]` per tool. |
 | `number` | integer | 1 to 99, each once | The tool number of `T<n>`. |
-| `name` | string | | The tool's name in the tool table panel. |
+| `name` | string | 1 to 64 characters, no control characters | The tool's name in the tool table panel. |
 | `kind` | string | `"flat"`, `"ball"`, `"v"` | Tip shape: flat end mill, ball end mill, V-bit. |
 | `diameter` | number | above 0, at most 100 mm | Cutting diameter. |
 | `angle` | number | 10 to 170 degrees; `v` only, required there | Included angle of a V-bit. |
@@ -293,6 +293,20 @@ length = 10
 
 A tool number the program changes to but the library lacks cuts as a flat 6 mm end mill, with one warning
 (`unknown_tool`) per number and run (Frage 330y, default A).
+
+**The app writes this file** (spec a9j7): the Tools tab edits the library and `Save` makes `machsim-server` write
+`<config>/tools/<name>.toml` (the name is `[a-z0-9][a-z0-9_-]{0,63}`) through a temporary file and a rename; `Save as` with a
+name that exists asks first, and a file is never replaced by a save that did not ask to replace it. The values are checked by
+the same function whether they come from this file, from the app's fields or from a `SetTools` message, so every limit above
+holds for all three; the text of a refusal is `T<n> <key>: is <value>; allowed: <limit>` (the file reader adds the file, line
+and column).
+
+How the text is made: a file that does not exist yet is written in the canonical form: `format_version = 1`, `name`, the tools in
+number order, each with its keys in the order of the table above, an optional key only when it is set, `angle` only for a V and
+`gauge_length` only above 0, numbers in their shortest form (`6`, `32.5`). A file that exists is edited, not rewritten: only the
+keys whose values changed change, a new tool is appended after the last tool in the style of the file, a deleted tool goes with
+its table and the comments directly above it; every other comment, blank line and key order stays as it was. A tool whose number
+is changed is a deleted tool and a new one. A hand-edited file that is not a tool library is replaced by the canonical form.
 
 ## Material (`materials/<name>.toml`)
 

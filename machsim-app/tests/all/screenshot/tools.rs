@@ -142,11 +142,11 @@ fn a9j7_after_save_the_library_has_its_file_name_and_is_clean() {
 
 #[test]
 #[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
-fn a9j7_the_tab_is_read_only_while_a_live_run_runs() {
+fn a9j7_the_tab_is_read_only_while_a_live_run_is_held() {
     let config = config_copy("tools-running");
     let config = config.to_str().unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let gcode = root.join("tests/fixtures/long-wait.nc");
+    let gcode = root.join("tests/fixtures/m0-change.nc");
     let firmware = root.join("tests/stand-in/grblhal_stand_in.py");
     let (pixels, channels, picture) = shoot(
         "tools-running",
@@ -166,10 +166,11 @@ fn a9j7_the_tab_is_read_only_while_a_live_run_runs() {
             "l",
             "--screenshot-job",
             "tools-select:2",
+            // The program holds at its first tool change (`M6`): the run waits for the customer, and the tab is read-only.
             "--screenshot-job",
             "start",
             "--screenshot-job",
-            "wait:1",
+            "wait-hold",
         ],
     );
     let first = &pixels[..channels];

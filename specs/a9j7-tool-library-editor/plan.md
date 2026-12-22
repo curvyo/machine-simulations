@@ -20,16 +20,16 @@ The library writer stays one function in `machsim-core`: it is given the old tex
 
 ## Tasks
 
-- [ ] 1. Validation: `check_library` / `check_tool` in `machsim-core::config`; `parse_tools` is rebuilt on it, so the reader, `SetTools` and the app fields share it. Tests first: the table of criterion 3 through both paths. (3)
-- [ ] 2. Writer: `tools_toml` (canonical, goldens in `tests/fixtures/tool-library/`) and `tools_toml_into` (format-preserving; golden on the shipped `probe-tools.toml`: one value changed, one tool added, one deleted with the comments directly above it). (2, 19)
-- [ ] 3. Stream format 17: `LibraryValues`, `LibraryInfo`, the messages, `Error tools`, `Hello.library`, round trips, the format 16 `Hello` failing naming 17 and 16. (1)
-- [ ] 4. Server working copy: `request.library`, `dirty`, `SetTools` (restart, `Library` only for a title change, nothing for equal values), `NewTools`, the live rules (`Error running` in `running` and `held`). (4, 5, 6, 7, 11)
-- [ ] 5. Server `SaveTools`: name rule, create-new for `replace: false`, temporary file and rename, `Library` with `available.tools`; `SaveJob` and `SaveSetup` refuse a dirty library, a job follows the new name. (8, 9, 10)
-- [ ] 6. App state: `ToolsUi` (selection, fields, history of 50, Save, Save as, Replace?, Discard changes?), pure and headless-tested. (12, 13, 14, 15, 17, 18, 20)
-- [ ] 7. App preview: the selected tool as the spindle's tool with the chip "Preview T<n>", per keystroke, tip lowered by the typed gauge length. (16)
-- [ ] 8. App UI: the Tools tab (header, list with Add/Copy/Remove, form, errors, read-only state), keys, the dot on the tab label. (12 to 18, 20)
-- [ ] 9. Guards and cost: the `std::fs` write scan of `machsim-app/src`, wasm build, CPU-time test with 99 tools. (22, 23)
-- [ ] 10. Docs and screenshots: `docs/config-formats.md` (keys test still passes), README, design-system keys; the PNGs listed in the report. (21)
+- [x] 1. Validation: `check_library` / `check_tool` in `machsim-core::config`; `parse_tools` is rebuilt on it, so the reader, `SetTools` and the app fields share it. Tests first: the table of criterion 3 through both paths. (3)
+- [x] 2. Writer: `tools_toml` (canonical, goldens in `tests/fixtures/tool-library/`) and `tools_toml_into` (format-preserving; golden on the shipped `probe-tools.toml`: one value changed, one tool added, one deleted with the comments directly above it). (2, 19)
+- [x] 3. Stream format 17: `LibraryValues`, `LibraryInfo`, the messages, `Error tools`, `Hello.library`, round trips, the format 16 `Hello` failing naming 17 and 16. (1)
+- [x] 4. Server working copy: `request.library`, `dirty`, `SetTools` (restart, `Library` only for a title change, nothing for equal values), `NewTools`, the live rules (`Error running` in `running` and `held`). (4, 5, 6, 7, 11)
+- [x] 5. Server `SaveTools`: name rule, create-new for `replace: false`, temporary file and rename, `Library` with `available.tools`; `SaveJob` and `SaveSetup` refuse a dirty library, a job follows the new name. (8, 9, 10)
+- [x] 6. App state: `ToolsUi` (selection, fields, history of 50, Save, Save as, Replace?, Discard changes?), pure and headless-tested. (12, 13, 14, 15, 17, 18, 20)
+- [x] 7. App preview: the selected tool as the spindle's tool with the chip "Preview T<n>", per keystroke, tip lowered by the typed gauge length. (16)
+- [x] 8. App UI: the Tools tab (header, list with Add/Copy/Remove, form, errors, read-only state), keys, the dot on the tab label. (12 to 18, 20)
+- [x] 9. Guards and cost: the `std::fs` write scan of `machsim-app/src`, wasm build, CPU-time test with 99 tools. (22, 23)
+- [x] 10. Docs and screenshots: `docs/config-formats.md` (keys test still passes), README, design-system keys; the PNGs listed in the report. (21)
 
 ## Validation approach
 
