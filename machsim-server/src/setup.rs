@@ -83,6 +83,32 @@ fn switches_warning(
         })
 }
 
+/// The warning for a laser sheet whose dose cell is coarser than the material's kerf.
+fn coarse_cell_warning(sheet: Option<&LaserSheet>) -> Option<WarningLine> {
+    let sheet = sheet.filter(|sheet| sheet.cell_coarser_than_kerf())?;
+    Some(WarningLine {
+        code: WarningCode::CellCoarserThanKerf,
+        text: format!(
+            "the dose cell {} mm is coarser than the material's kerf {} mm: thin lines average down",
+            sheet.cell().0,
+            sheet.laser().kerf.0
+        ),
+    })
+}
+
+/// The warnings about where the machine and the stock stand: assumed switches, the travel, the table.
+fn site_warnings(
+    request: &Request,
+    machine: &Machine,
+    stock: Option<&Stock>,
+    db: Option<&(MachineFacts, DbMachine)>,
+) -> Vec<WarningLine> {
+    let mut warnings: Vec<WarningLine> = switches_warning(db, request).into_iter().collect();
+    warnings.extend(travel_warning(machine, stock));
+    warnings.extend(table_warning(machine, stock));
+    warnings
+}
+
 /// Everything a playback needs from the configuration.
 #[derive(Clone, Debug)]
 pub struct Setup {
@@ -199,19 +225,7 @@ impl Setup {
             (blank, table_top, laser),
         )?;
         let sheet = sheet_of(request, &names, material.as_ref(), stock.as_ref(), &machine)?;
-        if let Some(sheet) = sheet
-            .as_ref()
-            .filter(|sheet| sheet.cell_coarser_than_kerf())
-        {
-            warnings.push(WarningLine {
-                code: WarningCode::CellCoarserThanKerf,
-                text: format!(
-                    "the dose cell {} mm is coarser than the material's kerf {} mm: thin lines average down",
-                    sheet.cell().0,
-                    sheet.laser().kerf.0
-                ),
-            });
-        }
+        warnings.extend(coarse_cell_warning(sheet.as_ref()));
         let (probes, plate_warnings) = match &probe_config {
             Some((file, config)) => {
                 probes_of(file, config, stock.as_ref().map(|s| s.bounds().top_z))
@@ -219,9 +233,12 @@ impl Setup {
             None => (Probes::default(), Vec::new()),
         };
         warnings.extend(plate_warnings);
-        warnings.extend(switches_warning(db.as_ref(), request));
-        warnings.extend(travel_warning(&machine, stock.as_ref()));
-        warnings.extend(table_warning(&machine, stock.as_ref()));
+        warnings.extend(site_warnings(
+            request,
+            &machine,
+            stock.as_ref(),
+            db.as_ref(),
+        ));
         // The firmware's tool number selects the thresholds; a mounted tool's lines go under the number the program asks for.
         let contact = ContactModel::new(&machine, probes, &tools);
         let rules = contact
@@ -233,12 +250,15 @@ impl Setup {
             stock_values,
             probe_config.as_ref().map(|(_, config)| config),
         );
-        let (mut info, saved) = job_info(request, &job, &names, stock.as_ref(), &values);
-        if let Some(sheet) = &sheet {
+        let (info, saved) = job_info(request, &job, &names, stock.as_ref(), &values);
+        let info = JobInfo {
             // The cell a laser's sheet shows is the dose map's, not the heightmap's that only carries its box.
-            info.cell = Some(sheet.cell());
-        }
-        let names_tools = names.tools.clone();
+            cell: sheet.as_ref().map_or(info.cell, |sheet| Some(sheet.cell())),
+            ..info
+        };
+        let library_info = library
+            .as_ref()
+            .map(|state| state.info(names.tools.as_ref()));
         Ok(Setup {
             machine,
             changer,
@@ -259,9 +279,7 @@ impl Setup {
                 run: request.run.clone(),
                 controllers: crate::controllers::list(request.firmware.as_ref()),
                 programs: programs(&request.dir),
-                library: library
-                    .as_ref()
-                    .map(|state| state.info(names_tools.as_ref())),
+                library: library_info,
             },
             rules,
             contact,

@@ -61,11 +61,8 @@ impl Issue {
 /// A whole number in `min ..= max`, for the reader's keys that are read as integers.
 #[must_use]
 pub fn whole_issue(key: &'static str, value: i64, (min, max): (u32, u32)) -> Option<Issue> {
-    u32::try_from(value)
-        .ok()
-        .filter(|v| (min..=max).contains(v))
-        .is_none()
-        .then(|| Issue::ranged(key, &value.to_string(), format!("{min} to {max}")))
+    let fits = u32::try_from(value).is_ok_and(|v| (min..=max).contains(&v));
+    (!fits).then(|| Issue::ranged(key, &value.to_string(), format!("{min} to {max}")))
 }
 
 fn within(key: &'static str, value: f64, (min, max): (f64, f64), unit: &str) -> Option<Issue> {
@@ -160,10 +157,13 @@ pub fn check_library(library: &LibraryValues) -> Result<(), Issue> {
         return Err(issue);
     }
     if library.tools.is_empty() {
-        let mut issue = Issue::ranged("tool", "", "at least one tool".to_owned());
-        issue.detail = "a library needs at least one tool".to_owned();
-        issue.reader = "a tool library needs at least one [[tool]]".to_owned();
-        return Err(issue);
+        return Err(Issue {
+            tool: None,
+            key: "tool",
+            reader: "a tool library needs at least one [[tool]]".to_owned(),
+            detail: "a library needs at least one tool".to_owned(),
+            rule: "at least one tool".to_owned(),
+        });
     }
     for (at, tool) in library.tools.iter().enumerate() {
         if let Some(issue) = whole_issue("number", i64::from(tool.number.0), NUMBER) {

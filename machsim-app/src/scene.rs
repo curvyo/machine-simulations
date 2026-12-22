@@ -481,6 +481,8 @@ pub(crate) fn apply_intents(
     for intent in intents.0.drain(..) {
         // A request that replaces the setup asks "Discard changes?" first while the tool library is unsaved (spec a9j7).
         if crate::tools_edit::guards(intent) && sim.library_dirty() && tools.asks(intent) {
+            // The question is drawn in the Tools tab: show it there.
+            panels.1.show(LeftTab::Tools);
             continue;
         }
         match intent {

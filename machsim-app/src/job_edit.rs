@@ -365,7 +365,7 @@ impl JobUi {
                     .redo(current)
                     .map_or_else(Vec::new, |v| self.send(v))
             }
-            JobIntent::Undo | JobIntent::Redo => Vec::new(),
+            JobIntent::Undo | JobIntent::Redo | JobIntent::Tools(_) => Vec::new(),
             JobIntent::Save => self.save(sim),
             JobIntent::SaveAs => {
                 self.save_as = Some(sim.job.name.clone().unwrap_or_default());
@@ -401,7 +401,6 @@ impl JobUi {
             {
                 Vec::new()
             }
-            JobIntent::Tools(_) => Vec::new(),
             JobIntent::Setup(intent) => {
                 let listed: &[String] = sim.info.as_ref().map_or(&[], |i| &i.available.scenarios);
                 self.setup_save

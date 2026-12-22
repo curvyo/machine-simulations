@@ -29,8 +29,7 @@ pub(super) fn list_header(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Too
             let full = library.as_ref().and_then(fields::full);
             let last = library.as_ref().and_then(fields::last_tool);
             let gate = |reason: Option<&'static str>| match (editable, reason, selected) {
-                (Err(why), _, _) => Err(why),
-                (_, Some(why), _) => Err(why),
+                (Err(why), ..) | (_, Some(why), _) => Err(why),
                 (_, _, false) => Err("start a library with New"),
                 _ => Ok(()),
             };

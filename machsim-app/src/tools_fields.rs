@@ -226,7 +226,7 @@ fn with_text(tool: &ToolInfo, field: ToolField, text: &str) -> Result<ToolInfo, 
 pub fn commit_text(library: &LibraryValues, number: u32, field: ToolField, text: &str) -> Typed {
     if field == ToolField::Title {
         let mut out = library.clone();
-        out.name = text.to_owned();
+        text.clone_into(&mut out.name);
         if let Err(issue) = check_library(&out)
             && issue.tool.is_none()
             && issue.key == "name"

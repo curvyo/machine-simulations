@@ -92,7 +92,7 @@ fn full_hello(format_version: u32) -> ServerMessage {
 #[test]
 fn c14_every_new_server_message_round_trips_as_one_line() {
     let messages = vec![
-        full_hello(16),
+        full_hello(17),
         ServerMessage::ToolChange {
             programmed: None,
             at_ns: Ns(10),
@@ -130,7 +130,7 @@ fn c14_every_new_server_message_round_trips_as_one_line() {
         assert!(!line.contains('\n'), "{line}");
         assert_eq!(decode_server(1, &line).unwrap(), Some(message), "{line}");
     }
-    let hello = encode_server(&full_hello(16));
+    let hello = encode_server(&full_hello(17));
     for field in [
         r#""config":"#,
         r#""available":"#,

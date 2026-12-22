@@ -316,6 +316,11 @@ impl Sim {
             // The stock is folded by `stock::StockView`.
             // The stock and the dose map are folded by `stock::StockView` and `laser_view::LaserView`.
             ServerMessage::StockDelta { .. } | ServerMessage::DoseDelta { .. } => {}
+            library @ (ServerMessage::Library { .. }
+            | ServerMessage::Error {
+                code: ErrorCode::Tools | ErrorCode::Save,
+                ..
+            }) => self.library_message(library),
             clock @ (ServerMessage::Position { .. }
             | ServerMessage::Reset { .. }
             | ServerMessage::OutOfTravel { .. }
@@ -427,6 +432,35 @@ impl Sim {
             probes,
             program: program.map(|program| program.lines),
         });
+    }
+
+    /// Folds the messages of the tool library: the library saved or retitled, an edit refused (spec a9j7).
+    fn library_message(&mut self, message: ServerMessage) {
+        match message {
+            ServerMessage::Library { library, tools } => {
+                if let Some(info) = &mut self.info {
+                    info.config.tools.clone_from(&library.name);
+                    info.available.tools = tools;
+                }
+                self.library = Some(library);
+                self.tools_serial += 1;
+                self.tools_error = None;
+                self.save_error = None;
+            }
+            ServerMessage::Error {
+                code: ErrorCode::Save,
+                text,
+            } => {
+                self.save_error = Some(text);
+                self.save_errors += 1;
+            }
+            ServerMessage::Error { text, .. } => {
+                self.tools_error = Some(text);
+                self.tools_errors += 1;
+            }
+            // `message` passes only the messages above.
+            _ => {}
+        }
     }
 
     /// Folds the position, clock and run-end messages into the state and the trail.
@@ -613,30 +647,6 @@ impl Sim {
             } => {
                 self.job_error = Some(text);
                 self.job_errors += 1;
-            }
-            ServerMessage::Library { library, tools } => {
-                if let Some(info) = &mut self.info {
-                    info.config.tools.clone_from(&library.name);
-                    info.available.tools = tools;
-                }
-                self.library = Some(library);
-                self.tools_serial += 1;
-                self.tools_error = None;
-                self.save_error = None;
-            }
-            ServerMessage::Error {
-                code: ErrorCode::Tools,
-                text,
-            } => {
-                self.tools_error = Some(text);
-                self.tools_errors += 1;
-            }
-            ServerMessage::Error {
-                code: ErrorCode::Save,
-                text,
-            } => {
-                self.save_error = Some(text);
-                self.save_errors += 1;
             }
             ServerMessage::Error { text, .. } => self.error = Some(text),
             // `message` passes only the messages above.

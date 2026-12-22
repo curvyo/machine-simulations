@@ -5,6 +5,9 @@ use toml_edit::{DocumentMut, Item, Table, Value};
 
 use crate::stream::{LibraryValues, ToolInfo, ToolShape};
 
+/// Two values of a key that differ by no more than this are the same value (mm, degrees): the file's text is then left alone.
+const VALUE_TOLERANCE: f64 = 1e-9;
+
 /// A number in its shortest form: a whole value without a decimal point, as the shipped files write them.
 fn number(value: f64) -> String {
     // A diameter is far below the range in which f64 holds every whole number.
@@ -22,7 +25,10 @@ fn quoted(text: &str) -> String {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
-            c if c.is_control() => out.push_str(&format!("\\u{:04X}", u32::from(c))),
+            c if c.is_control() => {
+                let escape = format!("\\u{:04X}", u32::from(c));
+                out.push_str(&escape);
+            }
             c => out.push(c),
         }
     }
@@ -76,7 +82,7 @@ pub fn tools_toml(library: &LibraryValues) -> String {
     for tool in sorted(library) {
         out.push_str("\n[[tool]]\n");
         for (key, value) in keys(tool) {
-            out.push_str(&format!("{key} = {value}\n"));
+            out.extend([key, " = ", &value, "\n"]);
         }
     }
     out
@@ -155,7 +161,7 @@ fn set_text(table: &mut Table, key: &str, text: &str) {
 
 fn set_number(table: &mut Table, key: &str, wanted: Option<f64>) {
     match (float(table, key), wanted) {
-        (Some(old), Some(new)) if old == new => {}
+        (Some(old), Some(new)) if (old - new).abs() <= VALUE_TOLERANCE => {}
         (_, Some(new)) => replace(table, key, number_value(new)),
         (Some(_), None) => {
             table.remove(key);
@@ -196,7 +202,7 @@ fn edit_table(table: &mut Table, tool: &ToolInfo) {
     set_number(table, "length", tool.length.map(|l| l.0));
     // An unset gauge length and a gauge length of 0 are the same tool: a key that says 0 stays, a missing key stays missing.
     let gauge = tool.gauge_length.0;
-    if gauge > 0.0 || float(table, "gauge_length").is_some_and(|old| old != 0.0) {
+    if gauge > 0.0 || float(table, "gauge_length").is_some_and(|old| old.abs() > VALUE_TOLERANCE) {
         set_number(table, "gauge_length", (gauge > 0.0).then_some(gauge));
     }
 }
