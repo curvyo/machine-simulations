@@ -46,7 +46,7 @@ jobs:
       - run: cargo build -q -p machsim-server -p machsim-app
       - name: Run the screenshot tests
         run: >
-          xvfb-run -a cargo nextest run --workspace --profile screenshots --run-ignored only
+          xvfb-run -a cargo nextest run --workspace --profile screenshots --run-ignored only --no-fail-fast
           -E 'package(machsim-app) & test(/^screenshot::/)'
       - uses: actions/upload-artifact@v4
         if: always()
