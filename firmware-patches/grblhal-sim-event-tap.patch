@@ -732,10 +732,11 @@ index f45a809..a7fcd31 100644
  static volatile bool booted = false;
 @@ -131,6 +133,90 @@ void mcu_enable_interrupts (void)
  // Only the stepper waits: serial, SysTick and dwell keep their simulated time.
- #define STEPPER_PACE_TICKS (F_CPU / 1000) // 1 ms of machine time; a segment is ~10 ms and the buffer holds several
+-#define STEPPER_PACE_TICKS (F_CPU / 1000) // 1 ms of machine time; a segment is ~10 ms and the buffer holds several
++#define STEPPER_PACE_TICKS (F_CPU / 100) // 10 ms of machine time (issue 89): a segment is ~10 ms and the buffer holds several
  
 +// Issue 68: a program line on its way holds the stepper. After a reply line the simulated clock waits for the sender's next
-+// byte (simulator.c, issue 63), but then the line is delivered one byte per grbl pass, and the stepper may run up to 1 ms of
++// byte (simulator.c, issue 63), but then the line is delivered one byte per grbl pass, and the stepper may run up to STEPPER_PACE_TICKS of
 +// machine time per pass the simulator sees. The planner thus got the line at a machine time that depends on how often the host
 +// ran the grbl thread, and recalculated the last segments of the block before it by a few ticks more or less (c11 of spec
 +// kthx flaked in about one run of ten under load). So from the moment a line is expected until the grbl thread has run twice

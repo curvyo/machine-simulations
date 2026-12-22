@@ -97,3 +97,11 @@ Dated notes (2026-12-14, lead proposal, from the tester and review findings of p
   left out of the event ticks like the other stepper holds. The wait for the next byte is 300 ms instead of 100. Result: the
   same test 60 times in a row without a difference (0 of 60, against 4 of 28), and the runs take about twice as long
   (9 s against 4 s for the two runs of the test).
+- **Criterion 10, cause and fix (issue 89, 2026-12-22).** The nightly c10 on the built simulator got no reply for 20 s twice in
+  about 80 runs. No reply line was lost: the `ok` of `M5` (it waits for the move before it) came when the move ended, and on a
+  host with no free core the move took 20 s and more of real time. The stepper may run 1 ms of machine time per pass of the grbl
+  thread (`STEPPER_PACE_TICKS`), and every pass hands the CPU to the simulator thread and back; with eight busy loops each
+  hand-over waited for the time slices of the loops, a move of 0.6 s of machine time took 10.7 s (0.02 s on a quiet host). The pace
+  is now 10 ms (a segment is about 10 ms and the buffer holds several, so the stepper still cannot run dry): the same move takes
+  0.1 to 0.5 s under the eight loops. The held line of issue 68 still keeps the stepper back from the first byte of a line until
+  it is planned, so the machine time at which a line reaches the planner is unchanged.
