@@ -47,10 +47,10 @@ pub(super) fn show(
         tool_library::questions(ui, sim, tools, &mut ask_tools);
         tool_form::title_row(ui, sim, tools, &mut ask_tools);
         ui.add_space(theme::SPACE_XS);
-        tool_form::list_header(ui, sim, &mut ask_tools);
+        tool_form::list_header(ui, sim, tools.selected, &mut ask_tools);
         tool_list::show(ui, sim, tools.selected, &mut ask_tools);
         tool_form::form(ui, sim, tools, &mut ask_tools);
-        tool_form::errors(ui, sim, tools);
+        tool_form::errors(ui, sim);
     });
     if !setup_panel::magazine_rows(sim).is_empty() {
         section(ui, "magazine", "Magazine", true, |ui| {

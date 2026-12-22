@@ -477,6 +477,7 @@ pub(crate) fn apply_intents(
     mut job_intents: ResMut<JobIntents>,
     mut picker: ResMut<crate::tool_pick::ToolPicker>,
     mut tools: ResMut<crate::tools_edit::ToolsUi>,
+    mut tools_intents: ResMut<crate::tools_edit::ToolsIntents>,
 ) {
     for intent in intents.0.drain(..) {
         // A request that replaces the setup asks "Discard changes?" first while the tool library is unsaved (spec a9j7).
@@ -526,7 +527,13 @@ pub(crate) fn apply_intents(
             // Reading the files again drops unsaved job changes: the Job panel asks first.
             Intent::Reload => {
                 if sim.configurable() {
-                    job_intents.0.push(JobIntent::Reload);
+                    if sim.library_dirty() {
+                        // The question is drawn in the Tools tab, which the key may be pressed away from.
+                        tools_intents.0.push(crate::tools_edit::ToolsIntent::Reload);
+                        panels.1.show(LeftTab::Tools);
+                    } else {
+                        job_intents.0.push(JobIntent::Reload);
+                    }
                 }
             }
             other => {

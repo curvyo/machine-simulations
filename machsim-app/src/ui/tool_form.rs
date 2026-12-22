@@ -15,22 +15,35 @@ use crate::tools_fields::{self as fields, ToolField};
 const LABEL: f32 = theme::FORM_LABEL;
 /// The width of a short field.
 const SHORT: f32 = theme::FIELD_WIDTH;
+/// The narrowest the label of the Kind row gets ("Kind" and a little air).
+const KIND_LABEL_MIN: f32 = 32.0;
 /// Room right of a wide field for its margin.
 const WIDE_RESERVE: f32 = theme::SPACE_XL;
 
 /// The list's header: its title and the three buttons.
-pub(super) fn list_header(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(ToolsIntent)) {
+pub(super) fn list_header(
+    ui: &mut egui::Ui,
+    sim: &Sim,
+    selected: Option<u32>,
+    ask: &mut impl FnMut(ToolsIntent),
+) {
     let editable = ToolsUi::editable(sim);
     let library = sim.library_values();
-    let selected = library.is_some();
+    let has_library = library.is_some();
     ui.horizontal(|ui| {
         ui.label(theme::small("TOOLS").color(theme::TEXT_SECONDARY));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let full = library.as_ref().and_then(fields::full);
             let last = library.as_ref().and_then(fields::last_tool);
-            let gate = |reason: Option<&'static str>| match (editable, reason, selected) {
-                (Err(why), ..) | (_, Some(why), _) => Err(why),
-                (_, _, false) => Err("start a library with New"),
+            let gate = |reason: Option<&'static str>, needs_tool: bool| match (
+                editable,
+                reason,
+                has_library,
+                needs_tool && selected.is_none(),
+            ) {
+                (Err(why), ..) | (_, Some(why), ..) => Err(why),
+                (_, _, false, _) => Err("start a library with New"),
+                (.., true) => Err("select a tool first"),
                 _ => Ok(()),
             };
             // Right to left: Remove, Copy, Add read left to right.
@@ -39,7 +52,7 @@ pub(super) fn list_header(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Too
                 Icon::Remove,
                 "Remove tool (Delete)",
                 Look::Plain,
-                gate(last),
+                gate(last, true),
             )
             .clicked()
             {
@@ -50,13 +63,20 @@ pub(super) fn list_header(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Too
                 Icon::Copy,
                 "Copy tool (Ctrl+D)",
                 Look::Plain,
-                gate(full),
+                gate(full, true),
             )
             .clicked()
             {
                 ask(ToolsIntent::Copy);
             }
-            if icons::button(ui, Icon::New, "Add tool (Insert)", Look::Plain, gate(full)).clicked()
+            if icons::button(
+                ui,
+                Icon::New,
+                "Add tool (Insert)",
+                Look::Plain,
+                gate(full, false),
+            )
+            .clicked()
             {
                 ask(ToolsIntent::Add);
             }
@@ -106,11 +126,21 @@ pub(super) fn form(
     }
 }
 
+/// The label's width in the Kind row: the form's label column, less what the three buttons need when the column is narrow.
+#[must_use]
+pub(super) fn kind_label_width(available: f32) -> f32 {
+    let buttons = 3.0 * (theme::KIND_BUTTON + theme::SPACE_XS);
+    (available - buttons).clamp(KIND_LABEL_MIN, LABEL)
+}
+
 /// Kind: flat, ball, V with the silhouettes of the list.
 fn kind_row(ui: &mut egui::Ui, sim: &Sim, current: ToolShape, ask: &mut impl FnMut(ToolsIntent)) {
     let editable = ToolsUi::editable(sim);
     ui.horizontal(|ui| {
-        label_cell(ui, LABEL, theme::secondary("Kind"), egui::Sense::hover());
+        // Tighter spacing, so that the three buttons stay inside the narrowest column.
+        ui.spacing_mut().item_spacing.x = theme::SPACE_XS;
+        let label = kind_label_width(ui.available_width());
+        label_cell(ui, label, theme::secondary("Kind"), egui::Sense::hover());
         for (shape, text) in [
             (ToolShape::Flat, "flat"),
             (ToolShape::Ball, "ball"),
@@ -244,16 +274,37 @@ fn field_row(
             }
         }
     });
+    // The limit under its field, in the column of the inputs.
+    if let Some(error) = tools.fields[index].error.clone() {
+        ui.horizontal(|ui| {
+            label_cell(ui, LABEL, egui::RichText::new(""), egui::Sense::hover());
+            ui.add(egui::Label::new(theme::small(error).color(ERROR)).wrap());
+        });
+    }
 }
 
-/// The limit under every invalid field, and the text of an `Error tools` answer.
-pub(super) fn errors(ui: &mut egui::Ui, sim: &Sim, tools: &ToolsUi) {
-    for state in &tools.fields {
-        if let Some(error) = &state.error {
-            ui.label(theme::coloured(error, ERROR));
-        }
-    }
+/// The text of an `Error tools` answer, under the form.
+pub(super) fn errors(ui: &mut egui::Ui, sim: &Sim) {
     if let Some(error) = &sim.tools_error {
         ui.label(theme::coloured(error, ERROR));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_kind_row_fits_every_column_width_the_user_can_drag_to() {
+        let (min, max) = theme::LEFT_RANGE;
+        // The content is the column less two margins of `SPACE_M`.
+        let mut width = min - 2.0 * theme::SPACE_M;
+        while width <= max {
+            let label = kind_label_width(width);
+            let row = label + 3.0 * (theme::KIND_BUTTON + theme::SPACE_XS);
+            assert!(row <= width + 1e-3, "{width}: the row is {row} wide");
+            width += 1.0;
+        }
+        assert!((kind_label_width(276.0) - LABEL).abs() < 1e-3);
     }
 }
