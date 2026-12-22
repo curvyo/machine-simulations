@@ -4,13 +4,15 @@
 
 use bevy::prelude::{Res, ResMut, Resource};
 use machsim_core::ToolNumber;
-use machsim_core::job::{NAME_RULE, valid_name};
 use machsim_core::stream::{ClientMessage, LibraryValues, SETUP_EXISTS, ToolInfo, ToolShape};
 
 use crate::controls::Intent;
 use crate::job_edit::{FieldState, History};
 use crate::model::Sim;
 use crate::tools_fields::{self as fields, ToolField, Typed};
+
+mod files;
+pub use files::guards;
 
 /// Why the Tools tab cannot be edited while a live run runs (spec a9j7, Frage h1pd).
 pub const RUNNING: &str = "stop the run to change the tools";
@@ -270,48 +272,6 @@ impl ToolsUi {
         }
     }
 
-    /// The requests about files: Save, Save as, Replace, Discard, New, Load, Reload.
-    fn files(&mut self, intent: ToolsIntent, sim: &Sim) -> Vec<ClientMessage> {
-        match intent {
-            ToolsIntent::Save => self.save(sim),
-            ToolsIntent::SaveAs => {
-                self.open_save_as(sim);
-                Vec::new()
-            }
-            ToolsIntent::SaveNamed(name) => self.save_named(sim, &name),
-            ToolsIntent::ConfirmReplace => {
-                self.save_as = None;
-                self.replace
-                    .take()
-                    .map(|name| self.save_message(name, true))
-                    .into_iter()
-                    .collect()
-            }
-            ToolsIntent::CancelSave => {
-                (self.save_as, self.replace, self.name_error) = (None, None, None);
-                self.retry = None;
-                Vec::new()
-            }
-            ToolsIntent::New => self.guarded(sim, Pending::New),
-            ToolsIntent::Load(name) => self.guarded(sim, Pending::Load(name)),
-            ToolsIntent::Reload => self.guarded(sim, Pending::Reload),
-            ToolsIntent::Discard => self
-                .discard
-                .take()
-                .map_or_else(Vec::new, |pending| self.perform(pending)),
-            ToolsIntent::CancelDiscard => {
-                self.discard = None;
-                Vec::new()
-            }
-            ToolsIntent::SaveLibraryThenRetry(request) => {
-                self.retry = request.or_else(|| self.last_save_request.clone());
-                self.save(sim)
-            }
-            // `handle` passes only the others on.
-            _ => Vec::new(),
-        }
-    }
-
     fn select(&mut self, number: Option<u32>) {
         if self.selected != number {
             self.selected = number;
@@ -480,117 +440,24 @@ impl ToolsUi {
             self.draft = Some(fields::drafted(&tool, field, text));
         }
     }
-
-    fn save_message(&mut self, name: String, replace: bool) -> ClientMessage {
-        self.saving = (!replace).then(|| name.clone());
-        ClientMessage::SaveTools { name, replace }
-    }
-
-    fn save(&mut self, sim: &Sim) -> Vec<ClientMessage> {
-        let Some(library) = &sim.library else {
-            return Vec::new();
-        };
-        // Save on the library's own file asks nothing.
-        if let Some(name) = library.name.clone() {
-            return vec![self.save_message(name, true)];
-        }
-        self.open_save_as(sim);
-        Vec::new()
-    }
-
-    fn open_save_as(&mut self, sim: &Sim) {
-        if sim.library.is_some() {
-            self.save_as = Some(
-                sim.library
-                    .as_ref()
-                    .and_then(|library| library.name.clone())
-                    .unwrap_or_default(),
-            );
-            self.name_focus = true;
-        }
-    }
-
-    fn save_named(&mut self, sim: &Sim, name: &str) -> Vec<ClientMessage> {
-        if !valid_name(name) {
-            self.name_error = Some(NAME_RULE.to_owned());
-            return Vec::new();
-        }
-        self.name_error = None;
-        let own = sim
-            .library
-            .as_ref()
-            .is_some_and(|library| library.name.as_deref() == Some(name));
-        let listed = sim
-            .info
-            .as_ref()
-            .is_some_and(|info| info.available.tools.iter().any(|other| other == name));
-        if listed && !own {
-            self.replace = Some(name.to_owned());
-            return Vec::new();
-        }
-        self.save_as = None;
-        vec![self.save_message(name.to_owned(), own)]
-    }
-
-    /// Asks "Discard changes?" when the library is unsaved, else does what was asked.
-    fn guarded(&mut self, sim: &Sim, pending: Pending) -> Vec<ClientMessage> {
-        if Self::editable(sim).is_err() {
-            return Vec::new();
-        }
-        if sim.library_dirty() {
-            self.discard = Some(pending);
-            Vec::new()
-        } else {
-            self.perform(pending)
-        }
-    }
-
-    fn perform(&mut self, pending: Pending) -> Vec<ClientMessage> {
-        self.history.clear();
-        self.optimistic = None;
-        self.in_flight = 0;
-        self.selected = None;
-        match pending {
-            Pending::New => vec![ClientMessage::NewTools],
-            Pending::Reload => vec![ClientMessage::Reload],
-            Pending::Load(name) => vec![ClientMessage::Configure {
-                machine: None,
-                tools: Some(name),
-                material: None,
-                job: None,
-            }],
-            Pending::Request(intent) => {
-                self.passthrough = Some(intent);
-                Vec::new()
-            }
-        }
-    }
 }
 
 /// The requests of this frame for the Tools tab, filled by keys and egui.
 #[derive(Resource, Default, Debug)]
 pub struct ToolsIntents(pub Vec<ToolsIntent>);
 
-/// Whether a request replaces the setup and so asks "Discard changes?" while the library is unsaved.
+/// The requests of one frame with what the fields hold first. egui surrenders the focus on the click's frame, so a field that is
+/// left by a click on a row or a button asks to commit its text in the same frame as that click, but the list and its buttons
+/// are drawn before the form and ask first: the text has to land on the tool it was typed for, and Save has to send it.
 #[must_use]
-pub fn guards(intent: Intent) -> bool {
-    matches!(
-        intent,
-        Intent::Choose(..) | Intent::OpenSetup | Intent::OpenRecent(_)
-    )
-}
-
-impl ToolsUi {
-    /// Whether `intent` has to wait for the answer of "Discard changes?": it is asked now, unless it is the very request that
-    /// Discard let through.
-    pub fn asks(&mut self, intent: Intent) -> bool {
-        if self.passthrough == Some(intent) {
-            self.passthrough = None;
-            return false;
-        }
-        self.discard = Some(Pending::Request(intent));
-        true
-    }
+pub fn in_frame_order(intents: Vec<ToolsIntent>) -> Vec<ToolsIntent> {
+    let (fields, others): (Vec<_>, Vec<_>) = intents.into_iter().partition(|intent| {
+        matches!(
+            intent,
+            ToolsIntent::Typed(..) | ToolsIntent::Draft(..) | ToolsIntent::Revert(_)
+        )
+    });
+    fields.into_iter().chain(others).collect()
 }
 
 /// Runs the requests of this frame through the Tools tab's state and sends what they become.
@@ -606,7 +473,7 @@ pub fn apply_tools_intents(
         // The link only ends with the app.
         drop(outbox.0.send(message));
     }
-    for intent in std::mem::take(&mut intents.0) {
+    for intent in in_frame_order(std::mem::take(&mut intents.0)) {
         // A library that has no name needs one: the Tools tab shows the name field.
         if matches!(intent, ToolsIntent::SaveLibraryThenRetry(_)) {
             column.show(crate::left_column::LeftTab::Tools);

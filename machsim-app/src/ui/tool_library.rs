@@ -28,6 +28,7 @@ pub(super) fn header(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(ToolsInt
             .add_enabled_ui(editable.is_ok(), |ui| {
                 egui::ComboBox::from_id_salt("tools-choice")
                     .width(width)
+                    .truncate()
                     .selected_text(egui::RichText::new(tools_edit::choice_title(sim)).strong())
                     .show_ui(ui, |ui| {
                         for name in sim.info.iter().flat_map(|info| &info.available.tools) {
@@ -158,12 +159,15 @@ fn name_row(ui: &mut egui::Ui, tools: &mut ToolsUi, ask: &mut impl FnMut(ToolsIn
     }
 }
 
+/// Whether the answer `Error save` is the refusal for an unsaved library, which has its own line with a button.
+#[must_use]
+pub(super) fn is_refusal(text: &str) -> bool {
+    text.starts_with("the tool library has unsaved changes")
+}
+
 /// The Job tab's line when Save job or Save setup was refused for an unsaved library, with the button that saves it first.
 pub(super) fn refusal(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(ToolsIntent)) {
-    let refused = sim
-        .save_error
-        .as_deref()
-        .is_some_and(|text| text.starts_with("the tool library has unsaved changes"));
+    let refused = sim.save_error.as_deref().is_some_and(is_refusal);
     if !refused {
         return;
     }

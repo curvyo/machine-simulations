@@ -736,3 +736,83 @@ fn scan(dir: &Path, found: &mut Vec<String>) {
         }
     }
 }
+
+// ---- findings of the review: the order of one frame's requests, the R key ---------------------------------------------------
+
+fn frame(h: &mut Harness, selected: u32, intents: Vec<ToolsIntent>) -> Vec<ClientMessage> {
+    h.sent();
+    let world = h.app.world_mut();
+    world.resource_mut::<ToolsUi>().handle(
+        ToolsIntent::Select(selected),
+        &Sim::new(std::path::PathBuf::new()),
+    );
+    world
+        .resource_mut::<machsim_app::tools_edit::ToolsIntents>()
+        .0
+        .extend(intents);
+    h.app.update();
+    h.sent()
+}
+
+#[test]
+fn a_value_committed_by_clicking_a_row_lands_on_the_tool_it_was_typed_for() {
+    let mut h = connected(Source::Recorded, false);
+    // The list is drawn before the form: the click on the row is queued before the text its click commits.
+    let out = frame(
+        &mut h,
+        1,
+        vec![
+            ToolsIntent::Select(2),
+            ToolsIntent::Typed(ToolField::Diameter, "8".to_owned()),
+        ],
+    );
+    let sets = set_tools(&out);
+    assert_eq!(sets.len(), 1, "{out:?}");
+    assert_eq!(sets[0].tools[0].diameter, Mm(8.0));
+    assert_eq!(sets[0].tools[1].diameter, hobby().tools[1].diameter);
+    assert_eq!(
+        h.app.world().resource::<ToolsUi>().selected,
+        Some(2),
+        "the click still selects"
+    );
+}
+
+#[test]
+fn a_value_committed_by_clicking_remove_or_copy_goes_to_the_tool_before_it_is_removed_or_copied() {
+    for click in [ToolsIntent::Remove, ToolsIntent::Copy] {
+        let mut h = connected(Source::Recorded, false);
+        let out = frame(
+            &mut h,
+            1,
+            vec![
+                click.clone(),
+                ToolsIntent::Typed(ToolField::Diameter, "8".to_owned()),
+            ],
+        );
+        let sets = set_tools(&out);
+        assert_eq!(sets.len(), 2, "{click:?}: {out:?}");
+        // The first message is the typed value on T1; the second removes or copies it.
+        assert_eq!(sets[0].tools[0].diameter, Mm(8.0), "{click:?}");
+        assert_eq!(sets[0].tools.len(), hobby().tools.len(), "{click:?}");
+    }
+}
+
+#[test]
+fn r_with_an_unsaved_library_asks_in_the_tools_tab_and_shows_it() {
+    let mut h = connected(Source::Recorded, true);
+    h.app
+        .world_mut()
+        .resource_mut::<LeftColumn>()
+        .show(LeftTab::Job);
+    h.sent();
+    h.app
+        .world_mut()
+        .resource_mut::<machsim_app::controls::Intents>()
+        .0
+        .push(machsim_app::controls::Intent::Reload);
+    h.app.update();
+    assert!(h.sent().is_empty(), "nothing is sent before Discard");
+    let world = h.app.world();
+    assert_eq!(world.resource::<ToolsUi>().discard, Some(Pending::Reload));
+    assert_eq!(world.resource::<LeftColumn>().tab, LeftTab::Tools);
+}

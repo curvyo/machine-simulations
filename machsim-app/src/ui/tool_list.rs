@@ -8,6 +8,8 @@ use crate::model::Sim;
 use crate::setup_panel::{self, ToolRow};
 use crate::tools_edit::ToolsIntent;
 
+/// How many rows the list shows before it scrolls.
+const LIST_ROWS: f32 = 10.0;
 /// Left edge of the number, right of the silhouette.
 const NUMBER_AT: f32 = 24.0;
 /// Left edge of the size.
@@ -28,7 +30,6 @@ pub(super) fn show(
         return;
     }
     let shapes = crate::tool_pick::choices(sim);
-    ui.spacing_mut().item_spacing.y = 0.0;
     // The names start in one column, right of the widest size text.
     let widest = rows
         .iter()
@@ -40,31 +41,44 @@ pub(super) fn show(
         })
         .fold(0.0, f32::max);
     let name_at = SIZE_AT + widest + theme::SPACE_M;
-    for row in &rows {
-        let number = row.number.trim_start_matches('T').parse::<u32>().ok();
-        let shape = shapes
-            .iter()
-            .find(|choice| Some(choice.number) == number)
-            .map(|choice| choice.shape);
-        let clicked = line(
-            ui,
-            row,
-            (shape, name_at),
-            number.is_some() && number == selected,
-        );
-        if let (true, Some(number)) = (clicked, number) {
-            ask(ToolsIntent::Select(number));
-        }
-    }
+    // The list scrolls inside its own area, so that the form under it stays in reach however many tools there are.
+    egui::ScrollArea::vertical()
+        .id_salt("tool-list")
+        .max_height(LIST_ROWS * theme::ROW)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            // A selection that just changed (a click, Up or Down, an Add) is brought into view once; a list the user scrolled
+            // away is left where it is.
+            let seen = egui::Id::new("tool-list-revealed");
+            let revealed: Option<u32> = ui.data(|data| data.get_temp(seen)).flatten();
+            let reveal = selected != revealed;
+            for row in &rows {
+                let number = row.number.trim_start_matches('T').parse::<u32>().ok();
+                let shape = shapes
+                    .iter()
+                    .find(|choice| Some(choice.number) == number)
+                    .map(|choice| choice.shape);
+                let is_selected = number.is_some() && number == selected;
+                let (clicked, rect) = line(ui, row, (shape, name_at), is_selected);
+                if is_selected && reveal {
+                    ui.scroll_to_rect(rect, None);
+                }
+                if let (true, Some(number)) = (clicked, number) {
+                    ask(ToolsIntent::Select(number));
+                }
+            }
+            ui.data_mut(|data| data.insert_temp(seen, selected));
+        });
 }
 
-/// One row; true when it was clicked.
+/// One row; true when it was clicked, and where it is.
 fn line(
     ui: &mut egui::Ui,
     row: &ToolRow,
     (shape, name_at): (Option<machsim_core::stream::ToolShape>, f32),
     selected: bool,
-) -> bool {
+) -> (bool, egui::Rect) {
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), theme::ROW),
         egui::Sense::click(),
@@ -143,7 +157,7 @@ fn line(
         ui.label(theme::secondary(format!("flutes {}", row.flutes)));
         ui.label(theme::secondary(format!("cutting length {}", row.length)));
     });
-    clicked
+    (clicked, rect)
 }
 
 /// The magazine's slots; nothing for a manual changer.

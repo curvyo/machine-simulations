@@ -21,7 +21,6 @@ pub(super) fn show(
     // The question of a request that came from this tab while the tool library is unsaved.
     super::tool_library::discard_row(ui, tools, &mut |intent| ask_job(JobIntent::Tools(intent)));
     job::show(ui, sim, job, ask_job);
-    super::tool_library::refusal(ui, sim, &mut |intent| ask_job(JobIntent::Tools(intent)));
     // The files are the way to a job; once a job is loaded they are out of the way.
     section(ui, "files", "Files", sim.job.name.is_none(), |ui| {
         let enabled = sim.configurable();

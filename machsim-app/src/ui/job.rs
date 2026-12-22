@@ -17,7 +17,13 @@ pub fn show(ui: &mut egui::Ui, sim: &Sim, job: &mut JobUi, ask: &mut impl FnMut(
     choice_row(ui, sim, ask);
     save_row(ui, sim, ask);
     questions(ui, job, ask);
-    if let Some(error) = &sim.save_error {
+    // The refusal for an unsaved library is one line with its button, at the Save row it answers; any other error is red.
+    super::tool_library::refusal(ui, sim, &mut |intent| ask(JobIntent::Tools(intent)));
+    if let Some(error) = sim
+        .save_error
+        .as_ref()
+        .filter(|text| !super::tool_library::is_refusal(text))
+    {
         ui.label(theme::coloured(error, ERROR));
     }
     section(ui, "stock", job_panel::stock_title(sim), true, |ui| {
