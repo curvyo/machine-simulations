@@ -414,6 +414,47 @@ fn c1_hello_names_the_library_and_its_dirty_flag() {
 }
 
 #[test]
+fn c2_saved_libraries_equal_the_goldens_byte_for_byte() {
+    for (file, golden) in [
+        ("hobby-tools", "hobby-tools.canonical.toml"),
+        ("atc-tools", "atc-tools.canonical.toml"),
+        ("probe-tools", "probe-tools.canonical.toml"),
+    ] {
+        let (dir, config) = config_copy(&format!("a9j7-g-{file}"));
+        let mut server = start_recorded(&dir, &config, Some(file));
+        let (mut raw, _hello) = connect_hello(&mut server);
+        let name = format!("copy-{file}");
+        let saved = raw.reply(
+            json!({"t": "SaveTools", "name": name, "replace": false}),
+            &["Library"],
+        );
+        assert_eq!(kind(&saved), "Library", "{file}: {saved}");
+        let written = std::fs::read_to_string(config.join(format!("tools/{name}.toml"))).unwrap();
+        let expected = std::fs::read_to_string(fixture_tool(golden)).unwrap();
+        assert_eq!(
+            written, expected,
+            "{file}: the written form differs from {golden}"
+        );
+    }
+
+    // The V-bit with every key (criterion 2): the golden has one tool and the title "Every key".
+    let (dir, config) = config_copy("a9j7-g-vbit");
+    let mut server = start_recorded(&dir, &config, Some("hobby-tools"));
+    let (mut raw, _hello) = connect_hello(&mut server);
+    let vbit = json!({"number": 3, "name": "V-bit 60 degrees", "kind": "v", "diameter": 12.5, "angle": 60, "flutes": 2, "length": 10.25, "gauge_length": 31.75});
+    let set = raw.reply(set_tools("Every key", &[vbit]), &["Hello"]);
+    assert_eq!(kind(&set), "Hello", "{set}");
+    let saved = raw.reply(
+        json!({"t": "SaveTools", "name": "every-key", "replace": false}),
+        &["Library"],
+    );
+    assert_eq!(kind(&saved), "Library", "{saved}");
+    let written = std::fs::read_to_string(config.join("tools/every-key.toml")).unwrap();
+    let expected = std::fs::read_to_string(fixture_tool("v-bit-every-key.canonical.toml")).unwrap();
+    assert_eq!(written, expected, "the V-bit form differs from its golden");
+}
+
+#[test]
 fn c3_invalid_values_answer_the_same_text_as_the_file_reader() {
     let (dir, config) = config_copy("a9j7-cases");
     let mut server = start_recorded(&dir, &config, Some("hobby-tools"));
