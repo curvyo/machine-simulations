@@ -12,6 +12,8 @@ mod scenario;
 mod scenario_out;
 mod switches;
 mod table;
+mod tool_check;
+mod tool_out;
 mod tools;
 
 pub use job::{JobFile, JobKeys, job_toml, parse_job};
@@ -24,7 +26,12 @@ pub use scenario_out::{
     DEFAULT_CONFIG, DEFAULT_TCP, Effective, EffectiveSender, EffectiveSource, FlagPorts, Flags,
     Overlaid, absolute, is_bare_name, is_setting, overlay, scenario_toml, speed_in_force,
 };
-pub use tools::{ToolLibrary, parse_tools};
+pub use tool_check::{
+    ANGLE, DIAMETER_MAX, FLUTES, GAUGE_LENGTH, Issue, LENGTH_MAX, NAME_MAX, NUMBER, check_library,
+    check_tool, free_number, new_library, new_tool, table_of,
+};
+pub use tool_out::{tools_toml, tools_toml_into};
+pub use tools::{ToolLibrary, parse_tools, parse_tools_values};
 
 use std::ops::Range;
 

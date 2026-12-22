@@ -434,13 +434,13 @@ fn c40_the_power_cut_and_the_switch_kinds_round_trip_and_format_15_is_refused() 
         "{line}"
     );
     assert!(line.contains("\"contact\":\"no\""), "{line}");
-    assert_eq!(FORMAT_VERSION, 16);
-    let old = line.replace("\"format_version\":16", "\"format_version\":15");
+    assert_eq!(FORMAT_VERSION, 17);
+    let old = line.replace("\"format_version\":17", "\"format_version\":15");
     assert!(matches!(
         decode_server(1, &old),
         Err(StreamError::Version {
             found: 15,
-            supported: 16,
+            supported: 17,
             ..
         })
     ));

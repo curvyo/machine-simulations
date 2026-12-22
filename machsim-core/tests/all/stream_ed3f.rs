@@ -17,6 +17,7 @@ fn full_hello(format_version: u32) -> ServerMessage {
         controllers: Vec::new(),
         programs: machsim_core::stream::Programs::default(),
         sheet: None,
+        library: None,
         job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,
@@ -192,7 +193,7 @@ fn c14_a_hello_of_format_1_or_2_fails_naming_both_versions() {
             StreamError::Version {
                 line: 3,
                 found,
-                supported: 16
+                supported: 17
             }
         );
         // A format-2 server's Hello lacks the new fields; the version is still the message.
@@ -201,7 +202,7 @@ fn c14_a_hello_of_format_1_or_2_fails_naming_both_versions() {
         );
         let text = decode_server(1, &old).unwrap_err().to_string();
         assert!(
-            text.contains(&format!("format {found}")) && text.contains("speaks 16"),
+            text.contains(&format!("format {found}")) && text.contains("speaks 17"),
             "{text}"
         );
     }

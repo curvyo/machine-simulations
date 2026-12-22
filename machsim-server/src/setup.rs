@@ -252,6 +252,7 @@ impl Setup {
                 run: request.run.clone(),
                 controllers: crate::controllers::list(request.firmware.as_ref()),
                 programs: programs(&request.dir),
+                library: None,
             },
             rules,
             contact,

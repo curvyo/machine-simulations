@@ -1,0 +1,9 @@
+format_version = 1
+name = "Probe tools"
+
+[[tool]]
+number = 2
+name = "Flat end mill 3 mm"
+kind = "flat"
+diameter = 3
+gauge_length = 32.5

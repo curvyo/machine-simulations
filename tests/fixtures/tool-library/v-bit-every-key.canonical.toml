@@ -1,0 +1,12 @@
+format_version = 1
+name = "Every key"
+
+[[tool]]
+number = 3
+name = "V-bit 60 degrees"
+kind = "v"
+diameter = 12.5
+angle = 60
+flutes = 2
+length = 10.25
+gauge_length = 31.75

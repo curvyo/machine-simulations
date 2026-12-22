@@ -534,7 +534,7 @@ fn c20_the_hello_with_and_without_facts_round_trips_and_a_format_6_hello_is_refu
         else {
             panic!("{name}: not a Hello");
         };
-        assert_eq!(*format_version, 16, "{name}");
+        assert_eq!(*format_version, 17, "{name}");
         let again = encode_server(&message);
         assert!(!again.contains('\n'), "{name}: one line");
         assert_eq!(
@@ -550,7 +550,7 @@ fn c20_the_hello_with_and_without_facts_round_trips_and_a_format_6_hello_is_refu
         } else {
             assert!(machine_facts.is_some(), "{name}: the facts are there");
         }
-        let old = raw.replacen("\"format_version\":16", "\"format_version\":7", 1);
+        let old = raw.replacen("\"format_version\":17", "\"format_version\":7", 1);
         assert_ne!(old, raw, "{name}: the line has the format number");
         let error = decode_server(1, &old).expect_err("a format 7 Hello is refused");
         let text = error.to_string();

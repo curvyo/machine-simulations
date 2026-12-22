@@ -439,7 +439,7 @@ fn c31_hello_of_the_new_stream_is_format_15() {
     let server = Server::start(&dir, &["--live", "--sender", "--machine", "limits-router"]);
     let mut stream = server.connect();
     let hello = stream.hello();
-    assert_eq!(hello["format_version"], 16, "{hello}");
+    assert_eq!(hello["format_version"], 17, "{hello}");
 }
 
 // ---- criterion 33: a machine with switches under FluidNC or LinuxCNC runs without them -----------------------------------

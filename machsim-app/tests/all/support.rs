@@ -83,7 +83,7 @@ pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> Ser
         programs: machsim_core::stream::Programs::default(),
         job: machsim_core::job::JobInfo::default(),
         live: None,
-        format_version: 16,
+        format_version: 17,
         source,
         machine: MachineInfo {
             kind: machsim_core::MachineKind::Mill,
@@ -111,6 +111,7 @@ pub fn hello(source: Source, duration: Option<u64>, controls: &[Control]) -> Ser
         probes: machsim_core::probe::Probes::default(),
         program: None,
         sheet: None,
+        library: None,
     }
 }
 
@@ -191,5 +192,6 @@ pub fn stock_hello(
         probes: machsim_core::probe::Probes::default(),
         program: None,
         sheet: None,
+        library: None,
     }
 }

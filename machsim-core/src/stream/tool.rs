@@ -88,3 +88,24 @@ impl ToolInfo {
         }
     }
 }
+
+/// The values of a tool library the app edits and the server holds as the working copy (spec a9j7): the library's title and its
+/// tools, whole, as `SetJob` carries a whole job.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LibraryValues {
+    /// The library's own name, the title in the panel (`name` in the file).
+    pub name: String,
+    /// The tools, in any order; the file is written in the order of the numbers.
+    pub tools: Vec<ToolInfo>,
+}
+
+/// What `Hello` and `Library` say about the tool library in use (spec a9j7); `null` for a run with no library.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryInfo {
+    /// The file stem it was loaded from or saved as; `null` for a library that was never saved.
+    pub name: Option<String>,
+    /// The library's own name, the title.
+    pub title: String,
+    /// The working copy differs from the file, or has none.
+    pub dirty: bool,
+}
