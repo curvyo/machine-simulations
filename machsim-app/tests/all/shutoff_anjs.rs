@@ -228,3 +228,24 @@ fn c41_up_to_the_shut_off_switch_the_axis_is_not_outside_its_travel() {
     h.feed(at(911.5));
     assert_eq!(readout::travel_notes(h.sim()).len(), 1, "past the switch");
 }
+
+#[test]
+fn c41_a_machine_with_only_shut_off_switches_has_no_home_switches_in_the_readout() {
+    let mut h = Harness::new();
+    h.event(NetEvent::Connected);
+    let mut message = vf1_hello(Source::Live);
+    if let ServerMessage::Hello { machine, .. } = &mut message {
+        machine.switches = vec![stop(0, End::Max, 561.0)];
+    }
+    h.feed(message);
+    let rows = readout::homing_rows(h.sim());
+    let labels: Vec<&str> = rows.iter().map(|(label, ..)| *label).collect();
+    assert!(
+        rows.iter()
+            .any(|(label, value, _)| *label == "Homing" && value == "no home switches"),
+        "{rows:?}"
+    );
+    assert!(!labels.contains(&"Homed"), "nothing to home: {rows:?}");
+    // The shut-off switch is still listed, and a cut still shows.
+    assert!(labels.contains(&"Switches"), "{rows:?}");
+}

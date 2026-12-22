@@ -385,3 +385,168 @@ fn c39_a_catalog_laser_with_homing_homes_x_and_y_and_not_z() {
 fn c39_a_catalog_laser_with_homing_homes_x_and_y_and_not_z_on_the_built_simulator() {
     laser_homes(true, "c39-real");
 }
+
+// ---- Review findings of part A2 (2026-12-22): the edge follows `$5`, and a machine on its shut-off switch has no power ----
+
+/// The first lines of an event file, for a failure message.
+fn head(events: &str) -> String {
+    events.lines().take(30).collect::<Vec<_>>().join("\n")
+}
+
+/// A normally closed X pressed by `G0 X-155` raises ALARM:1 whatever the order of `$21=1` and `$5=1` (no reset between
+/// them): the firmware sets the limit input's active edge again when the settings change.
+fn nc_hard_limit(name: &str, first: &str, second: &str) {
+    let out = run(
+        name,
+        true,
+        &["G0 X-155"],
+        &[
+            "--machine",
+            "limits-router-nc",
+            "--config",
+            "tests/fixtures/nc-config",
+            "--setup",
+            first,
+            "--setup",
+            second,
+        ],
+    );
+    let alarms = out.dump["alarms"].as_array().unwrap();
+    assert_eq!(alarms.len(), 1, "{alarms:?}\n{}", head(&out.events));
+    assert_eq!(alarms[0]["code"], 1);
+}
+
+#[test]
+#[ignore = "anjs criterion 11: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c11_a_normally_closed_hard_limit_alarms_with_5_set_after_21() {
+    nc_hard_limit("c11-5-after", "$21=1", "$5=1");
+}
+
+#[test]
+#[ignore = "anjs criterion 11: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c11_a_normally_closed_hard_limit_alarms_with_5_set_before_21() {
+    nc_hard_limit("c11-5-before", "$5=1", "$21=1");
+}
+
+/// A machine file whose X starts on its `stop_min` switch (the loader accepts it).
+fn stands_on_its_shut_off_switch(name: &str) -> (PathBuf, Outcome) {
+    let dir = scratch(name);
+    let config = dir.join("config");
+    std::fs::create_dir_all(config.join("machines")).unwrap();
+    let axis = |letter: &str, extra: &str| {
+        format!(
+            "[axis.{letter}]\nsteps_per_mm = 250\ntravel_min = 0\ntravel_max = 300\nstart = 0\n{extra}\n"
+        )
+    };
+    std::fs::write(
+        config.join("machines/on-switch.toml"),
+        format!(
+            "format_version = 1\nname = \"On its switch\"\n{}{}{}[changer]\nkind = \"manual\"\nchange_time_s = 0\n",
+            axis("x", "stop_min = 0"),
+            axis("y", ""),
+            axis("z", "")
+        ),
+    )
+    .unwrap();
+    let out = run(
+        &format!("{name}-r"),
+        true,
+        &["G0 X10"],
+        &[
+            "--machine",
+            "on-switch",
+            "--config",
+            config.to_str().unwrap(),
+        ],
+    );
+    (config, out)
+}
+
+#[test]
+#[ignore = "anjs criterion 37: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c37_a_machine_that_powers_on_on_its_shut_off_switch_has_no_motor_power() {
+    let (_config, out) = stands_on_its_shut_off_switch("c37-pon");
+    // The `O` line is written at power-on, before any step; no step follows, so the machine stays at X 0.
+    let cut = tagged(&out.events, "O");
+    assert_eq!(cut.len(), 1, "{}", head(&out.events));
+    assert!(cut[0].ends_with(" O x min"), "{}", cut[0]);
+    assert!(tagged(&out.events, "S").is_empty(), "{}", head(&out.events));
+    assert!(!out.success, "{}", out.stderr);
+    assert!(
+        out.stderr
+            .contains("Power cut: the shut-off switch X min at X 0.000"),
+        "{}",
+        out.stderr
+    );
+    near(&out.dump["position"]["x"], 0.0);
+    assert_eq!(out.dump["power_cut"]["axis"], "x");
+    assert_eq!(out.dump["power_cut"]["end"], "min");
+}
+
+/// A laser machine file with a limit switch on its focus axis (spec anjs, "Lasers": Z is never homed, so the switch is a
+/// model of the hardware and no cycle looks for it): `$H` with the laser's cycle lines homes X and Y and leaves Z alone.
+#[test]
+#[ignore = "anjs criterion 39: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c39_a_laser_file_with_a_z_switch_homes_x_and_y_and_never_moves_z() {
+    let dir = scratch("c39-zsw");
+    let config = dir.join("config");
+    std::fs::create_dir_all(config.join("machines")).unwrap();
+    let axis = |letter: &str, min: &str, max: &str, key: &str, start: &str| {
+        format!(
+            "[axis.{letter}]\nsteps_per_mm = 250\ntravel_min = {min}\ntravel_max = {max}\n{start}{key}\n"
+        )
+    };
+    std::fs::write(
+        config.join("machines/laser-z.toml"),
+        format!(
+            "format_version = 1\nname = \"Laser with a Z switch\"\nkind = \"laser\"\n{}{}{}[laser]\npower_w = 10\ns_max = 1000\n",
+            axis("x", "0", "400", "limit_min = -1", "start = 200\n"),
+            axis("y", "0", "300", "limit_min = -1", "start = 150\n"),
+            axis("z", "-50", "0", "limit_max = 1", ""),
+        ),
+    )
+    .unwrap();
+    let out = run(
+        "c39-zsw-r",
+        true,
+        &["$H"],
+        &[
+            "--machine",
+            "laser-z",
+            "--config",
+            config.to_str().unwrap(),
+            "--setup",
+            "$22=9",
+            "--setup",
+            "$23=3",
+            "--setup",
+            "$27=1",
+            "--setup",
+            "$44=3",
+            "--setup",
+            "$45=0",
+            "--setup",
+            "$46=0",
+            "--setup",
+            "$130=400",
+            "--setup",
+            "$131=300",
+            "--setup",
+            "$132=50",
+        ],
+    );
+    assert!(out.success, "{}", out.stderr);
+    assert_eq!(out.dump["homed"], serde_json::json!(["x", "y"]));
+    for line in tagged(&out.events, "S") {
+        let mask: u8 = line.split_whitespace().nth(2).unwrap().parse().unwrap();
+        assert_eq!(mask & 4, 0, "{line}");
+    }
+    let warnings = out.dump["warnings"].as_array().unwrap();
+    assert!(
+        !warnings
+            .iter()
+            .any(|w| w["kind"] == "homing_without_switch"),
+        "{warnings:?}"
+    );
+    near(&out.dump["position"]["z"], 0.0);
+}

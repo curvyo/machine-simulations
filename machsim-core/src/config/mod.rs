@@ -10,6 +10,7 @@ mod machine;
 mod material;
 mod scenario;
 mod scenario_out;
+mod switches;
 mod table;
 mod tools;
 
