@@ -99,6 +99,26 @@ pub struct LibraryValues {
     pub tools: Vec<ToolInfo>,
 }
 
+impl LibraryValues {
+    /// Whether both have the same tools, whatever the order they are listed in: the file is in the order of the file, the app's
+    /// values are in the order of the numbers, and neither is a change (spec a9j7 criteria 5, 10 and 19).
+    #[must_use]
+    pub fn same_tools(&self, other: &LibraryValues) -> bool {
+        fn sorted(library: &LibraryValues) -> Vec<&ToolInfo> {
+            let mut tools: Vec<&ToolInfo> = library.tools.iter().collect();
+            tools.sort_by_key(|tool| tool.number);
+            tools
+        }
+        sorted(self) == sorted(other)
+    }
+
+    /// Whether both have the same title and the same tools, whatever the order of the tools.
+    #[must_use]
+    pub fn same_as(&self, other: &LibraryValues) -> bool {
+        self.name == other.name && self.same_tools(other)
+    }
+}
+
 /// What `Hello` and `Library` say about the tool library in use (spec a9j7); `null` for a run with no library.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LibraryInfo {

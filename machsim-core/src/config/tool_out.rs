@@ -108,6 +108,8 @@ pub fn tools_toml_into(old: &str, library: &LibraryValues) -> Result<String, Str
         .and_then(|prefix| prefix.as_str())
         .is_some_and(|prefix| prefix.starts_with('\n') || prefix.starts_with("\r\n"));
     let mut at = 0;
+    // What stood above a removed table and is not its own comment goes to the table after it.
+    let mut carry = String::new();
     while at < tables.len() {
         let number = tables.get(at).and_then(|table| integer(table, "number"));
         match number.and_then(|number| {
@@ -118,11 +120,20 @@ pub fn tools_toml_into(old: &str, library: &LibraryValues) -> Result<String, Str
         }) {
             Some(tool) => {
                 if let Some(table) = tables.get_mut(at) {
+                    if !carry.is_empty() {
+                        let own = prefix_of(table);
+                        table.decor_mut().set_prefix(joined(&carry, &own));
+                        carry.clear();
+                    }
                     edit_table(table, tool);
                 }
                 at += 1;
             }
             None => {
+                if let Some(gone) = tables.get(at) {
+                    let kept = without_own_comments(&prefix_of(gone)).to_owned();
+                    carry = joined(&carry, &kept);
+                }
                 tables.remove(at);
             }
         }
@@ -136,7 +147,50 @@ pub fn tools_toml_into(old: &str, library: &LibraryValues) -> Result<String, Str
             tables.push(new_table(tool, spaced));
         }
     }
+    if !carry.is_empty() {
+        let trailing = document.trailing().as_str().unwrap_or_default().to_owned();
+        document.set_trailing(joined(&carry, &trailing));
+    }
     Ok(document.to_string())
+}
+
+/// The blank lines and comments above a table, as the file has them.
+fn prefix_of(table: &Table) -> String {
+    table
+        .decor()
+        .prefix()
+        .and_then(|prefix| prefix.as_str())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// `prefix` without the comment lines that stand directly above the table (no blank line between): those are the table's own.
+fn without_own_comments(prefix: &str) -> &str {
+    let mut end = prefix.len();
+    for line in prefix.split_inclusive('\n').rev() {
+        if !line.trim_start().starts_with('#') {
+            break;
+        }
+        end -= line.len();
+    }
+    &prefix[..end]
+}
+
+/// `above` followed by `below`, with one blank line where both would have made one.
+fn joined(above: &str, below: &str) -> String {
+    // A prefix is whole lines, so a last line with nothing in it is a blank line.
+    let blank_above = ["\n\n", "\r\n\r\n"]
+        .iter()
+        .any(|end| above.ends_with(end) || above == &end[end.len() / 2..]);
+    let rest = if blank_above {
+        below
+            .strip_prefix("\r\n")
+            .or_else(|| below.strip_prefix('\n'))
+            .unwrap_or(below)
+    } else {
+        below
+    };
+    format!("{above}{rest}")
 }
 
 fn integer(table: &Table, key: &str) -> Option<i64> {
