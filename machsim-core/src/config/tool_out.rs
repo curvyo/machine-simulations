@@ -112,30 +112,28 @@ pub fn tools_toml_into(old: &str, library: &LibraryValues) -> Result<String, Str
     let mut carry = String::new();
     while at < tables.len() {
         let number = tables.get(at).and_then(|table| integer(table, "number"));
-        match number.and_then(|number| {
+        let tool = number.and_then(|number| {
             library
                 .tools
                 .iter()
                 .find(|t| i64::from(t.number.0) == number)
-        }) {
-            Some(tool) => {
-                if let Some(table) = tables.get_mut(at) {
-                    if !carry.is_empty() {
-                        let own = prefix_of(table);
-                        table.decor_mut().set_prefix(joined(&carry, &own));
-                        carry.clear();
-                    }
-                    edit_table(table, tool);
+        });
+        if let Some(tool) = tool {
+            if let Some(table) = tables.get_mut(at) {
+                if !carry.is_empty() {
+                    let own = prefix_of(table);
+                    table.decor_mut().set_prefix(joined(&carry, &own));
+                    carry.clear();
                 }
-                at += 1;
+                edit_table(table, tool);
             }
-            None => {
-                if let Some(gone) = tables.get(at) {
-                    let kept = without_own_comments(&prefix_of(gone)).to_owned();
-                    carry = joined(&carry, &kept);
-                }
-                tables.remove(at);
+            at += 1;
+        } else {
+            if let Some(gone) = tables.get(at) {
+                let kept = without_own_comments(&prefix_of(gone)).to_owned();
+                carry = joined(&carry, &kept);
             }
+            tables.remove(at);
         }
     }
     let present: Vec<i64> = tables
