@@ -158,7 +158,17 @@ fn execute(run: &Run) -> Result<()> {
         thread::sleep(Duration::from_millis(50));
     }
 
-    rebase(run, &events)
+    rebase(run, &events)?;
+    cut_off(&dumper)
+}
+
+/// A run in which a shut-off switch took the power from the motors ends non-zero with the switch named: the machine did not
+/// do what the program or the sender asked (spec anjs part A2, Frage 7d31).
+fn cut_off(dumper: &Dumper) -> Result<()> {
+    match dumper.power_cut()? {
+        Some(line) => bail!("{line}"),
+        None => Ok(()),
+    }
 }
 
 /// Binds the sender ports (TCP, pty), lets them in to the simulator and opens the control socket, printing what was
@@ -319,7 +329,8 @@ fn send_and_stop(
         Err(error) => return Err(error.into()),
     }
     finish(run, &mut simulator, dumper)?;
-    rebase(run, events)
+    rebase(run, events)?;
+    cut_off(dumper)
 }
 
 /// Runs g2core to the end of `--gcode` (batch): prints the event file's path first, then writes the file whole and tells

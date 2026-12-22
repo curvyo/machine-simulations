@@ -102,6 +102,11 @@ impl Dumper {
         }))
     }
 
+    /// The line of the shut-off switch that took the power from the motors, once one did (spec anjs part A2).
+    pub fn power_cut(&self) -> Result<Option<String>> {
+        Ok(dump::power_cut_text(&self.machine, &self.events_now()?))
+    }
+
     /// The events of the run so far in the rebased time base; a line the firmware is still writing is left out.
     fn events_now(&self) -> Result<Vec<machsim_core::FirmwareEvent>> {
         let text = std::fs::read_to_string(&self.events).context("read the event file")?;

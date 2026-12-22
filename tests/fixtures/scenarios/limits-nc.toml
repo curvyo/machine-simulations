@@ -1,0 +1,7 @@
+format_version = 1
+
+# Homing with a normally closed X switch (spec anjs part A2, criterion 11): the limits router of limits-home.toml with the X
+# contact inverted in `$5` (bit 0) so that the firmware sees the switch active while it is pressed.
+config = "../nc-config"
+machine = "limits-router-nc"
+settings = ["$5=1", "$22=9", "$23=3", "$24=100", "$25=1000", "$26=25", "$27=1", "$130=300", "$131=200", "$132=100"]

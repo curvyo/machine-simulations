@@ -31,6 +31,11 @@ direction `$23` says: seek until a switch, pull off `$27` mm, locate, pull off; 
 after a failure) and sets MPos to 0 on the axes it homed (force_set_origin, `$22` bit 3). With `$21=1` a move that presses a
 switch stops there with `ALARM:1` (`R alarm`, `A 1`; `$X` is `error:79` until a soft reset, as the firmware's critical alarm wants; the real firmware stays refused after the reset while the switch is pressed, the stand-in lets `$X` through then so that a stream test can see the unlock and the release); `$X` unlocks (`R idle`). The status shows `Pn:` with the pressed
 axes. Plain moves write no `R` lines (the real firmware writes `R run` and `R idle` around them).
+Spec anjs part A2: a `limit` line may end in `nc` (the input is active while no switch of its axis is pressed; the status shows
+the input with `$5` applied, as the firmware does, and a hard limit is a change to active as the firmware sees it), `stop <axis>
+<min|max> <steps>` lines (`machsim-inputs 2`) are shut-off switches: wired to the limit input of their axis like a limit switch,
+and the step that reaches one is the machine's last (`O <x|y|z> <min|max>` after the `N` line); the firmware goes on believing it
+moves (MPos), no step is written, the controller stays on. `$H` runs the cycles `$44`..`$46` (axis masks, default Z, then X Y).
 A line with the comment `(run <seconds>)` leaves the firmware in `Run` for that many wall seconds after its `ok` (a planner
 buffer that is still executing; a soft reset ends it), and one with `(die)` makes it exit with status 1 before it answers.
 """
@@ -55,14 +60,22 @@ realtime = open(args[args.index("-E") + 1] + ".realtime", "w")  # every `~` (cyc
 if "-P" in args:  # the probe rule file (spec n030), kept next to the event file for the tests
     shutil.copy(args[args.index("-P") + 1], args[args.index("-E") + 1] + ".rules")
 
-limits = []  # (axis index, "min"|"max", steps) from the inputs file
+limits = []  # (axis index, "min"|"max", steps) from the inputs file: limit and shut-off switches
+stops = []  # the shut-off switches among them
+limit_nc = 0  # the axes whose limit input has a normally closed contact
 limit_level = 0  # the axes whose limit input is active
+motors_off = False  # a shut-off switch took the power from the motors (spec anjs part A2)
+lost = [0, 0, 0]  # steps the firmware believes it made while the motors were off
 mpos_origin = [0, 0, 0]  # steps: the physical position that is MPos 0 (set by a homing cycle)
 if "-P" in args:
     for text in open(args[args.index("-P") + 1]).read().splitlines()[1:]:
         words = text.split()
-        if words and words[0] == "limit":
+        if words and words[0] in ("limit", "stop"):
             limits.append(("xyz".index(words[1]), words[2], int(words[3])))
+            if words[0] == "stop":
+                stops.append(limits[-1])
+            elif words[4] == "nc":
+                limit_nc |= 1 << "xyz".index(words[1])
 
 tick = HZ  # the simulator waits one simulated second before it reads its input
 pos = [0, 0, 0]
@@ -90,7 +103,7 @@ settings = {
     0: "5.0", 1: "25", 2: "0", 3: "0", 4: "7", 5: "0", 6: "0", 9: "1", 10: "511", 100: "250.00000", 101: "250.00000",
     102: "250.00000", 110: "500.000", 111: "500.000", 112: "500.000", 120: "10.000", 121: "10.000", 122: "10.000",
     130: "200.000", 131: "200.000", 132: "200.000", 341: "0",
-    21: "0", 22: "0", 23: "0", 24: "25.000", 25: "500.000", 26: "250", 27: "1.000",
+    21: "0", 22: "0", 23: "0", 24: "25.000", 25: "500.000", 26: "250", 27: "1.000", 44: "4", 45: "3", 46: "0",
     30: "1000.000", 31: "0.000", 32: "0", 33: "5000.000",
 }
 
@@ -142,19 +155,33 @@ def pressed_axes():
     for axis, end, steps in limits:
         if (pos[axis] <= steps) if end == "min" else (pos[axis] >= steps):
             mask |= 1 << axis
-    return mask
+    return mask ^ limit_nc
+
+
+def seen_axes(level=None):
+    """The limit inputs as the firmware reads them: the level with `$5` (the invert mask) applied."""
+    return (limit_level if level is None else level) ^ (int(float(settings[5])) & 7)
 
 
 def update_limits():
-    """Writes `N` when the level changed; returns the axes that became active."""
+    """Writes `N` when the level changed; returns the axes that became active as the firmware sees them."""
     global limit_level
     level = pressed_axes()
     if level == limit_level:
         return 0
-    risen = level & ~limit_level
+    risen = seen_axes(level) & ~seen_axes()
     limit_level = level
     emit("N " + ("".join("XYZ"[a] for a in range(3) if level >> a & 1) or "-"))
     return risen
+
+
+def cut_motors(axis):
+    """The step just made may have pressed a shut-off switch: the machine's last one (`O` after the `N` line)."""
+    global motors_off
+    for stop_axis, end, steps in stops:
+        if not motors_off and stop_axis == axis and ((pos[axis] <= steps) if end == "min" else (pos[axis] >= steps)):
+            motors_off = True
+            emit(f"O {'xyz'[axis]} {end}")
 
 
 def hard_limit_hit():
@@ -181,6 +208,8 @@ def home_cycle(axes):
     """One cycle of `$H` for `axes`: seek, pull off, locate, pull off. Returns the failure's alarm code or None."""
     global tick
     dirs = int(float(settings[23]))
+    if motors_off:  # the motors have no power: the axes do not move, nothing is found
+        return 9
     pulloff = round(setting(27) * PER_MM)
     # An axis homes toward positive unless `$23` has its bit; the pull-off goes the other way.
     toward = {a: (-1 if dirs >> a & 1 else 1) for a in axes}
@@ -199,7 +228,7 @@ def home_cycle(axes):
                 pos[a] += toward[a]
             count += 1
             update_limits()
-            free -= {a for a in free if limit_level >> a & 1}
+            free -= {a for a in free if seen_axes() >> a & 1}
         for _ in range(pulloff):
             tick += STEP_TICKS
             mask = sum(1 << a for a in axes)
@@ -207,7 +236,7 @@ def home_cycle(axes):
             for a in axes:
                 pos[a] -= toward[a]
             update_limits()
-        if limit_level & mask_of(axes):
+        if seen_axes() & mask_of(axes):
             return 8
     return None
 
@@ -220,20 +249,23 @@ homed = 0
 
 
 def home():
-    """`$H`: the default cycles `$44..$46` are Z, then X and Y together."""
+    """`$H`: the cycles `$44..$46` are axis masks, by default Z, then X and Y together."""
     global state, homed, tick
     if int(float(settings[22])) & 1 == 0:
         return "error:5\r\n"
     state = "Home"
     emit_state("home")
-    for axes in ([2], [0, 1]):
+    for cycle in (44, 45, 46):
+        axes = [a for a in range(3) if int(float(settings[cycle])) >> a & 1]
+        if not axes:
+            continue
         code = home_cycle(axes)
         if code:
             alarm(code)
             return f"ALARM:{code}\r\n"
         for a in axes:
             mpos_origin[a] = pos[a]
-    homed = 7
+            homed |= 1 << a
     emit("H " + "".join("XYZ"[a] for a in range(3) if homed >> a & 1) + " 1")
     state = "Idle"
     emit_state("idle")
@@ -254,11 +286,15 @@ def move(target, lit):
     and half of it from the middle of the move on (the real firmware ramps it with the acceleration); other moves (G0)
     run at 0."""
     global tick, line_written
-    deltas = [round(target[axis] * PER_MM) - pos[axis] for axis in range(3)]
+    deltas = [round(target[axis] * PER_MM) - pos[axis] - lost[axis] for axis in range(3)]
     total, done = sum(abs(delta) for delta in deltas), 0
     power = applied_s(programmed_s) if lit and spindle_on and laser_mode() else 0
     for axis in range(3):
         for _ in range(abs(deltas[axis])):
+            if motors_off:  # the firmware believes it steps; the machine stands (no event, no time)
+                lost[axis] += 1 if deltas[axis] > 0 else -1
+                done += 1
+                continue
             busy()
             tick += STEP_TICKS
             if laser_mode() and done == 0:
@@ -271,7 +307,9 @@ def move(target, lit):
             emit(f"S {1 << axis} {(1 << axis) if deltas[axis] < 0 else 0}")
             pos[axis] += 1 if deltas[axis] > 0 else -1
             done += 1
-            if update_limits() and hard_limit_hit():
+            risen = update_limits()
+            cut_motors(axis)
+            if risen and hard_limit_hit():
                 raise HardLimit()
     if laser_mode() and total and spindle_ccw:  # only rate-adjusted (M4) blocks end with the PWM off; M3 keeps its power
         emit_q(0)
@@ -325,7 +363,7 @@ def run_line(line):
         motion_g1 = 1 in gs
     if 0 in gs or 1 in gs or 38 in gs:
         # Machine coordinates: the homing cycle moved their zero (`mpos_origin`).
-        target = [(pos[i] - mpos_origin[i]) / PER_MM for i in range(3)]
+        target = [(pos[i] + lost[i] - mpos_origin[i]) / PER_MM for i in range(3)]
         for i, axis in enumerate("XYZ"):
             if axis in words:
                 target[i] = (target[i] if relative else 0.0) + words[axis][0]
@@ -411,11 +449,11 @@ def run_system_line(line):
 
 
 def status(full=False):
-    mpos = ",".join(f"{(p - o) / PER_MM:.3f}" for p, o in zip(pos, mpos_origin))
+    mpos = ",".join(f"{(p + extra - o) / PER_MM:.3f}" for p, extra, o in zip(pos, lost, mpos_origin))
     shown = "Run" if state == "Idle" and time.monotonic() < run_until else state
     # The real one adds Ln:, Ov:, WCO: and more now and then, and all of it, ending in the firmware's name, for 0x87.
     more = "|WCO:0.000,0.000,0.000|WCS:G54|Ov:100,100,100|FW:stand-in" if full else ""
-    pins = f"|Pn:{''.join('XYZ'[a] for a in range(3) if limit_level >> a & 1)}" if limit_level else ""
+    pins = f"|Pn:{''.join('XYZ'[a] for a in range(3) if seen_axes() >> a & 1)}" if seen_axes() else ""
     return f"<{shown}|MPos:{mpos}|Bf:100,1023|FS:0,0{pins}{more}>\r\n"
 
 
