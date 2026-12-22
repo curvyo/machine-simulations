@@ -110,8 +110,28 @@ their meaning is "the motors lost power").
   its fixture (criteria 11, 36).
 - [x] A2.2 Event `O`, `PowerCut` message, snapshot, dump `power_cut`, format 16 (criteria 37, 38, 40).
 - [x] A2.3 Catalog lasers: X and Y switches, `$44=3`, `$45=0`, `$46=0` (criterion 39).
-- [ ] A2.4 Tap patch: `nc`, `stop`, motors off, `O`; rebuild; real-firmware tests, ignored (criteria 11, 37, 39).
-- [ ] A2.5 Stand-in teaches `nc`, `stop`, the laser cycle (default-profile tests of 11, 37, 38, 39).
-- [ ] A2.6 ctl, server: the cut in the run's exit and the stream; scenario `vf1-file-sender.toml` (criteria 37, 38).
-- [ ] A2.7 App: markers, chip, line, readout, facts (criteria 41, 34 for A2).
-- [ ] A2.8 Docs, spec notes, screenshots, gate (criteria 41).
+- [x] A2.4 Tap patch: `nc`, `stop`, motors off, `O`; rebuild; real-firmware tests, ignored (criteria 11, 37, 39).
+- [x] A2.5 Stand-in teaches `nc`, `stop`, the laser cycle (default-profile tests of 11, 37, 38, 39).
+- [x] A2.6 ctl, server: the cut in the run's exit and the stream; scenario `vf1-file-sender.toml` (criteria 37, 38).
+- [x] A2.7 App: markers, chip, line, readout, facts (criteria 41, 34 for A2).
+- [x] A2.8 Docs, spec notes, screenshots, gate (criteria 41).
+
+## Validation (part A2)
+
+Full gate of CLAUDE.md §6 into a file: fmt, clippy, the default nextest suite (1964 tests), doc and the docs check; the default
+suite once more with `firmware/` renamed away (1964 tests, the CI runner has none); the ignored suite once with
+`xvfb-run -a cargo nextest run --workspace --profile screenshots --run-ignored only --no-fail-fast` (263 tests; the one failure
+of the run was `tester_anjs_a1::c27_...twice_the_same` of part A1, a start-up race of the two runs' first messages that passed on
+4 of 4 reruns alone). Pictures: `scratchpad/screens54a2/` (VF1 file at rest, a run into the rear switch with and without hard
+limits, a laser after `$H`, a normally closed machine at rest and pressed, the Received log of a sender homing the VF1 file).
+
+## Found while building (2026-12-22)
+
+- **MPos is the firmware's, not the machine's.** After the cut the firmware's `MPos` runs on while the machine stands, so a
+  test that wants "the machine reached the switch" reads the dump's `position` and the event file, never `MPos`.
+- **`G0 X-5` moves 5 mm** when the firmware's zero is where it was switched on (not homed): a picture of a move into a switch
+  uses the firmware's coordinate of the switch (`G0 X-152` for a machine at X 150 and a switch at X -1).
+- **`wait:N` of a screenshot** counts from the app's start, the firmware needs 10 s or more to start under software rendering:
+  the pictures wait 22 to 40 s.
+- **The readout's travel note** (`Y 911.000 mm is 1.000 mm above its travel`) ignored the switch zone; it now stands back up to a
+  switch beyond the travel's end.
