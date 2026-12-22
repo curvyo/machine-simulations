@@ -1,4 +1,4 @@
-//! The chip "Preview T<n>" over the previewed cutter (spec a9j7, UX notes "Preview in the 3D view"): 12 px, secondary text on a
+//! The chip `"Preview T<n>"` over the previewed cutter (spec a9j7, UX notes "Preview in the 3D view"): 12 px, secondary text on a
 //! raised card, anchored to the spindle at constant screen size. No tint: the active colour means the run's current tool.
 
 // Millimetres of a box fit an f32 far below the resolution a screen shows.
