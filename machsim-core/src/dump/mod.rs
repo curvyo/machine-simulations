@@ -217,6 +217,29 @@ struct PowerCutOut {
     end: &'static str,
 }
 
+/// The line `machsim-ctl run` ends with after a shut-off switch took the power from the motors (spec anjs part A2, criterion
+/// 37): `Power cut: the shut-off switch Y max at Y 911.000`; `None` when no switch did.
+#[must_use]
+pub fn power_cut_text(machine: &Machine, events: &[FirmwareEvent]) -> Option<String> {
+    let mut state = MachineState::new(machine);
+    for event in events {
+        if let FirmwareEvent::PowerCut { axis, end, .. } = *event {
+            let letter = crate::switch::axis_letter(axis).to_uppercase();
+            let at = state
+                .position()
+                .get(usize::from(axis.0))
+                .map_or(0.0, |position| position.0);
+            return Some(format!(
+                "Power cut: the shut-off switch {letter} {} at {letter} {at:.3}",
+                end.name()
+            ));
+        }
+        // A step that leaves the model's range is the run's own warning, not a reason to stop reading.
+        drop(state.apply(event));
+    }
+    None
+}
+
 /// The inputs, the states, the axes of the last successful homing cycle and the power cut.
 fn homing_of(
     events: &[FirmwareEvent],

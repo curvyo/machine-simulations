@@ -1,8 +1,8 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..bf32d58 100644
+index 246471e..dfe72d3 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,468 @@
+@@ -32,6 +32,507 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -50,11 +50,16 @@ index 246471e..bf32d58 100644
 +} probe_rule_t;
 +
 +// Spec anjs part A1 (ADR f8dh): the same file may hold "machsim-inputs 1" as its first line and then, after the probe rules,
-+// "limit <x|y|z> <min|max> <steps> <no>" lines: a switch at a step count of its axis, pressed at or below (min) or at or
++// "limit <x|y|z> <min|max> <steps> <no|nc>" lines: a switch at a step count of its axis, pressed at or below (min) or at or
 +// above (max) it, counted from the power-on position. The level of each axis (min and max wired to one input) is set on the
-+// limits port after every step, so a rising edge raises the limit interrupt in the same tick, and a changed level is
++// limits port after every step, so an edge raises the limit interrupt in the same tick, and a changed level is
 +// written as "<tick> N <axes>" (letters X, Y, Z of the active inputs, "-" for none). The stepper then waits for the grbl
 +// thread (mcu_input_changed): homing reads the switches there and locks the axis before the next step.
++// Spec anjs part A2 (Frage 7d31): "machsim-inputs 2" adds "stop <x|y|z> <min|max> <steps>" lines, the shut-off switches. A
++// shut-off switch is wired to the limit input of its axis like a limit switch (the firmware raises its hard limit alarm), and
++// it takes the power from the motors: the step that presses it is the machine's last, "<tick> O <axis> <min|max>" is written
++// after it and no further step pulse moves the machine or is written. The controller stays on and goes on believing it
++// moves. A normally closed contact ("nc") is active while no switch of its axis is pressed.
 +#define LIMIT_RULES_MAX 6
 +
 +typedef struct {
@@ -65,7 +70,11 @@ index 246471e..bf32d58 100644
 +
 +static limit_rule_t limit_rules[LIMIT_RULES_MAX];
 +static unsigned limit_rule_count;
++static limit_rule_t stop_rules[LIMIT_RULES_MAX];
++static unsigned stop_rule_count;
++static uint8_t limit_nc; // the axes whose limit input has a normally closed contact
 +static uint8_t limit_level;
++static volatile bool motors_off; // a shut-off switch took the power from the motors: no step moves the machine any more
 +
 +static probe_rule_t probe_rules[PROBE_RULES_MAX];
 +static unsigned probe_rule_count;
@@ -83,11 +92,14 @@ index 246471e..bf32d58 100644
 +        printf("Error opening : %s\n", name);
 +        exit(-1);
 +    }
-+    if(!fgets(line, sizeof(line), file) || (strcmp(line, "machsim-probe 1\n") != 0 && strcmp(line, "machsim-inputs 1\n") != 0)) {
-+        printf("Error: %s is not a machsim-probe 1 or machsim-inputs 1 file\n", name);
++    if(!fgets(line, sizeof(line), file) || (strcmp(line, "machsim-probe 1\n") != 0 && strcmp(line, "machsim-inputs 1\n") != 0 &&
++                                              strcmp(line, "machsim-inputs 2\n") != 0)) {
++        printf("Error: %s is not a machsim-probe 1, machsim-inputs 1 or machsim-inputs 2 file\n", name);
 +        exit(-1);
 +    }
 +    limit_rule_count = 0;
++    stop_rule_count = 0;
++    limit_nc = 0;
 +    while(fgets(line, sizeof(line), file)) {
 +        probe_rule_t rule = {0};
 +        char kind[8];
@@ -100,12 +112,27 @@ index 246471e..bf32d58 100644
 +            long long steps;
 +
 +            if(sscanf(line, "limit %c %3s %lld %2s", &axis, end, &steps, contact) != 4 || (axis != 'x' && axis != 'y' && axis != 'z') ||
-+               (strcmp(end, "min") != 0 && strcmp(end, "max") != 0) || strcmp(contact, "no") != 0 ||
++               (strcmp(end, "min") != 0 && strcmp(end, "max") != 0) || (strcmp(contact, "no") != 0 && strcmp(contact, "nc") != 0) ||
 +               steps < -PROBE_VALUE_MAX || steps > PROBE_VALUE_MAX || limit_rule_count == LIMIT_RULES_MAX) {
 +                printf("Error: bad limit in %s: %s", name, line);
 +                exit(-1);
 +            }
 +            limit_rules[limit_rule_count++] = (limit_rule_t){ .axis = (uint8_t)(axis - 'x'), .max = end[1] == 'a', .steps = steps };
++            if(contact[1] == 'c')
++                limit_nc |= 1u << (axis - 'x');
++            continue;
++        }
++        if(strncmp(line, "stop ", 5) == 0) {
++            char axis, end[4];
++            long long steps;
++
++            if(sscanf(line, "stop %c %3s %lld", &axis, end, &steps) != 3 || (axis != 'x' && axis != 'y' && axis != 'z') ||
++               (strcmp(end, "min") != 0 && strcmp(end, "max") != 0) ||
++               steps < -PROBE_VALUE_MAX || steps > PROBE_VALUE_MAX || stop_rule_count == LIMIT_RULES_MAX) {
++                printf("Error: bad stop in %s: %s", name, line);
++                exit(-1);
++            }
++            stop_rules[stop_rule_count++] = (limit_rule_t){ .axis = (uint8_t)(axis - 'x'), .max = end[1] == 'a', .steps = steps };
 +            continue;
 +        }
 +        if(sscanf(line, "%7s %lld %lld %lld %lld %lld %lld", kind, &tool, &v[0], &v[1], &v[2], &v[3], &v[4]) != 7 ||
@@ -180,12 +207,14 @@ index 246471e..bf32d58 100644
 +{
 +    uint8_t level = 0;
 +
-+    for(unsigned i = 0; i < limit_rule_count; i++) {
-+        int64_t steps = probe_steps[limit_rules[i].axis];
++    for(unsigned i = 0; i < limit_rule_count + stop_rule_count; i++) {
++        const limit_rule_t *rule = i < limit_rule_count ? &limit_rules[i] : &stop_rules[i - limit_rule_count];
++        int64_t steps = probe_steps[rule->axis];
 +
-+        if(limit_rules[i].max ? steps >= limit_rules[i].steps : steps <= limit_rules[i].steps)
-+            level |= 1u << limit_rules[i].axis;
++        if(rule->max ? steps >= rule->steps : steps <= rule->steps)
++            level |= 1u << rule->axis;
 +    }
++    level ^= limit_nc; // a normally closed contact is active while no switch of its axis is pressed
 +    if(level != limit_level) {
 +        char letters[4] = "";
 +        unsigned count = 0;
@@ -278,8 +307,18 @@ index 246471e..bf32d58 100644
 +    }
 +    if(probe_rule_count)
 +        probe_update();
-+    if(limit_rule_count)
++    if(limit_rule_count || stop_rule_count)
 +        limit_update();
++    // Spec anjs part A2: the step that presses a shut-off switch is the machine's last one.
++    for(unsigned i = 0; i < stop_rule_count && !motors_off; i++) {
++        int64_t steps = probe_steps[stop_rules[i].axis];
++
++        if(stop_rules[i].max ? steps >= stop_rules[i].steps : steps <= stop_rules[i].steps) {
++            motors_off = true;
++            if(args.event_out_file)
++                EVENT_WRITE("O %c %s", "xyz"[stop_rules[i].axis], stop_rules[i].max ? "max" : "min");
++        }
++    }
 +    pthread_mutex_unlock(&event_lock);
 +}
 +
@@ -471,7 +510,7 @@ index 246471e..bf32d58 100644
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -62,6 +524,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
+@@ -62,6 +563,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
  
  static void driver_delay_ms (uint32_t ms, void (*callback)(void))
  {
@@ -479,7 +518,7 @@ index 246471e..bf32d58 100644
      if((delay.ms = ms) > 0) {
          systick_timer.enable = 1;
          if(!(delay.callback = callback))
-@@ -131,6 +594,9 @@ static void stepperWakeUp (void)
+@@ -131,6 +633,9 @@ static void stepperWakeUp (void)
  // Disables stepper driver interrupts
  static void stepperGoIdle (bool clear_signals)
  {
@@ -489,7 +528,7 @@ index 246471e..bf32d58 100644
      timer[STEPPER_TIMER].value = 0;
      timer[STEPPER_TIMER].load = 0;
      mcu_timer_enable(STEPPER_TIMER, false);  // disable + keep timer_enabled_mask in sync
-@@ -159,6 +625,21 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +664,24 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
@@ -506,12 +545,15 @@ index 246471e..bf32d58 100644
 +            tap_line = stepper->exec_block->line_number;
 +            EVENT("L %" PRIu32, (uint32_t)tap_line);
 +        }
-+        EVENT("S %u %u", (unsigned)stepper->step_out.bits, (unsigned)stepper->dir_out.bits);
-+        probe_stepped((unsigned)stepper->step_out.bits, (unsigned)stepper->dir_out.bits);
++        // Spec anjs part A2: with the motors off the firmware's steps move nothing and are not written.
++        if(!motors_off) {
++            EVENT("S %u %u", (unsigned)stepper->step_out.bits, (unsigned)stepper->dir_out.bits);
++            probe_stepped((unsigned)stepper->step_out.bits, (unsigned)stepper->dir_out.bits);
++        }
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -229,7 +710,9 @@ static limit_signals_t limitsGetHomeState()
+@@ -229,7 +752,13 @@ static limit_signals_t limitsGetHomeState()
  
  static void limitsEnable (bool on, axes_signals_t homing_cycle)
  {
@@ -519,10 +561,14 @@ index 246471e..bf32d58 100644
 +    // Spec anjs part A1: as the real drivers do, the pin change interrupt of the axes of a homing cycle stays off for its
 +    // duration, so that the switch the cycle is looking for is not a hard limit (the simulator's driver ignored the argument).
 +    gpio[LIMITS_PORT0].irq_mask.mask = on ? AXES_BITMASK & ~homing_cycle.mask : 0;
++    // Spec anjs part A2: as on a microcontroller, the active edge follows `$5`: a pin that is active low (a normally closed
++    // contact with its mask bit set) interrupts on the falling edge, when the switch opens.
++    gpio[LIMITS_PORT0].rising.mask = AXES_BITMASK & ~settings.limits.invert.mask;
++    gpio[LIMITS_PORT0].falling.mask = AXES_BITMASK & settings.limits.invert.mask;
      gpio[LIMITS_PORT0].irq_state.mask = 0;
  
    #if SQUARING_ENABLED
-@@ -267,34 +750,56 @@ probe_state_t probeGetState (void)
+@@ -267,34 +796,56 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -581,7 +627,7 @@ index 246471e..bf32d58 100644
  }
  
  // Returns spindle state in a spindle_state_t variable
-@@ -312,17 +817,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -312,17 +863,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
      if(spindle == NULL)
          return false;
  
@@ -603,7 +649,7 @@ index 246471e..bf32d58 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -444,7 +949,24 @@ __attribute__((weak)) void board_init (void)
+@@ -444,7 +995,24 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
@@ -620,7 +666,7 @@ index 246471e..bf32d58 100644
 +
      mcu_reset();
 +    // Spec anjs part A1: a switch pressed at the power-on position (step count 0) is active from the start, as the core says.
-+    if(limit_rule_count) {
++    if(limit_rule_count || stop_rule_count) {
 +        pthread_mutex_lock(&event_lock);
 +        limit_update();
 +        pthread_mutex_unlock(&event_lock);
@@ -628,7 +674,7 @@ index 246471e..bf32d58 100644
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
  
-@@ -460,6 +982,23 @@ bool driver_init ()
+@@ -460,6 +1028,23 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -652,7 +698,7 @@ index 246471e..bf32d58 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -561,6 +1100,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +1146,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
@@ -713,7 +759,7 @@ index a992e7d..6cc1e59 100644
  		fclose(args.step_out_file);
  	if (args.serial_out_file != stdout && args.serial_out_file != args.block_out_file)
 diff --git a/src/mcu.c b/src/mcu.c
-index f45a809..a7fcd31 100644
+index f45a809..d666d2d 100644
 --- a/src/mcu.c
 +++ b/src/mcu.c
 @@ -24,11 +24,13 @@
@@ -730,11 +776,13 @@ index f45a809..a7fcd31 100644
  
  static volatile bool irq_enable = false;
  static volatile bool booted = false;
-@@ -131,6 +133,90 @@ void mcu_enable_interrupts (void)
+@@ -129,7 +131,91 @@ void mcu_enable_interrupts (void)
+ // The stepper interrupt fires only while the grbl thread has run within the last STEPPER_PACE_TICKS of simulated
+ // time; otherwise it is held - the timer stays due and the frame ends so the host can run grbl (st_prep_buffer).
  // Only the stepper waits: serial, SysTick and dwell keep their simulated time.
 -#define STEPPER_PACE_TICKS (F_CPU / 1000) // 1 ms of machine time; a segment is ~10 ms and the buffer holds several
 +#define STEPPER_PACE_TICKS (F_CPU / 100) // 10 ms of machine time (issue 89): a segment is ~10 ms and the buffer holds several
- 
++
 +// Issue 68: a program line on its way holds the stepper. After a reply line the simulated clock waits for the sender's next
 +// byte (simulator.c, issue 63), but then the line is delivered one byte per grbl pass, and the stepper may run up to STEPPER_PACE_TICKS of
 +// machine time per pass the simulator sees. The planner thus got the line at a machine time that depends on how often the host
@@ -818,10 +866,9 @@ index f45a809..a7fcd31 100644
 +        input_barrier = false;
 +    return input_barrier;
 +}
-+
+ 
  static bool stepper_may_fire (void)
  {
-     static uint32_t pulse_seen = 0;
 @@ -138,6 +224,9 @@ static bool stepper_may_fire (void)
  
      uint32_t pulse = sim.grbl_pulse;
@@ -959,7 +1006,7 @@ index 6f9f3e6..fd4dede 100644
      double step_time;       // Minimum time step for printing stepper values, in sim time. Given by user via command line
      uint8_t comment_char;   // Char to prefix comments; default  '#' 
 diff --git a/machine_limits.c b/machine_limits.c
-index 1e6bb14..0a976ba 100644
+index 1e6bb14..2755907 100644
 --- a/machine_limits.c
 +++ b/machine_limits.c
 @@ -101,12 +101,19 @@ ISR_CODE void ISR_FUNC(limit_interrupt_handler)(limit_signals_t state) // DEFAUL

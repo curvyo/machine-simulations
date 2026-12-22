@@ -1,0 +1,31 @@
+format_version = 1
+name = "Limits router (X normally closed)"
+
+# The limits router with a normally closed X switch (spec anjs part A2, criterion 11): the input of X is active while its
+# switch is released. The machine powers on in the middle of its travel; `$H` (with the settings of
+# tests/fixtures/scenarios/limits-nc.toml) homes Z up, then X and Y toward their low ends. 250 steps/mm on every axis.
+[axis.x]
+steps_per_mm = 250
+travel_min = -2
+travel_max = 300
+start = 150
+limit_min = -1
+limit_contact = "nc"
+
+[axis.y]
+steps_per_mm = 250
+travel_min = -2
+travel_max = 200
+start = 100
+limit_min = -1
+
+[axis.z]
+steps_per_mm = 250
+travel_min = -100
+travel_max = 2
+start = -50
+limit_max = 1
+
+[changer]
+kind = "manual"
+change_time_s = 0
