@@ -182,3 +182,26 @@ fn c21_the_document_has_a_tool_library_section_saying_the_app_writes_it() {
         "the section does not say how the app writes the file"
     );
 }
+
+#[test]
+fn c19_a_comment_set_apart_from_a_deleted_tool_stays_above_the_tools_that_follow_it() {
+    // Tester round 2: one tool deleted and one added in the same save. The comment that stood apart from T1 is about the file,
+    // so it must stay above the table of the tool that is in the file (T2), not move below it.
+    use machsim_core::config::{parse_tools_values, tools_toml_into};
+    use machsim_core::stream::ToolInfo;
+    let old = "format_version = 1\nname = \"L\"\n\n# about this file\n\n[[tool]]\nnumber = 1\nname = \"A\"\nkind = \"flat\"\ndiameter = 6\n\n[[tool]]\nnumber = 2\nname = \"B\"\nkind = \"flat\"\ndiameter = 3\n";
+    let mut values = parse_tools_values("old", old).unwrap();
+    values.tools.remove(0);
+    let mut added: ToolInfo = values.tools[0].clone();
+    added.number = machsim_core::ToolNumber(3);
+    added.name = Some("C".to_owned());
+    values.tools.push(added);
+    let text = tools_toml_into(old, &values).unwrap();
+    let comment = text.find("# about this file").expect("the comment is kept");
+    let first_table = text.find("[[tool]]").expect("a table is left");
+    assert!(
+        comment < first_table,
+        "the comment moved below the tools it was above:\n{text}"
+    );
+    assert_eq!(parse_tools_values("new", &text).unwrap(), values);
+}
