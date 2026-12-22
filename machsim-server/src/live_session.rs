@@ -222,15 +222,29 @@ impl Follow {
 
     /// A message that changes the job.
     fn change(&mut self, source: &LiveSource, message: &ClientMessage) -> Vec<ServerMessage> {
-        let saving = matches!(message, ClientMessage::SaveJob { .. });
+        let saving = matches!(
+            message,
+            ClientMessage::SaveJob { .. } | ClientMessage::SaveTools { .. }
+        );
+        let what = if matches!(
+            message,
+            ClientMessage::SetTools { .. } | ClientMessage::NewTools
+        ) {
+            "tools"
+        } else {
+            "job"
+        };
         let state = source.state();
         if !saving && matches!(state, LiveState::Running | LiveState::Held) {
-            return error(ErrorCode::Running, "stop the run to change the job");
+            return error(
+                ErrorCode::Running,
+                &format!("stop the run to change the {what}"),
+            );
         }
         if !saving && source.is_sender() && state == LiveState::Ended {
             return error(
                 ErrorCode::Running,
-                "turn the controller on to change the job",
+                &format!("turn the controller on to change the {what}"),
             );
         }
         let mut out = source.change(message, &mut self.playback);
