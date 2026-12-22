@@ -259,6 +259,22 @@ firmware's own homing cycle and a move into a switch with `$21=1` is its own `AL
 The same works from a program (`machsim-ctl run --machine db:unclephil-volksfraese-vf1 --gcode` with `$H` as its first line)
 and in a recording. The state dump has `inputs`, `states` and `homed`.
 
+Part A2 of the same spec adds three things:
+
+- **Shut-off switches.** `stop_min` and `stop_max` per axis in a machine file are switches wired into the machine's power, not
+  only to a firmware input. `config/machines/volksfraese-vf1.toml` is the customer's Volksfräse VF1 (560 x 910 x 145 mm, table
+  800 x 1200 mm): the front switches (X and Y low, Z high) home it, the rear ones (X and Y high, Z low) shut the motors off.
+  Run `machsim-server --scenario config/scenarios/vf1-file-sender.toml`, connect your sender and send `G0 Y500` from the
+  middle of the table: the machine runs into the Y shut-off switch at Y 911 and stops there. The controller stays on and
+  connected, believes it moved on to Y 500, and with the scenario's `$21=1` raises its own `ALARM:1` through the limit input.
+  The app lights the switch's outlined marker red, the chip says `Motors off`, and the line under it says what to do: **Stop**,
+  then **Start** switches the machine on again at its start position. `machsim-ctl run` ends with
+  `Power cut: the shut-off switch Y max at Y 911.000` and a non-zero status; the dump has `power_cut`.
+- **Normally closed contacts.** `limit_contact = "nc"` on an axis with a home switch: its input is active while the switch is
+  released, so `?` shows `Pn:X` at power-on until the firmware inverts the pin with `$5` (bit 0 for X).
+- **Lasers.** A catalog laser with `homing = true` gets X and Y home switches and the cycle lines `$44=3`, `$45=0`, `$46=0`:
+  `$H` homes X and Y and never moves Z.
+
 ### 6b. Test a laser cutter
 
 A laser machine is a machine file with `kind = "laser"` and a `[laser]` table (power, `S` of full power, an optional power curve,

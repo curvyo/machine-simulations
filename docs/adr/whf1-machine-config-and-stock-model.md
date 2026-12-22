@@ -45,3 +45,6 @@ own tool-change event (M6) triggers the swap.
   and `stop_min`, `stop_max` (part A2), same `format_version` 1, every existing file keeps its meaning. A switch may lie up to
   10 mm beyond the travel's end; between the travel and such a switch an axis is not out of travel. Catalog mills with
   `homing = true` get assumed home switches from the mapping.
+- 2026-12-22 (implementer, spec anjs part A2; Proposal): `stop_min` and `stop_max` (shut-off switches, the same range rules as
+  `limit_min` and `limit_max`) and `limit_contact = "nc"` (an axis with a limit switch) are in; a shut-off switch and a limit
+  switch may not share an end of an axis. `config/machines/volksfraese-vf1.toml` is the customer's machine as a file.

@@ -120,7 +120,13 @@ has lost power, no further step happens, the sender's connection closes. `machsi
 the shut-off switch <AXIS> <min|max> at <AXIS> <position>"; the server ends the run with the stream message `PowerCut` and
 `LiveState` `ended`; Start powers the machine on again at its `start` (the operator moved it off the switch). Inputs file:
 `stop <axis> <min|max> <steps>` lines (header: next number). Part B's `estop` is the firmware's own e-stop input, a
-different thing: the controller stays on.
+different thing: the controller stays on. *(2026-12-22, implementer, the customer's answer to Frage 7d31 (2026-12-21), B with a
+limit alarm; replaces the exit status 3, the closing connection, `LiveState` `ended` and "Start powers the machine on" of this
+paragraph: a shut-off switch takes the power from the motors only. The controller stays on and connected, the firmware raises
+its hard limit alarm through its limit input (`$21=1`), the tap writes `O` at the step that presses the switch and no step
+moves the machine after it; `PowerCut` stays the stream's message, its meaning "the motors lost power". The motors stay off
+until the run is stopped and started again (Proposal). `machsim-ctl run` still ends non-zero with "Power cut: the shut-off
+switch <AXIS> <min|max> at <AXIS> <position>".)*
 
 **A machine without switches (need 3; Frage 8jfp, default A).** The firmware's homing cycle stays the real one: an axis
 without a switch is driven on until the firmware gives up (search distance 1.5 x `$13x`, `HOMING_AXIS_SEARCH_SCALAR`;
@@ -293,6 +299,9 @@ the Amendment adds 25 to 35 to A1 and 36 to 41 to A2)*
 11. Given `limits-router` with `limit_contact = "nc"` on X and `$5=0`, then `?` shows `X` in `Pn:` at power-on; with `$5=1`
     (verify the mask) it does not, and `$H` homes as in criterion 4. *(2026-12-21: part A2; in part A1 `limit_contact`
     accepts only `"no"` and `"nc"` fails with "normally closed switches come with part A2", so no half-built key ships.)*
+    *(2026-12-22, part A2: `"nc"` loads on an axis with a `limit_min` or `limit_max`; the tests are `acceptance_anjs_a2.rs`
+    of `machsim-ctl` (power-on `Pn:`, `$5=1`, homing) with `tests/fixtures/nc-config/machines/limits-router-nc.toml`; the
+    firmware's pin is active at rest with `$5=0`, and the limit interrupt's edge follows `$5`.)*
 12. Given n030's `probe-router` and `tests/fixtures/tool-length.nc` (no `start` keys), then the run's events and probe results
     are those of n030 criterion 12 unchanged; given `probe-router` with `start` X 10 added, then the probe rule's box moves by
     -2 500 steps and the plate is still found at machine X 20 (dump `position`), while the firmware's `PRB` says X 10.000
@@ -394,17 +403,34 @@ Part A2 additions (2026-12-21)
 37. Given `volksfraese-vf1` (hard and soft limits off) and `G0 Y500` before any homing (the machine at Y 455), then the last
     `S` event is the step that reaches Y 911.000, the event file ends with `O y max` at that tick, the simulator exits with
     status 3, `machsim-ctl run` exits non-zero with "Power cut: the shut-off switch Y max at Y 911.000" and the dump has
-    `power_cut` `{ time_ns, "y", "max" }`; two runs (one under load) give the same last step.
+    `power_cut` `{ time_ns, "y", "max" }`; two runs (one under load) give the same last step. *(2026-12-22, Frage 7d31 answered B
+    with a limit alarm: the simulator does not exit with status 3 and the sender's connection stays open; the last `S` is the
+    step that reaches Y 911.000, `N Y` and `O y max` follow at its tick, no `S` follows for the rest of the run (the firmware
+    goes on: `MPos` Y 500 after `G0 Y500`, the dump's `position` stays 911.000), and with `$21=1` the firmware's own `ALARM:1`
+    and `R alarm` follow. `machsim-ctl run` exits non-zero when the program ends, with the line above; the dump has
+    `power_cut` (left out of the dump when no switch cut the motors, not `null`). The file's VF1 settings are those of
+    `config/scenarios/vf1-file-sender.toml`, `$21=1` among them; the criterion's "hard and soft limits off" reads: without `$21`
+    the firmware raises no alarm and `?` shows `Pn:Y`.)*
 38. Given the run of criterion 37 in the server's sender source, then the sender's connection closes, the stream has
     `PowerCut { axis: y, end: max, position: 911 }` and `LiveState` `ended`; Start brings the controller on at the machine's
-    `start` (Y 455) on the same address (Frage 7d31, default A).
+    `start` (Y 455) on the same address (Frage 7d31, default A). *(2026-12-22, Frage 7d31 answered B with a limit alarm: the
+    sender's connection stays open and `?` is answered (`Pn:Y`), `LiveState` does not change, the stream has `PowerCut` and,
+    with `$21=1`, the firmware's `Firmware` `alarm` and `Alarm` code 1; Stop and Start switch the controller off and on again at
+    the machine's `start` (Y 455), as for any run.)*
 39. Given a catalog laser with `homing = true`, then it has switches X `min` -1 and Y `min` -1 only, its setup lines add
     `$22=9`, `$23=3`, `$27=1.000`, `$44=3`, `$45=0`, `$46=0` (verify the numbers), and `$H` homes X and Y to 0, 0 with no Z
-    step and no `homing_without_switch` warning; a laser with `homing = false` has none.
+    step and no `homing_without_switch` warning; a laser with `homing = false` has none. *(2026-12-22: verified on the built
+    simulator: `$44` is the axis mask of the first homing cycle (X 1, Y 2, Z 4; the defaults are 4, 3, 0), so `$44=3` homes X
+    and Y together and `$45=0`, `$46=0` switch the other cycles off; the `H` event of the run is `H XY 1`.)*
 40. Given `MachineInfo.switches[].kind` and `contact` and the message `PowerCut`, then they encode and decode to themselves;
-    a `Hello` of A1's format fails with the version error; `FORMAT_VERSION` is the next free number at merge.
+    a `Hello` of A1's format fails with the version error; `FORMAT_VERSION` is the next free number at merge. *(2026-12-22:
+    16; `PowerCut { at_ns, axis, end, position }` means "the motors lost power".)*
 41. Given the app with `volksfraese-vf1` (shut-off markers drawn as ux-notes says) and after the power cut of criterion 38,
     then the tester finds the markers and the power-cut line of ux-notes; the headless panel test finds no clipped text.
+    *(2026-12-22, Frage 7d31 answered B with a limit alarm: "after the power cut" reads "after the motors lost their power";
+    the chip says `Motors off` (with `Alarm 1 · Motors off` when the firmware alarmed), not `Live · Off`; the line under the
+    chip is the firmware's alarm, if there is one, then "Motor power cut: the shut-off switch Y max at Y 911.000" and what to do
+    next (see ux-notes); the readout has the row `Motors: off`.)*
 
 ## Fragen
 
@@ -427,6 +453,11 @@ home is normally built so that you cannot home on it, e.g. with $H." A machine w
 setup lines and the firmware refuses `$H` itself (`error:5`); the app shows the answer and says that the machine has no
 home switches. Option A's run remains only for a scenario that sets `$22=9` on such a machine. See "A machine without
 switches" and criteria 7, 26 and 28.
+
+**Answered 2026-12-21 (lead, the customer's answer to Frage 7d31)**: "B and limit alarm": the rear shut-off switch takes the
+power from the motors only, the controller stays connected, and the firmware raises its hard limit alarm. Built in part A2
+(2026-12-22): the alarm comes from the firmware through its limit input, the motors stop as the simulator's model says, the
+app shows "Motors off" and what to do next. Criteria 37, 38, 40 and 41 carry a dated note.
 
 **Frage 7d31 (SHUTOFF)**: What happens when the Volksfräse reaches a rear shut-off switch? A: the whole controller loses
 power: no further step, the sender's connection closes, the app shows "Power cut" with the switch, and Start switches it on

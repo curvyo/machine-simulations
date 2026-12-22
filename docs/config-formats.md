@@ -47,7 +47,9 @@ mill) and the default stock (X 0..100, Y 0..60, 20 mm thick, cells of 0.15 mm, i
 | `start` | number | `travel_min` to `travel_max`; default 0 | Where the axis stands at power-on (machine mm), spec anjs part A1. The core's position is `start` plus the tapped steps; the firmware's `MPos` starts at 0 whatever `start` is. |
 | `limit_min` | number | 10 mm below `travel_min` to 10 mm above `travel_max` | The switch at the low end is pressed at this position and below (spec anjs part A1). |
 | `limit_max` | number | as `limit_min`, above `limit_min` | The switch at the high end is pressed at this position and above. |
-| `limit_contact` | string | `"no"` (default) | Normally open: the input is active while a switch is pressed. `"nc"` comes with part A2 and is an error now. |
+| `limit_contact` | string | `"no"` (default), `"nc"` | Normally open: the input of the axis is active while a switch is pressed. Normally closed: while none is. `"nc"` needs `limit_min` or `limit_max` on the axis (part A2). |
+| `stop_min` | number | as `limit_min` | A shut-off switch at the low end: wired to the axis's limit input and into the machine's power. At its position and below the motors lose their power (spec anjs part A2). Not at the end of a `limit_min`. |
+| `stop_max` | number | as `limit_min`, above `stop_min` | The shut-off switch at the high end. Not at the end of a `limit_max`. |
 | `changer` | table | optional (mills) | The tool changer (`[changer]`); without it: manual, no wait. |
 | `kind` (in `[changer]`) | string | `"manual"` (default), `"magazine"` | How tools are changed. |
 | `change_time_s` | number | 0 to 600 s; default 0 for manual, required for magazine | How long the machine stands still per tool change (simulated time). |
@@ -121,6 +123,30 @@ after the entry's own `[settings]` for a catalog machine), so the firmware refus
 that the machine has no home switches (2026-12-21, the customer's answer to Frage 8jfp). Only a scenario whose `settings` turn
 homing on again (`$22=9`) gets the warning `homing_without_switch` and the firmware's drive to its own `ALARM:9`. Switches are simulated with grblHAL only: a machine file with these keys under another controller is
 refused, a catalog machine runs without them there (the `Hello` warning `switches_not_simulated`).
+
+### Shut-off switches, normally closed contacts and lasers (spec anjs part A2)
+
+`stop_min` and `stop_max` are switches that take the power from the motors. They stand on the same limit input as the limit
+switches of their axis (so `?` shows `Pn:Y` while one is pressed and, with `$21=1`, the firmware raises its own `ALARM:1`),
+and the step that presses one is the machine's last: the tapped firmware writes `<tick> O <axis> <min|max>` and no further
+step pulse moves the machine or is written. The controller stays on and connected and goes on believing it moves (its `MPos`
+runs on, the machine's `position` stays); the motors stay off until the run is stopped and started again (the customer's
+answer to Frage 7d31, 2026-12-21: only the motors lose power, the controller does not). The inputs file is then
+`machsim-inputs 2` and holds `stop <axis> <min|max> <steps>` lines beside the `limit` lines; without a shut-off switch it is
+`machsim-inputs 1` as before. A shut-off switch and a limit switch need different ends of an axis.
+
+`limit_contact = "nc"` writes `nc` in the `limit` lines of the axis: the tap holds the axis's input active while no switch of
+that axis is pressed, and the firmware's `$5` (limit pins invert mask) says how it reads the pin: with `$5=0` a released
+normally closed switch shows `Pn:X`, with the axis's bit set it does not and a pressed one does, as on a real machine.
+`tests/fixtures/nc-config/machines/limits-router-nc.toml` and `tests/fixtures/scenarios/limits-nc.toml` show it.
+
+`config/machines/volksfraese-vf1.toml` is the customer's machine as a file (home switches X -1, Y -1, Z +1; shut-off switches
+X 561, Y 911, Z -146, all assumed until measured; start X 280, Y 455, Z 0) and `config/scenarios/vf1-file-sender.toml` the
+firmware's settings for it (the rates and travel of the database entry, `$22=9`, `$23=3`, `$27=1`, `$21=1`).
+
+A catalog laser with `homing = true` has home switches at X -1 and Y -1 only and the setup lines `$22=9`, `$23=3`,
+`$27=1.000` and `$44=3`, `$45=0`, `$46=0` (one cycle with X and Y; `$44` is the axis mask of the first cycle): `$H` homes X and
+Y and never moves Z. A laser with `homing = false` has no switch and `$22=0`.
 
 ### Table (spec mr92 part B)
 

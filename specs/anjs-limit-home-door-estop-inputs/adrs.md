@@ -121,3 +121,24 @@ Dated notes (2026-12-21, lead-proposal, third review round of part A1; Proposal,
   reset (`0x18`) a second `$X` is answered `ok` and `G91 G0 X2` moves X to 1.000 and `Pn:` no longer shows `X`"; in
   criterion 29 "after the second `$X` `Firmware` `idle`". The first `$X` is answered `[MSG:Reset to continue]` and
   `error:79` or `ok` depending on timing (lead's run of c29, 2026-12-21: `error:79`), so the tests accept both.
+
+Dated notes (2026-12-22, implementer, part A2; the customer's answer to Frage 7d31 (2026-12-21) is B with a limit alarm; Proposal for the details):
+
+- **Shut-off switch: the motors lose their power, nothing else.** ADR [f8dh](../../docs/adr/f8dh-switches-and-control-inputs-from-the-model.md)
+  has the dated note: the tap writes `O` at the step that presses a shut-off switch and then drops every step (no `S` event,
+  no count), the controller stays on and connected, the switch is also on the axis's limit input so the firmware raises its
+  hard limit alarm itself (`$21=1`), and the motors stay off until the run is stopped and started again. The earlier note
+  "a shut-off switch ends the firmware process rather than faking an alarm" (2026-12-21) is replaced: the alarm is not faked, it
+  is the firmware's own, and the process lives on. ADR aafb is kept: real firmware or nothing.
+- **Why "until Stop and Start".** A real machine's motors come back when the switch is released, but the operator moves the
+  gantry off it by hand, which the simulator cannot do and the app may not (Out: pressing inputs from the app). Starting the
+  run again is the existing way to put the machine at its `start` with the controller reset, as for a lost connection; the
+  line under the chip says so.
+- **One end, one switch.** A limit switch and a shut-off switch may not sit at the same end of an axis: the stream's `Switch`
+  message names an axis and an end, and the app lights the markers by it. A machine that needs both at one end can put them
+  in the switch zone on either side; it has not been asked for.
+- **A shut-off switch has no contact field.** It shares the axis's limit input and so its contact (`limit_contact`), which
+  needs a `limit_min` or `limit_max` on the axis to be written in the `limit` lines.
+- **Format 16, header 2.** `machsim-inputs 2` only when a `stop` line is there (the fixtures of A1 keep `machsim-inputs 1`);
+  `FORMAT_VERSION` 16: `MachineInfo.switches[].kind` and `contact`, `PowerCut`. The VF1's firmware settings live in the
+  scenario `config/scenarios/vf1-file-sender.toml` (a machine file carries no settings), including `$21=1`.

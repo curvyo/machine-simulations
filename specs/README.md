@@ -31,6 +31,8 @@ and B: `Spindle.s` in thousandths, `Power`, `MachineInfo.kind`, `laser` and `pha
 
 2026-12-18: 13 (mr92 part A: `Catalog` items for placeholders and combinations), 14 (mr92 part B: `MachineInfo.table`, the warnings `tool_in_table` and `stock_in_table`).
 
+2026-12-21: 15 (anjs part A1: `MachineInfo.switches`, `Switch`, `Firmware`, `Homing`, `Homed`, `Alarm`, the warnings `homing_without_switch` and `switches_not_simulated`); 2026-12-22: 16 (anjs part A2: `switches[].kind` and `contact`, `PowerCut`).
+
 ## Specification template
 
 ```text

@@ -100,3 +100,16 @@ Motion samples them in the servo thread, so there a switch is late by up to one 
   [0nvx](0nvx-crate-layout-core-io-app.md): the switch states and phases are pure functions in `machsim-core`). Catalog
   machines with `homing = true` get assumed home switches at -1/-1/+1 mm and the setup lines `$22=9`, `$23=3`, `$27=1.000`.
   No new ADR is needed for the input pins in the tap: this ADR is that decision.
+- 2026-12-22 (implementer, spec anjs part A2; the customer's answer to Frage 7d31, 2026-12-21: "B and limit alarm"; Proposal
+  for the details): amendment (4) above is replaced. A shut-off switch takes the power from the **motors** only; the
+  controller stays on and connected. In the tap the `stop <axis> <min|max> <steps>` lines (`machsim-inputs 2`) are rules like
+  the `limit` lines: they drive the axis's limit input, so the firmware raises its own hard limit alarm through that input
+  (real firmware or nothing, ADR [aafb](aafb-reuse-real-firmware-tap-at-the-step-layer.md): the alarm is the firmware's, with
+  `$21=1`), and at the step that reaches one the tap writes `<tick> O <axis> <min|max>` and sets `motors_off`: no further
+  step pulse moves the machine, is counted or is written, so the position of the core stays on the switch while the firmware's
+  `MPos` runs on, until the run is stopped and started again (a new simulator). The simulator no longer exits with status 3;
+  `machsim-ctl run` ends non-zero with the switch named instead. A normally closed contact (`limit <axis> <min|max> <steps> nc`)
+  makes the axis's input active while none of its switches is pressed, and the limit interrupt's active edge follows `$5`
+  (falling for an inverted pin), as a microcontroller driver sets it. A limit and a shut-off switch may not share an end of
+  an axis (one marker and one `Switch` message per end). Catalog lasers with `homing = true` get X and Y home switches and
+  `$44=3`, `$45=0`, `$46=0`.
