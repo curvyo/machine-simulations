@@ -1,0 +1,58 @@
+# ADRs for "Edit the tool library in the app and save it for the machine"
+
+No new ADR file: no new crate, no new dependency (Frage w9dg B would add `toml_edit` and then needs one), no platform, licence,
+simulation model or firmware change. The stream change is format 17 for part A and, unless another spec's bump merges in between,
+the same number for parts B and C ("next free at merge", [specs/README.md](../README.md)). All of it is a **(Proposal)**,
+reversible in one PR.
+
+- [0nvx](../../docs/adr/0nvx-crate-layout-core-io-app.md): **kept, with one clarification.** The app is a client of the stream and
+  depends on `machsim-core` only; it writes no configuration file. Every write under the config folder is a stream message
+  that `machsim-server` carries out (as `SaveJob` and `SaveSetup`); the app's own files (recent list, screenshots) stay as they
+  are. In `machsim-core` (pure): `tools_toml`, the shared validation, `parse_machine_tools`/`machine_tools_toml`, the memory key of a
+  machine, the one function that resolves the library from flag, job, request and memory, the stream types. In `machsim-server`:
+  reading and writing the files, temporary file and rename, the working copy and its `dirty` flag, the warnings. In
+  `machsim-ctl`: reads the memory through the core function; writes nothing. In `machsim-app`: the Tools tab, the preview, the
+  history. The clarification belongs in 0nvx's table row for `machsim-app` ("panels, file dialogs") when it is next edited: the
+  app has no file dialog for configuration.
+- [whf1](../../docs/adr/whf1-machine-config-and-stock-model.md): **extended.** Option A (files are the truth, the machine file
+  describes hardware) holds. A tool library is now written by the app; `machines/` and `materials/` are still never written.
+  The memory file (`machine-tools/`) is a fourth optional layer next to the job: what *this* machine uses by default.
+  Options for where a machine remembers its library: (A) a per-machine file in the config folder (chosen: works for machine
+  files, the built-in and `db:<id>` alike, leaves the hand-edited machine file alone, and is the same format everywhere); (B) a
+  `tools = "..."` key in the machine file (rewrites hand-edited TOML, no home for a catalog machine); (C) the app's own settings
+  (invisible to `machsim-server --machine ...` and to CI, so "matching the mill" would hold in one front end only); (D) the job
+  (a job is one setup, the start screen has none). A catalog machine's variant combinations share one file because the tools
+  belong to the mill, not to its laser module or extension.
+- [hzak](../hzak-job-setup-in-the-app/adrs.md): **extended.** Its rules for the server writing files hold for `tools/` and
+  `machine-tools/`: a restricted name (`[a-z0-9][a-z0-9_-]{0,63}`), a temporary file and a rename, nothing outside the folder.
+  Whole values per message (`SetJob`'s reasoning applies to `SetTools` and `SetSlots`), the same restart rules, the same undo
+  (own history per tab). Its out-of-scope line "editing machine, tool library or material files from the app" is narrowed to
+  machine and material files; a dated note is added to its `specification.md`.
+- [2vw2](../2vw2-sender-mode-and-server-file/adrs.md): **precedent reused.** `SaveTools { name, replace }` answers an existing
+  file with `Error save` ending in "the file exists" (the `SETUP_EXISTS` text, one constant for both) and the app's "Replace?"
+  row; `SaveJob` and `SaveSetup` refuse while the library is unsaved because they name a file that would not hold what the run
+  uses.
+- [kjrm](../../docs/adr/kjrm-test-harness-scenario-dump-faults.md): the scenario format gains no key (`tools` already exists);
+  the effective library now comes from one core function, so `--print-scenario` prints what the memory chose. New warning kinds
+  (`remembered_tools_missing`, `remembered_file_invalid`, `remembered_slot_unknown`) keep the dump's `format_version` 1.
+- [9vs7](../../docs/adr/9vs7-machine-catalog-from-the-open-machine-database.md): unchanged. The snapshot stays read-only and
+  compiled in; the memory file is keyed by the entry id, so a database update that keeps ids keeps every memory.
+- Specs: [ed3f](../ed3f-configuration-files-and-tool-changer/adrs.md) (the format and its limits; the validation function now has
+  three callers), [n030](../n030-tool-length-sensor/adrs.md) (gauge line: the preview moves the tip by the gauge length),
+  [s9ke](../s9ke-one-start-and-machine-picker/adrs.md) (`Open` gains `tools`), [95sn](../95sn-machine-catalog-from-the-open-database/adrs.md)
+  and [mr92](../mr92-table-travel-and-database-update/adrs.md) (`db:` names and combinations).
+
+## Dated notes (2026-12-22, product owner, Proposal; each reversible in one PR)
+
+- **A library file is written whole, canonically.** Options: (A) one function writes the values (comments lost; Frage w9dg A);
+  (B) a format-preserving editor patches the text. A is testable by round trip and golden file; B is the better manners and the
+  bigger code. The app says before replacing a file that had comments.
+- **The server holds the working copy.** Options: (A) the server keeps the library values and `dirty`, the client sends whole
+  values (chosen, as jobs); (B) the client keeps the draft and sends it only at Save (the run would not show the edit, and the
+  3D view would need a second tool model). With A the run, the stock and the rule file are always those of the values on screen.
+- **A stale memory never blocks a machine.** A missing library or a broken memory file is a warning. Failing the machine for a
+  file the customer cannot see in the machine list would make "choose the machine" the thing that breaks.
+- **Precedence puts the memory below every explicit name.** A flag, a job or a scenario that names a library is a statement of
+  the customer or of CI; a memory is a default. `machsim-ctl` reads the memory too: a CI run that wants no surprise pins `--tools`.
+- **No delete of library files from the app.** `ForgetTools` removes only the memory file (a file the app made for the customer's
+  own choice); deleting a library is the file manager's job and a mistake there is the customer's, not undoable here.

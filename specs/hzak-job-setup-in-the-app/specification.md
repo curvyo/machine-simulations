@@ -120,7 +120,7 @@ Out:
 - Choosing or changing the program in the app (the server's `--gcode`/`--events` stay fixed), several programs in one job, a program
   path in the job file.
 - Rotated stock, non-rectangular stock, fixtures and clamps, stock that is not a full block (pre-cut), a plate lying on the table.
-- Editing machine, tool library or material files from the app (only jobs are written); plate and setter sizes, setter `top_z`.
+- Editing machine, tool library or material files from the app (only jobs are written; 2026-12-22: tool libraries are written from the app since spec [a9j7](../a9j7-tool-library-editor/specification.md), machine and material files still are not); plate and setter sizes, setter `top_z`.
 - Pausing, seeking or changing speed of a live run (Frage f7vs of b9zd stays); jogging; probing from the app.
 - Any data leaving the machine (job files are local files in the config folder).
 
