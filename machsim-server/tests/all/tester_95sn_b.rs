@@ -554,7 +554,7 @@ fn c20_the_hello_with_and_without_facts_round_trips_and_a_format_6_hello_is_refu
         assert_ne!(old, raw, "{name}: the line has the format number");
         let error = decode_server(1, &old).expect_err("a format 7 Hello is refused");
         let text = error.to_string();
-        assert!(text.contains('7') && text.contains("16"), "{name}: {text}");
+        assert!(text.contains('7') && text.contains("17"), "{name}: {text}");
         drop(server.child.kill());
     }
 }

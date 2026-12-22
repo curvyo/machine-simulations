@@ -1100,7 +1100,7 @@ fn c19_the_stream_is_format_10_and_its_new_messages_round_trip() {
     let refused = decode_server(1, &old).expect_err("a format 8 Hello was accepted");
     let text = refused.to_string();
     assert!(
-        text.contains('8') && text.contains("16"),
+        text.contains('8') && text.contains("17"),
         "refusal {text:?} names not both numbers"
     );
 

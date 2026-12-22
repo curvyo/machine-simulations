@@ -2,6 +2,7 @@
 //! stream) and 19 (Save keeps the comments of the file it replaces). Expected texts are the golden files of
 //! `tests/fixtures/tool-library/`, written by hand.
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use machsim_core::config::{
@@ -161,7 +162,8 @@ fn file_of(library: &LibraryValues) -> String {
         library.name.escape_default()
     );
     for tool in &library.tools {
-        out.push_str(&format!(
+        write!(
+            out,
             "\n[[tool]]\nnumber = {}\nname = \"{}\"\nkind = \"{}\"\ndiameter = {:?}\n",
             tool.number.0,
             tool.name.clone().unwrap_or_default().escape_default(),
@@ -171,17 +173,18 @@ fn file_of(library: &LibraryValues) -> String {
                 ToolShape::V => "v",
             },
             tool.diameter.0
-        ));
+        )
+        .unwrap();
         if let Some(angle) = tool.angle {
-            out.push_str(&format!("angle = {:?}\n", angle.0));
+            writeln!(out, "angle = {:?}", angle.0).unwrap();
         }
         if let Some(flutes) = tool.flutes {
-            out.push_str(&format!("flutes = {flutes}\n"));
+            writeln!(out, "flutes = {flutes}").unwrap();
         }
         if let Some(length) = tool.length {
-            out.push_str(&format!("length = {:?}\n", length.0));
+            writeln!(out, "length = {:?}", length.0).unwrap();
         }
-        out.push_str(&format!("gauge_length = {:?}\n", tool.gauge_length.0));
+        writeln!(out, "gauge_length = {:?}", tool.gauge_length.0).unwrap();
     }
     out
 }

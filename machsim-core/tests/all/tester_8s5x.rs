@@ -355,7 +355,7 @@ fn criterion_7_older_hello_fails_naming_both_versions() {
         let error = decode_server(1, &sample).expect_err("an older format must not decode");
         let text = error.to_string();
         assert!(
-            text.contains("16") && text.contains(&found.to_string()),
+            text.contains("17") && text.contains(&found.to_string()),
             "format {found}: {text}"
         );
     }

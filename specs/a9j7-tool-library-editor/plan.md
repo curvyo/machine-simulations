@@ -40,4 +40,12 @@ the ignored screenshot suite for the pictures. Full gate once as is and once wit
 
 - `Hello.library.comments` is dropped: Frage w9dg B made it unnecessary (criterion 19, dated note).
 - `LibraryValues` reuses `ToolInfo` for a tool (same keys as the file); a tool name is `Option<String>` on the wire and required by the check.
+- Criterion 22 as built: the scan of `machsim-app/src` allows the app's own files besides `recent_file.rs` and `screenshot*.rs`: the private run folder and
+  the log of the server the app starts (`server_child.rs`, `server_host.rs`, `server_log.rs`, spec s9ke part A) write files today; none of them is the config folder.
+- Criterion 4's gauge example (40 to 45) is tested with `hobby-tools` from 0 to 5 mm: with `probe-tools` the lowered tip is cut off by the bottom of the default stock
+  and the depth cannot be seen; the 5 mm difference and the rule file (T2 625 steps higher at 250 steps per mm) are checked.
+- Criterion 6's rule-file test reads two runs of the live stand-in (before and after `SetTools`) instead of a hand-written rule file.
+- The screenshot of the read-only tab is a live run held at its first tool change (`m0-change.nc`): the stand-in finishes a `running` program before the software
+  renderer is idle, so a picture of `running` is not reproducible; `running` and `held` are the same read-only state (headless test).
+- The Discard changes? row of a request from the start screen or the machine choice is drawn in the Tools tab (the tab is shown when it is asked).
 - The server text of a validation error is `T<n> <key>: is <value>; allowed: <rule>`, the file reader's text stays as ed3f has it.

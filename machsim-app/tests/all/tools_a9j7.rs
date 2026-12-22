@@ -40,7 +40,7 @@ fn library_hello(
         ..
     } = &mut message
     {
-        *tools = values.tools.clone();
+        tools.clone_from(&values.tools);
         available.tools = vec!["atc-tools".to_owned(), "hobby-tools".to_owned()];
         config.tools = library.as_ref().and_then(|l| l.name.clone());
         *shown = library;
@@ -51,18 +51,18 @@ fn library_hello(
     message
 }
 
-fn named(dirty: bool) -> Option<LibraryInfo> {
-    Some(LibraryInfo {
+fn named(dirty: bool) -> LibraryInfo {
+    LibraryInfo {
         name: Some("hobby-tools".to_owned()),
         title: "Hobby tools".to_owned(),
         dirty,
-    })
+    }
 }
 
 fn connected(source: Source, dirty: bool) -> Harness {
     let mut h = Harness::new();
     h.event(NetEvent::Connected);
-    h.feed(library_hello(source, named(dirty), &hobby()));
+    h.feed(library_hello(source, Some(named(dirty)), &hobby()));
     h
 }
 
@@ -110,10 +110,10 @@ fn c12_the_list_has_one_row_per_tool_in_number_order_and_the_fields_the_shortest
     let mut bare = library.clone();
     bare.tools[1].flutes = None;
     bare.tools[1].length = None;
-    bare.tools[1].diameter = Mm(3.14159);
+    bare.tools[1].diameter = Mm(3.2504);
     assert_eq!(fields::shown(&bare, 2, ToolField::Flutes), "");
     assert_eq!(fields::shown(&bare, 2, ToolField::Length), "");
-    assert_eq!(fields::shown(&bare, 2, ToolField::Diameter), "3.142");
+    assert_eq!(fields::shown(&bare, 2, ToolField::Diameter), "3.25");
     assert_eq!(
         ToolField::FORM.map(ToolField::label),
         [
@@ -168,7 +168,10 @@ fn c13_esc_restores_an_invalid_value_sends_nothing_and_a_taken_number_says_so() 
     );
     assert!(ui.fields[ToolField::Diameter.index()].error.is_some());
     ui.handle(ToolsIntent::Revert(ToolField::Diameter), sim);
-    assert_eq!(ui.fields[ToolField::Diameter.index()], Default::default());
+    assert_eq!(
+        ui.fields[ToolField::Diameter.index()],
+        machsim_app::job_edit::FieldState::default()
+    );
     // Invalid: nothing is sent, the field keeps its text and shows the limit; no other field changes.
     let out = ui.handle(ToolsIntent::Typed(ToolField::Diameter, "0".to_owned()), sim);
     assert!(out.is_empty());
@@ -223,7 +226,11 @@ fn c14_kind_v_adds_angle_60_and_leaving_v_drops_it_and_flutes_can_be_set_and_emp
     let mut ui = ToolsUi::default();
     let mut h = Harness::new();
     h.event(NetEvent::Connected);
-    h.feed(library_hello(Source::Recorded, named(false), &library));
+    h.feed(library_hello(
+        Source::Recorded,
+        Some(named(false)),
+        &library,
+    ));
     let sim = h.sim();
     ui.sync(sim);
     ui.handle(ToolsIntent::Select(2), sim);
@@ -363,7 +370,7 @@ fn c16_the_preview_goes_with_the_selection_the_tab_and_a_moving_run() {
     ] {
         let mut live = Harness::new();
         live.event(NetEvent::Connected);
-        live.feed(library_hello(Source::Live, named(false), &hobby()));
+        live.feed(library_hello(Source::Live, Some(named(false)), &hobby()));
         live.feed(ServerMessage::LiveState {
             at_ns: machsim_core::Ns(0),
             state,
@@ -612,7 +619,7 @@ fn c20_the_tab_is_read_only_while_a_live_run_runs_or_holds() {
     ] {
         let mut h = Harness::new();
         h.event(NetEvent::Connected);
-        h.feed(library_hello(Source::Live, named(false), &hobby()));
+        h.feed(library_hello(Source::Live, Some(named(false)), &hobby()));
         h.feed(ServerMessage::LiveState {
             at_ns: machsim_core::Ns(0),
             state,
@@ -702,7 +709,9 @@ fn scan(dir: &Path, found: &mut Vec<String>) {
             "server_host.rs",
             "server_log.rs",
         ];
-        if !name.ends_with(".rs") || own.contains(&name.as_str()) || name.starts_with("screenshot")
+        if path.extension().is_none_or(|e| e != "rs")
+            || own.contains(&name.as_str())
+            || name.starts_with("screenshot")
         {
             continue;
         }

@@ -1,6 +1,8 @@
 //! Spec a9j7 part A on the server: criteria 1 and 3 to 11 over the socket. Expected values come from the spec; the files are
 //! those of a copy of `config/` in the scratch folder, so that saving never touches the repository.
 
+use std::fmt::Write as _;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -58,7 +60,7 @@ impl Seen {
         Seen {
             library: library.clone(),
             tools: tools.clone(),
-            stock: stock.clone(),
+            stock: *stock,
             available_tools: available.tools.clone(),
             job: job.clone(),
         }
@@ -149,7 +151,7 @@ fn set(client: &mut Client, library: &LibraryValues) {
 /// The heights of the stock after the run played to its end, in micrometres, whole grid.
 fn end_heights(client: &mut Client, stock: &StockInfo) -> Vec<i64> {
     let cells = (stock.nx * stock.ny) as usize;
-    let top = (stock.top_z.0 * 1000.0).round() as i64;
+    let top = micrometres(stock.top_z.0);
     let mut heights = vec![top; cells];
     client.max_and_play();
     for message in until(client, |m| matches!(m, ServerMessage::Ended { .. })) {
@@ -173,8 +175,16 @@ fn end_heights(client: &mut Client, stock: &StockInfo) -> Vec<i64> {
     heights
 }
 
+/// Millimetres as whole micrometres, as the stream's heights are.
+fn micrometres(mm: f64) -> i64 {
+    // A stock height is a few hundred millimetres at most.
+    #[allow(clippy::cast_possible_truncation)]
+    let um = (mm * 1000.0).round() as i64;
+    um
+}
+
 fn removed(stock: &StockInfo, heights: &[i64]) -> i64 {
-    let top = (stock.top_z.0 * 1000.0).round() as i64;
+    let top = micrometres(stock.top_z.0);
     heights.iter().map(|height| top - height).sum()
 }
 
@@ -198,14 +208,16 @@ fn c1_hello_names_the_library_its_title_and_whether_it_is_unsaved() {
     assert_eq!(Seen::of(&hello).library, None);
 }
 
+type Edit = fn(&mut LibraryValues);
+
 // ---- criterion 3: a refused SetTools leaves everything as it was ---------------------------------------------------
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn c3_each_invalid_library_is_refused_with_the_key_and_the_limit_and_nothing_changes() {
     let (mut server, mut client, hello, _) = recorded("a9j7-c3", &["--tools", "hobby-tools"]);
     let first = Seen::of(&hello);
     let base = first.values();
-    type Edit = fn(&mut LibraryValues);
     let cases: Vec<(&str, Edit, &str)> = vec![
         (
             "number 0",
@@ -341,7 +353,7 @@ fn c3_a_refused_set_tools_before_a_library_exists_says_to_start_one() {
 fn c4_a_wider_tool_restarts_the_playback_and_cuts_more() {
     let (_server, mut client, hello, _) = recorded("a9j7-c4-wide", &["--tools", "hobby-tools"]);
     let first = Seen::of(&hello);
-    let stock = first.stock.clone().unwrap();
+    let stock = first.stock.unwrap();
     let before = removed(&stock, &end_heights(&mut client, &stock));
     let mut library = first.values();
     library.tools[0].diameter = Mm(10.0);
@@ -369,7 +381,7 @@ fn c4_a_longer_gauge_length_puts_the_tip_lower_and_cuts_deeper() {
     // hobby-tools has no gauge length, so the path reaches into the stock and the lowered tip is not clamped by its bottom.
     let (_server, mut client, hello, _) = recorded("a9j7-c4-gauge", &["--tools", "hobby-tools"]);
     let first = Seen::of(&hello);
-    let stock = first.stock.clone().unwrap();
+    let stock = first.stock.unwrap();
     assert_eq!(first.tools[0].gauge_length, Mm(0.0));
     let deepest = |heights: &[i64]| *heights.iter().min().unwrap();
     let before = deepest(&end_heights(&mut client, &stock));
@@ -661,7 +673,6 @@ fn c8_a_bad_name_writes_nothing_and_an_unwritable_folder_keeps_the_copy_dirty() 
     );
     assert!(!config.join("x.toml").exists());
     // An unwritable folder: the system's reason, and the copy is still unsaved.
-    use std::os::unix::fs::PermissionsExt;
     let folder = config.join("tools");
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
     client.send(&ClientMessage::SaveTools {
@@ -848,9 +859,11 @@ fn c23_a_library_of_99_tools_streams_within_the_ceiling_of_the_changer() {
     let (dir, config) = config_copy("a9j7-c23");
     let mut text = String::from("format_version = 1\nname = \"Ninety-nine\"\n");
     for number in 1..=99 {
-        text.push_str(&format!(
+        write!(
+            text,
             "\n[[tool]]\nnumber = {number}\nname = \"Tool {number}\"\nkind = \"flat\"\ndiameter = 6\ngauge_length = {number}\n"
-        ));
+        )
+        .unwrap();
     }
     std::fs::write(config.join("tools/ninety-nine.toml"), text).unwrap();
     let events = fixture("3axis-fast-a.events.txt.gz");

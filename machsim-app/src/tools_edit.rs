@@ -490,14 +490,12 @@ impl ToolsUi {
         let Some(library) = &sim.library else {
             return Vec::new();
         };
-        match library.name.clone() {
-            // Save on the library's own file asks nothing.
-            Some(name) => vec![self.save_message(name, true)],
-            None => {
-                self.open_save_as(sim);
-                Vec::new()
-            }
+        // Save on the library's own file asks nothing.
+        if let Some(name) = library.name.clone() {
+            return vec![self.save_message(name, true)];
         }
+        self.open_save_as(sim);
+        Vec::new()
     }
 
     fn open_save_as(&mut self, sim: &Sim) {
