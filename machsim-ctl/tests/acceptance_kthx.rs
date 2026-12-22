@@ -63,12 +63,29 @@ struct Ctl {
 impl Ctl {
     /// `machsim-ctl run` in the repository root with the stand-in (or the built simulator) and `extra` appended.
     fn start(events: &Path, real: bool, extra: &[&str]) -> Ctl {
+        Ctl::launch(events, real, extra, false)
+    }
+
+    /// As `start`, with the command and everything it starts on one core of the host (`taskset`), so that every hand-over
+    /// between two of its threads is a thread switch, however many cores are free.
+    fn start_on_one_core(events: &Path, extra: &[&str]) -> Ctl {
+        Ctl::launch(events, true, extra, true)
+    }
+
+    fn launch(events: &Path, real: bool, extra: &[&str], one_core: bool) -> Ctl {
         let mut arguments = vec!["run".to_owned(), "--events".to_owned(), arg(events)];
         if !real {
             arguments.extend(["--firmware".to_owned(), arg(&stand_in())]);
         }
         arguments.extend(extra.iter().map(|a| (*a).to_owned()));
-        let mut child = Command::new(env!("CARGO_BIN_EXE_machsim-ctl"))
+        let mut command = if one_core {
+            let mut command = Command::new("taskset");
+            command.args(["-c", "0", env!("CARGO_BIN_EXE_machsim-ctl")]);
+            command
+        } else {
+            Command::new(env!("CARGO_BIN_EXE_machsim-ctl"))
+        };
+        let mut child = command
             .args(&arguments)
             .current_dir(root())
             .stdin(Stdio::null())
@@ -153,6 +170,8 @@ struct Sender {
     reader: BufReader<TcpStream>,
     /// What went each way so far (`>` sent, `<` received), printed when a read fails.
     trace: Vec<String>,
+    /// The control socket of the run, to ask for a dump when a read fails.
+    control: Option<PathBuf>,
 }
 
 impl Sender {
@@ -166,7 +185,30 @@ impl Sender {
             writer,
             reader,
             trace: Vec::new(),
+            control: None,
         }
+    }
+
+    /// What the run knows when a read failed: whether it still answers `?`, and its dump (line counts).
+    fn after_failed_read(&mut self) -> String {
+        drop(self.writer.set_read_timeout(Some(Duration::from_secs(3))));
+        let mut probe = String::new();
+        for _ in 0..3 {
+            self.raw(b"?");
+            let mut line = String::new();
+            let reply = match self.reader.read_line(&mut line) {
+                Ok(_) => line.trim_end().to_owned(),
+                Err(error) => format!("no reply to `?`: {error}"),
+            };
+            probe += &reply;
+            probe += "\n";
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        let dump = self
+            .control
+            .as_deref()
+            .map_or_else(String::new, |control| dump_command(control).1);
+        format!("probe: {probe}\ndump: {dump}")
     }
 
     fn raw(&mut self, bytes: &[u8]) {
@@ -178,7 +220,13 @@ impl Sender {
         let mut line = String::new();
         let n = match self.reader.read_line(&mut line) {
             Ok(n) => n,
-            Err(error) => panic!("{error}: the sender's trace\n{}", self.trace.join("\n")),
+            Err(error) => {
+                let after = self.after_failed_read();
+                panic!(
+                    "{error}: the sender's trace\n{}\n{after}",
+                    self.trace.join("\n")
+                )
+            }
         };
         assert!(n > 0, "connection closed");
         self.trace.push(format!("< {}", line.trim_end()));
@@ -798,12 +846,21 @@ fn c10_the_built_simulator_gives_the_sender_the_same_bytes_with_and_without_a_du
 fn streaming_dump(real: bool) {
     let reference = {
         let dir = scratch(if real { "c10-real-ref" } else { "c10-ref" });
+        let control = dir.join("c.sock");
         let mut ctl = Ctl::start(
             &dir.join("e.txt"),
             real,
-            &["--scenario", SCENARIO, "--tcp", "0"],
+            &[
+                "--scenario",
+                SCENARIO,
+                "--tcp",
+                "0",
+                "--control",
+                &arg(&control),
+            ],
         );
         let mut sender = Sender::connect(ctl.tcp_address());
+        sender.control = Some(control);
         let seen = sender.program(SMALL);
         sender.raw(&[0x06]);
         drop(sender);
@@ -827,6 +884,7 @@ fn streaming_dump(real: bool) {
     let address = ctl.tcp_address();
     assert!(ctl.line().starts_with("control "));
     let mut sender = Sender::connect(address);
+    sender.control = Some(control.clone());
     let mut seen = Vec::new();
     let mut dumps = Vec::new();
     for (index, line) in SMALL.lines().enumerate() {
@@ -864,6 +922,66 @@ fn streaming_dump(real: bool) {
     );
     // Four lines had been sent when the dump was asked for.
     assert_eq!(dumps[0]["lines"]["started"], 4);
+}
+
+/// How often the threads of process `pid` gave up the CPU so far, voluntarily (a yield, a sleep) or not.
+fn thread_switches(pid: &str) -> u64 {
+    let mut total = 0;
+    for task in std::fs::read_dir(format!("/proc/{pid}/task")).unwrap() {
+        let status =
+            std::fs::read_to_string(task.unwrap().path().join("status")).unwrap_or_default();
+        total += status
+            .lines()
+            .filter_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                matches!(
+                    key,
+                    "voluntary_ctxt_switches" | "nonvoluntary_ctxt_switches"
+                )
+                .then(|| value.trim().parse::<u64>().ok())?
+            })
+            .sum::<u64>();
+    }
+    total
+}
+
+/// Issue 89 (c10 got no reply for 20 s now and then on a busy host): a reply that waits for a move (`M5` after a feed move)
+/// came after the stepper had run 1 ms of machine time per pass of the grbl thread, and every pass handed the CPU over to
+/// the simulator thread and back; on a host with no free core each hand-over waited for a whole time slice of the other
+/// programs (a move of 0.6 s took 10 s). The count of hand-overs, not the time they take, is what the test measures, so
+/// that the load of the host does not matter; on one core (`taskset`) every hand-over is a switch, whatever the host does:
+/// 31 700 with a pace of 1 ms of machine time, 16 900 with 10 ms (the rest are the simulator's own waits).
+#[test]
+#[ignore = "issue 89: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c10_a_reply_that_waits_for_a_move_costs_the_simulator_few_thread_switches() {
+    let dir = scratch("c10-switches");
+    let events = dir.join("e.txt");
+    let mut ctl = Ctl::start_on_one_core(&events, &["--scenario", SCENARIO, "--tcp", "0"]);
+    let mut sender = Sender::connect(ctl.tcp_address());
+    sender.program("G21 G90\nM3 S8000\nG1 X50 F3000");
+    let pgrep = Command::new("pgrep")
+        .arg("-f")
+        .arg(format!("grblHAL_sim.*{}", events.display()))
+        .output()
+        .unwrap();
+    let pid = String::from_utf8(pgrep.stdout).unwrap();
+    let pid = pid
+        .lines()
+        .next()
+        .expect("the simulator runs")
+        .trim()
+        .to_owned();
+    let before = thread_switches(&pid);
+    // One second of machine time back to the origin, and the `ok` of `M5` that waits for it.
+    sender.program("G1 X0\nM5");
+    let switches = thread_switches(&pid) - before;
+    sender.raw(&[0x06]);
+    drop(sender);
+    assert!(ctl.exit(WITHIN).0.success());
+    assert!(
+        switches < 24_000,
+        "a move of one second of machine time took {switches} thread switches of the simulator"
+    );
 }
 
 #[test]
