@@ -63,7 +63,12 @@ fn into_the_rear_switch(firmware: &Path, name: &str, setup: &[&str]) {
     // The switch is pressed in the same step.
     assert!(seen.iter().any(|m| matches!(
         m,
-        ServerMessage::Switch { axis: Axis(1), end: End::Max, pressed: true, .. }
+        ServerMessage::Switch {
+            axis: Axis(1),
+            end: End::Max,
+            pressed: true,
+            ..
+        }
     )));
     // The controller is still on and the sender still connected: the status request is answered with the limit input
     // active (the shut-off switch is wired to it), and the run is not over.
@@ -75,17 +80,14 @@ fn into_the_rear_switch(firmware: &Path, name: &str, setup: &[&str]) {
         rest.push(message);
     }
     assert!(
-        !rest
-            .iter()
-            .chain(&seen)
-            .any(|m| matches!(
-                m,
-                ServerMessage::Ended { .. }
-                    | ServerMessage::LiveState {
-                        state: machsim_core::stream::LiveState::Ended,
-                        ..
-                    }
-            )),
+        !rest.iter().chain(&seen).any(|m| matches!(
+            m,
+            ServerMessage::Ended { .. }
+                | ServerMessage::LiveState {
+                    state: machsim_core::stream::LiveState::Ended,
+                    ..
+                }
+        )),
         "{rest:?}"
     );
     // The machine stands at Y 911.000 whatever the firmware thinks.
@@ -110,7 +112,11 @@ fn into_the_rear_switch(firmware: &Path, name: &str, setup: &[&str]) {
             })
             .expect("the firmware's alarm");
         assert_eq!(alarm, 1);
-        assert!(seen.iter().chain(&rest).any(firmware_is(FirmwareState::Alarm)));
+        assert!(
+            seen.iter()
+                .chain(&rest)
+                .any(firmware_is(FirmwareState::Alarm))
+        );
     }
 }
 
@@ -126,7 +132,8 @@ fn c38_with_hard_limits_the_firmware_raises_its_alarm() {
 
 #[test]
 #[ignore = "anjs criterion 38 on the built simulator: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
-fn c38_a_move_into_the_rear_switch_cuts_the_motors_and_the_sender_stays_connected_on_the_built_simulator() {
+fn c38_a_move_into_the_rear_switch_cuts_the_motors_and_the_sender_stays_connected_on_the_built_simulator()
+ {
     into_the_rear_switch(&real(), "anjs2-c38r", &[]);
 }
 

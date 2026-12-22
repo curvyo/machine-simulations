@@ -295,6 +295,10 @@ pub fn homing_rows(sim: &Sim) -> Vec<(&'static str, String, RowColour)> {
             Some(text) => ("Switches", text, RowColour::Text),
             None => ("Switches", "none".to_owned(), RowColour::Secondary),
         });
+        // Spec anjs part A2: a shut-off switch took the power from the motors; they stay off until the run is started again.
+        if sim.homing.power_cut.is_some() {
+            rows.push(("Motors", "off".to_owned(), RowColour::Error));
+        }
     }
     rows
 }
@@ -326,10 +330,21 @@ pub fn travel_notes(sim: &Sim) -> Vec<String> {
         .into_iter()
         .zip(at)
         .zip(&info.travel)
-        .filter_map(|((name, value), &(low, high))| {
-            let (distance, side) = if value < low - TOLERANCE {
+        .enumerate()
+        .filter_map(|(index, ((name, value), &(low, high)))| {
+            // The switch zone (spec anjs): the axis is not outside its travel up to a switch beyond the travel's end.
+            let (mut near, mut far) = (low, high);
+            for switch in info
+                .switches
+                .iter()
+                .filter(|s| usize::from(s.axis.0) == index)
+            {
+                near = near.min(switch.at.0);
+                far = far.max(switch.at.0);
+            }
+            let (distance, side) = if value < near - TOLERANCE {
                 (low - value, "below")
-            } else if value > high + TOLERANCE {
+            } else if value > far + TOLERANCE {
                 (value - high, "above")
             } else {
                 return None;

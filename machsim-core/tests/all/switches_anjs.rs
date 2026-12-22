@@ -81,8 +81,16 @@ fn c1_a_switch_in_the_switch_zone_loads_and_so_does_a_file_without_keys() {
 #[test]
 fn c1_normally_closed_switches_load_since_part_a2() {
     // Part A1 refused "nc"; part A2 builds it (criterion 11, tests in shutoff_anjs.rs).
-    parse_machine("m.toml", &file_with("limit_min = 1\nlimit_contact = \"nc\"")).unwrap();
-    parse_machine("m.toml", &file_with("limit_min = 1\nlimit_contact = \"no\"")).unwrap();
+    parse_machine(
+        "m.toml",
+        &file_with("limit_min = 1\nlimit_contact = \"nc\""),
+    )
+    .unwrap();
+    parse_machine(
+        "m.toml",
+        &file_with("limit_min = 1\nlimit_contact = \"no\""),
+    )
+    .unwrap();
 }
 
 fn inputs_text(machine: &Machine) -> String {

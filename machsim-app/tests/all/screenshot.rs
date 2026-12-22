@@ -9,6 +9,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod shutoff;
 mod table;
 
 /// Copies a finished picture to `target/screenshots/<name>.png`, the one place a person (and the CI artifact upload)
@@ -648,7 +649,12 @@ fn shoot_sender(
     let mut server = crate::reap::Reaped(
         Command::new(root.join("target/debug/machsim-server"))
             .current_dir(&root)
-            .args(["--live", "--config", "config"])
+            .arg("--live")
+            .args(if server_args.contains(&"--config") {
+                Vec::new()
+            } else {
+                vec!["--config", "config"]
+            })
             // A laser run names its machine itself (a flag or its job); the others run on the probe router.
             .args(
                 if server_args

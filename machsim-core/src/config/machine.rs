@@ -328,13 +328,18 @@ fn switches_of(
             None => Contact::No,
         };
         for (kind, low, high) in [
-            (Kind::Limit, ("limit_min", &raw.limit_min), ("limit_max", &raw.limit_max)),
-            (Kind::Stop, ("stop_min", &raw.stop_min), ("stop_max", &raw.stop_max)),
+            (
+                Kind::Limit,
+                ("limit_min", &raw.limit_min),
+                ("limit_max", &raw.limit_max),
+            ),
+            (
+                Kind::Stop,
+                ("stop_min", &raw.stop_min),
+                ("stop_max", &raw.stop_max),
+            ),
         ] {
-            let found = [
-                ends_of(source, low, zone)?,
-                ends_of(source, high, zone)?,
-            ];
+            let found = [ends_of(source, low, zone)?, ends_of(source, high, zone)?];
             if let ([Some(min), Some(max)], Some(at)) = (found, high.1)
                 && max <= min
             {
@@ -351,7 +356,11 @@ fn switches_of(
                             .iter()
                             .any(|other| other.axis == Axis(number) && other.end == end)
                     {
-                        let key = if end == End::Min { "stop_min" } else { "stop_max" };
+                        let key = if end == End::Min {
+                            "stop_min"
+                        } else {
+                            "stop_max"
+                        };
                         let (own, own_key) = if end == End::Min {
                             (&raw.stop_min, "limit_min")
                         } else {

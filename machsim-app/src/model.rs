@@ -533,7 +533,8 @@ impl Sim {
             | ServerMessage::Firmware { .. }
             | ServerMessage::Homing { .. }
             | ServerMessage::Homed { .. }
-            | ServerMessage::Alarm { .. }) => self.homing_message(&homing),
+            | ServerMessage::Alarm { .. }
+            | ServerMessage::PowerCut { .. }) => self.homing_message(&homing),
             sender @ (ServerMessage::Sender { .. }
             | ServerMessage::SenderLine { .. }
             | ServerMessage::SenderAnswer { .. }) => self.sender_message(sender),

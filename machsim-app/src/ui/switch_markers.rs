@@ -2,14 +2,15 @@
 //!
 //! A square of 8 x 8 points at constant screen size on the box edge its axis runs along, joined to it by a short tick: X
 //! switches on the front top edge, Y switches on the left top edge, Z switches on the front left vertical edge, each at
-//! the switch's own coordinate. Released: the secondary colour at the marker alpha; pressed: the OK colour, opaque.
+//! the switch's own coordinate. Released: the secondary colour at the marker alpha; pressed: the OK colour, opaque. A
+//! shut-off switch (spec anjs part A2) is a square outlined 1.5 points instead of filled, pressed in the error colour.
 
 // Millimetres of a box fit an f32 far below the resolution a screen shows.
 #![allow(clippy::cast_possible_truncation)]
 
 use bevy::math::{Vec2, Vec3};
 use bevy_egui::egui;
-use machsim_core::switch::Switch;
+use machsim_core::switch::{Kind, Switch};
 
 use super::theme;
 use crate::camera::OrbitCamera;
@@ -21,6 +22,8 @@ use crate::stock_pick::View;
 pub const SIDE: f32 = 8.0;
 /// The length of the tick across the box edge, in points.
 const TICK: f32 = 11.0;
+/// The stroke of a tick and of a shut-off switch's outline, in points.
+const STROKE: f32 = 1.5;
 
 /// Where the marker of `switch` stands in machine coordinates (mm); `None` for an axis beyond Z or a missing travel.
 #[must_use]
@@ -94,13 +97,24 @@ pub(super) fn paint(ctx: &egui::Context, sim: &Sim, camera: &OrbitCamera, free: 
     markers.sort_by_key(|(_, _, pressed, _)| *pressed);
     let mut hovered: Option<(f32, egui::Rect, String)> = None;
     for (centre, rect, pressed, switch) in &markers {
-        let colour = if *pressed {
-            theme::OK
-        } else {
-            theme::TEXT_SECONDARY.gamma_multiply_u8(theme::MARKER_ALPHA)
+        let stop = switch.kind == Kind::Stop;
+        let colour = match (*pressed, stop) {
+            (true, false) => theme::OK,
+            (true, true) => theme::ERROR,
+            (false, _) => theme::TEXT_SECONDARY.gamma_multiply_u8(theme::MARKER_ALPHA),
         };
-        painter.line_segment([*centre, rect.center()], egui::Stroke::new(1.5, colour));
-        painter.rect_filled(*rect, 0.0, colour);
+        painter.line_segment([*centre, rect.center()], egui::Stroke::new(STROKE, colour));
+        if stop && !*pressed {
+            // Outlined: the 1.5 point stroke stays inside the 8 point square.
+            painter.rect_stroke(
+                rect.shrink(STROKE / 2.0),
+                0.0,
+                egui::Stroke::new(STROKE, colour),
+                egui::StrokeKind::Middle,
+            );
+        } else {
+            painter.rect_filled(*rect, 0.0, colour);
+        }
         if let Some(mouse) = mouse
             && rect.expand(2.0).contains(mouse)
         {
