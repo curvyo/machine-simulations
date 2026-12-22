@@ -450,6 +450,7 @@ fn click_the_gcode_tab(h: &mut Harness) {
                     now: 0.0,
                     job: &mut job,
                     picker: &mut picker,
+                    tools: &mut machsim_app::tools_edit::ToolsUi::default(),
                     readout: true,
                     strip: &mut machsim_app::ui::strip::StripState::default(),
                 },

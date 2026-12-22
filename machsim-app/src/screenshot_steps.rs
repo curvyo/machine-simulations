@@ -50,6 +50,10 @@ pub enum JobStep {
     SetupRow,
     /// Save the setup under this name, as the row would.
     SaveSetup(String),
+    /// A request of the Tools tab, as a click or a key would make it (spec a9j7).
+    Tools(crate::tools_edit::ToolsIntent),
+    /// The text of the open Save as name field of the Tools tab.
+    ToolsName(String),
 }
 
 /// What a step of a script waits for.
@@ -108,6 +112,7 @@ pub fn job_step_named(text: &str) -> Option<JobStep> {
         None if text == "stop" => Some(JobStep::Stop),
         None if text == "setup-row" => Some(JobStep::SetupRow),
         Some(("save-setup", name)) => Some(JobStep::SaveSetup(name.to_owned())),
+        _ if text.starts_with("tools-") => tools_step(text),
         Some(("type", value)) => {
             let (key, typed) = value.split_once('=')?;
             let field = crate::job_edit::FIELDS
@@ -117,4 +122,41 @@ pub fn job_step_named(text: &str) -> Option<JobStep> {
         }
         _ => None,
     }
+}
+
+/// The Tools tab's steps: `tools-select:<n>`, `tools-draft:<field>=<text>` (typed, not committed), `tools-type:<field>=<text>`
+/// (typed and committed), `tools-kind:<flat|ball|v>`, `tools-add`, `tools-copy`, `tools-remove`, `tools-undo`, `tools-save`,
+/// `tools-save-as`, `tools-name:<text>`, `tools-save-named:<name>`, `tools-load:<name>`, `tools-new`.
+fn tools_step(text: &str) -> Option<JobStep> {
+    use crate::tools_edit::ToolsIntent as T;
+    use crate::tools_fields::ToolField;
+    use machsim_core::stream::ToolShape;
+    let field = |value: &str| {
+        let (key, typed) = value.split_once('=')?;
+        Some((ToolField::named(key)?, typed.to_owned()))
+    };
+    let (name, value) = text.split_once(':').unwrap_or((text, ""));
+    let intent = match name {
+        "tools-select" => T::Select(value.trim().parse().ok()?),
+        "tools-draft" => field(value).map(|(f, t)| T::Draft(f, t))?,
+        "tools-type" => field(value).map(|(f, t)| T::Typed(f, t))?,
+        "tools-kind" => T::Kind(match value {
+            "flat" => ToolShape::Flat,
+            "ball" => ToolShape::Ball,
+            "v" => ToolShape::V,
+            _ => return None,
+        }),
+        "tools-add" => T::Add,
+        "tools-copy" => T::Copy,
+        "tools-remove" => T::Remove,
+        "tools-undo" => T::Undo,
+        "tools-save" => T::Save,
+        "tools-save-as" => T::SaveAs,
+        "tools-save-named" => T::SaveNamed(value.to_owned()),
+        "tools-load" => T::Load(value.to_owned()),
+        "tools-new" => T::New,
+        "tools-name" => return Some(JobStep::ToolsName(value.to_owned())),
+        _ => return None,
+    };
+    Some(JobStep::Tools(intent))
 }

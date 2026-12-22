@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use bevy::math::Vec3;
 use bevy::prelude::Resource;
 use machsim_core::job::JobInfo;
-use machsim_core::stream::{Control, ErrorCode, LiveState, ServerMessage, Source, SpeedFactor};
+use machsim_core::stream::{
+    Control, ErrorCode, LibraryInfo, LibraryValues, LiveState, ServerMessage, Source, SpeedFactor,
+};
 use machsim_core::{Ns, SpindleS, ToolNumber};
 
 pub use crate::model_types::{
@@ -88,6 +90,16 @@ pub struct Sim {
     pub job_error: Option<String>,
     /// The latest `Error save` text, until the next `Hello` or `Job`.
     pub save_error: Option<String>,
+    /// The tool library in use: its file, its title, whether it is unsaved (spec a9j7); `None` without one.
+    pub library: Option<LibraryInfo>,
+    /// Counts the `Hello` and `Library` messages, so that the Tools tab notices new values.
+    pub tools_serial: u32,
+    /// Counts the `Error tools` answers, so that the Tools tab takes its edit back.
+    pub tools_errors: u32,
+    /// The latest `Error tools` text, until the next `Hello`, `Library` or valid edit.
+    pub tools_error: Option<String>,
+    /// Counts the `Error save` answers.
+    pub save_errors: u32,
     /// Where a live run stands (spec hzak, part B); `None` for a recorded run and before `Hello`.
     pub live: Option<LiveState>,
     /// The hold the run waits at, if it does (spec hzak, part C).
@@ -142,6 +154,11 @@ impl Sim {
             job_errors: 0,
             job_error: None,
             save_error: None,
+            library: None,
+            tools_serial: 0,
+            tools_errors: 0,
+            tools_error: None,
+            save_errors: 0,
             live: None,
             hold: None,
             programmed: None,
@@ -180,6 +197,22 @@ impl Sim {
             (Connection::Connected, Some(_)) => Err(LIVE_JOB_FIXED),
             _ => Err(JOB_DISCONNECTED),
         }
+    }
+
+    /// The tool library as the server holds it: its title and the tools of `Hello`; `None` without a library.
+    #[must_use]
+    pub fn library_values(&self) -> Option<LibraryValues> {
+        let (library, info) = (self.library.as_ref()?, self.info.as_ref()?);
+        Some(LibraryValues {
+            name: library.title.clone(),
+            tools: info.tools.clone(),
+        })
+    }
+
+    /// Whether the tool library has changes that are not in its file.
+    #[must_use]
+    pub fn library_dirty(&self) -> bool {
+        self.library.as_ref().is_some_and(|library| library.dirty)
     }
 
     /// The gauge length of the current tool in mm: from the spindle's gauge line to its tip; 0 before the first change
@@ -315,6 +348,7 @@ impl Sim {
             programs,
             machine_facts,
             sheet,
+            library,
             ..
         } = message
         else {
@@ -345,6 +379,9 @@ impl Sim {
         self.job_serial += 1;
         self.job_error = None;
         self.save_error = None;
+        self.library = library;
+        self.tools_serial += 1;
+        self.tools_error = None;
         self.program.clear();
         self.line = 0;
         self.line_seen = false;
@@ -577,10 +614,30 @@ impl Sim {
                 self.job_error = Some(text);
                 self.job_errors += 1;
             }
+            ServerMessage::Library { library, tools } => {
+                if let Some(info) = &mut self.info {
+                    info.config.tools.clone_from(&library.name);
+                    info.available.tools = tools;
+                }
+                self.library = Some(library);
+                self.tools_serial += 1;
+                self.tools_error = None;
+                self.save_error = None;
+            }
+            ServerMessage::Error {
+                code: ErrorCode::Tools,
+                text,
+            } => {
+                self.tools_error = Some(text);
+                self.tools_errors += 1;
+            }
             ServerMessage::Error {
                 code: ErrorCode::Save,
                 text,
-            } => self.save_error = Some(text),
+            } => {
+                self.save_error = Some(text);
+                self.save_errors += 1;
+            }
             ServerMessage::Error { text, .. } => self.error = Some(text),
             // `message` passes only the messages above.
             _ => {}

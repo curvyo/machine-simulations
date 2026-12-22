@@ -6,18 +6,21 @@ use machsim_core::changer::ChangerKind;
 
 use super::picker::{self, ListAt};
 use super::theme;
+use super::tool_form;
+use super::tool_library;
 use super::tool_list;
 use super::widgets::{label_cell, section};
 use crate::job_edit::JobIntent;
 use crate::model::Sim;
 use crate::setup_panel;
 use crate::tool_pick::{self, Mode, ToolPicker};
+use crate::tools_edit::ToolsUi;
 
 /// Draws the tab; a tool chosen before the start and the checkbox become job intents through `ask`.
 pub(super) fn show(
     ui: &mut egui::Ui,
     sim: &Sim,
-    picker_state: &mut ToolPicker,
+    (picker_state, tools): (&mut ToolPicker, &mut ToolsUi),
     ask: &mut impl FnMut(JobIntent),
 ) {
     let Some(info) = &sim.info else {
@@ -38,8 +41,16 @@ pub(super) fn show(
             ask(JobIntent::Confirm(confirm));
         }
     }
+    let mut ask_tools = |intent| ask(JobIntent::Tools(intent));
     section(ui, "tool-library", "Tool library", true, |ui| {
-        tool_list::show(ui, sim);
+        tool_library::header(ui, sim, &mut ask_tools);
+        tool_library::questions(ui, sim, tools, &mut ask_tools);
+        tool_form::title_row(ui, sim, tools, &mut ask_tools);
+        ui.add_space(theme::SPACE_XS);
+        tool_form::list_header(ui, sim, &mut ask_tools);
+        tool_list::show(ui, sim, tools.selected, &mut ask_tools);
+        tool_form::form(ui, sim, tools, &mut ask_tools);
+        tool_form::errors(ui, sim, tools);
     });
     if !setup_panel::magazine_rows(sim).is_empty() {
         section(ui, "magazine", "Magazine", true, |ui| {

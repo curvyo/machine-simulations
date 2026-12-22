@@ -43,6 +43,8 @@ pub enum Icon {
     Warning,
     /// A circle with a cross: an error.
     Error,
+    /// A cross: remove.
+    Remove,
 }
 
 /// The points of the open circle of the replay icon, in unit coordinates.
@@ -115,6 +117,10 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, icon: Icon, colour: Colo
                 egui::Stroke::new(1.5, pen.colour),
                 egui::StrokeKind::Inside,
             );
+        }
+        Icon::Remove => {
+            pen.line(&[(0.25, 0.25), (0.75, 0.75)]);
+            pen.line(&[(0.75, 0.25), (0.25, 0.75)]);
         }
         Icon::Error => {
             pen.painter.circle_stroke(

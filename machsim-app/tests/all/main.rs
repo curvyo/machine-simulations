@@ -53,5 +53,6 @@ mod tester_hzak_d;
 mod tester_s9ke;
 mod tester_s9ke_support;
 mod tool_change_hzak;
+mod tools_a9j7;
 mod view_issue21;
 mod visual_hzak;
