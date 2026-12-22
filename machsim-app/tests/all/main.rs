@@ -12,6 +12,7 @@
     clippy::cast_possible_truncation
 )]
 
+mod acceptance_a9j7_tester;
 mod acceptance_b9zd;
 mod acceptance_mr92a;
 mod acceptance_mr92b_tester;
