@@ -142,3 +142,21 @@ Dated notes (2026-12-22, implementer, part A2; the customer's answer to Frage 7d
 - **Format 16, header 2.** `machsim-inputs 2` only when a `stop` line is there (the fixtures of A1 keep `machsim-inputs 1`);
   `FORMAT_VERSION` 16: `MachineInfo.switches[].kind` and `contact`, `PowerCut`. The VF1's firmware settings live in the
   scenario `config/scenarios/vf1-file-sender.toml` (a machine file carries no settings), including `$21=1`.
+
+Dated notes (2026-12-22, lead-proposal, review round of part A2; Proposal, vetoable at the demo):
+
+- **A shut-off switch pressed at power-on.** The power model says a pressed shut-off switch means the motors have no power, so
+  it holds at step 0 too: the tap checks the shut-off rules after the limit levels at power-on and writes `O` at tick 0, before
+  any step; the core reports `PowerCut` at the start position and `machsim-ctl run` ends non-zero with the switch named. The
+  loader still accepts a `start` on or beyond a shut-off switch (inside the switch zone), as before. Spec text unchanged
+  (it is silent); the test is `c37_a_machine_that_powers_on_on_its_shut_off_switch_has_no_motor_power`.
+- **A laser machine file with Z switches.** Spec line "Lasers": Z is never homed. A laser file may carry `limit_*` or `stop_*`
+  keys on its `[axis.z]`; they are part of the model (inputs file, `Switch` messages), and with the laser's cycle lines (`$44=3`)
+  no homing cycle looks for them, so `$H` homes X and Y, moves no Z step and raises no `homing_without_switch`. Not an error of the
+  spec, only unstated; the test is `c39_a_laser_file_with_a_z_switch_homes_x_and_y_and_never_moves_z`.
+- **A limit and a shut-off switch at one end of an axis** stay refused (the implementer's Proposal above; the spec's keys do not
+  forbid it, the `Switch` message and the markers do). The refusal is tested at load in `machsim-core` (`c36_bad_shut_off_keys_...`:
+  `limit_max = 300` with `stop_max = 301`, and the low end); the shut-off-while-homing edge in `machsim-ctl` runs on a copy
+  without the Y home switch because both cannot be on one end. Nothing is added: the combination cannot be built.
+- **The limit edge follows `$5` at every settings change** (see ADR f8dh's note of today): a `$5` after `$21` with no reset between
+  them alarms as the other order does.

@@ -113,3 +113,7 @@ Motion samples them in the servo thread, so there a switch is late by up to one 
   (falling for an inverted pin), as a microcontroller driver sets it. A limit and a shut-off switch may not share an end of
   an axis (one marker and one `Switch` message per end). Catalog lasers with `homing = true` get X and Y home switches and
   `$44=3`, `$45=0`, `$46=0`.
+- 2026-12-22 (implementer, review round of part A2; Proposal): the limit interrupt's edge is set again in the driver's
+  `settings_changed`, as real drivers do, not only in `limitsEnable` (the core calls that on `$21`, a reset and a homing cycle),
+  so a `$5` written after `$21` without a reset reaches it. The tap also checks the shut-off rules at power-on, after the
+  limit levels: a machine that stands on a shut-off switch has no motor power from the start (`O` at tick 0, no step moves it).

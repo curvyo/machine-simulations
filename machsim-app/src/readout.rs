@@ -255,7 +255,7 @@ pub fn probe(sim: &Sim) -> Option<String> {
 }
 
 /// The rows of the switches and homing under Probe (spec anjs part A1): `Firmware` in a live run or one with state events,
-/// `Homed` and `Switches` only for a machine with switches, `Homing: no home switches` beside `Firmware` for one without. Each is the label, the value and the colour it takes.
+/// `Homed` only for a machine with home (limit) switches, `Switches` and `Motors` for one with any switch, `Homing: no home switches` beside `Firmware` for one without a home switch. Each is the label, the value and the colour it takes.
 #[must_use]
 pub fn homing_rows(sim: &Sim) -> Vec<(&'static str, String, RowColour)> {
     let Some(info) = &sim.info else {
@@ -278,7 +278,12 @@ pub fn homing_rows(sim: &Sim) -> Vec<(&'static str, String, RowColour)> {
         };
         rows.push(("Firmware", sim.homing.firmware_text(), colour));
     }
-    if info.switches.is_empty() && !rows.is_empty() {
+    // The firmware's homing cycle looks for limit switches only; a shut-off switch is not one (`Machine::has_home_switches`).
+    let has_home = info
+        .switches
+        .iter()
+        .any(|switch| switch.kind == machsim_core::switch::Kind::Limit);
+    if !has_home && !rows.is_empty() {
         // Frage 8jfp: nothing to home on, and the firmware's setting says so (`$22=0`).
         rows.push((
             "Homing",
@@ -286,11 +291,13 @@ pub fn homing_rows(sim: &Sim) -> Vec<(&'static str, String, RowColour)> {
             RowColour::Secondary,
         ));
     }
-    if !info.switches.is_empty() {
+    if has_home {
         rows.push(match sim.homing.homed_text() {
             Some(text) => ("Homed", text, RowColour::Ok),
             None => ("Homed", "no".to_owned(), RowColour::Secondary),
         });
+    }
+    if !info.switches.is_empty() {
         rows.push(match sim.homing.switches_text() {
             Some(text) => ("Switches", text, RowColour::Text),
             None => ("Switches", "none".to_owned(), RowColour::Secondary),

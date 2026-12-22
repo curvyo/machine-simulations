@@ -134,6 +134,7 @@ runs on, the machine's `position` stays); the motors stay off until the run is s
 answer to Frage 7d31, 2026-12-21: only the motors lose power, the controller does not). The inputs file is then
 `machsim-inputs 2` and holds `stop <axis> <min|max> <steps>` lines beside the `limit` lines; without a shut-off switch it is
 `machsim-inputs 1` as before. A shut-off switch and a limit switch need different ends of an axis.
+A machine that powers on on a shut-off switch (`start` at or beyond it) has no motor power from the start: the tap writes the `O` line at time 0, before any step, and no step moves the machine.
 
 `limit_contact = "nc"` writes `nc` in the `limit` lines of the axis: the tap holds the axis's input active while no switch of
 that axis is pressed, and the firmware's `$5` (limit pins invert mask) says how it reads the pin: with `$5=0` a released
@@ -532,6 +533,7 @@ meaning bumps it. The keys:
 - `firmware.offsets`: the last `$#` reply by name (`"G54": [x, y, z]`, `"TLO": [...]`, `"PRB": { "position": [...], "ok": true }`) and `raw`, the lines as printed; `null` when never read
 - `firmware.parser`: `{ raw, tool }`: the last `$G` line and its `T` word, or `null`
 - `inputs`, `states`, `homed` (spec anjs part A1; left out when empty, so older dumps are unchanged): `inputs` is `{ time_ns, active }` per change of the limit inputs the firmware sees (`active`: the axes as `"x"`, `"y"`, `"z"`), `states` is `{ time_ns, state }` per change of the firmware's state (`idle`, `run`, `hold`, `jog`, `home`, `alarm`, `door`, `check`, `tool`, `sleep`), `homed` the axes of the last successful homing cycle
+- `power_cut` (spec anjs part A2; left out of the dump, not `null`, when no shut-off switch took the power from the motors, so older dumps are unchanged): `{ time_ns, axis, end }`, the run time of the tap's `O` event, the axis (`"x"`, `"y"` or `"z"`) and the end of the switch (`"min"` or `"max"`); only the first cut is kept. A machine whose `start` lies on a shut-off switch has it at time 0 (the motors have no power at power-on)
 - `alarms`: `{ code, time_ns }` per alarm the firmware raised (the tap's `A <code>` event), in order; never an alarm the firmware did not raise
 - `faults`: always `[]` until spec kthx part B
 - `lines`: `{ started, forwarded, answered }`: the sender's lines (blank ones left out) and the `ok` and `error` answers, counted by the broker since the start
