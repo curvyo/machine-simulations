@@ -163,6 +163,29 @@ pub(super) fn number_input(
     enabled: bool,
     invalid: bool,
 ) -> egui::Response {
+    field_input(
+        ui,
+        id,
+        text,
+        (enabled, invalid),
+        (Some("mm"), theme::FIELD_WIDTH),
+    )
+}
+
+/// A field in a frame that keeps its width when it turns red, with `unit` at its right end (none: a text field). Returns the
+/// text edit's response.
+pub(super) fn field_input(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    text: &mut String,
+    (enabled, invalid): (bool, bool),
+    (unit, width): (Option<&str>, f32),
+) -> egui::Response {
+    let right = if unit.is_some() {
+        theme::UNIT_ROOM
+    } else {
+        theme::MARGIN_XS
+    };
     let stroke = egui::Stroke::new(1.5, if invalid { theme::ERROR } else { theme::NONE });
     let response = egui::Frame::NONE
         .stroke(stroke)
@@ -171,30 +194,36 @@ pub(super) fn number_input(
             ui.add_enabled(
                 enabled,
                 egui::TextEdit::singleline(text)
-                    .min_size(egui::vec2(theme::FIELD_WIDTH, theme::FIELD_HEIGHT))
+                    .min_size(egui::vec2(width, theme::FIELD_HEIGHT))
                     .id(id)
-                    .desired_width(theme::FIELD_WIDTH)
-                    .horizontal_align(egui::Align::Max)
+                    .desired_width(width)
+                    .horizontal_align(if unit.is_some() {
+                        egui::Align::Max
+                    } else {
+                        egui::Align::Min
+                    })
                     .margin(egui::Margin {
                         left: theme::MARGIN_XS,
-                        right: theme::UNIT_ROOM,
+                        right,
                         top: theme::MARGIN_XXS,
                         bottom: theme::MARGIN_XXS,
                     }),
             )
         })
         .inner;
-    ui.painter().text(
-        response.rect.right_center() - egui::vec2(theme::UNIT_INSET, 0.0),
-        egui::Align2::RIGHT_CENTER,
-        "mm",
-        theme::font_small(),
-        if enabled {
-            theme::TEXT_SECONDARY
-        } else {
-            theme::TEXT_DISABLED
-        },
-    );
+    if let Some(unit) = unit {
+        ui.painter().text(
+            response.rect.right_center() - egui::vec2(theme::UNIT_INSET, 0.0),
+            egui::Align2::RIGHT_CENTER,
+            unit,
+            theme::font_small(),
+            if enabled {
+                theme::TEXT_SECONDARY
+            } else {
+                theme::TEXT_DISABLED
+            },
+        );
+    }
     if response.has_focus() && !invalid {
         theme::focus_ring(ui.painter(), response.rect);
     }

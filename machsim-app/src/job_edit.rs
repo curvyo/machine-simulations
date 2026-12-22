@@ -81,16 +81,25 @@ pub fn commit_text(values: &JobValues, field: StockField, text: &str) -> Typed {
     with_field(values, field, value).map_or(Typed::Unchanged, Typed::Send)
 }
 
-/// The values before each edit, for Ctrl+Z, and the values undone, for Ctrl+Shift+Z.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct History {
-    undo: Vec<JobValues>,
-    redo: Vec<JobValues>,
+/// The values before each edit, for Ctrl+Z, and the values undone, for Ctrl+Shift+Z (the job's, or the tool library's).
+#[derive(Clone, Debug, PartialEq)]
+pub struct History<T = JobValues> {
+    undo: Vec<T>,
+    redo: Vec<T>,
 }
 
-impl History {
+impl<T> Default for History<T> {
+    fn default() -> Self {
+        History {
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
+}
+
+impl<T> History<T> {
     /// An edit is made from `before`: it can be undone, and nothing is left to redo.
-    pub fn record(&mut self, before: JobValues) {
+    pub fn record(&mut self, before: T) {
         self.undo.push(before);
         if self.undo.len() > HISTORY_MAX {
             self.undo.remove(0);
@@ -104,14 +113,14 @@ impl History {
     }
 
     /// The values before the last edit; `current` becomes redoable.
-    pub fn undo(&mut self, current: JobValues) -> Option<JobValues> {
+    pub fn undo(&mut self, current: T) -> Option<T> {
         let previous = self.undo.pop()?;
         self.redo.push(current);
         Some(previous)
     }
 
     /// The values the last undo took back; `current` becomes undoable.
-    pub fn redo(&mut self, current: JobValues) -> Option<JobValues> {
+    pub fn redo(&mut self, current: T) -> Option<T> {
         let next = self.redo.pop()?;
         self.undo.push(current);
         Some(next)
@@ -181,6 +190,8 @@ pub enum JobIntent {
     CancelDiscard,
     /// "Save setup as file" (spec 2vw2 part C).
     Setup(crate::setup_save::SetupIntent),
+    /// A request of the Tools tab; the system that runs the intents hands it to [`crate::tools_edit::ToolsUi`].
+    Tools(crate::tools_edit::ToolsIntent),
 }
 
 /// A request that would lose unsaved changes and waits for the answer.
@@ -390,6 +401,7 @@ impl JobUi {
             {
                 Vec::new()
             }
+            JobIntent::Tools(_) => Vec::new(),
             JobIntent::Setup(intent) => {
                 let listed: &[String] = sim.info.as_ref().map_or(&[], |i| &i.available.scenarios);
                 self.setup_save
@@ -471,7 +483,7 @@ impl JobUi {
         if sim.job_editable().is_err() {
             return Vec::new();
         }
-        if sim.job.dirty {
+        if sim.job.dirty || sim.library_dirty() {
             self.discard = Some(pending);
             Vec::new()
         } else {

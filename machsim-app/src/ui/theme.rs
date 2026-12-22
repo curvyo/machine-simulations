@@ -140,6 +140,10 @@ pub const CHEVRON_INSET: f32 = 12.0;
 pub const SAVE_NAME_RESERVE: f32 = 64.0;
 /// How much larger than the probe dot's diameter its focus ring is.
 pub const DOT_FOCUS_ROOM: f32 = 4.0;
+/// The width of a button of the kind control of the Tools tab's form (spec a9j7).
+pub const KIND_BUTTON: f32 = 54.0;
+/// The label column of the Tools tab's form.
+pub const FORM_LABEL: f32 = 90.0;
 /// The X axis of the work-zero marker (red).
 pub const AXIS_X: Colour = Colour::from_rgb(0xE5, 0x48, 0x4D);
 /// The Y axis of the work-zero marker (green).

@@ -11,6 +11,7 @@ mod lines;
 mod machine_column;
 mod pad_overlay;
 mod picker;
+mod preview_chip;
 mod probes;
 mod readout_panel;
 pub mod received;
@@ -24,6 +25,8 @@ pub mod strip;
 mod switch_markers;
 pub mod theme;
 mod tool;
+mod tool_form;
+mod tool_library;
 mod tool_list;
 pub mod travel_label;
 mod variant_selectors;
@@ -43,6 +46,7 @@ use crate::scene::{UiHover, ViewRect};
 use crate::stock::StockView;
 use crate::stock_edit::{JobIntents, StockEdit};
 use crate::tool_pick::ToolPicker;
+use crate::tools_edit::ToolsUi;
 
 /// What the panels read and change while they are drawn.
 pub struct Panels<'a> {
@@ -62,6 +66,8 @@ pub struct Panels<'a> {
     pub job: &'a mut JobUi,
     /// The tool picker's state.
     pub picker: &'a mut ToolPicker,
+    /// The Tools tab's state (spec a9j7).
+    pub tools: &'a mut ToolsUi,
     /// The readout is shown.
     pub readout: bool,
     /// The Connect strip's memory (what the Copy buttons put on the clipboard last).
@@ -82,7 +88,12 @@ pub fn draw(
     mut gcode_panel: ResMut<GcodePanel>,
     mut themed: Local<bool>,
     mut job: (ResMut<JobUi>, ResMut<JobIntents>),
-    (mut picker, mut strip): (ResMut<ToolPicker>, ResMut<strip::StripState>),
+    (mut picker, mut strip, mut tools): (
+        ResMut<ToolPicker>,
+        ResMut<strip::StripState>,
+        ResMut<ToolsUi>,
+    ),
+    preview: Res<crate::tool_preview::ToolPreview>,
     (edit, pads, camera): (Res<StockEdit>, Res<PadEdit>, Res<OrbitCamera>),
     mut intents: ResMut<Intents>,
     mut hover: ResMut<UiHover>,
@@ -113,6 +124,7 @@ pub fn draw(
             now: time.elapsed_secs_f64(),
             job: &mut job.0,
             picker: &mut picker,
+            tools: &mut tools,
             readout,
             strip: &mut strip,
         },
@@ -125,6 +137,7 @@ pub fn draw(
     let sheet = start::show(ctx, &sim, &mut start, &mut ask);
 
     stock_overlay::paint(ctx, &sim, &edit, &camera, free);
+    preview_chip::paint(ctx, &sim, &preview, &camera, free);
     travel_label::paint(ctx, &sim, &camera, free);
     switch_markers::paint(ctx, &sim, &camera, free);
     pad_overlay::paint(ctx, &sim, &pads, &camera, free);
@@ -166,6 +179,7 @@ pub fn layout(
         now,
         job,
         picker,
+        tools,
         readout,
         strip,
     } = panels;
@@ -193,7 +207,7 @@ pub fn layout(
         column,
         gcode,
         now,
-        (job, picker),
+        (job, picker, tools),
         ask,
         ask_job,
     );
@@ -264,6 +278,8 @@ fn tab_names(sim: &Sim) -> Vec<(LeftTab, String)> {
                 LeftTab::Job if sim.connection == crate::model::Connection::Disconnected => {
                     "Job (Disconnected)".to_owned()
                 }
+                // An unsaved library is not forgotten while another tab is shown.
+                LeftTab::Tools if sim.library_dirty() => "Tools \u{2022}".to_owned(),
                 other => other.name().to_owned(),
             };
             (tab, name)
@@ -278,7 +294,7 @@ fn left_panel(
     column: &mut LeftColumn,
     gcode: &mut GcodePanel,
     now: f64,
-    (job, picker): (&mut JobUi, &mut ToolPicker),
+    (job, picker, tools): (&mut JobUi, &mut ToolPicker, &mut ToolsUi),
     ask: &mut impl FnMut(Intent),
     ask_job: &mut impl FnMut(JobIntent),
 ) -> f32 {
@@ -297,15 +313,19 @@ fn left_panel(
                 // The field being edited is not drawn in this frame and cannot report that it was left.
                 if tab != current {
                     job.pending().into_iter().for_each(&mut *ask_job);
+                    tools
+                        .pending()
+                        .into_iter()
+                        .for_each(|intent| ask_job(JobIntent::Tools(intent)));
                 }
                 column.show(tab);
             }
             match column.current(sim) {
                 LeftTab::Job => scrolled(ui, "left-job", |ui| {
-                    setup::show(ui, sim, job, ask, ask_job);
+                    setup::show(ui, sim, (job, tools), ask, ask_job);
                 }),
                 LeftTab::Tools => scrolled(ui, "left-tools", |ui| {
-                    tool::show(ui, sim, picker, ask_job);
+                    tool::show(ui, sim, (picker, tools), ask_job);
                 }),
                 LeftTab::Gcode => {
                     egui::Frame::NONE

@@ -1,19 +1,27 @@
-//! The tool library of the Tools tab: one row per tool, and the magazine's slots (spec hzak part D, criterion 43).
+//! The tool library of the Tools tab: one row per tool, and the magazine's slots (spec hzak part D, criterion 43). A click on
+//! a row selects the tool for the form (spec a9j7).
 
 use bevy_egui::egui;
 
 use super::{picker, theme};
 use crate::model::Sim;
 use crate::setup_panel::{self, ToolRow};
+use crate::tools_edit::ToolsIntent;
 
 /// Left edge of the number, right of the silhouette.
 const NUMBER_AT: f32 = 24.0;
 /// Left edge of the size.
 const SIZE_AT: f32 = 62.0;
 
-/// One row per tool: its silhouette, number, size and name; the current tool has an accent bar and the active colour. The hover card of
-/// a row shows what the row leaves out: the gauge length, the flutes and the cutting length.
-pub(super) fn show(ui: &mut egui::Ui, sim: &Sim) {
+/// One row per tool: its silhouette, number, size and name; the current tool has an accent bar and the active colour, the
+/// selected one an accent outline. The hover card of a row shows what the row leaves out: the gauge length, the flutes and the
+/// cutting length.
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    sim: &Sim,
+    selected: Option<u32>,
+    ask: &mut impl FnMut(ToolsIntent),
+) {
     let rows = setup_panel::tool_rows(sim);
     if rows.is_empty() {
         ui.label(theme::secondary("Any number: flat 6 mm"));
@@ -38,18 +46,28 @@ pub(super) fn show(ui: &mut egui::Ui, sim: &Sim) {
             .iter()
             .find(|choice| Some(choice.number) == number)
             .map(|choice| choice.shape);
-        line(ui, row, (shape, name_at));
+        let clicked = line(
+            ui,
+            row,
+            (shape, name_at),
+            number.is_some() && number == selected,
+        );
+        if let (true, Some(number)) = (clicked, number) {
+            ask(ToolsIntent::Select(number));
+        }
     }
 }
 
+/// One row; true when it was clicked.
 fn line(
     ui: &mut egui::Ui,
     row: &ToolRow,
     (shape, name_at): (Option<machsim_core::stream::ToolShape>, f32),
-) {
+    selected: bool,
+) -> bool {
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), theme::ROW),
-        egui::Sense::hover(),
+        egui::Sense::click(),
     );
     let colour = if row.current {
         theme::ACTIVE
@@ -61,6 +79,14 @@ fn line(
             rect,
             egui::CornerRadius::same(theme::RADIUS),
             theme::BG_HOVER,
+        );
+    }
+    if selected {
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(theme::RADIUS),
+            egui::Stroke::new(1.5, theme::ACCENT),
+            egui::StrokeKind::Inside,
         );
     }
     if row.current {
@@ -107,12 +133,17 @@ fn line(
         name,
         theme::TEXT_SECONDARY,
     );
+    if response.has_focus() {
+        theme::focus_ring(ui.painter(), rect);
+    }
+    let clicked = response.clicked();
     response.on_hover_ui(|ui| {
         ui.label(format!("{}  {}", row.number, row.name));
         ui.label(theme::secondary(format!("gauge {}", row.gauge)));
         ui.label(theme::secondary(format!("flutes {}", row.flutes)));
         ui.label(theme::secondary(format!("cutting length {}", row.length)));
     });
+    clicked
 }
 
 /// The magazine's slots; nothing for a manual changer.

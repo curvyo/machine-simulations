@@ -126,6 +126,8 @@ impl ScreenshotJob {
                     | JobStep::Continue(_)
                     | JobStep::SetupRow
                     | JobStep::SaveSetup(_)
+                    | JobStep::Tools(_)
+                    | JobStep::ToolsName(_)
             )
         })
     }
@@ -173,6 +175,7 @@ pub fn drive(
     mut selection: (ResMut<StockEdit>, ResMut<JobIntents>, ResMut<JobUi>),
     mut pads: ResMut<PadEdit>,
     mut picker: ResMut<ToolPicker>,
+    mut tools: ResMut<crate::tools_edit::ToolsUi>,
     idle: Option<Res<RenderIdle>>,
 ) {
     // Without a renderer (a headless app) there is no pipeline to wait for.
@@ -205,7 +208,13 @@ pub fn drive(
             &mut job,
             &sim,
             &outbox,
-            (&mut selection, &mut pads, &mut intents, &mut picker),
+            (
+                &mut selection,
+                &mut pads,
+                &mut intents,
+                &mut picker,
+                &mut tools,
+            ),
         ) {
             return;
         }
@@ -237,11 +246,12 @@ fn script(
     job: &mut ScreenshotJob,
     sim: &Sim,
     outbox: &Outbox,
-    (selection, pads, intents, picker): (
+    (selection, pads, intents, picker, tools): (
         &mut (ResMut<StockEdit>, ResMut<JobIntents>, ResMut<JobUi>),
         &mut PadEdit,
         &mut Intents,
         &mut ToolPicker,
+        &mut crate::tools_edit::ToolsUi,
     ),
 ) -> bool {
     if !job.keys_pressed {
@@ -325,6 +335,15 @@ fn script(
                 Wait::Time,
             ));
         }
+        JobStep::Tools(intent) => {
+            selection.1.0.push(JobIntent::Tools(intent));
+            // The server answers a change with a new `Hello`; give it a moment before the next step.
+            job.waiting = Some((
+                std::time::Instant::now() + std::time::Duration::from_millis(800),
+                Wait::Time,
+            ));
+        }
+        JobStep::ToolsName(text) => tools.save_as = Some(text),
         JobStep::StartTool(tool) => {
             selection.1.0.push(JobIntent::StartTool(tool));
             job.waiting = Some((
@@ -426,7 +445,9 @@ fn run_steps(
             | JobStep::Continue(_)
             | JobStep::StartTool(_)
             | JobStep::SetupRow
-            | JobStep::SaveSetup(_) => {}
+            | JobStep::SaveSetup(_)
+            | JobStep::Tools(_)
+            | JobStep::ToolsName(_) => {}
         }
     }
     if changed {

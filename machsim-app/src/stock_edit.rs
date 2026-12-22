@@ -6,6 +6,7 @@ use bevy::math::Vec2;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use machsim_core::job::StockValues;
+use machsim_core::stream::ClientMessage;
 
 use crate::camera::OrbitCamera;
 use crate::job_edit::{JobIntent, JobUi};
@@ -372,10 +373,17 @@ pub fn job_keys(
     sim: Res<Sim>,
     ui: Res<JobUi>,
     picker: Res<crate::tool_pick::ToolPicker>,
+    tools: (
+        Res<crate::left_column::LeftColumn>,
+        Res<crate::tools_edit::ToolsUi>,
+        ResMut<crate::tools_edit::ToolsIntents>,
+    ),
     mut edit: ResMut<StockEdit>,
     mut pads: ResMut<PadEdit>,
     mut intents: ResMut<JobIntents>,
 ) {
+    let (column, tools_ui, mut tools_intents) = tools;
+    let tools_shown = column.shows(&sim, crate::left_column::LeftTab::Tools);
     let now = time.elapsed_secs_f64();
     // Up and Down belong to the tool picker at a hold and while its list is open; Esc closes the list first.
     let picking = sim.hold.is_some() || picker.open;
@@ -395,6 +403,13 @@ pub fn job_keys(
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
     for key in keys.get_just_pressed() {
+        // The Tools tab has its own keys; they act on the library (spec a9j7, UX notes "Keyboard").
+        if tools_shown && let Some(intent) = tools_key(*key, (ctrl, shift), &tools_ui, picking) {
+            tools_intents.0.push(intent);
+            if *key != KeyCode::Escape {
+                continue;
+            }
+        }
         match (key, ctrl, shift) {
             (KeyCode::KeyZ, true, false) => intents.0.push(JobIntent::Undo),
             (KeyCode::KeyZ, true, true) | (KeyCode::KeyY, true, _) => {
@@ -433,6 +448,31 @@ pub fn job_keys(
     }
 }
 
+/// The Tools tab's request for a key, if the key means one there.
+fn tools_key(
+    key: KeyCode,
+    (ctrl, shift): (bool, bool),
+    ui: &crate::tools_edit::ToolsUi,
+    picking: bool,
+) -> Option<crate::tools_edit::ToolsIntent> {
+    use crate::tools_edit::ToolsIntent as T;
+    Some(match (key, ctrl, shift) {
+        (KeyCode::KeyZ, true, false) => T::Undo,
+        (KeyCode::KeyZ, true, true) | (KeyCode::KeyY, true, _) => T::Redo,
+        (KeyCode::KeyS, true, false) => T::Save,
+        (KeyCode::KeyS, true, true) => T::SaveAs,
+        (KeyCode::KeyD, true, _) => T::Copy,
+        (KeyCode::Insert, false, _) => T::Add,
+        (KeyCode::Delete, false, _) => T::Remove,
+        (KeyCode::ArrowUp, false, _) if !picking => T::MoveSelection(-1),
+        (KeyCode::ArrowDown, false, _) if !picking => T::MoveSelection(1),
+        (KeyCode::Escape, ..) if ui.discard.is_some() => T::CancelDiscard,
+        (KeyCode::Escape, ..) if ui.save_as.is_some() || ui.replace.is_some() => T::CancelSave,
+        (KeyCode::Escape, ..) => T::ClearSelection,
+        _ => return None,
+    })
+}
+
 /// Esc answers the question being asked first, then the drag, then the selection.
 fn escape(ui: &JobUi, edit: &mut StockEdit, pads: &mut PadEdit, intents: &mut JobIntents) {
     if ui.discard.is_some() {
@@ -452,10 +492,24 @@ pub fn apply_job_intents(
     sim: Res<Sim>,
     outbox: Res<Outbox>,
     mut ui: ResMut<JobUi>,
+    mut tools: ResMut<crate::tools_edit::ToolsUi>,
+    mut tools_intents: ResMut<crate::tools_edit::ToolsIntents>,
 ) {
     ui.sync(&sim);
     for intent in std::mem::take(&mut intents.0) {
+        // The Tools tab asks through the same closure as the Job tab; its requests go to its own state.
+        if let JobIntent::Tools(request) = intent {
+            tools_intents.0.push(request);
+            continue;
+        }
         for message in ui.handle(intent, &sim) {
+            // What a refusal for an unsaved library asks to repeat once the library is saved.
+            if matches!(
+                message,
+                ClientMessage::SaveJob { .. } | ClientMessage::SaveSetup { .. }
+            ) {
+                tools.last_save_request = Some(message.clone());
+            }
             // The link only ends with the app.
             drop(outbox.0.send(message));
         }

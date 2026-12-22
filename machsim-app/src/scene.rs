@@ -166,6 +166,9 @@ impl Plugin for ScenePlugin {
             .init_resource::<PadEdit>()
             .init_resource::<JobIntents>()
             .init_resource::<JobUi>()
+            .init_resource::<crate::tools_edit::ToolsUi>()
+            .init_resource::<crate::tools_edit::ToolsIntents>()
+            .init_resource::<crate::tool_preview::ToolPreview>()
             .init_resource::<crate::tool_pick::ToolPicker>()
             .init_resource::<crate::ui::strip::StripState>()
             .init_resource::<crate::start_screen::StartScreen>()
@@ -182,6 +185,7 @@ impl Plugin for ScenePlugin {
                         sync_rack,
                         highlight_rack,
                         follow_stock,
+                        crate::tool_preview::update,
                         follow_tool,
                         sync_probes,
                         place_parts,
@@ -200,6 +204,7 @@ impl Plugin for ScenePlugin {
                         camera_input,
                         apply_intents,
                         apply_job_intents,
+                        crate::tools_edit::apply_tools_intents,
                         follow_work,
                         show_stock,
                         apply_camera,
@@ -301,8 +306,19 @@ fn follow_stock(mut view: ResMut<StockView>, mut geometry: ResMut<StockGeometry>
     geometry.revision += 1;
 }
 
-fn follow_tool(sim: Res<Sim>, mut shown: ResMut<ShownTool>) {
-    let tool = ShownTool(current_tool(&sim), current_detail(&sim));
+fn follow_tool(
+    sim: Res<Sim>,
+    preview: Res<crate::tool_preview::ToolPreview>,
+    mut shown: ResMut<ShownTool>,
+) {
+    // The Tools tab previews the selected tool as the spindle's tool (spec a9j7): the same cutter the run draws.
+    let tool = match preview.0.as_ref().and_then(|tool| {
+        tool.tool()
+            .map(|shape| ShownTool(shape, crate::tool_preview::detail_of(tool)))
+    }) {
+        Some(previewed) => previewed,
+        None => ShownTool(current_tool(&sim), current_detail(&sim)),
+    };
     if *shown != tool {
         *shown = tool;
     }
@@ -330,8 +346,17 @@ fn show_stock(view: Res<StockView>, mut block: Single<&mut Visibility, With<Stoc
 
 /// The tool hangs its gauge length below the head: its tip is at the head's Z minus the gauge length.
 #[allow(clippy::float_cmp)]
-fn hang_tool(sim: Res<Sim>, mut tool: Single<&mut Transform, With<Tool>>) {
-    let wanted = -sim.gauge_length();
+fn hang_tool(
+    sim: Res<Sim>,
+    preview: Res<crate::tool_preview::ToolPreview>,
+    mut tool: Single<&mut Transform, With<Tool>>,
+) {
+    #[allow(clippy::cast_possible_truncation)]
+    let gauge = preview
+        .0
+        .as_ref()
+        .map_or_else(|| sim.gauge_length(), |tool| tool.gauge_length.0 as f32);
+    let wanted = -gauge;
     if tool.translation.z != wanted {
         tool.translation.z = wanted;
     }
@@ -451,8 +476,13 @@ pub(crate) fn apply_intents(
     mut frame: ResMut<FrameShown>,
     mut job_intents: ResMut<JobIntents>,
     mut picker: ResMut<crate::tool_pick::ToolPicker>,
+    mut tools: ResMut<crate::tools_edit::ToolsUi>,
 ) {
     for intent in intents.0.drain(..) {
+        // A request that replaces the setup asks "Discard changes?" first while the tool library is unsaved (spec a9j7).
+        if crate::tools_edit::guards(intent) && sim.library_dirty() && tools.asks(intent) {
+            continue;
+        }
         match intent {
             Intent::ToggleToolPicker => {
                 let mode = crate::tool_pick::mode(&sim);

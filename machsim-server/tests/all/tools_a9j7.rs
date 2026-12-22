@@ -840,3 +840,40 @@ fn c10_a_library_that_was_never_saved_blocks_save_job_and_an_unedited_one_can_be
     let seen = Seen::of(&hello);
     assert_eq!(text, machsim_core::config::tools_toml(&seen.values()));
 }
+
+// ---- criterion 23: a library of 99 tools costs a lookup per tool change, nothing per event ----------------------------------
+
+#[test]
+fn c23_a_library_of_99_tools_streams_within_the_ceiling_of_the_changer() {
+    let (dir, config) = config_copy("a9j7-c23");
+    let mut text = String::from("format_version = 1\nname = \"Ninety-nine\"\n");
+    for number in 1..=99 {
+        text.push_str(&format!(
+            "\n[[tool]]\nnumber = {number}\nname = \"Tool {number}\"\nkind = \"flat\"\ndiameter = 6\ngauge_length = {number}\n"
+        ));
+    }
+    std::fs::write(config.join("tools/ninety-nine.toml"), text).unwrap();
+    let events = fixture("3axis-fast-a.events.txt.gz");
+    let mut server = Server::start(
+        &dir,
+        &[
+            "--events",
+            events.to_str().unwrap(),
+            "--config",
+            config.to_str().unwrap(),
+            "--tools",
+            "ninety-nine",
+        ],
+    );
+    let mut client = server.connect();
+    let hello = client.read();
+    assert_eq!(Seen::of(&hello).tools.len(), 99);
+    settle(&mut client);
+    let before = server.cpu_seconds();
+    client.max_and_play();
+    client.until_ended();
+    let cpu = server.cpu_seconds() - before;
+    // ed3f criterion 22: m585 criterion 14's 4 s plus 10 percent.
+    println!("99 tools: {cpu:.3} s of server CPU time");
+    assert!(cpu <= 4.4, "{cpu} s");
+}

@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 mod shutoff;
 mod table;
+mod tools;
 
 /// Copies a finished picture to `target/screenshots/<name>.png`, the one place a person (and the CI artifact upload)
 /// looks for them.
