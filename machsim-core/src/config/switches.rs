@@ -1,4 +1,4 @@
-//! The power-on positions and the switches of the machine file's axes (`start`, `limit_*`, `stop_*`, `limit_contact`).
+//! Reads the axis keys `start`, `limit_*`, `stop_*`, `limit_contact` of the machine file into a start position per axis, a switch list.
 
 use toml::Spanned;
 
