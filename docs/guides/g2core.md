@@ -67,7 +67,7 @@ The gate runs against `tests/stand-in/g2core_stand_in.py` and recorded files (`t
 g2core are `#[ignore]`:
 
 ```text
-scripts/build_g2core.sh && cargo nextest run --workspace -E 'test(/g2core|avqf/)' --run-ignored only -j 1
+scripts/build_g2core.sh && cargo nextest run --workspace -E 'test(/g2core|avqf/)' --run-ignored only --no-fail-fast -j 1
 ```
 
 ## What is not sent

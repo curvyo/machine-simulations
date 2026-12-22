@@ -1,7 +1,7 @@
 # Two profiles:
 #   default: the pull-request gate and the local gate of CLAUDE.md §6; `#[ignore]`d tests
 #            (the live firmware test of spec w51j) stay off.
-#   nightly: `cargo nextest run --workspace --profile nightly --run-ignored all` also runs the
+#   nightly: `cargo nextest run --workspace --profile nightly --run-ignored all --no-fail-fast` also runs the
 #            ignored tests; needs `scripts/build_grblhal.sh` first.
 # A test that runs 90 s in the default profile is stopped and fails: speed it up or mark it `#[ignore]`.
 [profile.default]

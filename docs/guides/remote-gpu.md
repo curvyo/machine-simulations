@@ -12,7 +12,7 @@ A screenshot test needs *a* Vulkan driver, not a fast GPU. Mesa's software Vulka
 - Build machine (Arch): `sudo pacman -S vulkan-swrast` once. Cost: nothing.
 - CI (GitHub, Ubuntu): done (issue 19). `.github/workflows/screenshots.yml` installs
   `mesa-vulkan-drivers` and `xvfb`, runs `xvfb-run -a cargo nextest run --workspace --profile screenshots
-  --run-ignored only -E 'package(machsim-app) & test(/^screenshot::/)'` on every PR that touches `machsim-app/`,
+  --run-ignored only --no-fail-fast -E 'package(machsim-app) & test(/^screenshot::/)'` on every PR that touches `machsim-app/`,
   `machsim-core/`, `config/` or the workflow (and by hand with `workflow_dispatch`), and uploads
   `target/screenshots/*.png` as the artifact `screenshots`. The tests use recorded fixtures only, so no firmware is
   built. Locally the same command works after `cargo build -p machsim-server -p machsim-app` (about 70 s on lavapipe);
@@ -47,7 +47,7 @@ cannot do: real-GPU performance budgets (frame time with a big stock mesh) or dr
   collects them and runs one batch when it is worth it: before merging a PR that touches
   `machsim-app`, or once a day, never per commit.
 - **One script, one stop.** `scripts/gpu_batch.sh`: start pod (if allowed) → wait for SSH → rsync the
-  archive and fixtures → run `nextest run --archive-file … --run-ignored only -E 'test(gpu_)'` →
+  archive and fixtures → run `nextest run --archive-file … --run-ignored only --no-fail-fast -E 'test(gpu_)'` →
   copy screenshots and the report back → stop the pod. The stop runs in a `trap`, so a failure
   stops the pod too.
 - **Watchdog on the pod.** The pod's start command runs a small loop that stops the pod

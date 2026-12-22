@@ -53,5 +53,5 @@ The gate runs against `tests/stand-in/fluidnc_stand_in.py` and recorded files (`
 real FluidNC are `#[ignore]`:
 
 ```text
-scripts/build_fluidnc.sh && cargo nextest run --workspace -E 'test(/fluidnc|08pf/)' --run-ignored only -j 1
+scripts/build_fluidnc.sh && cargo nextest run --workspace -E 'test(/fluidnc|08pf/)' --run-ignored only --no-fail-fast -j 1
 ```
