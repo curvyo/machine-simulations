@@ -904,7 +904,15 @@ fn streaming_dump(real: bool) {
     let plain = |lines: Vec<String>| -> Vec<String> {
         lines
             .into_iter()
-            .map(|line| line.split('|').take(4).collect::<Vec<_>>().join("|"))
+            .map(|line| {
+                // `Bf:` counts the bytes of the sender's next line that the firmware has not read yet: it depends on when the
+                // report is written (a report the firmware writes by itself when a tool change ends is one of these).
+                line.split('|')
+                    .filter(|field| !field.starts_with("Bf:"))
+                    .take(3)
+                    .collect::<Vec<_>>()
+                    .join("|")
+            })
             .collect()
     };
     assert_eq!(
