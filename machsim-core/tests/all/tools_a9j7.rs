@@ -399,6 +399,43 @@ fn c19_a_deleted_tool_goes_with_the_comments_directly_above_its_table() {
 }
 
 #[test]
+fn c19_a_deleted_tool_leaves_a_comment_that_is_set_apart_by_blank_lines() {
+    // Only the comment lines directly above the table go with it; the section note between blank lines belongs to the file.
+    let old = "format_version = 1\nname = \"L\"\n\n[[tool]]\nnumber = 1\nname = \"A\"\nkind = \"flat\"\ndiameter = 6\n\n# ---- small tools ----\n\n# the 3 mm cutter\n[[tool]]\nnumber = 2\nname = \"B\"\nkind = \"flat\"\ndiameter = 3\n\n[[tool]]\nnumber = 3\nname = \"C\"\nkind = \"flat\"\ndiameter = 2\n";
+    let mut values = parse_tools_values("old", old).unwrap();
+    values.tools.remove(1);
+    let text = tools_toml_into(old, &values).unwrap();
+    let expected = "format_version = 1\nname = \"L\"\n\n[[tool]]\nnumber = 1\nname = \"A\"\nkind = \"flat\"\ndiameter = 6\n\n# ---- small tools ----\n\n[[tool]]\nnumber = 3\nname = \"C\"\nkind = \"flat\"\ndiameter = 2\n";
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn c19_removing_the_first_tool_keeps_a_general_comment_set_apart_from_it() {
+    let old = "format_version = 1\nname = \"L\"\n\n# about this file\n\n# the big one\n[[tool]]\nnumber = 1\nname = \"A\"\nkind = \"flat\"\ndiameter = 6\n\n# the small one\n[[tool]]\nnumber = 2\nname = \"B\"\nkind = \"flat\"\ndiameter = 3\n";
+    let mut values = parse_tools_values("old", old).unwrap();
+    values.tools.remove(0);
+    let text = tools_toml_into(old, &values).unwrap();
+    let expected = "format_version = 1\nname = \"L\"\n\n# about this file\n\n# the small one\n[[tool]]\nnumber = 2\nname = \"B\"\nkind = \"flat\"\ndiameter = 3\n";
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn c19_the_order_of_the_tools_is_not_a_difference() {
+    let mut values = values_of("config/tools/probe-tools.toml");
+    let sorted = values.clone();
+    values.tools.reverse();
+    assert!(values.same_as(&sorted));
+    assert!(values.same_tools(&sorted));
+    values.tools[0].diameter = Mm(9.0);
+    assert!(!values.same_as(&sorted));
+    assert!(!values.same_tools(&sorted));
+    let mut renamed = sorted.clone();
+    renamed.name = "Other".to_owned();
+    assert!(!renamed.same_as(&sorted));
+    assert!(renamed.same_tools(&sorted));
+}
+
+#[test]
 fn c19_a_comment_after_a_value_and_the_other_tools_comments_stay() {
     let old = "format_version = 1\nname = \"Mine\" # my own\n\n# the big one\n[[tool]]\nnumber = 1\nname = \"A\"\nkind = \"flat\"\ndiameter = 6 # mm\n\n# the small one\n[[tool]]\nnumber = 2\nname = \"B\"\nkind = \"ball\"\ndiameter = 3.0\nflutes = 2\n";
     let mut values = parse_tools_values("old", old).unwrap();
