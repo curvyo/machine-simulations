@@ -133,14 +133,25 @@ fn into_the_rear_switch(real: bool, name: &str, extra: &[&str]) -> Outcome {
         .rposition(|line| line.split_whitespace().nth(1) == Some("S"))
         .unwrap();
     let tick = |line: &str| line.split_whitespace().next().unwrap().to_owned();
-    assert!(lines[last_step + 1].ends_with(" N Y"), "{:?}", &lines[last_step..]);
-    assert!(lines[last_step + 2].ends_with(" O y max"), "{:?}", &lines[last_step..]);
+    assert!(
+        lines[last_step + 1].ends_with(" N Y"),
+        "{:?}",
+        &lines[last_step..]
+    );
+    assert!(
+        lines[last_step + 2].ends_with(" O y max"),
+        "{:?}",
+        &lines[last_step..]
+    );
     assert_eq!(tick(lines[last_step]), tick(lines[last_step + 2]));
     let steps_y = lines
         .iter()
         .filter(|line| line.split_whitespace().nth(1) == Some("S"))
         .count();
-    assert_eq!(steps_y, 114_000, "every step of Y up to the switch, none after");
+    assert_eq!(
+        steps_y, 114_000,
+        "every step of Y up to the switch, none after"
+    );
     // The dump names the switch; the machine stands at Y 911.000 while the firmware went on to the program's end (Y 500).
     assert_eq!(out.dump["power_cut"]["axis"], "y");
     assert_eq!(out.dump["power_cut"]["end"], "max");
@@ -172,7 +183,10 @@ fn c37_with_hard_limits_the_firmware_raises_its_own_limit_alarm() {
     let alarms = out.dump["alarms"].as_array().unwrap();
     assert_eq!(alarms.len(), 1, "{alarms:?}");
     assert_eq!(alarms[0]["code"], 1);
-    assert_eq!(out.dump["states"].as_array().unwrap().last().unwrap()["state"], "alarm");
+    assert_eq!(
+        out.dump["states"].as_array().unwrap().last().unwrap()["state"],
+        "alarm"
+    );
 }
 
 #[test]
@@ -236,7 +250,11 @@ fn motors_stay_off(real: bool, name: &str) {
     assert!(!out.success, "{}", out.stderr);
     near(&out.dump["position"]["y"], 911.0);
     near(&out.dump["firmware"]["status"]["mpos"][1].clone(), 0.0);
-    assert_eq!(tagged(&out.events, "S").len(), 114_000, "no step after the cut");
+    assert_eq!(
+        tagged(&out.events, "S").len(),
+        114_000,
+        "no step after the cut"
+    );
 }
 
 #[test]
@@ -258,16 +276,33 @@ fn nc_at_power_on(real: bool, name: &str) {
         name,
         real,
         &["G4 P0"],
-        &["--machine", "limits-router-nc", "--config", "tests/fixtures/nc-config", "--setup", "$5=0"],
+        &[
+            "--machine",
+            "limits-router-nc",
+            "--config",
+            "tests/fixtures/nc-config",
+            "--setup",
+            "$5=0",
+        ],
     );
     assert_eq!(out.dump["firmware"]["status"]["pins"], "X");
-    assert_eq!(tagged(&out.events, "N")[0].split_whitespace().last(), Some("X"));
+    assert_eq!(
+        tagged(&out.events, "N")[0].split_whitespace().last(),
+        Some("X")
+    );
     // `$5=1` inverts it: no pin at power-on.
     let out = run(
         &format!("{name}-1"),
         real,
         &["G4 P0"],
-        &["--machine", "limits-router-nc", "--config", "tests/fixtures/nc-config", "--setup", "$5=1"],
+        &[
+            "--machine",
+            "limits-router-nc",
+            "--config",
+            "tests/fixtures/nc-config",
+            "--setup",
+            "$5=1",
+        ],
     );
     assert_eq!(out.dump["firmware"]["status"]["pins"], "");
 }
@@ -324,11 +359,20 @@ fn laser_homes(real: bool, name: &str) {
     }
     let warnings = out.dump["warnings"].as_array().unwrap();
     assert!(
-        !warnings.iter().any(|w| w["kind"] == "homing_without_switch"),
+        !warnings
+            .iter()
+            .any(|w| w["kind"] == "homing_without_switch"),
         "{warnings:?}"
     );
-    assert_eq!(tagged(&out.events, "H")[0].split_whitespace().last(), Some("1"));
-    assert!(tagged(&out.events, "H")[0].contains(" H XY "), "{}", out.events);
+    assert_eq!(
+        tagged(&out.events, "H")[0].split_whitespace().last(),
+        Some("1")
+    );
+    assert!(
+        tagged(&out.events, "H")[0].contains(" H XY "),
+        "{}",
+        out.events
+    );
 }
 
 #[test]

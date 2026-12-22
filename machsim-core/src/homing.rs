@@ -156,7 +156,9 @@ impl HomingRun {
                     let axis = Axis(u8::try_from(index).unwrap_or(0));
                     (
                         machine.start(axis).0,
-                        machine.axis(axis).map_or(1.0, |config| config.steps_per_mm.0),
+                        machine
+                            .axis(axis)
+                            .map_or(1.0, |config| config.steps_per_mm.0),
                     )
                 })
                 .collect(),

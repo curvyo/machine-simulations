@@ -57,7 +57,10 @@ pub(crate) fn start(
 }
 
 /// Every message up to and including the first that `found` accepts (within `WITHIN`).
-pub(crate) fn until(client: &mut Client, found: impl Fn(&ServerMessage) -> bool) -> Vec<ServerMessage> {
+pub(crate) fn until(
+    client: &mut Client,
+    found: impl Fn(&ServerMessage) -> bool,
+) -> Vec<ServerMessage> {
     let end = Instant::now() + WITHIN;
     let mut out = Vec::new();
     while let Some(left) = end.checked_duration_since(Instant::now()) {

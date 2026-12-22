@@ -434,6 +434,25 @@ fn file_details(row: &Row, sim: &Sim) -> Details {
                 if laser.air_assist { "yes" } else { "no" }.to_owned(),
             ));
         }
+        // The switches of the machine file: the home switches and the shut-off switches, each at its own position (spec anjs
+        // part A2).
+        for (label, kind) in [
+            ("Home switches", machsim_core::switch::Kind::Limit),
+            ("Shut-off switches", machsim_core::switch::Kind::Stop),
+        ] {
+            let text: Vec<String> = info
+                .switches
+                .iter()
+                .filter(|switch| switch.kind == kind)
+                .map(|switch| {
+                    let letter = machsim_core::switch::axis_letter(switch.axis).to_uppercase();
+                    format!("{letter} {}", number(switch.at.0).replace('-', "\u{2212}"))
+                })
+                .collect();
+            if !text.is_empty() {
+                rows.push(file(label, format!("{} mm", text.join(", "))));
+            }
+        }
         // The table as the machine file and its defaults make it (spec mr92 part B, ux-notes "Facts").
         let table = &info.table;
         let size = (table.x1.0 - table.x0.0, table.y1.0 - table.y0.0);

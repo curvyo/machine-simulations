@@ -243,7 +243,12 @@ pub fn power_cut_text(machine: &Machine, events: &[FirmwareEvent]) -> Option<Str
 /// The inputs, the states, the axes of the last successful homing cycle and the power cut.
 fn homing_of(
     events: &[FirmwareEvent],
-) -> (Vec<InputOut>, Vec<StateOut>, Vec<String>, Option<PowerCutOut>) {
+) -> (
+    Vec<InputOut>,
+    Vec<StateOut>,
+    Vec<String>,
+    Option<PowerCutOut>,
+) {
     let (mut inputs, mut states, mut homed) = (Vec::new(), Vec::new(), Vec::new());
     let mut power_cut = None;
     for event in events {

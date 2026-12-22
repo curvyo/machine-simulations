@@ -45,7 +45,9 @@ impl End {
 }
 
 /// What a switch is wired to (spec anjs part A2, Frage 7d31).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     /// A limit or home switch: wired to the firmware's limit input of its axis.
@@ -56,7 +58,9 @@ pub enum Kind {
 }
 
 /// The contact of a switch.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Contact {
     /// Normally open: the input is active while a switch is pressed.
@@ -125,11 +129,7 @@ impl Limit {
     pub fn line(&self) -> String {
         let (axis, end) = (axis_letter(self.axis), self.end.name());
         match self.kind {
-            Kind::Limit => format!(
-                "limit {axis} {end} {} {}",
-                self.steps,
-                self.contact.name()
-            ),
+            Kind::Limit => format!("limit {axis} {end} {} {}", self.steps, self.contact.name()),
             Kind::Stop => format!("stop {axis} {end} {}", self.steps),
         }
     }
@@ -203,7 +203,11 @@ pub fn describe(switch: &Switch, assumed: bool) -> String {
         Kind::Limit => "Home switch",
         Kind::Stop => "Shut-off switch",
     };
-    format!("{name} {letter}{sign} at {letter} {at} mm{tag}")
+    let contact = match switch.contact {
+        Contact::No => "",
+        Contact::Nc => ", normally closed",
+    };
+    format!("{name} {letter}{sign} at {letter} {at} mm{contact}{tag}")
 }
 
 #[cfg(test)]

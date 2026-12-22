@@ -1,10 +1,11 @@
-//! What the app shows of the switches and of homing: the folded `Switch`, `Firmware`, `Homing`, `Homed` and `Alarm`
-//! messages, and the words made of them (spec anjs part A1, ux-notes "Chip", "Lines under the chip", "Readout").
+//! What the app shows of the switches and of homing: the folded `Switch`, `Firmware`, `Homing`, `Homed`, `Alarm` and
+//! `PowerCut` messages, and the words made of them (spec anjs parts A1 and A2, ux-notes "Chip", "Lines under the chip",
+//! "Readout").
 
-use machsim_core::Axis;
 use machsim_core::homing::{FirmwareState, Phase};
 use machsim_core::stream::ServerMessage;
-use machsim_core::switch::{End, Switch, axis_letter};
+use machsim_core::switch::{End, Kind, Switch, axis_letter};
+use machsim_core::{Axis, Mm};
 
 /// The switches that are pressed, the firmware's state, the phase of each axis, the axes homed, and the alarm.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -25,6 +26,8 @@ pub struct HomingShown {
     pub alarm: Option<(u32, String)>,
     /// The axes of this cycle that have no switch in the machine model, in the order their cycle reached them.
     pub unswitched: Vec<Axis>,
+    /// The shut-off switch that took the power from the motors, and where its axis stands (spec anjs part A2).
+    pub power_cut: Option<(Axis, End, Mm)>,
 }
 
 impl HomingShown {
@@ -74,6 +77,12 @@ impl HomingShown {
             }
             ServerMessage::Homed { axes, ok, .. } if *ok => self.homed.clone_from(axes),
             ServerMessage::Alarm { code, text, .. } => self.alarm = Some((*code, text.clone())),
+            ServerMessage::PowerCut {
+                axis,
+                end,
+                position,
+                ..
+            } => self.power_cut = Some((*axis, *end, *position)),
             _ => {}
         }
     }
@@ -83,9 +92,18 @@ impl HomingShown {
         *self = HomingShown::default();
     }
 
-    /// The word the chip adds after its state, `None` while the firmware is idle or running.
+    /// The word the chip adds after its state, `None` while the firmware is idle or running; `Motors off` once a shut-off
+    /// switch took the power from the motors (spec anjs part A2), after the state's word.
     #[must_use]
     pub fn chip_word(&self) -> Option<String> {
+        match (self.state_word(), self.power_cut) {
+            (Some(word), Some(_)) => Some(format!("{word} \u{b7} Motors off")),
+            (None, Some(_)) => Some("Motors off".to_owned()),
+            (word, None) => word,
+        }
+    }
+
+    fn state_word(&self) -> Option<String> {
         match self.firmware {
             FirmwareState::Idle | FirmwareState::Run => None,
             FirmwareState::Home => {
@@ -119,9 +137,13 @@ impl HomingShown {
         }
     }
 
-    /// The line under the chip, if there is one: no switch for a homing axis, or the alarm.
+    /// The line under the chip, if there is one: the motors' power cut, no switch for a homing axis, or the alarm. `live`:
+    /// the run is one the app can stop and start again (the power cut says so).
     #[must_use]
-    pub fn line(&self) -> Option<Line> {
+    pub fn line(&self, live: bool) -> Option<Line> {
+        if let Some((axis, end, position)) = self.power_cut {
+            return Some(self.power_cut_line(axis, end, position, live));
+        }
         if self.firmware == FirmwareState::Alarm
             && let Some((code, text)) = &self.alarm
         {
@@ -149,6 +171,30 @@ impl HomingShown {
             return Some(Line { error: false, text });
         }
         None
+    }
+
+    /// The line of a power cut: what happened, the firmware's own alarm when it raised one, and what to do next.
+    fn power_cut_line(&self, axis: Axis, end: End, position: Mm, live: bool) -> Line {
+        let letter = axis_letter(axis).to_uppercase();
+        let cut = format!(
+            "Motor power cut: the shut-off switch {letter} {} at {letter} {:.3}.",
+            end.name(),
+            position.0
+        );
+        let next = if live {
+            " Stop, then Start switches the machine on again."
+        } else {
+            ""
+        };
+        let text = match (self.firmware, &self.alarm) {
+            (FirmwareState::Alarm, Some((code, text))) => {
+                format!("ALARM {code} \u{b7} {text} {cut}{next}")
+            }
+            _ => {
+                format!("{cut} The controller is still on and believes the machine moved on.{next}")
+            }
+        };
+        Line { error: true, text }
     }
 
     /// The Homed row: `X Y Z`, or `no` until a cycle succeeded.
@@ -221,7 +267,8 @@ pub fn refused_line(text: &str, answer: Option<&str>, switches: &[Switch]) -> Op
         .trim()
         .get(..2)
         .is_some_and(|start| start.eq_ignore_ascii_case("$H"));
-    (homing && answer == Some(HOMING_OFF_ANSWER) && switches.is_empty()).then(|| Line {
+    let has_home_switch = switches.iter().any(|switch| switch.kind == Kind::Limit);
+    (homing && answer == Some(HOMING_OFF_ANSWER) && !has_home_switch).then(|| Line {
         error: false,
         text: format!(
             "The firmware refused $H ({HOMING_OFF_ANSWER}): this machine has no home switches, so homing is off ($22=0)."
@@ -233,7 +280,11 @@ pub fn refused_line(text: &str, answer: Option<&str>, switches: &[Switch]) -> Op
 /// sender's latest line.
 #[must_use]
 pub fn line_of(sim: &crate::model::Sim) -> Option<Line> {
-    sim.homing.line().or_else(|| {
+    let live = sim
+        .info
+        .as_ref()
+        .is_some_and(|info| info.source == machsim_core::stream::Source::Live);
+    sim.homing.line(live).or_else(|| {
         let row = sim.received.back()?;
         let info = sim.info.as_ref()?;
         refused_line(&row.text, row.answer.as_deref(), &info.switches)
@@ -339,13 +390,13 @@ mod tests {
         shown.fold(&firmware(FirmwareState::Home), &[]);
         shown.fold(&homing(2, Phase::Seek), &[]);
         assert_eq!(
-            shown.line().unwrap().text,
+            shown.line(true).unwrap().text,
             machsim_core::homing::without_switch_text(Axis(2))
         );
         shown.fold(&homing(0, Phase::Seek), &[]);
         shown.fold(&homing(1, Phase::Seek), &[]);
         assert_eq!(
-            shown.line().unwrap().text,
+            shown.line(true).unwrap().text,
             "No switch on Z, X and Y in this machine's model: homing cannot find one; the firmware drives them on until each stops with its own alarm."
         );
     }
@@ -363,10 +414,10 @@ mod tests {
         );
         shown.fold(&firmware(FirmwareState::Alarm), &[]);
         assert_eq!(shown.chip_word().as_deref(), Some("Alarm 1"));
-        let line = shown.line().unwrap();
+        let line = shown.line(true).unwrap();
         assert!(line.error && line.text == "ALARM 1 \u{b7} Hard limit");
         shown.fold(&firmware(FirmwareState::Idle), &[]);
-        assert_eq!(shown.line(), None);
+        assert_eq!(shown.line(true), None);
     }
 
     #[test]
@@ -375,7 +426,7 @@ mod tests {
         shown.fold(&firmware(FirmwareState::Home), &[]);
         shown.fold(&homing(2, Phase::Seek), &[]);
         shown.fold(&homing(0, Phase::Seek), &[]);
-        let line = shown.line().unwrap();
+        let line = shown.line(true).unwrap();
         assert!(
             !line.error
                 && line
@@ -383,7 +434,7 @@ mod tests {
                     .starts_with("No switch on Z and X in this machine's model")
         );
         shown.fold(&firmware(FirmwareState::Idle), &[]);
-        assert_eq!(shown.line(), None);
+        assert_eq!(shown.line(true), None);
     }
 
     #[test]
