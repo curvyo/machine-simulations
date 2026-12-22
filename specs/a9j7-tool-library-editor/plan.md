@@ -18,6 +18,14 @@ Fragen answered 2026-12-22: w9dg B (Save keeps comments, blank lines, key order)
 `Cargo.lock` (`toml` and Bevy's tree), is pure (no I/O, no threads) and builds for `wasm32-unknown-unknown`; `cargo deny check` and the wasm build are part of the gate.
 The library writer stays one function in `machsim-core`: it is given the old text and the values, and returns the new text (Frage w9dg B).
 
+## Module sizes (CLAUDE.md section 5, justification for the PR)
+
+`machsim-app/src/tools_edit.rs` was 637 lines and is split: the requests about files (Save, Save as, Replace?, Discard, New,
+Load, Reload and the guard of other requests) are in `tools_edit/files.rs`; what stays (~500) is the tab's state, selection,
+edits, undo and the stream sync. `stock_edit.rs` (517), `model.rs` (656) and `machsim-server/src/setup.rs` (570) grew by the
+tools routing, the library state and the library in `Hello`; each already had one responsibility and splitting them mid-spec
+would move code the other specs of the same files are changing, so the move is left to the refactorer after the merge.
+
 ## Tasks
 
 - [x] 1. Validation: `check_library` / `check_tool` in `machsim-core::config`; `parse_tools` is rebuilt on it, so the reader, `SetTools` and the app fields share it. Tests first: the table of criterion 3 through both paths. (3)
