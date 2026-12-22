@@ -110,3 +110,17 @@ camera: the three ticks of the corner are drawn, 11 px each in their projected d
 and Y directions lie within about 30 degrees of each other and the 8 px squares overlap, so the corner reads as one small
 grey rectangle over the tool tip. The code follows this file as written; whether the released markers need a minimum angle
 between neighbouring ticks (spread the three directions on screen) is a design call, not a defect of the build.
+
+*(2026-12-22, implementer, part A2, after the customer's answer to Frage 7d31 (B with a limit alarm); Proposal, vetoable at the demo)*
+Shut-off markers are outlined squares, 8 x 8 px with a 1.5 px stroke, released `TEXT_SECONDARY` at `MARKER_ALPHA`, pressed `ERROR`
+and filled; the tooltip says "Shut-off switch Y+ at Y 911 mm" ("..., normally closed" for an `nc` axis). The motors stay off
+until the run is stopped and started again, so the power-cut line replaces "x Power cut: ... Start switches the controller on
+again" (view 6) with: `x Motor power cut: the shut-off switch Y max at Y 911.000. The controller is still on and believes the
+machine moved on. Stop, then Start switches the machine on again.` and, when the firmware alarmed (`$21=1`), `x ALARM 1 · Hard
+limit: a limit switch was hit during a move. Motor power cut: the shut-off switch Y max at Y 911.000. Stop, then Start
+switches the machine on again.` (`ERROR` text, error icon, wrapping to two lines at 1280 px; the "Stop, then Start" sentence
+is left out of a recording's line). It goes with the run (a new `Hello`), not with a firmware state. The chip adds `Motors off`
+after the state's word (`Live · Sender connected · Alarm 1 · Motors off · <machine> · ...`), the readout has the row `Motors`
+`off` in `ERROR` below Switches, and a machine file's facts have the rows `Home switches` and `Shut-off switches` (tag `file`).
+The travel note of the readout ("Y 911.000 mm is 1.000 mm above its travel") no longer shows up to a switch beyond the
+travel's end (the switch zone).

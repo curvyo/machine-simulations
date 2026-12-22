@@ -58,7 +58,7 @@ machsim-app          # second terminal: the Connect strip, the Received log, the
 
 ## Homing and limit switches
 
-Spec [anjs](../../specs/anjs-limit-home-door-estop-inputs/specification.md), part A1. A machine with switches (a machine file with
+Spec [anjs](../../specs/anjs-limit-home-door-estop-inputs/specification.md), parts A1 and A2. A machine with switches (a machine file with
 `limit_min`/`limit_max`, or a catalog mill with `homing = true`: the Volksfräse VF1 among them) lets your sender home the way it
 does on the real machine:
 
@@ -82,6 +82,14 @@ tcp 127.0.0.1:5000
   firmware's belief, and they agree after a homing whose settings match the machine file.
 - A catalog machine runs without its assumed switches under FluidNC (`switches_not_simulated` in `Hello`); a machine file with
   switch keys is refused there.
+- Part A2: `machsim-server --scenario config/scenarios/vf1-file-sender.toml` runs the customer's VF1 as a machine file with
+  shut-off switches at the rear (X 561, Y 911, Z -146 mm). A move into one (`G0 Y500` from the middle) stops the machine on the
+  switch: the firmware, with `$21=1`, raises `ALARM:1` (`?` shows `Pn:Y`; it needs a soft reset), and its position runs on to
+  where it believes it went. Whatever it is told afterwards the machine does not move: **Stop** and **Start** in the app
+  switch the controller off and on again at the start position (your sender is disconnected by Stop). The stream has `PowerCut`
+  for it; `machsim-ctl run` ends non-zero with `Power cut: the shut-off switch Y max at Y 911.000`.
+- A normally closed contact (`limit_contact = "nc"`) shows its input in `Pn:` while the switch is released unless `$5` inverts
+  it; a catalog laser with `homing = true` answers `$H` after homing X and Y only (`$44=3`).
 
 ## The same setup from one file
 
