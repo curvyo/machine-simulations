@@ -213,6 +213,18 @@ fn set_job(
                 .to_owned(),
         )];
     }
+    // A job that names another library than the one in force reads that library's file; the working copy of the first is not it.
+    let named = values.tools.as_ref();
+    let in_force = playback.library().and_then(|library| library.name.as_ref());
+    if request.library.is_some() && named.is_some_and(|name| Some(name) != in_force) {
+        if library::unsaved(&request) {
+            return vec![ServerMessage::Error {
+                code: ErrorCode::Job,
+                text: library::UNSAVED.to_owned(),
+            }];
+        }
+        request.library = None;
+    }
     request.job = Some(values.clone());
     apply(current, run, request, How::SetJob, playback)
 }
