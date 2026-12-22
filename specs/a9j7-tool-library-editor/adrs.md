@@ -1,7 +1,8 @@
 # ADRs for "Edit the tool library in the app and save it for the machine"
 
-No new ADR file: no new crate, no new dependency (Frage w9dg B would add `toml_edit` and then needs one), no platform, licence,
-simulation model or firmware change. The stream change is format 17 for part A and, unless another spec's bump merges in between,
+No new ADR file: no new crate, no platform, licence,
+simulation model or firmware change. One new direct dependency, `toml_edit` for Frage w9dg B, is recorded in the dated notes below
+(2026-12-22, lead). The stream change is format 17 for part A and, unless another spec's bump merges in between,
 the same number for parts B and C ("next free at merge", [specs/README.md](../README.md)). All of it is a **(Proposal)**,
 reversible in one PR.
 
@@ -56,3 +57,32 @@ reversible in one PR.
   the customer or of CI; a memory is a default. `machsim-ctl` reads the memory too: a CI run that wants no surprise pins `--tools`.
 - **No delete of library files from the app.** `ForgetTools` removes only the memory file (a file the app made for the customer's
   own choice); deleting a library is the file manager's job and a mistake there is the customer's, not undoable here.
+
+## Dated notes (2026-12-22, lead, Proposal; each reversible in one PR)
+
+- **w9dg B was chosen, and it adds `toml_edit` to `machsim-core`.** This supersedes "A library file is written whole,
+  canonically" above: `tools_toml_into` edits the text of a file that exists (its comments, blank lines and key order stay) and
+  `tools_toml` is only the text for a new file and the safeguard when the edit cannot be read back as the values. Options for the
+  edit: (A) `toml_edit` 0.25, MIT OR Apache-2.0, `default-features = false, features = ["parse", "display"]`, pure (no I/O, no
+  threads), builds for `wasm32-unknown-unknown`, already in `Cargo.lock` through the Bevy tree, passes `cargo deny`; (B) patching
+  the text by hand with line scanning (no dependency, but every TOML corner of a hand-edited file becomes our bug); (C) writing
+  whole, option A of w9dg (rejected by the customer). Chosen: A. The `*-core` rule holds: the crate still has no I/O; the
+  caller reads and writes the file. A deleted tool takes only the comment lines directly above its table; a comment set apart
+  by a blank line belongs to the file and moves to the next table.
+- **The order of the tools is not a value.** A file lists its tables in any order and the app sends them in number order; the
+  working copy, `dirty`, "nothing to send", "title only" and the read-back safeguard of a save compare the tools sorted by
+  number (`LibraryValues::same_tools`/`same_as`). Without it every edit of a hand-ordered file would rewrite it canonically.
+- **`SetTools` payload (spec gap).** The keys are `{"t":"SetTools","library":{"name":<title>,"tools":[<tool>...]}}`; a tool has
+  the keys of `ToolInfo` (`number`, `kind`, `diameter`, `angle`, `name`, `flutes`, `length`, `gauge_length`). Criterion 5's
+  "values" means this object.
+- **A job that names no file is not dirty after `SaveTools` as a new name.** Criterion 10 says the job "becomes dirty" when it
+  names the saved library; a run with no job file and no edited job values has no job that could differ from a file, so the
+  server's `Job` has `name: null, dirty: false` and only `tools` changes. The check stays on the case that has a job.
+- **A job that names another library drops the working copy.** `SetJob` with a `tools` name other than the library in force
+  reads that library's file; while the working copy is unsaved the server refuses with the text of criterion 10 (the app asks
+  "Discard changes?" before any other choice), else the copy is dropped.
+- **Criterion 22 is about configuration files, not about every write.** The point is that no configuration file is written by the
+  app. The app has always written two other kinds of files: the private folder and the log of the server it starts with
+  `--serve` (`server_child.rs`, `server_host.rs`, `server_log.rs`, spec s9ke). The criterion's "none outside `recent_file.rs` and
+  `screenshot*.rs`" is amended to: none outside those and the three server-child files, and none of those writes under the config
+  folder. Moving the calls was rejected: they belong with the code that owns the child. The test says so.
