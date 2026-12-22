@@ -11,8 +11,10 @@ use machsim_core::mount::with_mount;
 use machsim_core::playback::Playback;
 use machsim_core::stream::{ClientMessage, ErrorCode, LiveState, ServerMessage};
 
+use crate::change_tools;
 use crate::files::{available, read_job};
 use crate::jobs;
+use crate::library;
 use crate::setup::{Request, Setup};
 
 pub fn bad_job(text: String) -> ServerMessage {
@@ -103,16 +105,23 @@ pub fn is_change(message: &ClientMessage) -> bool {
             | ClientMessage::SetJob { .. }
             | ClientMessage::NewJob
             | ClientMessage::SaveJob { .. }
+            | ClientMessage::SetTools { .. }
+            | ClientMessage::NewTools
+            | ClientMessage::SaveTools { .. }
     )
 }
 
 /// What a request to change the setup is, which decides its error code and whether a change of `confirm` alone is
 /// answered with `Job`.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum How {
+pub(crate) enum How {
     Config,
     SetJob,
     NewJob,
+    /// `SetTools` and `NewTools`: the run restarts with the new library.
+    Tools,
+    /// `SetTools` that changed only the library's title: nothing restarts, `Library` is the answer.
+    Title,
 }
 
 impl How {
@@ -120,6 +129,7 @@ impl How {
         match self {
             How::Config => ErrorCode::Config,
             How::SetJob | How::NewJob => ErrorCode::Job,
+            How::Tools | How::Title => ErrorCode::Tools,
         }
     }
 }
@@ -138,6 +148,11 @@ pub fn change(
         ClientMessage::SetJob { job } => set_job(current, run, job, playback),
         ClientMessage::NewJob => new_job(current, run, playback),
         ClientMessage::SaveJob { name } => save_job(current, name, playback),
+        ClientMessage::SetTools { library } => change_tools::set(current, run, library, playback),
+        ClientMessage::NewTools => change_tools::new(current, run, playback),
+        ClientMessage::SaveTools { name, replace } => {
+            change_tools::save(current, name, *replace, playback)
+        }
         // invariant: the sessions pass only the messages of `is_change`.
         _ => Vec::new(),
     }
@@ -170,6 +185,8 @@ fn reconfigure(
         request.job = None;
         request.saved = None;
     }
+    // The files are what is on disk: an edited library is dropped (the app asked "Discard changes?" before).
+    request.library = None;
     apply(current, run, request, How::Config, playback)
 }
 
@@ -213,6 +230,7 @@ fn new_job(current: &mut Current, run: &Run<'_>, playback: &mut Playback) -> Vec
         ..JobValues::default()
     });
     request.saved = None;
+    request.library = None;
     apply(current, run, request, How::NewJob, playback)
 }
 
@@ -260,6 +278,12 @@ pub fn mount(
 
 /// `SaveJob`: writes the values in force as `jobs/<name>.toml`; the job then has that name and is not dirty.
 fn save_job(current: &mut Current, name: &str, playback: &mut Playback) -> Vec<ServerMessage> {
+    if library::unsaved(&current.request) {
+        return vec![ServerMessage::Error {
+            code: ErrorCode::Save,
+            text: library::UNSAVED.to_owned(),
+        }];
+    }
     let values = playback.job().values.clone();
     match save(&current.request.dir, name, &values, playback) {
         Err(text) => vec![ServerMessage::Error {
@@ -280,7 +304,7 @@ fn save_job(current: &mut Current, name: &str, playback: &mut Playback) -> Vec<S
 
 /// Loads `request`; if it is valid the client's `playback` starts over (or only the job changes), else the
 /// error for `how` and nothing changes.
-fn apply(
+pub(crate) fn apply(
     current: &mut Current,
     run: &Run<'_>,
     mut request: Request,
@@ -305,6 +329,13 @@ fn apply(
         request,
         playback: fresh.clone(),
     };
+    if how == How::Title
+        && let Some(library) = fresh.library().cloned()
+    {
+        let tools = setup.hello.available.tools.clone();
+        playback.set_library(library.clone(), tools.clone());
+        return vec![ServerMessage::Library { library, tools }];
+    }
     if how == How::SetJob && only_confirm_differs(&playback.job().values, &setup.values) {
         let (job, jobs) = (fresh.job().clone(), setup.hello.available.jobs.clone());
         playback.set_job(job.clone(), jobs.clone());

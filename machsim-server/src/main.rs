@@ -2,12 +2,14 @@
 
 mod args;
 mod change;
+mod change_tools;
 mod conn;
 mod controllers;
 mod files;
 mod host;
 mod idle;
 mod jobs;
+mod library;
 mod live;
 mod live_answer;
 mod live_hold;

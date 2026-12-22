@@ -7,13 +7,14 @@ use std::path::PathBuf;
 
 use crate::args::Controller;
 use crate::files::{Kind, available, programs, read};
+use crate::library::{LibraryState, LibraryWork};
 use crate::setup_db::{DbMachine, db_machine};
 use crate::setup_stock::{sheet_of, stock, table_warning, travel_warning};
 use machsim_core::catalog::{MachineFacts, db_id};
 use machsim_core::changer::Changer;
 use machsim_core::config::{
-    ConfigError, JobFile, MachineConfig, Material, Pad, parse_job, parse_machine, parse_material,
-    parse_tools, probes_of, slot_warnings,
+    ConfigError, JobFile, MachineConfig, Material, Pad, check_library, parse_job, parse_machine,
+    parse_material, parse_tools, probes_of, slot_warnings, table_of,
 };
 use machsim_core::cut::ToolTable;
 use machsim_core::dose::LaserSheet;
@@ -53,6 +54,9 @@ pub struct Request {
     /// The lines sent to the firmware after `$341=0` and before the job's start lines: the scenario's `settings` and
     /// `--setup` (spec 2vw2, part C).
     pub setup: Vec<String>,
+    /// The tool library as the customer edited it (`SetTools`, `NewTools`); without it the file named by `names.tools` is read
+    /// (spec a9j7). `Configure`, `Reload`, `Open` and `NewJob` drop it.
+    pub library: Option<LibraryWork>,
 }
 
 /// The `Hello` warning of a catalog machine whose assumed switches were left out for the controller `label` (one that
@@ -99,6 +103,8 @@ pub struct Setup {
     pub saved: Option<JobValues>,
     /// The machine, when it is one of the database.
     pub db: Option<DbMachine>,
+    /// The tool library in force with what its file has; `None` without a library (spec a9j7).
+    pub library: Option<LibraryState>,
 }
 
 /// The job a load starts from: a file just read, edited values, or nothing.
@@ -165,7 +171,7 @@ impl Setup {
         if let Some((_, db)) = &db {
             names.machine = Some(db.name.clone());
         }
-        let (mut tools, material) = libraries(request, &names, &job)?;
+        let (mut tools, library, material) = libraries(request, &names, &job)?;
         let table_top = machine.table().top_z;
         let blank = blank_of(material.as_ref(), table_top);
         let wanted = match &job {
@@ -232,6 +238,7 @@ impl Setup {
             // The cell a laser's sheet shows is the dose map's, not the heightmap's that only carries its box.
             info.cell = Some(sheet.cell());
         }
+        let names_tools = names.tools.clone();
         Ok(Setup {
             machine,
             changer,
@@ -252,13 +259,16 @@ impl Setup {
                 run: request.run.clone(),
                 controllers: crate::controllers::list(request.firmware.as_ref()),
                 programs: programs(&request.dir),
-                library: None,
+                library: library
+                    .as_ref()
+                    .map(|state| state.info(names_tools.as_ref())),
             },
             rules,
             contact,
             values,
             saved,
             db: db.map(|(_, machine)| machine),
+            library,
         })
     }
 
@@ -392,17 +402,30 @@ fn effective_names(request: &Request, job: &JobInput) -> ConfigNames {
     }
 }
 
-/// The tool library and the material the names ask for.
+/// The tool library and the material the names ask for; the library comes with its working-copy state.
 fn libraries(
     request: &Request,
     names: &ConfigNames,
     job: &JobInput,
-) -> Result<(ToolTable, Option<Material>), String> {
-    let tools = match &names.tools {
-        None => ToolTable::new(),
-        Some(name) => {
+) -> Result<(ToolTable, Option<LibraryState>, Option<Material>), String> {
+    let (tools, library) = match (&request.library, &names.tools) {
+        (Some(work), _) => {
+            check_library(&work.values).map_err(|issue| issue.text(&work.values))?;
+            let state = LibraryState {
+                values: work.values.clone(),
+                saved: work.saved.clone(),
+            };
+            (table_of(&work.values), Some(state))
+        }
+        (None, None) => (ToolTable::new(), None),
+        (None, Some(name)) => {
             let (file, text) = named(request, Kind::Tools, name, job, |keys| keys.tools)?;
-            parse_tools(&file, &text).map_err(|e| e.to_string())?.tools
+            let library = parse_tools(&file, &text).map_err(|e| e.to_string())?;
+            let state = LibraryState {
+                values: library.values.clone(),
+                saved: Some(library.values),
+            };
+            (library.tools, Some(state))
         }
     };
     let material = match &names.material {
@@ -412,7 +435,7 @@ fn libraries(
             Some(parse_material(&file, &text).map_err(|e| e.to_string())?)
         }
     };
-    Ok((tools, material))
+    Ok((tools, library, material))
 }
 
 /// The text of a file named by the job file: a missing one is reported at the key that names it.

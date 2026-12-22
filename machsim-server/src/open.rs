@@ -112,6 +112,8 @@ fn build(host: &Host, old: &Source, wanted: &Wanted<'_>) -> Result<(), String> {
 /// The request the new setup starts from: the current one with the machine (and the job, if given) of the message.
 fn request_for(base: &Request, wanted: &Wanted<'_>) -> Result<Request, String> {
     let mut request = base.clone();
+    // The library the files say, not an edit of the setup that is left (the app asked "Discard changes?").
+    request.library = None;
     let machine = Some(wanted.machine.to_owned());
     if let Some(name) = wanted.job {
         // The job is loaded as the file has it (not dirty); the machine of the message wins over the job's own.

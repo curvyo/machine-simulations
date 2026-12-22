@@ -237,6 +237,7 @@ fn build(laid: &Laid, firmware: Option<PathBuf>, extras: Extras) -> Result<Args,
             firmware: firmware.map(|path| (controller, path)),
             speed: run_speed,
             setup,
+            library: None,
         },
     })
 }
