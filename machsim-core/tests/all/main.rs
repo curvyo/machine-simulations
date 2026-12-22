@@ -75,6 +75,7 @@ mod tester_95sn_a;
 mod tester_95sn_edges;
 mod tester_95sn_scripts;
 mod tester_anjs_a1;
+mod tester_anjs_a2;
 mod tester_hzak;
 mod tester_kthx_a;
 mod tester_qrdr_cd;
