@@ -1,6 +1,6 @@
 # Edit the tool library in the app and save it for the machine
 
-Status: Ready (parts A, B and C; Fragen w9dg, h1pd, 9mjm and svgd have defaults; stream format 17 planned, "next free at merge")
+Status: Ready (parts A, B and C; Fragen answered by the customer 2026-12-22: w9dg B, h1pd A, 9mjm A, svgd A; stream format 17 planned, "next free at merge")
 Priority: Should
 Origin: Customer (issue #85, 2026-12-17: "Is it planned that the tool library can be edited from the app? It would have to be
 saved somehow, matching the mill."). Proposals: the field list and labels, `SetTools` as a whole-library message, the canonical
@@ -93,6 +93,10 @@ In:
   `machsim-core` from the values: `format_version = 1`, `name`, tools in number order, keys in the order of
   `docs/config-formats.md`, optional keys only when set, `gauge_length` only when above 0. Comments and the layout of a
   hand-edited file are not kept (Frage w9dg, default A: the app says so before replacing a file that had comments).
+  (2026-12-22, lead: the customer answered Frage w9dg **B**. Save keeps the comments and the layout of the file it replaces: it
+  edits that file's document with a format-preserving TOML editor (`toml_edit`, MIT OR Apache-2.0, already a dependency of
+  `toml`), changing only the keys whose values changed, adding new tools and removing deleted ones; a file that did not exist is
+  written canonically as above. The writer stays one function in `machsim-core`, given the old text and the values.)
   `replace: false` creates the file with create-new semantics and answers `Error save` ending in "the file exists" when it is
   there, also when it appeared after the app's last `Hello`; the app then asks "Replace?" (the same row as for a name its
   `available.tools` already holds). Save on the library's own file sends `replace: true` without a question.
@@ -212,6 +216,11 @@ Part A: edit and save a library
     choice shows a dot after the name while `dirty`; Save is disabled while clean.
 19. Given `library.comments` true and Save, then the row says "Comments in the file are not kept" before the write and Save
     needs one click on Replace (Frage w9dg, default A).
+    (2026-12-22, lead: replaced by the customer's answer B. Given the shipped `probe-tools.toml` with its comment, one tool's
+    diameter changed and Save, then the written file differs from the old one only in that value's text: every comment, blank
+    line and key order is the same; given a new tool, then it is appended after the last tool in the file's style; given a deleted
+    tool, then its table and only the comments directly above it go. No "Comments are not kept" row; `library.comments` is not
+    needed.)
 20. Given a `dirty` library and a choice of another library, New, `R`, Open or another machine, then an inline "Discard changes?"
     [Discard] [Cancel] appears and nothing is sent until Discard; Esc cancels. Given a live run `running` or `held` or a
     `SaveJob` refused as in criterion 10, then the form fields are disabled with the tooltip "stop the run to change the tools" or the
@@ -297,22 +306,26 @@ Part C: the changer's slots
 once before replacing a file that had comments; B) keep comments and layout with a format-preserving TOML editor (`toml_edit`,
 MIT/Apache-2.0; more code, harder tests, unchanged keys keep their text). Recommendation A (hzak chose the same for jobs and
 rejected rewriting hand-edited TOML for machine and material files). Default: A.
+**Answer (customer, 2026-12-22): B.** Comments and layout are kept (see Save and criterion 19).
 
 **Frage h1pd (RUNNING)**: A live run in `running` or `held` has written the tool lengths to the firmware's rule file. Options:
 A) the tab is read-only until Stop or the end of the run (as `SetJob`); B) edits are allowed and apply at the next Start or `Open`
 (the run keeps the old values; the tab shows "applies at next start"). Recommendation A (one rule for every setup value; B needs a
 second copy of the library for the run). Default: A.
+**Answer (customer, 2026-12-22): A.**
 
 **Frage 9mjm (REMEMBER)**: Should "Use for this machine" be checked when the customer saves a library with Save as? Options: A)
 checked (a library saved while a machine is open is usually that machine's; one click does both); B) unchecked (the memory is only
 written by the explicit button). Recommendation A. Default: A (one click; the line in the Tools tab shows what is remembered and
 Forget undoes it).
+**Answer (customer, 2026-12-22): A.**
 
 **Frage svgd (TOTAL LENGTH)**: The customer's wish lists "flute and total length". The file has the flute length (`length`) and the
 gauge length (`gauge_length`, spindle gauge line to tip). Options: A) no new key; the gauge length is the total length that matters
 and the form labels the two "Flute length" and "Gauge length"; B) add an optional `overall_length` (shown, not simulated, like the
 flute length; a format change of the library file, still `format_version = 1` as it is optional). Recommendation A (a number nothing
 uses is a trap: it will be taken for the tool length offset). Default: A.
+**Answer (customer, 2026-12-22): A.**
 
 ## UX notes
 
