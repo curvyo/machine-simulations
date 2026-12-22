@@ -19,7 +19,7 @@ pub use entry::{
     Sourced, SpindleRpm, ToolChangeValues,
 };
 pub use map::{
-    ACCELERATION_XY, ACCELERATION_Z, Acceleration, HOME_LINES, HOMING_OFF_LINE, LASER_AIR_ASSIST,
+    ACCELERATION_XY, ACCELERATION_Z, Acceleration, HOME_LINES, HOMING_OFF_LINE, LASER_AIR_ASSIST, LASER_HOME_LINES,
     LASER_POWER_W, LASER_S_MAX, LASER_Z_TRAVEL, MAX_RATE_XY, MAX_RATE_Z, MILL_Z_TRAVEL, Mapped,
     STAND_IN_LINE, STEPS_PER_MM, homing_off_line, stand_in_line_for, switch_positions_text,
 };

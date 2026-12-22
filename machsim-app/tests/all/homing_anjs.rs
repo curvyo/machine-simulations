@@ -36,21 +36,9 @@ fn vf1_hello(with_switches: bool) -> ServerMessage {
             .to_vec();
         if with_switches {
             machine.switches = vec![
-                Switch {
-                    axis: Axis(0),
-                    end: End::Min,
-                    at: Mm(-1.0),
-                },
-                Switch {
-                    axis: Axis(1),
-                    end: End::Min,
-                    at: Mm(-1.0),
-                },
-                Switch {
-                    axis: Axis(2),
-                    end: End::Max,
-                    at: Mm(1.0),
-                },
+                Switch::home(Axis(0), End::Min, Mm(-1.0)),
+                Switch::home(Axis(1), End::Min, Mm(-1.0)),
+                Switch::home(Axis(2), End::Max, Mm(1.0)),
             ];
         }
         *live = Some(LiveState::Setup);

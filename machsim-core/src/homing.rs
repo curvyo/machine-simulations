@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::alarms::alarm_text;
 use crate::stream::{ServerMessage, WarningCode};
 use crate::switch::{End, Limit, axis_letter};
-use crate::{Axis, FirmwareEvent, Machine, Ns};
+use crate::{Axis, FirmwareEvent, Machine, Mm, Ns};
 
 /// The firmware's state, as the tap's `R` event names it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -129,6 +129,10 @@ pub struct HomingRun {
     cycle: Vec<Cycle>,
     homed: Option<(Vec<Axis>, bool)>,
     alarm: Option<u32>,
+    /// Where each axis stands at power-on and its steps per mm: the position of a power cut.
+    starts: Vec<(f64, f64)>,
+    /// The shut-off switch that took the power from the motors, with the position of its axis (spec anjs part A2).
+    power_cut: Option<(Axis, End, Mm)>,
 }
 
 impl HomingRun {
@@ -147,7 +151,23 @@ impl HomingRun {
             cycle: vec![Cycle::default(); axes],
             homed: None,
             alarm: None,
+            starts: (0..axes)
+                .map(|index| {
+                    let axis = Axis(u8::try_from(index).unwrap_or(0));
+                    (
+                        machine.start(axis).0,
+                        machine.axis(axis).map_or(1.0, |config| config.steps_per_mm.0),
+                    )
+                })
+                .collect(),
+            power_cut: None,
         }
+    }
+
+    /// The shut-off switch that took the power from the motors, and where its axis stands, once one did.
+    #[must_use]
+    pub fn power_cut(&self) -> Option<(Axis, End, Mm)> {
+        self.power_cut
     }
 
     /// The firmware's state now.
@@ -199,6 +219,20 @@ impl HomingRun {
                     at_ns: at,
                     axes,
                     ok,
+                });
+            }
+            FirmwareEvent::PowerCut { at, axis, end } => {
+                let (start, per_mm) = self.starts[usize::from(axis.0).min(self.starts.len() - 1)];
+                let steps = self.steps.get(usize::from(axis.0)).copied().unwrap_or(0);
+                // Step counts stay far below 2^53.
+                #[allow(clippy::cast_precision_loss)]
+                let position = Mm(start + steps as f64 / per_mm);
+                self.power_cut = Some((axis, end, position));
+                out.push(ServerMessage::PowerCut {
+                    at_ns: at,
+                    axis,
+                    end,
+                    position,
                 });
             }
             FirmwareEvent::Alarm { at, code } => {
@@ -319,6 +353,14 @@ impl HomingRun {
                 axis,
                 end,
                 pressed: true,
+            });
+        }
+        if let Some((axis, end, position)) = self.power_cut {
+            out.push(ServerMessage::PowerCut {
+                at_ns: at,
+                axis,
+                end,
+                position,
             });
         }
         if let Some((axes, ok)) = &self.homed {

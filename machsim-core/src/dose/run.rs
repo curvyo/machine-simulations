@@ -163,6 +163,7 @@ impl LaserRun {
             | FirmwareEvent::Inputs { .. }
             | FirmwareEvent::State { .. }
             | FirmwareEvent::Homed { .. }
+            | FirmwareEvent::PowerCut { .. }
             | FirmwareEvent::FaultPoint { .. } => {}
         }
     }

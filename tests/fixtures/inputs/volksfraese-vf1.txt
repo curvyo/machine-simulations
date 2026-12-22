@@ -1,0 +1,7 @@
+machsim-inputs 2
+limit x min -70250 no
+stop x max 70250
+limit y min -114000 no
+stop y max 114000
+stop z min -36500
+limit z max 250 no

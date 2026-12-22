@@ -375,16 +375,17 @@ impl<'a> Facts<'a> {
         if self.has_home_switches() {
             rows.push(Facts::assumed(
                 "switch_positions",
-                super::map::switch_positions_text(),
+                super::map::switch_positions_text(self.entry.kind.value),
                 "HOME_SWITCHES",
             ));
         }
         rows
     }
 
-    /// Whether the mapping gives the machine home switches: a mill whose entry says it has limit switches (spec anjs part A1).
+    /// Whether the mapping gives the machine home switches: a mill or a laser whose entry says it has limit switches (spec
+    /// anjs parts A1 and A2).
     pub(super) fn has_home_switches(&self) -> bool {
-        self.entry.kind.value == Kind::Cnc
+        matches!(self.entry.kind.value, Kind::Cnc | Kind::Laser)
             && self
                 .entry
                 .homing

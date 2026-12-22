@@ -425,14 +425,12 @@ fn c8_the_setup_lines_of_an_altmill_and_a_foxalien() {
         // After the twelve: the three homing lines of a machine with home switches or `$22=0` for one without (spec
         // anjs part A1, Frage 8jfp), then a laser entry's `$32=1`, `$30`, `$31=0` (spec qrdr).
         let laser = entry.kind.value == machsim_core::stream::Kind::Laser;
-        let homing = if Mapped::of(entry)
-            .unwrap()
-            .config
-            .machine
-            .switches()
-            .is_empty()
-        {
+        // A laser with home switches adds its one X and Y cycle: `$44=3`, `$45=0`, `$46=0` (spec anjs part A2).
+        let machine = Mapped::of(entry).unwrap().config.machine;
+        let homing = if machine.switches().is_empty() {
             1
+        } else if laser {
+            6
         } else {
             3
         };

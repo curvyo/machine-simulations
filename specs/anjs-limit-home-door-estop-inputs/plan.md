@@ -79,3 +79,39 @@ refused `$H`, and the start screen's facts).
 - **New tests**: the power-on limit levels (`acceptance_anjs.rs`, stand-in and built simulator), criterion 12's second half
   (`acceptance_n030.rs`, nightly), criterion 14 (`homing_anjs.rs`, both), the alarm table (distinct text per code), the
   catalog cases of criterion 25.
+
+# Plan: anjs part A2, shut-off switches, normally closed contacts, lasers (issue #54)
+
+Branch `issue-54a2-shutoff-and-laser-homing`. Criteria: 11 and 36 to 41, each read with its dated notes. **Frage 7d31
+was answered B with a limit alarm (2026-12-21, the customer)**: the rear shut-off switch takes the power from the motors
+only; the controller stays connected and the firmware raises its hard limit alarm through its limit input; the motors stop
+as the simulator's model says (real firmware or nothing, ADR aafb). Criteria 37, 38, 40 and 41 carry a dated note for it
+(the exit status 3, the closing connection, `LiveState` `ended` and "Live · Off" are gone; `PowerCut` and the `O` event stay,
+their meaning is "the motors lost power").
+
+## Affected crates and files
+
+- `machsim-core`: `switch` (`Kind`, `Contact`, `Switch.kind`/`contact`, `Limit` line forms), `config/machine` (keys `stop_min`,
+  `stop_max`, `limit_contact = "nc"`), `probe` (header `machsim-inputs 2` with `stop` lines), `event`/`parse` (`O`), `homing`
+  (`PowerCut` message, snapshot), `stream` (format 16, `PowerCut`), `dump` (`power_cut`), `catalog` (laser switches and the
+  `$44=3`, `$45=0`, `$46=0` lines).
+- `firmware-patches/grblhal-sim-event-tap.patch`: `nc` contacts, `stop` rules, motors off after the step that pressed a shut-off
+  switch (no more `S` events, the limit input stays active), the `O` event, the limit interrupt's edge follows `$5`; rebuild.
+- `tests/stand-in/grblhal_stand_in.py`: `nc`, `stop`, motors off, the cycle masks `$44..$46`.
+- `machsim-ctl` (a power cut ends the run non-zero with its line), `machsim-server` (nothing ends: the stream goes on),
+  `machsim-firmware-io` (only if the reader checks the header).
+- `machsim-app`: shut-off markers (outlined squares), tooltip, chip word, the power-cut line, readout row.
+- `config/machines/volksfraese-vf1.toml`, `config/scenarios/vf1-file-sender.toml`, `tests/fixtures/inputs/volksfraese-vf1.txt`;
+  README homing section, `docs/config-formats.md`, `docs/guides/testing-a-sender.md`.
+
+## Tasks
+
+- [x] A2.1 Keys `stop_min`, `stop_max`, `limit_contact = "nc"`, `Kind`/`Contact`, inputs file `machsim-inputs 2`, the VF1 file and
+  its fixture (criteria 11, 36).
+- [x] A2.2 Event `O`, `PowerCut` message, snapshot, dump `power_cut`, format 16 (criteria 37, 38, 40).
+- [x] A2.3 Catalog lasers: X and Y switches, `$44=3`, `$45=0`, `$46=0` (criterion 39).
+- [ ] A2.4 Tap patch: `nc`, `stop`, motors off, `O`; rebuild; real-firmware tests, ignored (criteria 11, 37, 39).
+- [ ] A2.5 Stand-in teaches `nc`, `stop`, the laser cycle (default-profile tests of 11, 37, 38, 39).
+- [ ] A2.6 ctl, server: the cut in the run's exit and the stream; scenario `vf1-file-sender.toml` (criteria 37, 38).
+- [ ] A2.7 App: markers, chip, line, readout, facts (criteria 41, 34 for A2).
+- [ ] A2.8 Docs, spec notes, screenshots, gate (criteria 41).

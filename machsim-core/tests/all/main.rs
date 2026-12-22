@@ -64,6 +64,7 @@ mod stream_95sn;
 mod stream_ed3f;
 mod stream_hzak;
 mod stream_n030;
+mod shutoff_anjs;
 mod stream_s9ke;
 mod support;
 mod switches_anjs;

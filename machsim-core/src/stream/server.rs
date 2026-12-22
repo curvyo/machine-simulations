@@ -218,6 +218,18 @@ pub enum ServerMessage {
         /// Pressed now.
         pressed: bool,
     },
+    /// A shut-off switch took the power from the motors (spec anjs part A2, Frage 7d31): the machine stands where it is
+    /// from `at_ns` on, the controller stays on and goes on believing it moves.
+    PowerCut {
+        /// When.
+        at_ns: Ns,
+        /// The axis of the switch.
+        axis: Axis,
+        /// Its end.
+        end: End,
+        /// Where the axis stands (machine mm).
+        position: Mm,
+    },
     /// The firmware's state changed (spec anjs part A1, the tap's `R` event).
     Firmware {
         /// When.

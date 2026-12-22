@@ -1,4 +1,4 @@
-//! The limit and home switches of a machine as step thresholds (spec anjs part A1, ADR f8dh).
+//! The limit, home and shut-off switches of a machine as step thresholds (spec anjs parts A1 and A2, ADR f8dh).
 //!
 //! A switch is pressed while its axis stands at or beyond a position. The tapped firmware compares integer step counts
 //! after every step, so the thresholds here are whole steps counted from the power-on position (`start`); the app derives
@@ -44,7 +44,40 @@ impl End {
     }
 }
 
-/// A limit or home switch of the machine model.
+/// What a switch is wired to (spec anjs part A2, Frage 7d31).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// A limit or home switch: wired to the firmware's limit input of its axis.
+    #[default]
+    Limit,
+    /// A shut-off switch: it takes the power from the motors and, wired to the same limit input, tells the firmware.
+    Stop,
+}
+
+/// The contact of a switch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Contact {
+    /// Normally open: the input is active while a switch is pressed.
+    #[default]
+    No,
+    /// Normally closed: the input is active while no switch is pressed.
+    Nc,
+}
+
+impl Contact {
+    /// `no` or `nc`, as the inputs file and the machine file write it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Contact::No => "no",
+            Contact::Nc => "nc",
+        }
+    }
+}
+
+/// A limit, home or shut-off switch of the machine model.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Switch {
     /// The axis it stops.
@@ -53,6 +86,10 @@ pub struct Switch {
     pub end: End,
     /// Machine position (mm) at which it is pressed.
     pub at: Mm,
+    /// Limit (home) or shut-off.
+    pub kind: Kind,
+    /// The contact of the axis's limit input.
+    pub contact: Contact,
 }
 
 /// A switch in steps from the power-on position, as a line of the inputs file.
@@ -64,18 +101,37 @@ pub struct Limit {
     pub end: End,
     /// Pressed when the step counter is at or below (`min`) or at or above (`max`) this.
     pub steps: i64,
+    /// Limit (home) or shut-off.
+    pub kind: Kind,
+    /// The contact of the axis's limit input.
+    pub contact: Contact,
 }
 
 impl Limit {
-    /// The inputs file line `limit <axis> <min|max> <steps> no`.
+    /// A limit switch with a normally open contact.
+    #[must_use]
+    pub fn open(axis: Axis, end: End, steps: i64) -> Limit {
+        Limit {
+            axis,
+            end,
+            steps,
+            kind: Kind::Limit,
+            contact: Contact::No,
+        }
+    }
+
+    /// The inputs file line `limit <axis> <min|max> <steps> <no|nc>`, or `stop <axis> <min|max> <steps>` for a shut-off switch.
     #[must_use]
     pub fn line(&self) -> String {
-        format!(
-            "limit {} {} {} no",
-            axis_letter(self.axis),
-            self.end.name(),
-            self.steps
-        )
+        let (axis, end) = (axis_letter(self.axis), self.end.name());
+        match self.kind {
+            Kind::Limit => format!(
+                "limit {axis} {end} {} {}",
+                self.steps,
+                self.contact.name()
+            ),
+            Kind::Stop => format!("stop {axis} {end} {}", self.steps),
+        }
     }
 
     /// Whether the switch is pressed with the axis's step counter at `steps`.
@@ -104,6 +160,20 @@ impl Switch {
             axis: self.axis,
             end: self.end,
             steps,
+            kind: self.kind,
+            contact: self.contact,
+        }
+    }
+
+    /// A normally open limit switch (what a catalog machine's assumed home switch is).
+    #[must_use]
+    pub fn home(axis: Axis, end: End, at: Mm) -> Switch {
+        Switch {
+            axis,
+            end,
+            at,
+            kind: Kind::Limit,
+            contact: Contact::No,
         }
     }
 }
@@ -119,7 +189,7 @@ pub fn axis_letter(axis: Axis) -> String {
     }
 }
 
-/// The text of a switch for people: `Home switch X− at X −1 mm`; `assumed` adds the tag.
+/// The text of a switch for people: `Home switch X− at X −1 mm` or `Shut-off switch Y+ at Y 911 mm`; `assumed` adds the tag.
 #[must_use]
 pub fn describe(switch: &Switch, assumed: bool) -> String {
     let letter = axis_letter(switch.axis).to_uppercase();
@@ -129,7 +199,11 @@ pub fn describe(switch: &Switch, assumed: bool) -> String {
     };
     let at = crate::table::number(switch.at.0).replace('-', "\u{2212}");
     let tag = if assumed { " (assumed)" } else { "" };
-    format!("Home switch {letter}{sign} at {letter} {at} mm{tag}")
+    let name = match switch.kind {
+        Kind::Limit => "Home switch",
+        Kind::Stop => "Shut-off switch",
+    };
+    format!("{name} {letter}{sign} at {letter} {at} mm{tag}")
 }
 
 #[cfg(test)]
@@ -138,40 +212,20 @@ mod tests {
 
     #[test]
     fn thresholds_round_toward_the_switch() {
-        let min = Switch {
-            axis: Axis(0),
-            end: End::Min,
-            at: Mm(-1.0),
-        };
+        let min = Switch::home(Axis(0), End::Min, Mm(-1.0));
         assert_eq!(min.limit(Mm(150.0), StepsPerMm(250.0)).steps, -37750);
-        let max = Switch {
-            axis: Axis(2),
-            end: End::Max,
-            at: Mm(1.0),
-        };
+        let max = Switch::home(Axis(2), End::Max, Mm(1.0));
         assert_eq!(max.limit(Mm(-50.0), StepsPerMm(250.0)).steps, 12750);
         // A position between two steps: the low switch needs the step below it, the high one the step above.
-        let between = Switch {
-            axis: Axis(0),
-            end: End::Min,
-            at: Mm(0.001),
-        };
+        let between = Switch::home(Axis(0), End::Min, Mm(0.001));
         assert_eq!(between.limit(Mm(0.0), StepsPerMm(250.0)).steps, 0);
     }
 
     #[test]
     fn pressed_at_or_beyond() {
-        let low = Limit {
-            axis: Axis(0),
-            end: End::Min,
-            steps: -250,
-        };
+        let low = Limit::open(Axis(0), End::Min, -250);
         assert!(low.pressed_at(-250) && low.pressed_at(-251) && !low.pressed_at(-249));
-        let high = Limit {
-            axis: Axis(2),
-            end: End::Max,
-            steps: 250,
-        };
+        let high = Limit::open(Axis(2), End::Max, 250);
         assert!(high.pressed_at(250) && !high.pressed_at(249));
     }
 }

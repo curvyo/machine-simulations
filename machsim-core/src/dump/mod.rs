@@ -209,9 +209,20 @@ struct StateOut {
     state: &'static str,
 }
 
-/// The inputs, the states and the axes of the last successful homing cycle.
-fn homing_of(events: &[FirmwareEvent]) -> (Vec<InputOut>, Vec<StateOut>, Vec<String>) {
+/// The shut-off switch that took the power from the motors (spec anjs part A2, the tap's `O` event).
+#[derive(Serialize)]
+struct PowerCutOut {
+    time_ns: u64,
+    axis: String,
+    end: &'static str,
+}
+
+/// The inputs, the states, the axes of the last successful homing cycle and the power cut.
+fn homing_of(
+    events: &[FirmwareEvent],
+) -> (Vec<InputOut>, Vec<StateOut>, Vec<String>, Option<PowerCutOut>) {
     let (mut inputs, mut states, mut homed) = (Vec::new(), Vec::new(), Vec::new());
+    let mut power_cut = None;
     for event in events {
         match *event {
             FirmwareEvent::Inputs { at, limits } => inputs.push(InputOut {
@@ -225,10 +236,17 @@ fn homing_of(events: &[FirmwareEvent]) -> (Vec<InputOut>, Vec<StateOut>, Vec<Str
             FirmwareEvent::Homed { axes, ok: true, .. } => {
                 homed = axes.axes().map(crate::switch::axis_letter).collect();
             }
+            FirmwareEvent::PowerCut { at, axis, end } if power_cut.is_none() => {
+                power_cut = Some(PowerCutOut {
+                    time_ns: at.0,
+                    axis: crate::switch::axis_letter(axis),
+                    end: end.name(),
+                });
+            }
             _ => {}
         }
     }
-    (inputs, states, homed)
+    (inputs, states, homed, power_cut)
 }
 
 /// The dump: serialise it with [`Dump::to_line`] or [`Dump::to_pretty`].
@@ -260,6 +278,9 @@ pub struct Dump {
     /// The axes of the last successful homing cycle; left out when there was none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     homed: Vec<String>,
+    /// The shut-off switch that cut the motors' power; left out when none did (spec anjs part A2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    power_cut: Option<PowerCutOut>,
     /// Filled by spec kthx part B; always empty in part A.
     faults: Vec<serde_json::Value>,
     lines: LineCounts,
@@ -394,7 +415,7 @@ pub fn build(input: &Input<'_>) -> Dump {
     let steps = |index: usize| state.steps().get(index).map_or(0, |steps| steps.0);
     let spindle = state.spindle();
     let coolant = state.coolant();
-    let (inputs, states, homed) = homing_of(input.events);
+    let (inputs, states, homed, power_cut) = homing_of(input.events);
     Dump {
         format: FORMAT,
         format_version: FORMAT_VERSION,
@@ -430,6 +451,7 @@ pub fn build(input: &Input<'_>) -> Dump {
         inputs,
         states,
         homed,
+        power_cut,
         faults: Vec::new(),
         lines: input.lines,
         transport: input.transport.clone(),

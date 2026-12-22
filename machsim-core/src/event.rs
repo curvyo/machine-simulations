@@ -1,7 +1,8 @@
 //! The events a tapped firmware emits, as the core sees them.
 
 use crate::homing::FirmwareState;
-use crate::{AxisMask, Ns, SpindleS, ToolNumber};
+use crate::switch::End;
+use crate::{Axis, AxisMask, Ns, SpindleS, ToolNumber};
 
 /// One thing the firmware did at a simulated instant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +101,16 @@ pub enum FirmwareEvent {
         /// The cycle succeeded.
         ok: bool,
     },
+    /// A shut-off switch was pressed and took the power from the motors (spec anjs part A2, Frage 7d31, the tap's `O` event):
+    /// this step was the machine's last. The controller stays on and the firmware goes on believing it moves.
+    PowerCut {
+        /// When (the tick of the step that pressed the switch).
+        at: Ns,
+        /// The axis of the switch.
+        axis: Axis,
+        /// Its end.
+        end: End,
+    },
     /// The simulator reached fault point `n` of the inputs file (spec kthx part D, the tap's `F` event). It changes
     /// nothing in the machine.
     FaultPoint {
@@ -135,6 +146,7 @@ impl FirmwareEvent {
             | FirmwareEvent::Inputs { at, .. }
             | FirmwareEvent::State { at, .. }
             | FirmwareEvent::Homed { at, .. }
+            | FirmwareEvent::PowerCut { at, .. }
             | FirmwareEvent::FaultPoint { at, .. }
             | FirmwareEvent::Idle { at, .. } => at,
         }
@@ -156,6 +168,7 @@ impl FirmwareEvent {
             | FirmwareEvent::Inputs { at, .. }
             | FirmwareEvent::State { at, .. }
             | FirmwareEvent::Homed { at, .. }
+            | FirmwareEvent::PowerCut { at, .. }
             | FirmwareEvent::FaultPoint { at, .. }
             | FirmwareEvent::Idle { at, .. } => *at = t,
         }
