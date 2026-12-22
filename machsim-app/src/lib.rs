@@ -212,7 +212,8 @@ pub fn run(config: AppConfig) -> AppExit {
         job.keys = config.screenshot_keys;
         job.steps = config.screenshot_steps;
         job.line = config.screenshot_line;
-        app.insert_resource(job)
+        app.add_plugins(screenshot::RenderIdlePlugin)
+            .insert_resource(job)
             .add_systems(Update, screenshot::drive);
     }
     let exit = app.run();
