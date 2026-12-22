@@ -204,6 +204,22 @@ impl Stream {
     }
 }
 
+impl Stream {
+    /// Reads every message up to and including `Ended`, however long the stream stays quiet: a loaded host makes
+    /// pauses of any length, so a quiet time says nothing about the end.
+    fn read_until_ended(&mut self) -> Vec<Value> {
+        let mut out = Vec::new();
+        while let Some(message) = self.next() {
+            let ended = message["t"] == "Ended";
+            out.push(message);
+            if ended {
+                break;
+            }
+        }
+        out
+    }
+}
+
 /// Busy-loop children of a test, killed and reaped when dropped.
 struct Loops(Vec<Child>);
 
@@ -726,10 +742,11 @@ fn c27_vf1_home_in_the_stream_is_seek_press_pull_off_locate_per_axis_and_twice_t
         });
         let mut stream = server.connect();
         let _hello = stream.hello();
+        let mut stopper = stream.writer.try_clone().unwrap();
         // The stream is read on its own thread: a server whose stream is not read stops when the socket is full.
         let collector = thread::spawn(move || {
             let mut stream = stream;
-            stream.drain_messages()
+            stream.read_until_ended()
         });
         let mut sender = server.sender();
         let jog = sender.line("$J=G91 X200 Y300 Z-50 F3000");
@@ -756,6 +773,9 @@ fn c27_vf1_home_in_the_stream_is_seek_press_pull_off_locate_per_axis_and_twice_t
         };
         assert!(status.contains("MPos:0.000,0.000,0.000"), "{status}");
         drop(sender);
+        // The run ends with `Stop`: the server reads what the firmware wrote to its end, and `Ended` closes the stream,
+        // so both runs are read to the same point (a quiet time would end the read earlier on a busy host).
+        stopper.write_all(b"{\"t\":\"Stop\"}\n").unwrap();
         let messages: Vec<Value> = collector.join().unwrap();
 
         let z = axis_sequence(&messages, "Z");
@@ -802,7 +822,7 @@ fn c27_vf1_home_in_the_stream_is_seek_press_pull_off_locate_per_axis_and_twice_t
                 .any(|m| m["t"] == "Warning" && m["code"] == "out_of_travel"),
             "no out_of_travel warning (the switch zone)"
         );
-        let rebased: Vec<String> = messages
+        let rebased: Vec<Value> = messages
             .iter()
             .filter(|m| m["t"] != "Position" && m["t"] != "Sender")
             // The `Sender` message names the client's ephemeral port, which is not a property of the run.
@@ -811,15 +831,38 @@ fn c27_vf1_home_in_the_stream_is_seek_press_pull_off_locate_per_axis_and_twice_t
                 if let Some(map) = m.as_object_mut() {
                     map.remove("at_ns");
                 }
-                m.to_string()
+                m
             })
             .collect();
         runs.push(rebased);
     }
-    assert_eq!(
-        runs[0], runs[1],
-        "the stream, message for message without times, is the same under load"
+    // The server merges what the TCP sender did (its lines, its answers, `LiveState`) and what the firmware's events
+    // made of the run by the moment it looks at each, so a line and an event of the firmware's start-up can swap places
+    // between two runs. Each of the two sequences is the same message for message; only their interleaving is not
+    // compared.
+    let [quiet, busy] = [&runs[0], &runs[1]].map(|run| split_sources(run));
+    assert!(
+        !quiet.0.is_empty() && !quiet.1.is_empty(),
+        "both sources are in the stream"
     );
+    assert_eq!(
+        quiet.0, busy.0,
+        "the sender's lines, answers and the live state are the same under load"
+    );
+    assert_eq!(
+        quiet.1, busy.1,
+        "the firmware's messages are the same, message for message without times, under load"
+    );
+}
+
+/// Splits a rebased stream into what the TCP sender caused (`SenderLine`, `SenderAnswer`, `LiveState`) and the rest, each
+/// in its order.
+fn split_sources(run: &[Value]) -> (Vec<&Value>, Vec<&Value>) {
+    run.iter().partition(|message| {
+        ["SenderLine", "SenderAnswer", "LiveState"]
+            .iter()
+            .any(|kind| message["t"] == *kind)
+    })
 }
 
 /// The grblHAL stand-in of `tests/stand-in/`, given as `--firmware` where only the path has to exist.
