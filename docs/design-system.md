@@ -123,6 +123,10 @@ sit under AltGr on a German keyboard and still work, but are not the shown ones)
 | `Enter` | Start server or Restart server on the card that is shown |
 | `Ctrl+S`, `Ctrl+Shift+S`, `Ctrl+Z`, `Ctrl+Shift+Z` | save, save as, undo, redo |
 | `Ctrl+Alt+S` | save the setup of the run as a scenario file (spec 2vw2 part C) |
+| `Up` `Down` | the Tools tab shown, no field focused: select the previous or next tool |
+| `Insert`, `Ctrl+D`, `Delete` | the Tools tab shown, editable, no field focused: add, copy, remove the selected tool (spec a9j7) |
+| `Ctrl+S`, `Ctrl+Shift+S`, `Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y` | on the Tools tab they save, save as, undo and redo the tool library, on the Job tab the job (spec a9j7) |
+| `Esc` | on the Tools tab: cancel Discard changes?, the Save as row, then clear the selection |
 
 ## Interaction conventions
 

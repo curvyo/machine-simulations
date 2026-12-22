@@ -237,6 +237,23 @@ touch plate and the tool setter; see [`docs/config-formats.md`](docs/config-form
 A tool change (`M6 T2`) in the program swaps the tool after the machine's change time; on an ATC
 machine the view shows the rack and the slot in use.
 
+**Editing the tool library (Tools tab, `L`).** The tab lists the tools of the library and edits them: click a row, then change
+the number, name, kind (flat, ball, V), diameter, V angle, flutes, flute length (the cutting length, shown only) and gauge
+length (from the spindle's gauge line to the tip: the number that moves the tip in the simulation), and the library's own name
+above the list. `Enter` or leaving a field sends the value, `Esc` takes it back; a value outside the file format's limits stays
+in the field in red with its limit under it. `+`, the copy button and `x` add, copy and remove a tool (`Insert`, `Ctrl+D`,
+`Delete`); `Ctrl+Z` and `Ctrl+Shift+Z` undo and redo (50 steps). While the run stands still, the selected tool is drawn in the
+3D view as the spindle's tool, marked "Preview T2", and follows each keystroke: a longer gauge length reaches lower.
+
+The changes live in the server first: the run restarts with them (the recorded path stays, so a wider tool cuts wider). The file
+changes only on **Save** (`Ctrl+S`; the library has a dot while it differs from its file) or **Save as** (`Ctrl+Shift+S`, a name
+of `a-z`, `0-9`, `-`, `_`): the server writes `<config>/tools/<name>.toml`, the app writes no file. Save keeps the comments, blank
+lines and key order of the file it replaces. A name that exists asks "Replace?"; switching library, New, `R` or another machine
+while the library has unsaved changes asks "Discard changes?". While a live run runs or holds the tab is read-only (stop the
+run); Save as still copies the library. Save job and Save setup wait for an unsaved library ("Save library" does both).
+Try it: `machsim-server --events tests/fixtures/3axis-lines.events.txt.gz --machine hobby-router --tools hobby-tools`,
+`machsim-app`, Tools tab, select T2, change the diameter 3 to 4, Save as `my-tools`; then `--tools my-tools` loads it.
+
 ### 6a. Homing and limit switches
 
 A machine can have limit or home switches (spec [anjs](specs/anjs-limit-home-door-estop-inputs/specification.md) part A1):

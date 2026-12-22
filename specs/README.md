@@ -33,6 +33,8 @@ and B: `Spindle.s` in thousandths, `Power`, `MachineInfo.kind`, `laser` and `pha
 
 2026-12-21: 15 (anjs part A1: `MachineInfo.switches`, `Switch`, `Firmware`, `Homing`, `Homed`, `Alarm`, the warnings `homing_without_switch` and `switches_not_simulated`); 2026-12-22: 16 (anjs part A2: `switches[].kind` and `contact`, `PowerCut`).
 
+2026-12-22: 17 (a9j7 part A: `Hello.library`, `SetTools`, `NewTools`, `SaveTools`, `Library`, `Error tools`).
+
 ## Specification template
 
 ```text

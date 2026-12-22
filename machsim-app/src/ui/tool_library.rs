@@ -62,6 +62,7 @@ pub(super) fn header(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(ToolsInt
     if let Err(reason) = editable
         && sim.connection == Connection::Connected
     {
+        ui.add_space(theme::SPACE_XS);
         ui.label(theme::secondary(reason));
     }
 }
@@ -120,12 +121,19 @@ fn name_row(ui: &mut egui::Ui, tools: &mut ToolsUi, ask: &mut impl FnMut(ToolsIn
         return;
     };
     ui.horizontal(|ui| {
+        // The two buttons keep their room (and the field's own margin); the field takes the rest.
+        let width_of = |word: &str| {
+            ui.painter()
+                .layout_no_wrap(word.to_owned(), theme::font_body(), theme::TEXT)
+                .size()
+                .x
+                + 2.0 * ui.spacing().button_padding.x
+        };
+        let buttons = width_of("Save") + width_of("Cancel") + 5.0 * theme::SPACE_S;
         let response = ui.add(
             egui::TextEdit::singleline(text)
                 .hint_text("name")
-                .desired_width(
-                    ui.available_width() - theme::SAVE_NAME_RESERVE - theme::ICON_BUTTON,
-                ),
+                .desired_width((ui.available_width() - buttons).max(theme::SAVE_NAME_RESERVE)),
         );
         // Only when the field opens: a field that takes the focus back every frame is a trap.
         if focus {
