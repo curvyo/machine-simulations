@@ -331,7 +331,15 @@ fn c39_save_setup_writes_what_print_scenario_prints() {
     });
     let saved = loop {
         if let ServerMessage::SetupSaved { path, scenarios } = client.read() {
-            assert_eq!(scenarios, ["laser-sender", "longmill-sender", "vf1-sender"]);
+            assert_eq!(
+                scenarios,
+                [
+                    "laser-sender",
+                    "longmill-sender",
+                    "vf1-file-sender",
+                    "vf1-sender"
+                ]
+            );
             break path;
         }
     };

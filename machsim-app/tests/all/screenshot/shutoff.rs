@@ -206,7 +206,8 @@ fn anjs2_c11_a_normally_closed_machine_at_rest() {
 #[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
 fn anjs2_c11_a_normally_closed_machine_pressed() {
     let script: SenderScript = Box::new(|address| {
-        drip(&address, &["G0 X-5"], &[]);
+        // The firmware counts from 0 where it was switched on (the machine stands at X 150): -152 is the machine's X -2.
+        drip(&address, &["G0 X-152"], &[]);
     });
     let picture = shoot_sender(
         "nc-pressed",
@@ -218,7 +219,7 @@ fn anjs2_c11_a_normally_closed_machine_pressed() {
             "--screenshot-key",
             "f",
             "--screenshot-job",
-            "wait:22",
+            "wait:30",
         ],
     );
     assert!(picture.metadata().unwrap().len() > 1000);

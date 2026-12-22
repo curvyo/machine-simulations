@@ -361,12 +361,12 @@ fn switches_of(
                         } else {
                             "stop_max"
                         };
-                        let (own, own_key) = if end == End::Min {
+                        let (own, own_key): (&Option<Spanned<f64>>, &str) = if end == End::Min {
                             (&raw.stop_min, "limit_min")
                         } else {
                             (&raw.stop_max, "limit_max")
                         };
-                        let span = own.as_ref().map_or(0..0, |value| value.span());
+                        let span = own.as_ref().map_or(0..0, Spanned::span);
                         return Err(source.error(
                             &span,
                             format!("`{key}` is at the same end of the axis as `{own_key}`; a limit switch and a shut-off switch need different ends"),

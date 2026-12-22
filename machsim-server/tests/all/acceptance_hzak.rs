@@ -1066,7 +1066,7 @@ fn edge_a_client_with_stream_format_5_gets_a_decode_error_naming_7_and_5() {
         Err(error) => error.to_string(),
         Ok(_) => panic!("a format 5 Hello decoded"),
     };
-    assert!(message.contains("15") && message.contains('5'), "{message}");
+    assert!(message.contains("16") && message.contains('5'), "{message}");
 }
 
 #[test]
