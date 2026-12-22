@@ -1,6 +1,6 @@
 # Edit the tool library in the app and save it for the machine
 
-Status: Ready (parts A, B and C; Fragen answered by the customer 2026-12-22: w9dg B, h1pd A, 9mjm A, svgd A; stream format 17 planned, "next free at merge")
+Status: In progress (part A; Ready for parts B and C; Fragen answered by the customer 2026-12-22: w9dg B, h1pd A, 9mjm A, svgd A; stream format 17 planned, "next free at merge")
 Priority: Should
 Origin: Customer (issue #85, 2026-12-17: "Is it planned that the tool library can be edited from the app? It would have to be
 saved somehow, matching the mill."). Proposals: the field list and labels, `SetTools` as a whole-library message, the canonical

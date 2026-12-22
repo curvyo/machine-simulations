@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::LibraryValues;
 use super::{ControllerId, Pace, SenderRequest, SpeedFactor};
 use crate::job::JobValues;
 
@@ -67,6 +68,22 @@ pub enum ClientMessage {
     },
     /// Start a new, unsaved job from the current files.
     NewJob,
+    /// Use these tool library values (spec a9j7); the server answers with the effect: a restart, a `Library` or `Error tools`.
+    SetTools {
+        /// The whole library; its file name and whether it is unsaved are the server's.
+        library: LibraryValues,
+    },
+    /// Start a new, unsaved library of one tool (spec a9j7).
+    NewTools,
+    /// Write the library as `<config>/tools/<name>.toml` and make that its name; the answer is `Library`.
+    SaveTools {
+        /// The job name rules: `a-z`, `0-9`, `-`, `_`, 1 to 64 characters, starting with a letter or digit.
+        name: String,
+        /// Overwrite a file that is already there; without it the server answers `Error save` ending in
+        /// [`SETUP_EXISTS`](super::SETUP_EXISTS) and leaves the file as it is.
+        #[serde(default)]
+        replace: bool,
+    },
     /// Start a live run that waits in Setup (spec hzak, part B).
     Start,
     /// Stop a live run (spec hzak, part B).

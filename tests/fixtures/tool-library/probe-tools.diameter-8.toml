@@ -1,0 +1,18 @@
+format_version = 1
+name = "Probe tools"
+
+# gauge_length: from the spindle's gauge line to the tip. The machine position is the gauge line, so the tip of T1 is
+# at machine Z minus 40 mm.
+[[tool]]
+number = 1
+name = "Flat end mill 6 mm"
+kind = "flat"
+diameter = 8
+gauge_length = 40
+
+[[tool]]
+number = 2
+name = "Flat end mill 3 mm"
+kind = "flat"
+diameter = 3
+gauge_length = 32.5

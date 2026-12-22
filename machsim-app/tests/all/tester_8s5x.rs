@@ -26,7 +26,7 @@ const PROGRAM_LINES: usize = 37;
 
 fn hello(source: &str, program: &str) -> String {
     format!(
-        r#"{{"t":"Hello","format_version":16,"source":"{source}","machine":{{"name":"generic-3axis","axes":[{{"min":0.0,"max":300.0}},{{"min":0.0,"max":200.0}},{{"min":-100.0,"max":0.0}}],"table":{{"x0":-20.0,"y0":-20.0,"x1":320.0,"y1":220.0,"top_z":-20.0}}}},"duration_ns":{dur},"controls":[{controls}],"program":{program},"stock":null,"tools":[],"config":{{"machine":null,"tools":null,"material":null}},"available":{{"machines":[],"tools":[],"materials":[]}},"changer":{{"kind":"manual","change_time_ns":0,"slots":[],"rack":null}},"material":null,"warnings":[]}}"#,
+        r#"{{"t":"Hello","format_version":17,"source":"{source}","machine":{{"name":"generic-3axis","axes":[{{"min":0.0,"max":300.0}},{{"min":0.0,"max":200.0}},{{"min":-100.0,"max":0.0}}],"table":{{"x0":-20.0,"y0":-20.0,"x1":320.0,"y1":220.0,"top_z":-20.0}}}},"duration_ns":{dur},"controls":[{controls}],"program":{program},"stock":null,"tools":[],"config":{{"machine":null,"tools":null,"material":null}},"available":{{"machines":[],"tools":[],"materials":[]}},"changer":{{"kind":"manual","change_time_ns":0,"slots":[],"rack":null}},"material":null,"warnings":[]}}"#,
         dur = if source == "recorded" {
             "5000000000"
         } else {

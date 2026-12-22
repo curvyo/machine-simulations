@@ -78,6 +78,8 @@ pub struct HelloConfig {
     pub controllers: Vec<crate::stream::ControllerInfo>,
     /// The files of `programs/`.
     pub programs: crate::stream::Programs,
+    /// The tool library in use (spec a9j7).
+    pub library: Option<crate::stream::LibraryInfo>,
 }
 
 /// A run being played to one client, or a live run being followed.
@@ -426,6 +428,7 @@ impl Playback {
                 .as_ref()
                 .and_then(crate::dose::LaserRun::sheet)
                 .map(crate::dose::LaserSheet::info),
+            library: self.config.library.clone(),
         }
     }
 
@@ -441,6 +444,19 @@ impl Playback {
         self.follow_confirm(job.values.confirm);
         self.config.job = job;
         self.config.available.jobs = jobs;
+    }
+
+    /// The tool library as `Hello` tells it.
+    #[must_use]
+    pub fn library(&self) -> Option<&crate::stream::LibraryInfo> {
+        self.config.library.as_ref()
+    }
+
+    /// Replaces the library `Hello` tells (a save, a change of the title).
+    pub fn set_library(&mut self, library: crate::stream::LibraryInfo, tools: Vec<String>) {
+        self.config.config.tools.clone_from(&library.name);
+        self.config.library = Some(library);
+        self.config.available.tools = tools;
     }
 
     /// The time of the last event of a recorded run; 0 for a live run and an empty one.

@@ -23,6 +23,9 @@ serde_json = { version = "1", default-features = false, features = ["std", "floa
 # The configuration files (spec ed3f, ADR whf1): TOML with spans, so errors name the file and line; pure, no I/O.
 # MIT OR Apache-2.0.
 toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }
+# Edits a tool library's file without losing its comments, blank lines and key order (spec a9j7, Frage w9dg B); pure, no I/O,
+# builds for wasm32-unknown-unknown (it is already in the tree through `toml`'s dependants). MIT OR Apache-2.0.
+toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
 
 # The 3D app (ADR p789), pinned to one exact version and bumped on purpose; MIT OR Apache-2.0.
 # No default features: no audio (alsa), no gamepad (udev), no 2D, UI or glTF; X11 only (winit loads

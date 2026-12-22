@@ -51,6 +51,7 @@ fn live_hello(state: LiveState) -> ServerMessage {
         probes,
         program,
         sheet: None,
+        library: None,
     }
 }
 

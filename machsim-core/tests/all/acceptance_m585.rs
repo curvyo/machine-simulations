@@ -1213,6 +1213,7 @@ fn hello(format_version: u32, stock: Option<StockInfo>) -> ServerMessage {
         controllers: Vec::new(),
         programs: machsim_core::stream::Programs::default(),
         sheet: None,
+        library: None,
         job: machsim_core::job::JobInfo::default(),
         live: None,
         format_version,

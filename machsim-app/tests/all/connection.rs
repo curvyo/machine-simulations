@@ -82,6 +82,7 @@ fn hello(version: u32) -> ServerMessage {
         probes: machsim_core::probe::Probes::default(),
         program: None,
         sheet: None,
+        library: None,
     }
 }
 
@@ -155,7 +156,7 @@ fn c25_another_format_version_stops_the_link_and_nothing_is_interpreted() {
         next_real(&link),
         NetEvent::Unsupported {
             found: 17,
-            supported: 16
+            supported: 17
         }
     );
     assert!(next(&link, Duration::from_millis(400)).is_none_or(|e| e == NetEvent::Waiting));

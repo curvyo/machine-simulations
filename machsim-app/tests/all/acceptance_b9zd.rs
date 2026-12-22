@@ -35,8 +35,8 @@ use machsim_core::stream::{ClientMessage, ServerMessage, decode_server, encode_c
 // Adapter.
 // ---------------------------------------------------------------------------------------------
 
-const RECORDED_HELLO: &str = r#"{"t":"Hello","format_version":16,"source":"recorded","machine":{"name":"generic-3axis","axes":[{"min":0.0,"max":300.0},{"min":0.0,"max":200.0},{"min":-100.0,"max":0.0}],"table":{"x0":-20.0,"y0":-20.0,"x1":320.0,"y1":220.0,"top_z":-20.0}},"duration_ns":5000000000,"controls":["Play","Pause","Speed","Seek"],"stock":null,"tools":[],"config":{"machine":null,"tools":null,"material":null},"available":{"machines":[],"tools":[],"materials":[]},"changer":{"kind":"manual","change_time_ns":0,"slots":[],"rack":null},"material":null,"warnings":[]}"#;
-const LIVE_HELLO: &str = r#"{"t":"Hello","format_version":16,"source":"live","machine":{"name":"generic-3axis","axes":[{"min":0.0,"max":300.0},{"min":0.0,"max":200.0},{"min":-100.0,"max":0.0}],"table":{"x0":-20.0,"y0":-20.0,"x1":320.0,"y1":220.0,"top_z":-20.0}},"controls":[],"stock":null,"tools":[],"config":{"machine":null,"tools":null,"material":null},"available":{"machines":[],"tools":[],"materials":[]},"changer":{"kind":"manual","change_time_ns":0,"slots":[],"rack":null},"material":null,"warnings":[]}"#;
+const RECORDED_HELLO: &str = r#"{"t":"Hello","format_version":17,"source":"recorded","machine":{"name":"generic-3axis","axes":[{"min":0.0,"max":300.0},{"min":0.0,"max":200.0},{"min":-100.0,"max":0.0}],"table":{"x0":-20.0,"y0":-20.0,"x1":320.0,"y1":220.0,"top_z":-20.0}},"duration_ns":5000000000,"controls":["Play","Pause","Speed","Seek"],"stock":null,"tools":[],"config":{"machine":null,"tools":null,"material":null},"available":{"machines":[],"tools":[],"materials":[]},"changer":{"kind":"manual","change_time_ns":0,"slots":[],"rack":null},"material":null,"warnings":[]}"#;
+const LIVE_HELLO: &str = r#"{"t":"Hello","format_version":17,"source":"live","machine":{"name":"generic-3axis","axes":[{"min":0.0,"max":300.0},{"min":0.0,"max":200.0},{"min":-100.0,"max":0.0}],"table":{"x0":-20.0,"y0":-20.0,"x1":320.0,"y1":220.0,"top_z":-20.0}},"controls":[],"stock":null,"tools":[],"config":{"machine":null,"tools":null,"material":null},"available":{"machines":[],"tools":[],"materials":[]},"changer":{"kind":"manual","change_time_ns":0,"slots":[],"rack":null},"material":null,"warnings":[]}"#;
 
 fn msg(json: &str) -> ServerMessage {
     decode_server(1, json)
@@ -654,7 +654,7 @@ fn criterion_25_link_stops_at_another_format_version() {
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("app connects");
         // Format 3 since spec ed3f: a version 1 Hello is another format.
-        let hello = RECORDED_HELLO.replace("\"format_version\":16", "\"format_version\":1");
+        let hello = RECORDED_HELLO.replace("\"format_version\":17", "\"format_version\":1");
         // The app closes the link as soon as it has read the version, so these writes may hit a closed peer
         // (EPIPE, issue 39): that is what the test expects, not a failure of the fake server.
         let _ = stream.write_all(hello.as_bytes());
@@ -672,7 +672,7 @@ fn criterion_25_link_stops_at_another_format_version() {
         event,
         NetEvent::Unsupported {
             found: 1,
-            supported: 16
+            supported: 17
         }
     );
     let deadline = Instant::now() + Duration::from_millis(400);

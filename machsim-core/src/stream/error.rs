@@ -20,6 +20,8 @@ pub enum ErrorCode {
     NoMotion,
     /// `SetJob` or `NewJob` carried values that are not allowed; the old job stays (spec hzak).
     Job,
+    /// `SetTools` or `NewTools` carried values that are not allowed; the old library stays (spec a9j7).
+    Tools,
     /// `SaveJob` could not write the file: the name breaks the rule or the folder is not writable.
     Save,
     /// The job cannot change while a live run is running (spec hzak, part B).

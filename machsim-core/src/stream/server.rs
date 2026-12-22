@@ -3,9 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Available, ChangerInfo, ConfigNames, Control, ControllerInfo, ErrorCode, MachineInfo,
-    MaterialInfo, ProgramInfo, Programs, RunInfo, SenderInfo, SenderPeer, Source, SpeedFactor,
-    StockInfo, ToolInfo, WarningCode, WarningLine,
+    Available, ChangerInfo, ConfigNames, Control, ControllerInfo, ErrorCode, LibraryInfo,
+    MachineInfo, MaterialInfo, ProgramInfo, Programs, RunInfo, SenderInfo, SenderPeer, Source,
+    SpeedFactor, StockInfo, ToolInfo, WarningCode, WarningLine,
 };
 use super::{HoldReason, LiveState};
 use crate::catalog::{CatalogEntry, MachineFacts, SnapshotInfo};
@@ -84,6 +84,9 @@ pub enum ServerMessage {
         /// The sheet of a laser run and the dose map's cell; `null` for a mill or a laser without a material (spec qrdr).
         #[serde(default)]
         sheet: Option<SheetInfo>,
+        /// The tool library in use: its file, its title and whether it is unsaved; `null` without one (spec a9j7).
+        #[serde(default)]
+        library: Option<LibraryInfo>,
     },
     /// The machines of the machine database, once per connection right after `Hello` and its `Program` lines
     /// (spec 95sn).
@@ -319,6 +322,14 @@ pub enum ServerMessage {
         /// The names in `jobs/`, sorted.
         #[serde(default)]
         jobs: Vec<String>,
+    },
+    /// The tool library changed without a restart: it was saved, or only its title changed (spec a9j7).
+    Library {
+        /// The library now.
+        library: LibraryInfo,
+        /// The names in `tools/`, sorted.
+        #[serde(default)]
+        tools: Vec<String>,
     },
     /// `SaveSetup` wrote the file (spec 2vw2, part C).
     SetupSaved {
