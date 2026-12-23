@@ -101,8 +101,18 @@ Fragen: none new; 0ewc, z7h6, 8v8j built with default A.
 - [x] T6 app: the Files section's machine choice is a button with the name and the tag (40)
 - [x] T7 server: a `Configure` that a controller's rules refuse is refused at the switch (38; "a switch respects the rules")
 - [x] T8 tests: `start_s9ke_c.rs` (app, headless, 24 tests), `switch_s9ke_c.rs` (server; criterion 42 nightly with LinuxCNC)
-- [ ] T9 screenshots (a few runs, several steps each), README, notes, gate, ignored suite
+- [x] T9 screenshots (five runs, several steps each), README, notes, gate, ignored suite (2 unrelated failures, see the report)
 
 ## Verification
 
 Headless tests as above; the pictures are `screenshot::` tests (stand-in when the firmware is missing), seen with the Read tool.
+
+## Deviations (Proposals), part C
+
+- Modules over ~500 lines: `machsim-server/src/live_source.rs` (516, was 502; the live source, the rules check is 12 lines of it).
+  `machsim-app/src/ui/start.rs` was split (`ui/start_foot.rs`).
+- A recording's chip has no controller word, and the chip falls back to the old text for a server that sends no `Hello.run`.
+- `Intent::Choose(Machine, _)` and its drop-down code stay for the keys and the tests; the Job tab no longer offers it.
+- The ignored suite (`--profile screenshots --run-ignored only --no-fail-fast`, 302 tests): 300 passed; `tester_95sn_scripts::c11_...`
+  ("needs the network: run by hand") fails on `SOURCE.toml` and touches nothing of part C; `tester_anjs_a1::c06_seven_busy_loops_...`
+  timed out once under load and passes alone in 2 s.
