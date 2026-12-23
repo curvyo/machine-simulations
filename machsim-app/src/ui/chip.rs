@@ -38,8 +38,9 @@ pub(super) fn show(
         .order(egui::Order::Foreground)
         .fixed_pos(egui::pos2(chip_x, theme::SPACE_M))
         .show(ctx, |ui| {
-            let background = ui.painter().add(egui::Shape::Noop);
-            let framed = theme::card_frame().show(ui, |ui| {
+            let mut framed = theme::card_frame().begin(ui);
+            {
+                let ui = &mut framed.content_ui;
                 let text = readout::status(sim);
                 let failed = server_state::chip(sim).is_some_and(|(_, error)| error);
                 let text = if failed {
@@ -51,8 +52,8 @@ pub(super) fn show(
                 if let Some(error) = &sim.error {
                     ui.label(theme::coloured(error, theme::ERROR));
                 }
-            });
-            let rect = framed.response.rect;
+            }
+            let rect = framed.frame.widget_rect(framed.content_ui.min_rect());
             if clickable(sim) {
                 let blocked = run_blocks_open(sim);
                 let sense = if blocked {
@@ -62,15 +63,11 @@ pub(super) fn show(
                 };
                 let response = ui.interact(rect, egui::Id::new("chip-button"), sense);
                 if response.hovered() && !blocked {
-                    ui.painter().set(
-                        background,
-                        egui::Shape::rect_filled(
-                            rect,
-                            egui::CornerRadius::same(theme::RADIUS),
-                            theme::BG_HOVER,
-                        ),
-                    );
+                    // The frame paints its own fill: the hover colour is that fill.
+                    framed.frame.fill = theme::BG_HOVER;
                 }
+                framed.paint(ui);
+                framed.allocate_space(ui);
                 if blocked && ctx.data(|data| data.get_temp(hint_id())).unwrap_or(false) {
                     response.show_tooltip_text(STOP_FIRST);
                 } else if blocked {
@@ -78,6 +75,8 @@ pub(super) fn show(
                 } else if response.clicked() {
                     ask(Intent::ToggleStart);
                 }
+            } else {
+                framed.end(ui);
             }
         });
     area.response.rect

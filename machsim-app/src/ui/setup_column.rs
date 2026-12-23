@@ -74,7 +74,6 @@ fn tools_section(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
     let machine = screen.machine.clone();
     let shown =
         crate::start_tools::shown(&row, machine.as_deref(), sim, screen.tools_pick.as_deref());
-    let own = crate::start_tools::remembered(&row, machine.as_deref(), sim);
     ui.add_space(theme::SPACE_S);
     ui.horizontal(|ui| {
         text_cell_label(ui, "Tools");
@@ -86,9 +85,8 @@ fn tools_section(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
                 for name in &choices {
                     let current = *name == shown;
                     if super::widgets::option(ui, current, name).clicked() {
-                        // The machine's own library is the default of the Open: picking it asks for nothing more.
                         screen.tools_pick =
-                            (own.as_deref() != Some(name.as_str())).then(|| name.clone());
+                            crate::start_tools::pick_for(name, &row, machine.as_deref(), sim);
                     }
                 }
             });

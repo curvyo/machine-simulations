@@ -75,7 +75,11 @@ pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(Intent)) {
     );
     let text = egui::RichText::new(name).color(colour);
     let focused = response.has_focus();
-    super::start::text_cell(ui, room, text, false);
+    // A selectable label would lie over the button and take its click, its hover and its tooltip.
+    ui.scope(|ui| {
+        ui.style_mut().interaction.selectable_labels = false;
+        super::start::text_cell(ui, room, text, false);
+    });
     let painter = ui.painter();
     if focused {
         theme::focus_ring(painter, rect);

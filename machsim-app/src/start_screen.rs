@@ -272,6 +272,7 @@ impl StartScreen {
     /// Selects `index` of the recent setups.
     pub fn select_recent(&mut self, index: usize) {
         self.refused = None;
+        self.discard = None;
         self.recent_row = Some(index).filter(|index| *index < self.recent.len());
         self.recent_focus = self.recent_row.is_some();
     }
@@ -296,6 +297,8 @@ impl StartScreen {
         self.recent_ask = false;
         self.opening = false;
         self.discard = None;
+        self.base = None;
+        self.tcp_kept = None;
         self.ask_search = false;
         self.ask_machines = false;
     }

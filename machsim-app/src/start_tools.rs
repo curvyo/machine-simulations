@@ -59,12 +59,19 @@ fn kept_for_same_machine(row: &Row, machine: Option<&str>, sim: &Sim) -> Option<
     let info = sim.info.as_ref()?;
     let same = machine
         .zip(info.config.machine.as_deref())
-        .is_some_and(|(wanted, in_use)| memory_name(wanted) == memory_name(in_use));
+        // Another combination of one catalog entry is a machine change for the server, which then uses the entry's memory.
+        .is_some_and(|(wanted, in_use)| wanted == in_use);
     if can_remember(row) && same {
         info.config.tools.clone()
     } else {
         None
     }
+}
+
+/// What picking `name` in the drop-down asks of the `Open`: nothing when it is what the `Open` uses anyway, else that library.
+#[must_use]
+pub fn pick_for(name: &str, row: &Row, machine: Option<&str>, sim: &Sim) -> Option<String> {
+    (shown(row, machine, sim, None) != name).then(|| name.to_owned())
 }
 
 /// The details row "Tools", the library and the tag `saved` of a machine that remembers one.
