@@ -22,7 +22,7 @@ The library writer stays one function in `machsim-core`: it is given the old tex
 
 `machsim-app/src/tools_edit.rs` was 637 lines and is split: the requests about files (Save, Save as, Replace?, Discard, New,
 Load, Reload and the guard of other requests) are in `tools_edit/files.rs`; what stays (~500) is the tab's state, selection,
-edits, undo and the stream sync. `stock_edit.rs` (517), `model.rs` (656) and `machsim-server/src/setup.rs` (570) grew by the
+edits, undo and the stream sync. `stock_edit.rs` (517), `model.rs` (656) and `machsim-server/src/setup.rs` (597) grew by the
 tools routing, the library state and the library in `Hello`; each already had one responsibility and splitting them mid-spec
 would move code the other specs of the same files are changing, so the move is left to the refactorer after the merge.
 Parts B and C: `change.rs` is back to ~420 lines (`choose` and its helpers moved to `change_choose.rs`, the memory resolution
