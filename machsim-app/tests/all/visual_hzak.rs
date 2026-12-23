@@ -371,6 +371,8 @@ pub(crate) struct Window {
     pub(crate) asked: Vec<Intent>,
     pub(crate) free: Rect,
     pub(crate) strip: machsim_app::ui::strip::StripState,
+    /// The filled rectangles of the last frame, in paint order.
+    pub(crate) fills: Vec<(Rect, egui::Color32)>,
 }
 
 /// One drawn text: what it says, where, and the clip rectangle of the layer it was drawn in.
@@ -401,6 +403,7 @@ impl Window {
             asked: Vec::new(),
             free: Rect::NOTHING,
             strip: machsim_app::ui::strip::StripState::default(),
+            fills: Vec::new(),
         }
     }
 
@@ -445,9 +448,23 @@ impl Window {
             self.free = free;
             self.asked.extend(asked);
             texts = visible_texts(&output);
+            self.fills.clear();
+            for clipped in &output.shapes {
+                collect_fills(&clipped.shape, &mut self.fills);
+            }
             output.drop_without_applying_deltas();
         }
         texts
+    }
+}
+
+fn collect_fills(shape: &Shape, out: &mut Vec<(Rect, egui::Color32)>) {
+    match shape {
+        Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect_fills(shape, out)),
+        Shape::Rect(rect) if rect.fill != egui::Color32::TRANSPARENT => {
+            out.push((rect.rect, rect.fill));
+        }
+        _ => {}
     }
 }
 

@@ -343,7 +343,7 @@ impl StartScreen {
             return String::new();
         };
         // Over a run, a change of the machine alone (one `Configure`) says what changes, as the ux notes sketch it.
-        if let Some(base) = &self.base
+        if let Some(base) = self.base_over_run(sim)
             && base.machine.as_deref() != self.machine.as_deref()
             && base.fields == self.fields(sim)
             && self.tools_pick.is_none()
@@ -398,6 +398,7 @@ impl StartScreen {
     /// Takes a recent setup over into the choices; the machine must be in the lists (see [`recent_missing`]).
     pub fn take_recent(&mut self, setup: &RecentSetup) {
         self.tcp_kept = None;
+        self.discard = None;
         self.machine = Some(setup.machine.clone());
         self.choice = Some(match setup.controller {
             Some(id) => Choice::Controller(id),

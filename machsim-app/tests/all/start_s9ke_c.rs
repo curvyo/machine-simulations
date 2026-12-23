@@ -639,6 +639,24 @@ mod chip_and_button {
     }
 
     #[test]
+    fn c37_the_chip_under_the_pointer_is_painted_in_the_hover_colour() {
+        use machsim_app::ui::theme;
+        let h = connected(recorded_run("atc-router", "3axis-lines.events.txt.gz"));
+        let mut window = Window::new(1280.0, 800.0);
+        let texts = window.draw(h.sim());
+        let at = centre(&texts, "Recorded");
+        let chip = |window: &Window| {
+            window
+                .fills
+                .iter()
+                .any(|(rect, fill)| *fill == theme::BG_HOVER && rect.contains(at))
+        };
+        assert!(!chip(&window), "no hover fill without the pointer");
+        window.hover(h.sim(), at);
+        assert!(chip(&window), "the chip under the pointer is bg.hover");
+    }
+
+    #[test]
     fn c41_while_the_run_runs_the_chip_does_not_ask_and_says_why() {
         let mut h = connected(live_run(
             "hobby-router",
@@ -677,6 +695,27 @@ mod chip_and_button {
         assert!(
             window.asked.contains(&Intent::ChangeMachine),
             "{:?}",
+            window.asked
+        );
+    }
+
+    #[test]
+    fn c40_a_click_on_the_name_in_the_machine_button_asks_to_change_the_machine() {
+        let h = connected(recorded_run("atc-router", "3axis-lines.events.txt.gz"));
+        let mut window = Window::new(1280.0, 800.0);
+        window.column.show(machsim_app::left_column::LeftTab::Job);
+        let texts = window.draw(h.sim());
+        // The button names the machine and its tag in one row.
+        let tag = centre(&texts, "file");
+        let name = texts
+            .iter()
+            .find(|text| text.words == "atc-router" && (text.rect.center().y - tag.y).abs() < 6.0)
+            .unwrap_or_else(|| panic!("the button names the machine"));
+        window.events = click_at(name.rect.center());
+        window.draw(h.sim());
+        assert!(
+            window.asked.contains(&Intent::ChangeMachine),
+            "the name is part of the button: {:?}",
             window.asked
         );
     }
@@ -783,4 +822,138 @@ fn c37_the_tools_drop_down_over_a_run_shows_the_library_in_use_for_the_machine_i
         "atc-tools",
         "the other machine brings its own"
     );
+}
+
+// ---- tools shown and picked over a run; stale base on an idle server; the discard question ------------------------------------
+
+fn tools_sim(machine_in_use: &str, chosen: &str) -> (Harness, machsim_app::start_machines::Row) {
+    use machsim_core::stream::MachineToolsName;
+    let (mut h, _) = harness();
+    h.event(NetEvent::Connected);
+    let mut message = recorded_run("hobby-router", "3axis-lines.events.txt.gz");
+    if let ServerMessage::Hello {
+        config,
+        available,
+        machine_tools,
+        ..
+    } = &mut message
+    {
+        config.machine = Some(machine_in_use.to_owned());
+        config.tools = Some(chosen.to_owned());
+        available.tools = ["my-tools", "other-tools"].map(String::from).to_vec();
+        available.machine_tools = vec![
+            MachineToolsName {
+                machine: "hobby-router".to_owned(),
+                tools: "my-tools".to_owned(),
+            },
+            MachineToolsName {
+                machine: "db:some-mill".to_owned(),
+                tools: "my-tools".to_owned(),
+            },
+        ];
+        *machine_tools = Some(machsim_core::stream::MachineToolsInfo {
+            key: "hobby-router".to_owned(),
+            tools: Some(chosen.to_owned()),
+            slots: Vec::new(),
+            slots_dirty: false,
+            tools_from: Some(machsim_core::config::ToolsFrom::Chosen),
+        });
+    }
+    h.feed(message);
+    h.feed(catalog_message());
+    let row = machsim_app::start_machines::rows(h.sim())
+        .into_iter()
+        .find(|row| row.id == "hobby-router")
+        .unwrap();
+    (h, row)
+}
+
+#[test]
+fn c37_the_remembered_library_can_be_picked_for_the_machine_in_use() {
+    let (h, row) = tools_sim("hobby-router", "other-tools");
+    let sim = h.sim();
+    let machine = Some("hobby-router");
+    assert_eq!(
+        machsim_app::start_tools::shown(&row, machine, sim, None),
+        "other-tools",
+        "the Open keeps the library in use"
+    );
+    // Picking the memory is a pick: the Open must carry it, else the run keeps `other-tools`.
+    assert_eq!(
+        machsim_app::start_tools::pick_for("my-tools", &row, machine, sim).as_deref(),
+        Some("my-tools")
+    );
+    // Picking what the Open uses anyway asks for nothing.
+    assert_eq!(
+        machsim_app::start_tools::pick_for("other-tools", &row, machine, sim),
+        None
+    );
+}
+
+#[test]
+fn c37_another_combination_of_the_entry_shows_the_memory_the_switch_uses() {
+    let (h, row) = tools_sim("db:some-mill--a", "other-tools");
+    let sim = h.sim();
+    // The same combination keeps the library in use; another one is a machine change and brings the entry's memory.
+    assert_eq!(
+        machsim_app::start_tools::shown(&row, Some("db:some-mill--a"), sim, None),
+        "other-tools"
+    );
+    assert_eq!(
+        machsim_app::start_tools::shown(&row, Some("db:some-mill--b"), sim, None),
+        "my-tools"
+    );
+}
+
+#[test]
+fn c38_a_machine_only_difference_over_no_run_is_an_open_and_the_summary_says_no_switch() {
+    let mut h = connected(live_run(
+        "hobby-router",
+        ControllerId::Grblhal,
+        "grblhal-3axis.nc",
+    ));
+    ask(&mut h, Intent::ToggleStart);
+    assert!(screen(&h).base.is_some());
+    // The run ends: the server answers with an idle `Hello`.
+    let mut idle = with_run(None, Source::None);
+    name_machine(&mut idle, "hobby-router");
+    h.feed(idle);
+    assert!(screen(&h).shown, "the idle server shows the screen");
+    assert!(screen(&h).base.is_none(), "nothing is left to switch from");
+    choose(&mut h, |s, sim| s.select_machine("atc-router", sim));
+    let summary = {
+        let s = screen(&h);
+        s.summary(h.sim())
+    };
+    assert!(!summary.contains("->"), "{summary}");
+    h.sent();
+    ask(&mut h, Intent::OpenSetup);
+    let sent = h.sent();
+    assert!(configures(&sent).is_empty(), "{sent:?}");
+}
+
+#[test]
+fn c39_selecting_another_recent_setup_withdraws_the_discard_question() {
+    let (mut h, _) = harness();
+    h.event(NetEvent::Connected);
+    h.feed(recorded_run("atc-router", "3axis-lines.events.txt.gz"));
+    h.feed(catalog_message());
+    let setup = |machine: &str| machsim_core::recent::RecentSetup {
+        machine: machine.to_owned(),
+        controller: None,
+        program: None,
+        recording: Some("3axis-lines.events.txt.gz".to_owned()),
+        sender: None,
+        pace: Pace::RealTime,
+        job: None,
+        at: 1,
+    };
+    let mut screen = StartScreen::default();
+    screen.recent = vec![setup("hobby-router"), setup("atc-router")];
+    screen.discard = Some(Some(0));
+    screen.select_recent(1);
+    assert_eq!(screen.discard, None, "the question was for another setup");
+    screen.discard = Some(Some(0));
+    screen.take_recent(&setup("atc-router"));
+    assert_eq!(screen.discard, None);
 }

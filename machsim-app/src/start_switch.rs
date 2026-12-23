@@ -88,11 +88,21 @@ impl StartScreen {
         });
     }
 
+    /// The run the screen was opened over, while the server still has one: an idle server has nothing to `Configure`.
+    #[must_use]
+    pub fn base_over_run(&self, sim: &Sim) -> Option<&Base> {
+        self.base.as_ref().filter(|_| {
+            sim.info
+                .as_ref()
+                .is_some_and(|info| info.source != machsim_core::stream::Source::None)
+        })
+    }
+
     /// The message a press of Open sends: one `Configure` when the screen was opened over a run and only the machine was
     /// changed (and no library was picked), else `open` itself.
     #[must_use]
     pub fn switch_message(&self, open: ClientMessage, sim: &Sim) -> ClientMessage {
-        let (Some(base), Some(machine)) = (&self.base, &self.machine) else {
+        let (Some(base), Some(machine)) = (self.base_over_run(sim), &self.machine) else {
             return open;
         };
         let only_machine = base.machine.as_ref() != Some(machine)

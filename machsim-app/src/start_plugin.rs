@@ -184,6 +184,9 @@ fn start_sync(
         screen.shown = true;
         screen.opening = false;
         screen.pending = None;
+        // No run exists: what the screen was opened over is gone with it.
+        screen.base = None;
+        screen.tcp_kept = None;
         screen.prepare();
         if let Some(first) = screen.recent.first().cloned()
             && recent_missing(&first, &sim).is_none()
