@@ -4,6 +4,7 @@ mod args;
 mod control;
 mod dump;
 mod plan;
+mod remembered;
 mod scenario_apply;
 
 use std::io::Write;

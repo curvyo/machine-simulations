@@ -9,9 +9,8 @@ use anyhow::{Result, bail};
 use machsim_core::Machine;
 use machsim_core::catalog::{Catalog, ControllerName, db_id};
 use machsim_core::config::{
-    ConfigError, JobFile, MachineConfig, Scenario, ToolsNames, memory_key, memory_path, parse_job,
-    parse_machine, parse_machine_tools, parse_material, parse_scenario, parse_tools, probes_of,
-    resolve_tools,
+    ConfigError, JobFile, MachineConfig, Scenario, ToolsFrom, parse_job, parse_machine,
+    parse_material, parse_scenario, parse_tools, probes_of,
 };
 use machsim_core::cut::ToolTable;
 use machsim_core::dose::LaserSheet;
@@ -54,8 +53,9 @@ pub struct DbMachine {
 /// The plan of `run`. An unknown name or an invalid file is an error (`<file>:<line>:<column>: <message>` for the latter).
 pub fn plan_of(run: &Run) -> Result<Plan> {
     let (scenario, job) = scenario_and_job(run)?;
-    let (machine_name, tools_name, material_name) =
-        pick_names(run, job.as_ref().map(|(_, job)| &job.values));
+    let (machine_name, tools, material_name) =
+        crate::remembered::pick_names(run, job.as_ref().map(|(_, job)| &job.values));
+    let tools_name = tools.map(|(name, _)| name);
     let mut files = read_files(run, (&machine_name, &tools_name, &material_name))?;
     let values = job.as_ref().map(|(_, job)| job.clone().fill(&files.blank));
     if let Some((job_file, job)) = &job {
@@ -138,13 +138,13 @@ fn scenario_and_job(run: &Run) -> Result<Inputs> {
     Ok((scenario, job))
 }
 
-/// The tool library `run` uses: the flag, the job's, the machine's memory (the name `--print-scenario` writes).
+/// The tool library `run` uses and where its name comes from: the flag, the job's, the machine's memory.
 ///
 /// # Errors
 /// The scenario or its job cannot be read.
-pub fn tools_in_force(run: &Run) -> Result<Option<String>> {
+pub fn tools_in_force(run: &Run) -> Result<Option<(String, ToolsFrom)>> {
     let (_, job) = scenario_and_job(run)?;
-    Ok(pick_names(run, job.as_ref().map(|(_, job)| &job.values)).1)
+    Ok(crate::remembered::pick_names(run, job.as_ref().map(|(_, job)| &job.values)).1)
 }
 
 /// A laser's sheet; a laser run with a material that has no `[laser]` is an error naming the material.
@@ -192,42 +192,6 @@ fn laser_lines(run: &Run, machine: Option<&Machine>) -> Vec<String> {
         Some(laser) if run.controller == Controller::Grblhal => laser.setup_lines(),
         _ => Vec::new(),
     }
-}
-
-/// The machine, tool library and material names: the flag, else the job's, else none (then the built-ins apply). A library no
-/// flag or job names is the one the machine remembers (spec a9j7 criterion 26: the same function as `machsim-server`).
-fn pick_names(
-    run: &Run,
-    job_values: Option<&JobValues>,
-) -> (Option<String>, Option<String>, Option<String>) {
-    let pick = |flag: &Option<String>, of_job: fn(&JobValues) -> &Option<String>| {
-        flag.clone()
-            .or_else(|| job_values.and_then(|values| of_job(values).clone()))
-    };
-    let machine = pick(&run.machine, |v| &v.machine);
-    let remembered = remembered_tools(&run.config, machine.as_deref());
-    let tools = resolve_tools(&ToolsNames {
-        flag: run.tools.as_deref(),
-        job: job_values.and_then(|values| values.tools.as_deref()),
-        memory: remembered.as_deref(),
-        ..ToolsNames::default()
-    })
-    .map(|(name, _)| name);
-    (machine, tools, pick(&run.material, |v| &v.material))
-}
-
-/// The library the memory file of `machine` names, when the file is valid and the library exists; a broken file or a missing
-/// library is no memory (the server warns about it; `machsim-ctl` writes nothing).
-fn remembered_tools(config: &Path, machine: Option<&str>) -> Option<String> {
-    let key = memory_key(machine)?;
-    let path = config.join(memory_path(&key));
-    let text = std::fs::read_to_string(&path).ok()?;
-    let memory = parse_machine_tools(&path.display().to_string(), &text).ok()?;
-    config
-        .join("tools")
-        .join(format!("{}.toml", memory.tools))
-        .is_file()
-        .then_some(memory.tools)
 }
 
 /// The config files the names point to, or the built-ins.

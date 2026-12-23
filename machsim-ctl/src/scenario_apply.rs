@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 use machsim_core::config::{
-    EffectiveSource, FlagPorts, Flags, Overlaid, is_bare_name, overlay, parse_scenario,
+    EffectiveSource, FlagPorts, Flags, Overlaid, ToolsFrom, is_bare_name, overlay, parse_scenario,
     scenario_toml, speed_in_force,
 };
 
@@ -129,11 +129,14 @@ pub fn printed(run: &Run) -> Result<String> {
     let mut setup = lay(run)?.setup;
     setup.speed = speed_in_force(setup.controller, setup.speed);
     // The library the machine remembers is what the run uses, so the printed file gives the same run (spec a9j7 criterion 26).
-    if setup.tools.is_none() && setup.job.is_none() {
+    if setup.tools.is_none() {
         let mut named = run.clone();
         named.machine.clone_from(&setup.machine);
         named.config = PathBuf::from(&setup.config);
-        setup.tools = crate::plan::tools_in_force(&named)?;
+        // A library the job names stays the job's: only the memory's is written, as the server does.
+        if let Some((name, ToolsFrom::Memory)) = crate::plan::tools_in_force(&named)? {
+            setup.tools = Some(name);
+        }
     }
     Ok(scenario_toml(&setup))
 }
