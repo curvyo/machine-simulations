@@ -101,7 +101,7 @@ pub fn available(dir: &Path) -> Available {
 }
 
 /// The machine files of `folder` that are lasers; a file that cannot be read counts as a mill (the open reports it).
-fn laser_machines(folder: &Path) -> Vec<String> {
+pub(crate) fn laser_machines(folder: &Path) -> Vec<String> {
     stems(folder)
         .into_iter()
         .filter(|stem| {

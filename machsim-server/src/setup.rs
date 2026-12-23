@@ -210,7 +210,7 @@ impl Setup {
             names.machine = Some(db.name.clone());
         }
         let laser = machine.laser().is_some();
-        let adopted = adopt(request, &mut names, laser, &file_changer);
+        let adopted = adopt(request, &mut names, (laser, job.names()), &file_changer);
         let changer = adopted.remembered.changer.clone();
         let (mut tools, library, material) = libraries(request, &names, &job)?;
         let table_top = machine.table().top_z;
