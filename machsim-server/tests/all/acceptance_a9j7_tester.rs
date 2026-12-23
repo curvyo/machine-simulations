@@ -397,7 +397,7 @@ fn c1_hello_names_the_library_and_its_dirty_flag() {
     assert_eq!(library["name"], json!("hobby-tools"), "{hello}");
     assert_eq!(library["title"], json!("Hobby tools"), "{hello}");
     assert_eq!(library["dirty"], json!(false), "{hello}");
-    assert_eq!(hello["format_version"], json!(17), "{hello}");
+    assert_eq!(hello["format_version"], json!(18), "{hello}");
 
     let dir = scratch("a9j7-hello-none");
     let mut bare = Server::start(

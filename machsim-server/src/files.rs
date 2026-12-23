@@ -96,6 +96,7 @@ pub fn available(dir: &Path) -> Available {
         jobs: stems(&dir.join(Kind::Job.folder())),
         scenarios: stems(&dir.join(SCENARIOS)),
         laser_machines: laser_machines(&dir.join(Kind::Machine.folder())),
+        machine_tools: crate::memory::listing(dir),
     }
 }
 

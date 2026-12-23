@@ -41,6 +41,7 @@ fn open_sender(machine: &str, tcp: &str, pty: bool, job: Option<&str>) -> Client
         }),
         pace: None,
         job: job.map(str::to_owned),
+        tools: None,
     }
 }
 
@@ -53,6 +54,7 @@ fn open_program(machine: &str, job: Option<&str>) -> ClientMessage {
         sender: None,
         pace: None,
         job: job.map(str::to_owned),
+        tools: None,
     }
 }
 

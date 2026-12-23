@@ -31,6 +31,7 @@ struct Wanted<'a> {
     sender: Option<&'a SenderRequest>,
     pace: Pace,
     job: Option<&'a str>,
+    tools: Option<&'a str>,
 }
 
 /// Opens the setup `message` names on `host`.
@@ -47,6 +48,7 @@ pub fn open(host: &Host, message: &ClientMessage) -> Result<(), Vec<ServerMessag
         sender,
         pace,
         job,
+        tools,
     } = message
     else {
         return Err(refused("machine: not an Open message".to_owned()));
@@ -59,6 +61,7 @@ pub fn open(host: &Host, message: &ClientMessage) -> Result<(), Vec<ServerMessag
         sender: sender.as_ref(),
         pace: pace.unwrap_or_default(),
         job: job.as_deref(),
+        tools: tools.as_deref(),
     };
     let old = host.source();
     if let Source::Live(live) = &*old
@@ -68,6 +71,23 @@ pub fn open(host: &Host, message: &ClientMessage) -> Result<(), Vec<ServerMessag
             code: machsim_core::stream::ErrorCode::Running,
             text: "stop the run to change the setup".to_owned(),
         }]);
+    }
+    if let Some(name) = wanted.tools {
+        // A library that does not exist is refused as `Configure` refuses it, before anything changes.
+        let base = old.request();
+        let checked = crate::files::read(&base.dir, crate::files::Kind::Tools, name).and_then(
+            |(file, text)| {
+                machsim_core::config::parse_tools(&file, &text)
+                    .map(drop)
+                    .map_err(|error| error.to_string())
+            },
+        );
+        if let Err(text) = checked {
+            return Err(vec![ServerMessage::Error {
+                code: machsim_core::stream::ErrorCode::Config,
+                text,
+            }]);
+        }
     }
     build(host, &old, &wanted).map_err(refused)
 }
@@ -112,8 +132,9 @@ fn build(host: &Host, old: &Source, wanted: &Wanted<'_>) -> Result<(), String> {
 /// The request the new setup starts from: the current one with the machine (and the job, if given) of the message.
 fn request_for(base: &Request, wanted: &Wanted<'_>) -> Result<Request, String> {
     let mut request = base.clone();
-    // The library the files say, not an edit of the setup that is left (the app asked "Discard changes?").
+    // The library and the magazine the files say, not an edit of the setup that is left (the app asked "Discard changes?").
     request.library = None;
+    request.slots = None;
     let machine = Some(wanted.machine.to_owned());
     if let Some(name) = wanted.job {
         // The job is loaded as the file has it (not dirty); the machine of the message wins over the job's own.
@@ -121,7 +142,7 @@ fn request_for(base: &Request, wanted: &Wanted<'_>) -> Result<Request, String> {
             .map_err(|text| open_error(OpenField::Job, &text))?;
         request.names.job = Some(name.to_owned());
         // Explicit names of an earlier `Configure` would win over the job's own: the file is loaded as it is.
-        (request.names.tools, request.names.material) = (None, None);
+        (request.names.tools, request.names.material) = (wanted.tools.map(str::to_owned), None);
         request.names.machine = machine;
         request.job = None;
         request.saved = None;
@@ -134,7 +155,8 @@ fn request_for(base: &Request, wanted: &Wanted<'_>) -> Result<Request, String> {
             .map(crate::setup_db::canonical_name)
             == Some(crate::setup_db::canonical_name(wanted.machine));
         let changed = (!same).then_some(machine);
-        choose(&mut request, [&changed.flatten(), &None, &None], None)
+        let tools = wanted.tools.map(str::to_owned);
+        choose(&mut request, [&changed.flatten(), &tools, &None], None)
             .map_err(|text| open_error(OpenField::Job, &text))?;
     }
     if let Some(id) = wanted.controller {

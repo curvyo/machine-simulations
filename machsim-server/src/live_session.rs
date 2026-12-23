@@ -224,11 +224,16 @@ impl Follow {
     fn change(&mut self, source: &LiveSource, message: &ClientMessage) -> Vec<ServerMessage> {
         let saving = matches!(
             message,
-            ClientMessage::SaveJob { .. } | ClientMessage::SaveTools { .. }
+            ClientMessage::SaveJob { .. }
+                | ClientMessage::SaveTools { .. }
+                | ClientMessage::UseTools
+                | ClientMessage::ForgetTools
         );
         let what = if matches!(
             message,
-            ClientMessage::SetTools { .. } | ClientMessage::NewTools
+            ClientMessage::SetTools { .. }
+                | ClientMessage::NewTools
+                | ClientMessage::SetSlots { .. }
         ) {
             "tools"
         } else {

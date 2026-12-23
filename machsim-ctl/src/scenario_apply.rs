@@ -128,5 +128,12 @@ pub fn printed(run: &Run) -> Result<String> {
     apply(run)?;
     let mut setup = lay(run)?.setup;
     setup.speed = speed_in_force(setup.controller, setup.speed);
+    // The library the machine remembers is what the run uses, so the printed file gives the same run (spec a9j7 criterion 26).
+    if setup.tools.is_none() && setup.job.is_none() {
+        let mut named = run.clone();
+        named.machine.clone_from(&setup.machine);
+        named.config = PathBuf::from(&setup.config);
+        setup.tools = crate::plan::tools_in_force(&named)?;
+    }
     Ok(scenario_toml(&setup))
 }

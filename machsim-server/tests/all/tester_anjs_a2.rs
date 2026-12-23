@@ -137,11 +137,11 @@ fn vf1_hello() -> (ServerMessage, String) {
 fn c40_hello_is_format_16_and_the_vf1_switches_carry_kind_and_contact() {
     let (hello, text) = vf1_hello();
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(value["format_version"], 17, "{text}");
+    assert_eq!(value["format_version"], 18, "{text}");
     assert!(matches!(
         hello,
         ServerMessage::Hello {
-            format_version: 17,
+            format_version: 18,
             ..
         }
     ));
@@ -167,10 +167,10 @@ fn c40_hello_is_format_16_and_the_vf1_switches_carry_kind_and_contact() {
 #[test]
 fn c40_a_format_15_hello_is_refused() {
     let (_hello, text) = vf1_hello();
-    let older = text.replace("\"format_version\":17", "\"format_version\":15");
+    let older = text.replace("\"format_version\":18", "\"format_version\":15");
     assert_ne!(
         older, text,
-        "the Hello must carry format_version 17: {text}"
+        "the Hello must carry format_version 18: {text}"
     );
     assert!(
         decode_server(1, &older).is_err(),
@@ -215,7 +215,7 @@ fn c40_a_format_16_hello_of_the_catalog_vf1_has_no_stop_kind() {
     );
     let (_client, hello) = crate::sender_2vw2::hello(&mut server);
     let json: serde_json::Value = serde_json::from_str(&encode_server(&hello)).unwrap();
-    assert_eq!(json["format_version"], 17);
+    assert_eq!(json["format_version"], 18);
     assert!(!json.to_string().contains("\"kind\":\"stop\""), "{json}");
 }
 
