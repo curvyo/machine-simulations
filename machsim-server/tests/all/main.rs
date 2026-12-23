@@ -53,6 +53,7 @@ mod sender_2vw2_nightly;
 mod shutoff_anjs;
 mod stock_m585;
 mod support;
+mod switch_s9ke_c;
 mod table_edges_83b;
 mod table_mr92b;
 mod tester_2vw2_c_edges;

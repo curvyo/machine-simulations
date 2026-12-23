@@ -395,12 +395,19 @@ impl LiveSource {
             holds: self.launch.controller == Controller::Grblhal,
             sender: self.sender_info(None),
         };
-        let before = self
-            .is_sender()
-            .then(|| (inner.current.clone(), playback.clone()));
+        let before = (inner.current.clone(), playback.clone());
         let mut out = change::change(&mut inner.current, &run, message, playback);
         if matches!(out.first(), Some(ServerMessage::Hello { .. })) {
-            if let Some(before) = before {
+            // A machine with a tool setter, a touch plate or limit switches needs grblHAL: the controller of this run is not
+            // changed by a `Configure`, so the refusal is made now and not at `Start` (spec s9ke part C).
+            if let Err(text) = self.rules_allow(&inner.current.request) {
+                (inner.current, *playback) = before;
+                return vec![ServerMessage::Error {
+                    code: ErrorCode::Config,
+                    text,
+                }];
+            }
+            if self.is_sender() {
                 // The setup changed while the controller waits for a sender: power cycle with the new setup lines.
                 if let Err(text) = self.power_on(&mut inner) {
                     out = self.undo_change(&mut inner, before, playback, text);
@@ -410,6 +417,13 @@ impl LiveSource {
             }
         }
         out
+    }
+
+    /// Whether the controller of this run can take the setup `request` loads (the inputs of a machine with a tool setter, a
+    /// touch plate or limit switches need grblHAL).
+    fn rules_allow(&self, request: &crate::setup::Request) -> Result<(), String> {
+        let setup = Setup::load(request)?;
+        check_rules(self.launch.controller, setup.rules.as_ref()).map_err(|error| error.to_string())
     }
 
     /// The new setup's power cycle failed (the firmware rejected a line): the old setup is back, the controller runs with it
