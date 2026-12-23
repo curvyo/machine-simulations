@@ -1,6 +1,6 @@
 # One start and the machine picker: the app starts its own server, the setup is chosen in the app
 
-Status: In progress (part C; parts A and B Done: PR #76, PR #79); Fragen 0ewc, z7h6 and 8v8j built with default A
+Status: Done (part A: PR #76, part B: PR #79, part C: PR #102); Fragen 0ewc, z7h6 and 8v8j built with default A
 Priority: Must
 Origin: Customer (issue #69, 2026-12-15). Proposals: the idle server and the `Open` message, the private socket, the stdin
 lifeline, the log files, the `programs/` folder, the recent setups file, the provenance tags, the layout of the start screen
@@ -331,6 +331,9 @@ Dated notes (2026-12-23, lead-proposal; part C is built against today's `main`, 
 - **The sender port is kept.** Over a sender run the empty TCP field stands for the address the run holds (shown as its hint and in
   the summary), so a controller or pace switch binds the same port and the outside sender stays connected; the recent file keeps
   what the customer asked for, so a reopened setup gets a free port again (2vw2 criterion 30). To get a new port type `0`.
+  (2026-12-23, lead: corrected. The port and its address stay, the connection does not: a switch turns the old controller off,
+  and 2vw2's power rule closes TCP senders when the controller loses power, as Stop does (2vw2 criterion 14). The sender
+  reconnects to the same address and meets the new controller; the server test asserts the disconnect and the reconnect.)
 - **The screen opened over a run empties the search and the filters**, so that the machine in use is in the list, scrolls it into
   view and shows it in bold; the Tools drop-down shows the library in use for the machine in use and the machine's memory for another.
 - **The Files section's machine choice is a button**; Tools and Material stay drop-downs (criterion 40). Pressing it over a run that
