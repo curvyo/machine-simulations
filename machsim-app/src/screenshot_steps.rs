@@ -126,7 +126,8 @@ pub fn job_step_named(text: &str) -> Option<JobStep> {
 
 /// The Tools tab's steps: `tools-select:<n>`, `tools-draft:<field>=<text>` (typed, not committed), `tools-type:<field>=<text>`
 /// (typed and committed), `tools-kind:<flat|ball|v>`, `tools-add`, `tools-copy`, `tools-remove`, `tools-undo`, `tools-save`,
-/// `tools-save-as`, `tools-name:<text>`, `tools-save-named:<name>`, `tools-load:<name>`, `tools-new`.
+/// `tools-save-as`, `tools-name:<text>`, `tools-save-named:<name>`, `tools-load:<name>`, `tools-new`, `tools-slot:<slot>=<tool>`,
+/// `tools-use`, `tools-forget`, `tools-tick:<on|off>`.
 fn tools_step(text: &str) -> Option<JobStep> {
     use crate::tools_edit::ToolsIntent as T;
     use crate::tools_fields::ToolField;
@@ -155,6 +156,17 @@ fn tools_step(text: &str) -> Option<JobStep> {
         "tools-save-named" => T::SaveNamed(value.to_owned()),
         "tools-load" => T::Load(value.to_owned()),
         "tools-new" => T::New,
+        "tools-slot" => {
+            let (slot, tool) = value.split_once('=')?;
+            T::Slot(slot.trim().parse().ok()?, tool.trim().parse().ok()?)
+        }
+        "tools-use" => T::UseForMachine,
+        "tools-forget" => T::ForgetForMachine,
+        "tools-tick" => T::Tick(match value {
+            "on" => true,
+            "off" => false,
+            _ => return None,
+        }),
         "tools-name" => return Some(JobStep::ToolsName(value.to_owned())),
         _ => return None,
     };

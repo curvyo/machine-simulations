@@ -75,7 +75,7 @@ fn tools_section(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
     let shown =
         crate::start_tools::shown(&row, machine.as_deref(), sim, screen.tools_pick.as_deref());
     let own = crate::start_tools::remembered(&row, machine.as_deref(), sim);
-    ui.add_space(theme::SPACE_XS);
+    ui.add_space(theme::SPACE_S);
     ui.horizontal(|ui| {
         text_cell_label(ui, "Tools");
         egui::ComboBox::from_id_salt("start-tools")

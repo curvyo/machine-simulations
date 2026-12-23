@@ -254,6 +254,20 @@ run); Save as still copies the library. Save job and Save setup wait for an unsa
 Try it: `machsim-server --events tests/fixtures/3axis-lines.events.txt.gz --machine hobby-router --tools hobby-tools`,
 `machsim-app`, Tools tab, select T2, change the diameter 3 to 4, Save as `my-tools`; then `--tools my-tools` loads it.
 
+**The machine remembers its library and its magazine (Tools tab, MACHINE and MAGAZINE).** The line under the form says which
+library the machine uses ("Uncle Phil Volksfräse VF1: `my-tools` (remembered)" or "not remembered"). **Use for this machine**
+(the library has to be saved and unchanged) makes the server write `<config>/machine-tools/<machine>.toml`
+(`machine-tools/db/<id>.toml` for a machine of the database, `machine-tools/generic-3axis.toml` for the built-in one);
+**Forget** deletes that file. The check box "Use for this machine" of Save as is ticked, so one Save as does both. From then on
+the machine brings its library: `--machine <name>`, `Configure`, and choosing the machine on the start screen (the row "Tools
+my-tools saved" in its details; the Tools drop-down picks another library for that Open only). A `--tools` flag, a job's `tools`
+and a scenario that name a library are never replaced by a memory. A memory file that is broken, or names a library that is gone,
+is only a warning in the Job tab. On a machine with a magazine each slot has a drop-down of the library's tools (dot while it is
+not what the machine remembers); the changed slots are remembered with the library. File format and precedence:
+[`docs/config-formats.md`](docs/config-formats.md), "Machine tools". Try it: `machsim-server --events
+tests/fixtures/3axis-lines.events.txt.gz --machine atc-router --tools atc-tools`, `machsim-app`, Tools tab, slot 3 gets T5, Use for
+this machine; restart with `--machine atc-router`: the rack shows T5 in slot 3.
+
 ### 6a. Homing and limit switches
 
 A machine can have limit or home switches (spec [anjs](specs/anjs-limit-home-door-estop-inputs/specification.md) part A1):

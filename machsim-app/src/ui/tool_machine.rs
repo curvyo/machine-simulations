@@ -16,11 +16,20 @@ pub(super) fn machine_line(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(To
     let (Some(info), Some(remembered)) = (&sim.info, &sim.machine_tools) else {
         return;
     };
-    let text = match &remembered.tools {
-        Some(name) => format!("{}: `{name}` (remembered)", info.machine),
-        None => format!("{}: not remembered", info.machine),
-    };
-    ui.add(egui::Label::new(text).wrap());
+    // "<machine>: <library> (remembered)": the library's name is a file name, so it is set in the code face.
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = theme::SPACE_XS;
+        ui.label(format!("{}:", info.machine));
+        match &remembered.tools {
+            Some(name) => {
+                ui.label(theme::mono(name.clone()));
+                ui.label("(remembered)");
+            }
+            None => {
+                ui.label("not remembered");
+            }
+        }
+    });
     let connected = sim.connection == Connection::Connected;
     let library = sim.library.as_ref();
     let named = library.and_then(|library| library.name.as_deref());
@@ -112,7 +121,7 @@ pub(super) fn magazine(
                 );
             }
             let shown = match (found, has_library) {
-                (Some(choice), true) => egui::RichText::new(choice.full.clone()),
+                (Some(choice), true) => egui::RichText::new(choice.label.clone()),
                 (None, true) => theme::coloured(format!("T{} not in library", slot.tool.0), WARN),
                 (_, false) => egui::RichText::new(format!("T{}", slot.tool.0)),
             };
