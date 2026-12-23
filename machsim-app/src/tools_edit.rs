@@ -81,9 +81,9 @@ pub enum ToolsIntent {
     Redo,
     /// A tool for a magazine slot, from its drop-down (spec a9j7 part C).
     Slot(u32, u32),
-    /// [Use for this machine]: the machine remembers the library and the slots (spec a9j7 part B).
+    /// The Use for this machine button: the machine remembers the library and the slots (spec a9j7 part B).
     UseForMachine,
-    /// [Forget]: the machine remembers nothing.
+    /// The Forget button: the machine remembers nothing.
     ForgetForMachine,
     /// The check box "Use for this machine" of the Save as row.
     Tick(bool),
