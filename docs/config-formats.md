@@ -335,7 +335,8 @@ tool = 5
 **Where the file is.** `machine-tools/<stem>.toml` for `machines/<stem>.toml`; `machine-tools/generic-3axis.toml` for the
 built-in machine; `machine-tools/db/<id>.toml` for the machine `db:<id>` of the machine database, where `<id>` is the entry's
 id, so every combination `db:<id>--<variant>--<variant>` of an entry shares one file (the tools stay when the laser module or the
-extension changes). A laser has no tools and no file. A name that is no plain file name (a path, `..`) has no file.
+extension changes). A laser has no tools and no file. A name that is no plain file name (a path, `..`, anything but ASCII letters, digits, `-`, `_` and `.`) has no file: a mill with such a file
+name cannot remember tools (`UseTools` says so), and a hand-placed file of it or of a laser is not listed in `Available.machine_tools`.
 
 **Which library a run uses.** In this order: the `--tools` flag (or the `tools` of a scenario file), the job's `tools`, the library
 `Configure` or `Open` names, the library the machine remembers, the library chosen so far, none (every tool number is a flat 6 mm
@@ -347,7 +348,9 @@ function, and `--print-scenario` prints the library the machine remembered, so t
 **What a broken memory never does: stop a machine.** An error in the file is one line `<file>:<line>:<column>: <what is wrong>`
 (a missing `tools`, a library name that breaks the rule, an unknown key, a wrong type, another `format_version`, a syntax error, a
 slot or tool outside 1 to 99, a slot twice). It is a warning in `Hello.warnings` (`remembered_file_invalid`) and the machine runs as
-if nothing was remembered. A library the file names that does not exist is the warning `remembered_tools_missing`, a slot the
+if nothing was remembered. A library the file names that does not exist, or does not read (a syntax error, a tool number 0), is the warning
+`remembered_tools_missing`; it is also given when another library is in use (a flag, the job or the library chosen so far), so a
+machine change that fell back says that the memory was not used. A slot the
 machine's magazine lacks (or any slot of a manual machine) is `remembered_slot_unknown` and that entry is ignored.
 
 **Written by the server.** [Use for this machine] writes the library in use (it has to be saved and unchanged) and a `[[slot]]` for
