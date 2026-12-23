@@ -195,10 +195,11 @@ fn switch_during_a_hold_is_answered_and_the_server_stays_up() {
 
 // ---- switch from sender mode with a sender connected --------------------------------------------------------------------------
 
-/// A sender run keeps its port over a machine switch, and the connected sender stays connected: the new `Hello` names the
-/// same `sender.tcp` address, and the sender's connection is not closed.
+/// A sender run keeps its port over a machine switch: the new `Hello` names the same `sender.tcp` address and a sender can
+/// connect to it again. The connected sender itself is disconnected: the switch restarts the firmware and a power-off
+/// closes the TCP senders (2vw2 criterion 14); the ports stay bound (the s9ke part C dated note says so).
 #[test]
-fn a_switch_from_sender_mode_keeps_the_port_and_the_sender_stays_connected() {
+fn a_switch_from_sender_mode_keeps_the_port_and_the_sender_can_reconnect() {
     let tcp = format!("127.0.0.1:{}", free_port());
     let srv_args = hobby_args(&tcp);
     let srv = start_live("s9csnd", &srv_args);
@@ -221,11 +222,12 @@ fn a_switch_from_sender_mode_keeps_the_port_and_the_sender_stays_connected() {
         address.as_str(),
         "the switch keeps the port"
     );
-    let closed = sender.closed_within(secs(1));
+    // The firmware's power-off disconnects the sender (2vw2 criterion 14); the bound port takes it again.
     assert!(
-        !closed,
-        "the connected sender stays connected: the server closed it after the Configure"
+        sender.closed_within(secs(5)),
+        "the sender of the old firmware is disconnected"
     );
+    drop(Tx::connect(&address));
     srv.signal("TERM");
 }
 
