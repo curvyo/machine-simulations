@@ -229,3 +229,17 @@ Decision: the start screen is specified for 1280 x 800 and up (design-system.md)
 the columns keep fixed parts and the filter rows do not wrap. The window itself cannot be made smaller than 1100 wide
 (`machsim-app/src/lib.rs`, `min_width`, adrs.md "A minimum window size"); the 1100-1280 range is not a reviewed target.
 Accepted scope, not a defect.
+
+## Part C as built (2026-12-23, implementer, Proposal; each reversible in one PR)
+
+- **The chip** is `<source and state> · <machine> · <controller> · <file> · <job •>`; a recording has no controller word, a file above
+  32 characters is cut in the middle; the chip is a button (`bg.hover` while the pointer is on it) in every state in which the server
+  answers, and shows the tooltip "stop the run to change the setup" while a live run runs or holds.
+- **Discard changes?** is one row in the footer, left of the summary and the Open button (the sheet covers the left column, where the
+  other two questions live): the label, Discard, Cancel; Esc answers it before it closes anything; Enter and Open leave it open.
+- **The machine button** of the Files section is 24 px high like the drop-downs under it, the machine's name left, the tag (`file` or
+  `catalog`, 11 px `text.secondary`) and a chevron right; disabled with the tooltip while a live run runs or holds.
+- **Opened over a run**: the search and the filters are empty, the machine in use is selected, in bold and scrolled into view, the
+  search has the keyboard (the machine list when the Files button asked). The summary of a machine-only change reads
+  `machine: hobby-router -> AltMill 4x8` (one `Configure`); any other change keeps the line that names the setup.
+

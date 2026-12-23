@@ -60,6 +60,8 @@ the ignored screenshot suite for the pictures. Full gate once as is and once wit
 - The screenshot of the read-only tab is a live run held at its first tool change (`m0-change.nc`): the stand-in finishes a `running` program before the software
   renderer is idle, so a picture of `running` is not reproducible; `running` and `held` are the same read-only state (headless test).
 - The Discard changes? row of a request from the start screen or the machine choice is drawn in the Tools tab (the tab is shown when it is asked).
+  (2026-12-23, s9ke part C: the guard for the start screen's Open never ran, the start plugin consumes that request first; the question for
+  an Open or a machine switch is now drawn in the start screen's footer, the sheet covers the Tools tab.)
 - The server text of a validation error is `T<n> <key>: is <value>; allowed: <rule>`, the file reader's text stays as ed3f has it.
 
 # Plan: the machine remembers its library and its slots (parts B and C)
