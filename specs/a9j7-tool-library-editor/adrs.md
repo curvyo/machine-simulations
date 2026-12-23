@@ -107,3 +107,20 @@ reversible in one PR.
 - **`toml_edit` has no ADR file, deliberately.** The spec does not ask for one: no new crate, a permissive dependency that passes
   `cargo deny` is the lead's decision (CLAUDE.md section 3), and the decision with its options is the dated note above. The
   architect review of the dependency and of `tools_toml_into` is still open.
+
+## Dated notes (2026-12-23, lead)
+
+- **(2026-12-23, lead) Criterion 22:** the app's files besides `recent_file.rs` and `screenshot*.rs` are those of spec s9ke part A:
+  the private run folder and the server log (`server_child.rs`, `server_host.rs`, `server_log.rs`); none is under the config
+  folder, which only `machsim-server` writes. The test's list is the criterion.
+- **(2026-12-23, lead) Criterion 4:** it runs on `hobby-router`. On the default machine the table top is at Z -20, so a gauge of
+  40 or 45 mm puts the tip below the table and the table clamps it; on `hobby-router` (table at Z -60) the tip stays above the
+  table. The test also asserts the absolute tip height (drill Z -3 minus the gauge length 45, within 0.001 mm).
+- **(2026-12-23, lead) Criterion 10:** decided as the spec says: after Save as under another name the job's `tools` is that name and
+  the job is `dirty`, also for a run without a job file. This replaces the earlier open note on criterion 10 against "no job file".
+- **(2026-12-23, lead) `toml_edit`** is an external dependency (CLAUDE.md section 3: permissive, passes `cargo deny`, justified in
+  the PR), not a new workspace crate, so section 5's "no new crate without an ADR" does not apply; it is a direct dependency of
+  `machsim-core` only.
+- **(2026-12-23, lead) `SetJob` naming another library while the working copy is unsaved:** decided: the server refuses with
+  `Error job` and changes nothing, and the app asks "Discard changes?" before it sends such a `SetJob` (criterion 20's row).
+  The server refusal is tested by `c10_another_library_named_by_set_job_is_refused_while_the_working_copy_is_unsaved`.
