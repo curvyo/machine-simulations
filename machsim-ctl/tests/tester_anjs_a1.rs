@@ -295,6 +295,31 @@ impl Sender {
         }
     }
 
+    /// The status report of a bare `?`, the realtime byte a real sender sends. `status` sends `?` and a line end, and the
+    /// firmware answers the empty line with an `ok` of its own that a later `line` takes for its reply (issue 91).
+    fn poll(&mut self) -> String {
+        self.write_raw(b"?");
+        loop {
+            let line = self.read_line();
+            if line.starts_with('<') {
+                return line;
+            }
+        }
+    }
+
+    /// Reads lines up to and including `marker`; all lines read are returned.
+    fn read_until_line(&mut self, marker: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        loop {
+            let line = self.read_line();
+            let done = line == marker;
+            out.push(line);
+            if done {
+                return out;
+            }
+        }
+    }
+
     /// Closes the connection, waits for the run to end and reads what it left behind.
     fn finish(self) -> Ran {
         let Sender {
@@ -832,8 +857,8 @@ fn c08_hard_limit_alarm_1_then_unlock_and_back_off_is_the_same_in_two_runs() {
         pressed_x: String,
         /// The firmware's answer to `$X` in the hard-limit alarm and the status after it.
         unlock: (Vec<String>, String),
-        /// After a soft reset: the answer to `$X`, the status, and the status once `G91 G0 X2` has ended.
-        after_reset: (Vec<String>, String, String),
+        /// After a soft reset: the answer to `$X`, the status, the answer to `G91 G0 X2` and the status once it has ended.
+        after_reset: (Vec<String>, String, Vec<String>, String),
         run: Ran,
     }
     let mut outcomes = Vec::new();
@@ -842,29 +867,30 @@ fn c08_hard_limit_alarm_1_then_unlock_and_back_off_is_the_same_in_two_runs() {
         let mut sender = Sender::start(&dir, &scenario_args("limits-hard.toml"));
         assert_eq!(sender.line("$H").last().unwrap(), "ok");
         let alarm = sender.line_until("G0 X-5", |l| l.starts_with("ALARM:"));
-        let pressed_x = pn_letters(&sender.status());
-        // What the pinned core answers (adrs.md, 2026-12-21, "`$X` after a hard limit"): the hard limit is a critical event,
-        // `$X` is answered `ok` or `error:79` and the alarm stays, so nothing moves; after a soft reset `$X` unlocks and the back-off
-        // of the spec's second half runs.
+        // The firmware's sequence after a hard limit (grblHAL core, protocol.c `protocol_exec_rt_system` and grbllib.c;
+        // docs/guides/testing-a-sender.md, issue 91). The alarm is a critical event: the firmware prints `[MSG:Reset to
+        // continue]`, throws the input away (protocol.c:492) and then only answers `?`, `$` lines and 0x18. So the first
+        // status report is what says that the input is read again; a line sent before it can be lost.
+        let pressed_x = pn_letters(&sender.poll());
+        // `$X` is refused for as long as the event is active: always `error:79` (system.c:1172, `sys.blocking_event`).
         let unlock_reply = sender.line("$X");
-        let unlock_status = sender.status();
+        let unlock_status = sender.poll();
+        // The soft reset starts the firmware again and throws away what it has read (grbllib.c:483, `reset_read_buffer`),
+        // so nothing is sent until its lock message (protocol.c:176) says that the input is read again.
         sender.write_raw(&[0x18]);
-        let reset_status = loop {
-            let status = sender.status();
-            if status.starts_with("<Alarm") {
-                break status;
-            }
-            thread::sleep(Duration::from_millis(50));
-        };
-        assert!(reset_status.contains("Pn:X"), "{reset_status}");
+        sender.read_until_line("[MSG:'$H'|'$X' to unlock]");
+        let reset_status = sender.poll();
+        assert!(
+            reset_status.starts_with("<Alarm") && reset_status.contains("Pn:X"),
+            "{reset_status}"
+        );
         let unlocked = sender.line("$X");
         let back_off = sender.line("G91 G0 X2");
-        assert_eq!(back_off.last().unwrap(), "ok", "{back_off:?}");
         // `ok` means the line is in the planner, not that it moved: an `Idle` right after it can still show X at -1.000, so
         // wait for the move's end position (or the timeout, whose status the assertion below reports).
         let end = Instant::now() + Duration::from_secs(60);
         let backed_off = loop {
-            let status = sender.status();
+            let status = sender.poll();
             if (status.starts_with("<Idle") && status.contains("MPos:1.000,"))
                 || Instant::now() > end
             {
@@ -877,7 +903,7 @@ fn c08_hard_limit_alarm_1_then_unlock_and_back_off_is_the_same_in_two_runs() {
             alarm,
             pressed_x,
             unlock: (unlock_reply, unlock_status),
-            after_reset: (unlocked, reset_status, backed_off),
+            after_reset: (unlocked, reset_status, back_off, backed_off),
             run,
         });
     }
@@ -910,9 +936,9 @@ fn c08_hard_limit_alarm_1_then_unlock_and_back_off_is_the_same_in_two_runs() {
             "criterion 8: states have the Alarm entry, then the unlock's idle: {names:?}"
         );
         assert_eq!(
-            outcome.unlock.0.last().unwrap(),
-            "ok",
-            "{:?}",
+            outcome.unlock.0,
+            ["error:79"],
+            "the first `$X` is refused for as long as the critical event is active: {:?}",
             outcome.unlock
         );
         assert!(
@@ -921,16 +947,22 @@ fn c08_hard_limit_alarm_1_then_unlock_and_back_off_is_the_same_in_two_runs() {
             outcome.unlock.1
         );
         assert_eq!(
-            outcome.after_reset.0.last().unwrap(),
-            "ok",
+            outcome.after_reset.0,
+            ["[MSG:Caution: Unlocked]", "ok"],
             "$X after a soft reset: {:?}",
             outcome.after_reset
         );
+        assert_eq!(
+            outcome.after_reset.2,
+            ["ok"],
+            "G91 G0 X2 after the unlock: {:?}",
+            outcome.after_reset
+        );
         assert!(
-            outcome.after_reset.2.contains("MPos:1.000,")
-                && !pn_letters(&outcome.after_reset.2).contains('X'),
+            outcome.after_reset.3.contains("MPos:1.000,")
+                && !pn_letters(&outcome.after_reset.3).contains('X'),
             "G91 G0 X2 backs off to X 1.000 and Pn: loses X: {}",
-            outcome.after_reset.2
+            outcome.after_reset.3
         );
         let alarm_tick = outcome
             .run

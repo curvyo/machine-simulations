@@ -609,15 +609,16 @@ fn c29_the_hard_limit_run_in_the_stream_has_the_press_the_alarm_and_the_release(
     assert_eq!(sender.line("$H").last().unwrap(), "ok");
     let reply = sender.line_until("G0 X-5", |l| l.starts_with("ALARM:"));
     assert!(reply.iter().any(|l| l.starts_with("ALARM:1")), "{reply:?}");
-    // The spec says `$X` is ok (verify). On grblHAL the hard limit is a critical event: `$X` does not lift it (it is answered
-    // `error:79` or `ok` and the alarm stays; adrs.md, 2026-12-21) and a soft reset (0x18) comes first. The customer has not
-    // yet decided whether the criterion's text changes to say so.
+    // On grblHAL the hard limit is a critical event: the first `$X` is refused (`error:79`) until a soft reset (criterion 8's
+    // note of 2026-12-23, issue 91). Nothing is sent after 0x18 until the lock message says the input is read again.
     let refused = sender.line("$X");
-    assert!(
-        ["ok", "error:79"].contains(&refused.last().unwrap().as_str()),
+    assert_eq!(
+        refused.last().map(String::as_str),
+        Some("error:79"),
         "{refused:?}"
     );
     sender.soft_reset();
+    while sender.read_line() != "[MSG:'$H'|'$X' to unlock]" {}
     assert_eq!(
         sender.line("$X").last().map(String::as_str),
         Some("ok"),

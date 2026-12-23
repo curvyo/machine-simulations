@@ -75,7 +75,11 @@ tcp 127.0.0.1:5000
   G-code line with that error until a `$` line such as `$X` or an empty line comes: its own rule after any error.)
 - `$21=1` turns the hard limits on: a move into a switch stops on it with `ALARM:1`, `?` shows `Pn:X` while it is pressed.
   The firmware calls this alarm critical (`[MSG:Reset to continue]`): `$X` is `error:79` until a soft reset (0x18), then it
-  unlocks, and a move off the switch releases it.
+  unlocks, and a move off the switch releases it. What a sender has to do (the same on the real controller, issue 91):
+  poll with the bare `?` byte, not `?` and a line end (an empty line is answered `ok` and shifts every reply after it); the
+  firmware throws away what it has received at the alarm and again when the soft reset starts it, so send `0x18`, then wait
+  for the line `[MSG:'$H'|'$X' to unlock]` (it follows the welcome line), and only then send `$X` (`[MSG:Caution: Unlocked]`,
+  `ok`) and the move off the switch. A line sent in between can be lost without any answer.
 - A machine without switches (the built-in one) answers `$H` with the firmware's own `ALARM:9` after it drove the axis on for
   1.5 times `$13x`; the app says at once that the axis has no switch.
 - The dump (`--dump`, `--control`) has `inputs`, `states` and `homed`; `position` is the machine's, `firmware.status.mpos` the
