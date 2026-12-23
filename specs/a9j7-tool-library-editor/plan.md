@@ -81,18 +81,18 @@ No new dependency (`cargo tree --color never` of the app is unchanged; `toml_edi
 
 ## Tasks
 
-- [ ] 1. Core: `parse_machine_tools`, `machine_tools_toml`, the six error fixtures with line and column, `memory_key` for file, built-in, `db:` entry and combination, a laser and path-escaping names; `resolve_tools` with the precedence table. (24, 25, 26)
-- [ ] 2. Core: the slot overlay on `Changer` (`with_slots`, `slots_differing`), the slot limits of the reader. (34, 35, 38)
-- [ ] 3. Stream format 18: the types and messages, round trips, a format 17 `Hello` failing naming 18 and 17. (1 of part A as the format rule; 28 to 33, 36)
-- [ ] 4. Server memory files: read (`valid`, `invalid`, `absent`), write (folders, temporary file, rename), delete, list; `Hello.machine_tools`, `Available.machine_tools`, the three warnings. (25, 27, 31, 35)
-- [ ] 5. Server precedence: `Setup::load` and `choose` apply `resolve_tools`; `--machine`, `Configure`, `Open`, scenario, `--print-scenario`, `SaveSetup`; the job values do not carry the remembered name. (26, 32 server side)
-- [ ] 6. `machsim-ctl run` uses the same function, equality table with the server. (26)
-- [ ] 7. Server `UseTools`, `ForgetTools`, `SaveTools.use_for_machine`, `Open.tools`. (28, 29, 30, 32)
-- [ ] 8. Server `SetSlots`, the slots in the memory file (`[[slot]]` only for the differing ones), the reload rules. (34, 36, 38)
-- [ ] 9. App model and `ToolsUi`: fold, Use, Forget, the check box (checked), slot edits in the history of library edits, Discard for slots. (33, 37)
-- [ ] 10. App UI: the MACHINE section, the Save as check box, the Magazine rows with the drop-down, the start screen's Tools row and drop-down, `Open.tools`. (32, 33, 37)
-- [ ] 11. Reference case: `volksfraese-vf1` and `db:unclephil-volksfraese-vf1` each remember their own library (server acceptance test). (25, 26, 28)
-- [ ] 12. Docs: `docs/config-formats.md` "Machine tools" (the keys test), README, specs/README (18), spec status; screenshots listed in the report. (39)
+- [x] 1. Core: `parse_machine_tools`, `machine_tools_toml`, the six error fixtures with line and column, `memory_key` for file, built-in, `db:` entry and combination, a laser and path-escaping names; `resolve_tools` with the precedence table. (24, 25, 26)
+- [x] 2. Core: the slot overlay on `Changer` (`with_slots`, `slots_differing`), the slot limits of the reader. (34, 35, 38)
+- [x] 3. Stream format 18: the types and messages, round trips, a format 17 `Hello` failing naming 18 and 17. (1 of part A as the format rule; 28 to 33, 36)
+- [x] 4. Server memory files: read (`valid`, `invalid`, `absent`), write (folders, temporary file, rename), delete, list; `Hello.machine_tools`, `Available.machine_tools`, the three warnings. (25, 27, 31, 35)
+- [x] 5. Server precedence: `Setup::load` and `choose` apply `resolve_tools`; `--machine`, `Configure`, `Open`, scenario, `--print-scenario`, `SaveSetup`; the job values do not carry the remembered name. (26, 32 server side)
+- [x] 6. `machsim-ctl run` uses the same function, equality table with the server. (26)
+- [x] 7. Server `UseTools`, `ForgetTools`, `SaveTools.use_for_machine`, `Open.tools`. (28, 29, 30, 32)
+- [x] 8. Server `SetSlots`, the slots in the memory file (`[[slot]]` only for the differing ones), the reload rules. (34, 36, 38)
+- [x] 9. App model and `ToolsUi`: fold, Use, Forget, the check box (checked), slot edits in the history of library edits, Discard for slots. (33, 37)
+- [x] 10. App UI: the MACHINE section, the Save as check box, the Magazine rows with the drop-down, the start screen's Tools row and drop-down, `Open.tools`. (32, 33, 37)
+- [x] 11. Reference case: `volksfraese-vf1` and `db:unclephil-volksfraese-vf1` each remember their own library (server acceptance test). (25, 26, 28)
+- [x] 12. Docs: `docs/config-formats.md` "Machine tools" (the keys test), README, specs/README (18), spec status; screenshots listed in the report. (39)
 - [ ] 13. Gate: once as is and once with `firmware/` moved away; the ignored suite with `--no-fail-fast`.
 
 ## Validation approach

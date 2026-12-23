@@ -41,7 +41,7 @@ pub fn remembered(row: &Row, machine: Option<&str>, sim: &Sim) -> Option<String>
         .map(|entry| entry.tools.clone())
 }
 
-/// The details row "Tools  <library>  saved" of a machine that remembers one.
+/// The details row "Tools", the library and the tag `saved` of a machine that remembers one.
 #[must_use]
 pub fn saved_row(row: &Row, machine: Option<&str>, sim: &Sim) -> Option<Detail> {
     remembered(row, machine, sim).map(|name| Detail {
