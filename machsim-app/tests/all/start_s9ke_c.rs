@@ -719,6 +719,39 @@ mod chip_and_button {
             window.asked
         );
     }
+
+    #[test]
+    fn c41_the_machine_button_of_a_running_run_says_why_on_hover() {
+        let mut h = connected(live_run(
+            "hobby-router",
+            ControllerId::Grblhal,
+            "plate-at-job.nc",
+        ));
+        h.feed(ServerMessage::LiveState {
+            at_ns: machsim_core::Ns(0),
+            state: LiveState::Running,
+        });
+        let mut window = Window::new(1280.0, 800.0);
+        window.column.show(machsim_app::left_column::LeftTab::Job);
+        let texts = window.draw(h.sim());
+        // The name of the machine button sits in the row of its tag.
+        let tag = centre(&texts, "file");
+        let name = texts
+            .iter()
+            .find(|text| text.words == "hobby-router" && (text.rect.center().y - tag.y).abs() < 6.0)
+            .unwrap_or_else(|| panic!("the button names the machine"))
+            .rect
+            .center();
+        let tips = window.hover(h.sim(), name);
+        assert!(
+            tips.iter()
+                .any(|tip| tip == "stop the run to change the setup"),
+            "the machine button over the name shows the reason: {tips:?}"
+        );
+        window.events = click_at(name);
+        window.draw(h.sim());
+        assert!(window.asked.is_empty(), "{:?}", window.asked);
+    }
 }
 
 // ---- 42: grblHAL to LinuxCNC on a live run in Setup ---------------------------------------------------------------------------
