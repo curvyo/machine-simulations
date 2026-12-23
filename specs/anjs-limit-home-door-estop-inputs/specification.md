@@ -292,6 +292,18 @@ the Amendment adds 25 to 35 to A1 and 36 to 41 to A2)*
    after a soft reset (`0x18`) a second `$X` is answered `ok`, then `G91 G0 X2` moves X to 1.000 and `Pn:` no longer shows
    `X`. The simulator shows what the firmware does; this reading
    replaces the second half above.)
+   (2026-12-23, lead-proposal, issue 91: the answers are not timing-dependent, the sender was. The firmware's own sequence
+   after `ALARM:1` (pinned core: protocol.c `protocol_exec_rt_system`, grbllib.c, system.c): it prints `[MSG:Reset to
+   continue]`, throws away its input (protocol.c:492) and from then on answers only `?`, `$` lines and 0x18; `$X` is always
+   `error:79` there (system.c:1172, `sys.blocking_event`). `0x18` starts the firmware again, which throws away its input
+   once more (grbllib.c:483); the line `[MSG:'$H'|'$X' to unlock]` (protocol.c:176) says that it is read again, and only then
+   is a `$X` answered `[MSG:Caution: Unlocked]` and `ok`, and `G91 G0 X2` moves X to 1.000 with `Pn:` free of X. The
+   `ok` that the first `$X` was "sometimes" answered with was the answer to the empty line of the test's `?` + line end
+   (the firmware answers an empty line with `ok`), read as the reply to `$X`; a sender sends `?` as the bare realtime byte.
+   A line sent between 0x18 and the lock message is lost without an answer when it arrives before the buffer is emptied (not reproduced in 60 runs on a loaded host, but the code allows it); a test after `0x18` waits for that message, not
+   for a sleep or a status. The test reads `error:79` for the first `$X` and exactly `[MSG:Caution: Unlocked]`, `ok` for
+   the second. Also, the `?` + line end of the old test held the simulated stepper at every poll (a line on its way, issue
+   68), so that the back-off took 20 s to 40 s of host time and more under load; with bare `?` it takes about a second.)
 9. Given `limits-home.toml` (hard limits off), `$H`, then `G0 X-5`, then no alarm is raised and the machine passes the switch;
    the core reports `out_of_travel` for X below -2 in the dump's `warnings`, as for any move past the travel.
 10. Given `limits-home.toml` plus `$20=1` after `$H`, then `G0 X400` is refused by the firmware's soft limit as today

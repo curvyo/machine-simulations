@@ -500,6 +500,10 @@ while True:
         idle_since = time.monotonic()
     for byte in data:
         if byte == 0x18:
+            if critical:
+                # As the firmware after a reset out of a critical alarm (protocol.c: the lock message once the input is flushed):
+                # a sender waits for this line before it sends anything, as bytes sent earlier are thrown away (issue 91).
+                client.sendall(b"\r\nGrblHAL 1.1f ['$' or '$HELP' for help]\r\n[MSG:'$H'|'$X' to unlock]\r\n")
             critical = False
             received.write("0x18\n")
             received.flush()

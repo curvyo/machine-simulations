@@ -280,7 +280,10 @@ fn hard_limit(firmware: &Path, name: &str) {
     // The firmware's alarm 1 is a critical one: `$X` is refused until a soft reset (0x18), then it unlocks, and a move off
     // the switch releases it.
     assert_eq!(sender.line("$X"), "error:79");
+    // The reset empties the firmware's input buffer when it starts again (grbllib.c: `reset_read_buffer`), so a line sent
+    // before that is lost: a sender waits for the lock message the firmware prints after it (issue 91).
     sender.write("\u{18}");
+    sender.read_until("[MSG:'$H'|'$X' to unlock]\r\n");
     assert!(sender.line("$X").starts_with("ok"));
     until(&mut client, firmware_is(FirmwareState::Idle));
     assert_eq!(sender.line("G91 G0 X2"), "ok");
