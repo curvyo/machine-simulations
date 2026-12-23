@@ -7,7 +7,8 @@ use bevy::math::Vec3;
 use bevy::prelude::Resource;
 use machsim_core::job::JobInfo;
 use machsim_core::stream::{
-    Control, ErrorCode, LibraryInfo, LibraryValues, LiveState, ServerMessage, Source, SpeedFactor,
+    Control, ErrorCode, LibraryInfo, LibraryValues, LiveState, MachineToolsInfo, ServerMessage,
+    Source, SpeedFactor,
 };
 use machsim_core::{Ns, SpindleS, ToolNumber};
 
@@ -100,6 +101,8 @@ pub struct Sim {
     pub tools_error: Option<String>,
     /// Counts the `Error save` answers.
     pub save_errors: u32,
+    /// What the machine remembers of its tools (spec a9j7 part B); `None` for a laser and before `Hello`.
+    pub machine_tools: Option<MachineToolsInfo>,
     /// Where a live run stands (spec hzak, part B); `None` for a recorded run and before `Hello`.
     pub live: Option<LiveState>,
     /// The hold the run waits at, if it does (spec hzak, part C).
@@ -159,6 +162,7 @@ impl Sim {
             tools_errors: 0,
             tools_error: None,
             save_errors: 0,
+            machine_tools: None,
             live: None,
             hold: None,
             programmed: None,
@@ -213,6 +217,21 @@ impl Sim {
     #[must_use]
     pub fn library_dirty(&self) -> bool {
         self.library.as_ref().is_some_and(|library| library.dirty)
+    }
+
+    /// Whether the magazine in force differs from what the machine remembers (spec a9j7 part C).
+    #[must_use]
+    pub fn slots_dirty(&self) -> bool {
+        self.machine_tools
+            .as_ref()
+            .is_some_and(|remembered| remembered.slots_dirty)
+    }
+
+    /// Whether the tool library or the magazine has changes that nothing keeps: the requests that replace the setup ask
+    /// "Discard changes?" while this is true.
+    #[must_use]
+    pub fn tools_dirty(&self) -> bool {
+        self.library_dirty() || self.slots_dirty()
     }
 
     /// The gauge length of the current tool in mm: from the spindle's gauge line to its tip; 0 before the first change
@@ -317,6 +336,7 @@ impl Sim {
             // The stock and the dose map are folded by `stock::StockView` and `laser_view::LaserView`.
             ServerMessage::StockDelta { .. } | ServerMessage::DoseDelta { .. } => {}
             library @ (ServerMessage::Library { .. }
+            | ServerMessage::MachineTools { .. }
             | ServerMessage::Error {
                 code: ErrorCode::Tools | ErrorCode::Save,
                 ..
@@ -354,6 +374,7 @@ impl Sim {
             machine_facts,
             sheet,
             library,
+            machine_tools,
             ..
         } = message
         else {
@@ -385,6 +406,7 @@ impl Sim {
         self.job_error = None;
         self.save_error = None;
         self.library = library;
+        self.machine_tools = machine_tools;
         self.tools_serial += 1;
         self.tools_error = None;
         self.program.clear();
@@ -445,6 +467,16 @@ impl Sim {
                 self.library = Some(library);
                 self.tools_serial += 1;
                 self.tools_error = None;
+                self.save_error = None;
+            }
+            ServerMessage::MachineTools {
+                machine_tools,
+                available,
+            } => {
+                if let Some(info) = &mut self.info {
+                    info.available.machine_tools = available;
+                }
+                self.machine_tools = Some(machine_tools);
                 self.save_error = None;
             }
             ServerMessage::Error {

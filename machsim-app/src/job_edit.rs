@@ -482,7 +482,7 @@ impl JobUi {
         if sim.job_editable().is_err() {
             return Vec::new();
         }
-        if sim.job.dirty || sim.library_dirty() {
+        if sim.job.dirty || sim.tools_dirty() {
             self.discard = Some(pending);
             Vec::new()
         } else {

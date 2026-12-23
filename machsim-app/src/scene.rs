@@ -481,7 +481,7 @@ pub(crate) fn apply_intents(
 ) {
     for intent in intents.0.drain(..) {
         // A request that replaces the setup asks "Discard changes?" first while the tool library is unsaved (spec a9j7).
-        if crate::tools_edit::guards(intent) && sim.library_dirty() && tools.asks(intent) {
+        if crate::tools_edit::guards(intent) && sim.tools_dirty() && tools.asks(intent) {
             // The question is drawn in the Tools tab: show it there.
             panels.1.show(LeftTab::Tools);
             continue;
@@ -527,7 +527,7 @@ pub(crate) fn apply_intents(
             // Reading the files again drops unsaved job changes: the Job panel asks first.
             Intent::Reload => {
                 if sim.configurable() {
-                    if sim.library_dirty() {
+                    if sim.tools_dirty() {
                         // The question is drawn in the Tools tab, which the key may be pressed away from.
                         tools_intents.0.push(crate::tools_edit::ToolsIntent::Reload);
                         panels.1.show(LeftTab::Tools);
