@@ -629,6 +629,7 @@ fn c33_open_sends_exactly_one_open_and_waits_for_the_answer() {
                 sender: None,
                 pace: Some(Pace::RealTime),
                 job: None,
+                tools: None,
             }
         );
     }
@@ -812,6 +813,7 @@ fn a_restarted_idle_server_gets_the_last_open_again() {
         sender: None,
         pace: Some(Pace::RealTime),
         job: None,
+        tools: None,
     };
     {
         let mut last = h
@@ -947,6 +949,7 @@ fn c34_the_first_recent_setup_is_selected_and_enter_opens_it_with_its_job() {
             sender: None,
             pace: Some(Pace::RealTime),
             job: Some("probe-demo".to_owned()),
+            tools: None,
         }]
     );
 }
@@ -1165,6 +1168,7 @@ fn s2vw2_c29_the_summary_names_the_sender_and_open_sends_one_open_with_the_sende
             }),
             pace: Some(Pace::RealTime),
             job: None,
+            tools: None,
         })
     );
 }

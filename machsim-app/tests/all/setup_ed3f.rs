@@ -100,6 +100,7 @@ fn atc_hello(source: Source) -> ServerMessage {
             machines: vec!["atc-router".to_owned(), "hobby-router".to_owned()],
             tools: vec!["atc-tools".to_owned(), "hobby-tools".to_owned()],
             materials: vec!["acrylic".to_owned(), "pine".to_owned()],
+            machine_tools: Vec::new(),
         },
         changer: ChangerInfo {
             kind: ChangerKind::Magazine,
@@ -121,6 +122,7 @@ fn atc_hello(source: Source) -> ServerMessage {
         program: None,
         sheet: None,
         library: None,
+        machine_tools: None,
     }
 }
 
@@ -166,6 +168,7 @@ fn manual_hello() -> ServerMessage {
         program: None,
         sheet: None,
         library: None,
+        machine_tools: None,
     }
 }
 
@@ -465,11 +468,11 @@ fn c28_the_panels_keep_their_content_when_disconnected_and_the_next_hello_replac
     // Another format: the b9zd message, nothing more interpreted.
     h.event(NetEvent::Unsupported {
         found: 4,
-        supported: 17,
+        supported: 18,
     });
     assert_eq!(
         readout::status(h.sim()),
-        "stream format 4 not supported, this app speaks 17"
+        "stream format 4 not supported, this app speaks 18"
     );
 }
 
@@ -521,6 +524,7 @@ fn c15_the_stock_is_drawn_in_the_material_colour_and_the_built_in_stock_in_wood(
             program: None,
             sheet: None,
             library: None,
+            machine_tools: None,
         }
     };
     let top_colour = |h: &mut Harness| {

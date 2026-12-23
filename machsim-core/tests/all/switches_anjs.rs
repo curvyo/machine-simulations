@@ -663,13 +663,13 @@ fn c31_the_new_messages_round_trip_as_one_line_each() {
     let hello = Playback::live(limits_router()).hello();
     round_trip(&hello);
     assert!(encode_server(&hello).contains("\"switches\""));
-    assert_eq!(FORMAT_VERSION, 17);
-    let old = encode_server(&hello).replace("\"format_version\":17", "\"format_version\":14");
+    assert_eq!(FORMAT_VERSION, 18);
+    let old = encode_server(&hello).replace("\"format_version\":18", "\"format_version\":14");
     assert!(matches!(
         decode_server(1, &old),
         Err(StreamError::Version {
             found: 14,
-            supported: 17,
+            supported: 18,
             ..
         })
     ));

@@ -83,6 +83,7 @@ fn hello(version: u32) -> ServerMessage {
         program: None,
         sheet: None,
         library: None,
+        machine_tools: None,
     }
 }
 
@@ -112,7 +113,7 @@ fn c25_it_connects_when_the_server_appears_and_reports_its_end() {
     let listener = UnixListener::bind(&socket).unwrap();
     assert_eq!(next_real(&link), NetEvent::Connected);
     let (mut server, _) = listener.accept().unwrap();
-    send(&mut server, &hello(17));
+    send(&mut server, &hello(18));
     send(&mut server, &position(1, 1.0, 2.0, 3.0));
     assert!(matches!(
         next_real(&link),
@@ -156,7 +157,7 @@ fn c25_another_format_version_stops_the_link_and_nothing_is_interpreted() {
         next_real(&link),
         NetEvent::Unsupported {
             found: 18,
-            supported: 17
+            supported: 18
         }
     );
     assert!(next(&link, Duration::from_millis(400)).is_none_or(|e| e == NetEvent::Waiting));

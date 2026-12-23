@@ -47,6 +47,7 @@ mod lines_8s5x;
 mod live_grblhal;
 mod live_setup_hzak;
 mod machine;
+mod machine_tools_a9j7bc;
 mod parse;
 mod playback;
 mod playback_dose_qrdr;

@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::changer::Slot;
 use crate::cut::ToolDetails;
 use crate::stock::{Tool, ToolKind};
 use crate::{Degrees, Mm, ToolNumber};
@@ -128,4 +129,29 @@ pub struct LibraryInfo {
     pub title: String,
     /// The working copy differs from the file, or has none.
     pub dirty: bool,
+}
+
+/// What a machine remembers of its tools (spec a9j7 parts B and C), in `Hello` and in `MachineTools`; `null` for a laser.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineToolsInfo {
+    /// The memory file's key: `hobby-router`, `db/<entry id>` or `generic-3axis`.
+    pub key: String,
+    /// The library the machine remembers; `null` when it remembers none.
+    pub tools: Option<String>,
+    /// The magazine as the machine remembers it: the machine file's slots with the remembered ones laid over; empty for a
+    /// manual machine.
+    #[serde(default)]
+    pub slots: Vec<Slot>,
+    /// The magazine in force differs from `slots`.
+    #[serde(default)]
+    pub slots_dirty: bool,
+}
+
+/// One machine with a valid memory file, as `Available.machine_tools` lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineToolsName {
+    /// A machine file's name or `db:<entry id>`.
+    pub machine: String,
+    /// The library it remembers.
+    pub tools: String,
 }

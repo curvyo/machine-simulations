@@ -36,6 +36,12 @@ pub enum WarningCode {
     HomingWithoutSwitch,
     /// The controller simulates no switches: a catalog machine's assumed ones were left out (spec anjs part A1).
     SwitchesNotSimulated,
+    /// The machine's memory file names a library that does not exist; the machine opens without it (spec a9j7 part B).
+    RememberedToolsMissing,
+    /// The machine's memory file cannot be read; it is ignored (spec a9j7 part B).
+    RememberedFileInvalid,
+    /// The machine's memory file names a magazine slot the machine does not have; that entry is ignored (spec a9j7 part C).
+    RememberedSlotUnknown,
 }
 
 impl From<crate::dose::LaserWarningKind> for WarningCode {

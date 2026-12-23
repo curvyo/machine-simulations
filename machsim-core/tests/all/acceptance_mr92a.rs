@@ -505,10 +505,10 @@ fn c12_the_catalog_message_round_trips_as_one_line_with_64_items() {
 #[test]
 fn c12_a_format_12_hello_fails_naming_both_versions() {
     let hello = Playback::live(Machine::generic_3axis()).hello();
-    let line = encode_server(&hello).replace(r#""format_version":17"#, r#""format_version":12"#);
+    let line = encode_server(&hello).replace(r#""format_version":18"#, r#""format_version":12"#);
     let error = decode_server(1, &line).unwrap_err().to_string();
     assert!(
-        error.contains("format 12") && error.contains("speaks 17"),
+        error.contains("format 12") && error.contains("speaks 18"),
         "{error}"
     );
 }

@@ -69,7 +69,10 @@ impl Playback {
                 }
                 ClientMessage::SetTools { .. }
                 | ClientMessage::NewTools
-                | ClientMessage::SaveTools { .. } => {
+                | ClientMessage::SaveTools { .. }
+                | ClientMessage::UseTools
+                | ClientMessage::ForgetTools
+                | ClientMessage::SetSlots { .. } => {
                     "a live run keeps the tool library it started with"
                 }
                 _ => "a live run cannot be played, paused, sped up or searched",
@@ -112,6 +115,9 @@ impl Playback {
             | ClientMessage::SetTools { .. }
             | ClientMessage::NewTools
             | ClientMessage::SaveTools { .. }
+            | ClientMessage::UseTools
+            | ClientMessage::ForgetTools
+            | ClientMessage::SetSlots { .. }
             | ClientMessage::NewJob => Playback::error(
                 ErrorCode::Unsupported,
                 "the configuration and the job are changed by the server, not by the playback",

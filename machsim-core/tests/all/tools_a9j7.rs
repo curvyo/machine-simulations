@@ -56,6 +56,7 @@ fn c1_every_message_of_the_spec_round_trips_as_one_line() {
         ClientMessage::SaveTools {
             name: "my-tools".to_owned(),
             replace: true,
+            use_for_machine: false,
         },
     ] {
         let line = encode_client(&message);
@@ -478,16 +479,16 @@ fn c1_a_hello_carries_the_library_and_a_format_16_hello_fails_naming_17_and_16()
     assert_eq!(decode_server(1, &line).unwrap(), Some(hello));
     let none = encode_server(&Playback::idle(machsim_core::Machine::generic_3axis()).hello());
     assert!(none.contains(r#""library":null"#), "{none}");
-    let old = line.replace(r#""format_version":17"#, r#""format_version":16"#);
+    let old = line.replace(r#""format_version":18"#, r#""format_version":16"#);
     match decode_server(1, &old) {
         Err(StreamError::Version {
             found, supported, ..
-        }) => assert_eq!((found, supported), (16, 17)),
+        }) => assert_eq!((found, supported), (16, 18)),
         other => panic!("{other:?}"),
     }
     let text = decode_server(1, &old).unwrap_err().to_string();
     assert!(
-        text.contains("format 16") && text.contains("speaks 17"),
+        text.contains("format 16") && text.contains("speaks 18"),
         "{text}"
     );
 }

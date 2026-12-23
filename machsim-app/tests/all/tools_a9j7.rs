@@ -506,7 +506,8 @@ fn c18_save_sends_one_save_tools_with_replace_and_save_as_asks_for_a_name() {
         ui.handle(ToolsIntent::Save, sim),
         [ClientMessage::SaveTools {
             name: "hobby-tools".to_owned(),
-            replace: true
+            replace: true,
+            use_for_machine: false,
         }]
     );
     ui.handle(ToolsIntent::SaveAs, sim);
@@ -521,7 +522,8 @@ fn c18_save_sends_one_save_tools_with_replace_and_save_as_asks_for_a_name() {
         ui.handle(ToolsIntent::SaveNamed("my-tools".to_owned()), sim),
         [ClientMessage::SaveTools {
             name: "my-tools".to_owned(),
-            replace: false
+            replace: false,
+            use_for_machine: false,
         }]
     );
     assert!(ui.name_error.is_none() && ui.save_as.is_none());
@@ -542,7 +544,8 @@ fn c18_a_listed_name_and_a_file_that_exists_ask_replace_and_nothing_is_written_b
         ui.handle(ToolsIntent::ConfirmReplace, h.sim()),
         [ClientMessage::SaveTools {
             name: "atc-tools".to_owned(),
-            replace: true
+            replace: true,
+            use_for_machine: false,
         }]
     );
     // A name the list lacks, but the server finds a file: `Error save` ending in "the file exists".
@@ -685,7 +688,8 @@ fn c20_a_refused_save_job_offers_to_save_the_library_and_repeats_the_request() {
         out,
         [ClientMessage::SaveTools {
             name: "hobby-tools".to_owned(),
-            replace: true
+            replace: true,
+            use_for_machine: false,
         }]
     );
     // Nothing is repeated until the library is saved.

@@ -116,6 +116,42 @@ impl Changer {
         }
     }
 
+    /// The magazine with the tools of `assigned` laid over its slots, and the numbers of the assigned slots it does not have
+    /// (spec a9j7 part C). A manual changer has no slots, so every assigned slot is unknown.
+    #[must_use]
+    pub fn with_slots(&self, assigned: &[Slot]) -> (Changer, Vec<u32>) {
+        let mut out = self.clone();
+        let mut unknown = Vec::new();
+        for slot in assigned {
+            match &mut out {
+                Changer::Magazine { slots, .. } => {
+                    match slots.iter_mut().find(|s| s.slot == slot.slot) {
+                        Some(held) => held.tool = slot.tool,
+                        None => unknown.push(slot.slot),
+                    }
+                }
+                Changer::Manual { .. } => unknown.push(slot.slot),
+            }
+        }
+        (out, unknown)
+    }
+
+    /// The slots of this magazine whose tool differs from the one `base` holds in the same slot, in slot order (spec a9j7
+    /// part C): what a memory file records of an assignment.
+    #[must_use]
+    pub fn slots_differing(&self, base: &Changer) -> Vec<Slot> {
+        self.slots()
+            .iter()
+            .filter(|slot| {
+                base.slots()
+                    .iter()
+                    .find(|other| other.slot == slot.slot)
+                    .is_none_or(|other| other.tool != slot.tool)
+            })
+            .copied()
+            .collect()
+    }
+
     /// The slot that holds `tool`, if the magazine has it.
     #[must_use]
     pub fn slot_of(&self, tool: ToolNumber) -> Option<u32> {

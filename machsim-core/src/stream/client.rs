@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::LibraryValues;
 use super::{ControllerId, Pace, SenderRequest, SpeedFactor};
+use crate::changer::Slot;
 use crate::job::JobValues;
 
 /// A message from the client to the server.
@@ -83,6 +84,19 @@ pub enum ClientMessage {
         /// [`SETUP_EXISTS`](super::SETUP_EXISTS) and leaves the file as it is.
         #[serde(default)]
         replace: bool,
+        /// Remember the library for the machine as well (spec a9j7 part B): the library file is written first, then the
+        /// machine's memory file.
+        #[serde(default)]
+        use_for_machine: bool,
+    },
+    /// Remember the library in use for the machine of the run (spec a9j7 part B); the answer is `MachineTools`.
+    UseTools,
+    /// Forget what the machine remembers: its memory file is deleted (spec a9j7 part B); the answer is `MachineTools`.
+    ForgetTools,
+    /// Use this assignment of tools to the magazine slots (spec a9j7 part C); the server answers with the effect.
+    SetSlots {
+        /// The whole assignment: every slot of the magazine with its tool.
+        slots: Vec<Slot>,
     },
     /// Start a live run that waits in Setup (spec hzak, part B).
     Start,
@@ -122,5 +136,8 @@ pub enum ClientMessage {
         /// A job file; missing: the current job values are kept.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         job: Option<String>,
+        /// A tool library for this run only (spec a9j7 part B); missing: the precedence of the setup decides.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tools: Option<String>,
     },
 }

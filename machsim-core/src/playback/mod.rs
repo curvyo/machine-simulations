@@ -80,6 +80,8 @@ pub struct HelloConfig {
     pub programs: crate::stream::Programs,
     /// The tool library in use (spec a9j7).
     pub library: Option<crate::stream::LibraryInfo>,
+    /// What the machine remembers of its tools (spec a9j7 part B).
+    pub machine_tools: Option<crate::stream::MachineToolsInfo>,
 }
 
 /// A run being played to one client, or a live run being followed.
@@ -429,6 +431,7 @@ impl Playback {
                 .and_then(crate::dose::LaserRun::sheet)
                 .map(crate::dose::LaserSheet::info),
             library: self.config.library.clone(),
+            machine_tools: self.config.machine_tools.clone(),
         }
     }
 
@@ -457,6 +460,16 @@ impl Playback {
         self.config.config.tools.clone_from(&library.name);
         self.config.library = Some(library);
         self.config.available.tools = tools;
+    }
+
+    /// Replaces what `Hello` tells of the machine's memory (a `UseTools`, a `ForgetTools`, a save for the machine).
+    pub fn set_machine_tools(
+        &mut self,
+        machine_tools: crate::stream::MachineToolsInfo,
+        available: Vec<crate::stream::MachineToolsName>,
+    ) {
+        self.config.machine_tools = Some(machine_tools);
+        self.config.available.machine_tools = available;
     }
 
     /// The time of the last event of a recorded run; 0 for a live run and an empty one.
