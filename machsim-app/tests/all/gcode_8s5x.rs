@@ -70,6 +70,7 @@ fn hello_with(source: Source, controls: &[Control], program: Option<u32>) -> Ser
         program: program.map(|lines| ProgramInfo { lines }),
         sheet: None,
         library: None,
+        machine_tools: None,
     }
 }
 

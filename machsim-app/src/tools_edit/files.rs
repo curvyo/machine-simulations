@@ -52,7 +52,11 @@ impl ToolsUi {
     }
     fn save_message(&mut self, name: String, replace: bool) -> ClientMessage {
         self.saving = (!replace).then(|| name.clone());
-        ClientMessage::SaveTools { name, replace }
+        ClientMessage::SaveTools {
+            name,
+            replace,
+            use_for_machine: false,
+        }
     }
 
     fn save(&mut self, sim: &Sim) -> Vec<ClientMessage> {

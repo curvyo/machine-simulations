@@ -19,7 +19,7 @@ fn every_server_message() -> Vec<ServerMessage> {
             library: None,
             job: machsim_core::job::JobInfo::default(),
             live: None,
-            format_version: 17,
+            format_version: 18,
             source: Source::Recorded,
             machine: MachineInfo {
                 kind: machsim_core::MachineKind::Mill,
@@ -93,6 +93,7 @@ fn every_server_message() -> Vec<ServerMessage> {
             warnings: Vec::new(),
             probes: machsim_core::probe::Probes::default(),
             program: None,
+            machine_tools: None,
         },
         ServerMessage::Hello {
             machine_facts: None,
@@ -104,7 +105,7 @@ fn every_server_message() -> Vec<ServerMessage> {
             library: None,
             job: machsim_core::job::JobInfo::default(),
             live: None,
-            format_version: 17,
+            format_version: 18,
             source: Source::Live,
             machine: MachineInfo {
                 kind: machsim_core::MachineKind::Mill,
@@ -128,6 +129,7 @@ fn every_server_message() -> Vec<ServerMessage> {
             warnings: Vec::new(),
             probes: machsim_core::probe::Probes::default(),
             program: None,
+            machine_tools: None,
         },
         ServerMessage::StockDelta {
             at_ns: Ns(10_000_000),
@@ -304,11 +306,11 @@ fn c02_a_hello_of_another_format_names_both_versions() {
         StreamError::Version {
             line: 4,
             found: 1,
-            supported: 17
+            supported: 18
         }
     );
     let text = error.to_string();
-    assert!(text.contains("speaks 17") && text.contains('1'), "{text}");
+    assert!(text.contains("speaks 18") && text.contains('1'), "{text}");
 }
 
 #[test]
@@ -324,7 +326,7 @@ fn c02_blank_lines_are_ignored_and_never_panic() {
 #[test]
 fn m585_c12_hello_with_stock_and_deltas_on_one_line() {
     let hello = encode_server(&every_server_message()[0]);
-    assert!(hello.contains(r#""format_version":17"#), "{hello}");
+    assert!(hello.contains(r#""format_version":18"#), "{hello}");
     assert!(hello.contains(r#""stock":{"x0":0.0,"#), "{hello}");
     assert!(
         hello.contains(r#""kind":"v","diameter":10.0,"angle":60.0"#),
@@ -384,13 +386,13 @@ fn m585_c12_a_delta_outside_the_hello_grid_names_the_line() {
     assert!(error.to_string().contains("200 x 120"), "{error}");
     // The version check is the decoder's too.
     let old = encode_server(&every_server_message()[0])
-        .replace(r#""format_version":17"#, r#""format_version":1"#);
+        .replace(r#""format_version":18"#, r#""format_version":1"#);
     assert!(matches!(
         decoder.decode(7, &old),
         Err(StreamError::Version {
             line: 7,
             found: 1,
-            supported: 17
+            supported: 18
         })
     ));
 }

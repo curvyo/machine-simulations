@@ -125,6 +125,7 @@ fn c14_a_hello_with_a_run_and_open_and_error_open_round_trip() {
         sender: None,
         pace: Some(Pace::Fast),
         job: Some("probe-demo".to_owned()),
+        tools: None,
     };
     assert_eq!(
         round_trip_client(&open),
@@ -138,6 +139,7 @@ fn c14_a_hello_with_a_run_and_open_and_error_open_round_trip() {
         sender: None,
         pace: None,
         job: None,
+        tools: None,
     });
     round_trip_client(&ClientMessage::Open {
         machine: "probe-router".to_owned(),
@@ -151,6 +153,7 @@ fn c14_a_hello_with_a_run_and_open_and_error_open_round_trip() {
         }),
         pace: None,
         job: None,
+        tools: None,
     });
     let error = round_trip_server(&ServerMessage::Error {
         code: ErrorCode::Open,
@@ -165,10 +168,10 @@ fn c14_a_hello_with_a_run_and_open_and_error_open_round_trip() {
 #[test]
 fn c14_a_format_8_hello_fails_naming_both_numbers() {
     let hello = Playback::idle(Machine::generic_3axis()).hello();
-    let line = encode_server(&hello).replace(r#""format_version":17"#, r#""format_version":8"#);
+    let line = encode_server(&hello).replace(r#""format_version":18"#, r#""format_version":8"#);
     let error = decode_server(1, &line).unwrap_err().to_string();
     assert!(
-        error.contains("format 8") && error.contains("speaks 17"),
+        error.contains("format 8") && error.contains("speaks 18"),
         "{error}"
     );
 }

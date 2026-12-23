@@ -46,7 +46,7 @@ fn c16_hello_with_probes_and_probe_round_trip_as_one_line_each() {
     let hello = playback(probes()).hello();
     let line = encode_server(&hello);
     assert!(
-        !line.contains('\n') && line.contains(r#""format_version":17"#),
+        !line.contains('\n') && line.contains(r#""format_version":18"#),
         "{line}"
     );
     assert!(line.contains(r#""probes":{"setter":{"x":280.0"#), "{line}");
@@ -77,7 +77,7 @@ fn c16_hello_with_probes_and_probe_round_trip_as_one_line_each() {
 fn c16_a_hello_of_format_1_to_4_names_the_supported_and_the_found_version() {
     for found in 1..=4 {
         let line = encode_server(&playback(probes()).hello()).replace(
-            r#""format_version":17"#,
+            r#""format_version":18"#,
             &format!(r#""format_version":{found}"#),
         );
         assert_eq!(
@@ -85,7 +85,7 @@ fn c16_a_hello_of_format_1_to_4_names_the_supported_and_the_found_version() {
             StreamError::Version {
                 line: 2,
                 found,
-                supported: 17
+                supported: 18
             }
         );
     }

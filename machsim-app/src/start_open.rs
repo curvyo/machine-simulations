@@ -276,6 +276,7 @@ impl StartScreen {
                 sender: None,
                 pace: None,
                 job: None,
+                tools: None,
             },
             Choice::Controller(id) => {
                 let sender = self.sender_chosen().then(|| self.sender_request());
@@ -287,6 +288,7 @@ impl StartScreen {
                     sender,
                     pace: self.pace_is_free(sim).then_some(self.pace),
                     job: None,
+                    tools: None,
                 }
             }
         })
@@ -435,6 +437,7 @@ pub fn recent_open(setup: &RecentSetup) -> ClientMessage {
         sender: setup.sender.clone(),
         pace: setup.controller.and_then(|id| pace_for(id, setup.pace)),
         job: setup.job.clone(),
+        tools: None,
     }
 }
 

@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Available, ChangerInfo, ConfigNames, Control, ControllerInfo, ErrorCode, LibraryInfo,
-    MachineInfo, MaterialInfo, ProgramInfo, Programs, RunInfo, SenderInfo, SenderPeer, Source,
-    SpeedFactor, StockInfo, ToolInfo, WarningCode, WarningLine,
+    MachineInfo, MachineToolsInfo, MachineToolsName, MaterialInfo, ProgramInfo, Programs, RunInfo,
+    SenderInfo, SenderPeer, Source, SpeedFactor, StockInfo, ToolInfo, WarningCode, WarningLine,
 };
 use super::{HoldReason, LiveState};
 use crate::catalog::{CatalogEntry, MachineFacts, SnapshotInfo};
@@ -87,6 +87,9 @@ pub enum ServerMessage {
         /// The tool library in use: its file, its title and whether it is unsaved; `null` without one (spec a9j7).
         #[serde(default)]
         library: Option<LibraryInfo>,
+        /// What the machine remembers of its tools; `null` for a laser (spec a9j7 part B).
+        #[serde(default)]
+        machine_tools: Option<MachineToolsInfo>,
     },
     /// The machines of the machine database, once per connection right after `Hello` and its `Program` lines
     /// (spec 95sn).
@@ -330,6 +333,15 @@ pub enum ServerMessage {
         /// The names in `tools/`, sorted.
         #[serde(default)]
         tools: Vec<String>,
+    },
+    /// What the machine remembers of its tools changed without a restart: `UseTools`, `ForgetTools` or `SaveTools` with
+    /// `use_for_machine` (spec a9j7 part B).
+    MachineTools {
+        /// The machine's memory now.
+        machine_tools: MachineToolsInfo,
+        /// The machines that remember a library, sorted.
+        #[serde(default)]
+        available: Vec<MachineToolsName>,
     },
     /// `SaveSetup` wrote the file (spec 2vw2, part C).
     SetupSaved {

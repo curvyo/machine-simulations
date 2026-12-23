@@ -1,0 +1,6 @@
+format_version = 1
+tools = "my-tools"
+
+[[slot]]
+slot = 0
+tool = 5

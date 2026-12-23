@@ -37,6 +37,9 @@ pub struct Available {
     /// The kind of each file in `machines/` that is not a mill, by name; a file not listed is a mill (spec qrdr).
     #[serde(default)]
     pub laser_machines: Vec<String>,
+    /// The machines that remember a library (spec a9j7 part B), sorted by machine; a memory file with an error is left out.
+    #[serde(default)]
+    pub machine_tools: Vec<super::MachineToolsName>,
 }
 
 /// The tool changer as the client sees it.

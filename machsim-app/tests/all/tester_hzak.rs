@@ -52,6 +52,7 @@ fn live_hello(state: LiveState) -> ServerMessage {
         program,
         sheet: None,
         library: None,
+        machine_tools: None,
     }
 }
 
