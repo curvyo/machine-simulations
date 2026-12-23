@@ -45,13 +45,17 @@ impl LibraryState {
 /// Whether the library in force for `request` is an edit that is not in a file: `SaveJob` and `SaveSetup` name a file that would
 /// not hold what the run uses (spec a9j7 criterion 10). It is the `dirty` flag `Hello` reports, so the refusal and the flag agree
 /// however the library got its name (a flag, the job, a save).
-#[must_use]
-pub fn unsaved(request: &Request) -> bool {
-    request.library.is_some()
-        && Setup::load(request)
-            .ok()
-            .and_then(|setup| setup.hello.library)
-            .is_some_and(|library| library.dirty)
+///
+/// # Errors
+/// The text of the setup that cannot be read, so a failed load is said and not taken for "saved".
+pub fn unsaved(request: &Request) -> Result<bool, String> {
+    if request.library.is_none() {
+        return Ok(false);
+    }
+    Ok(Setup::load(request)?
+        .hello
+        .library
+        .is_some_and(|library| library.dirty))
 }
 
 /// The refusal of `SaveJob` and `SaveSetup` while the library is unsaved.

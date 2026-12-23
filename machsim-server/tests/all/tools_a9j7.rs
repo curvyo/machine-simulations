@@ -378,23 +378,31 @@ fn c4_a_wider_tool_restarts_the_playback_and_cuts_more() {
 
 #[test]
 fn c4_a_longer_gauge_length_puts_the_tip_lower_and_cuts_deeper() {
-    // hobby-tools has no gauge length, so the path reaches into the stock and the lowered tip is not clamped by its bottom.
-    let (_server, mut client, hello, _) = recorded("a9j7-c4-gauge", &["--tools", "hobby-tools"]);
+    // Spec criterion 4: gauge length 40 to 45, so the tip is 5 mm lower (machine Z minus 45, within 0.001 mm) and the cut is
+    // deeper by that amount. The path never moves, so the lowest cell of the stock is the tip's own height. The machine is
+    // `hobby-router` (table top at Z -60): on the default machine the table is at -20 and a 40 mm gauge would only be clamped by it.
+    let (_server, mut client, hello, _) = recorded(
+        "a9j7-c4-gauge",
+        &["--tools", "hobby-tools", "--machine", "hobby-router"],
+    );
     let first = Seen::of(&hello);
     let stock = first.stock.unwrap();
-    assert_eq!(first.tools[0].gauge_length, Mm(0.0));
     let deepest = |heights: &[i64]| *heights.iter().min().unwrap();
-    let before = deepest(&end_heights(&mut client, &stock));
     let mut library = first.values();
-    library.tools[0].gauge_length = Mm(5.0);
+    library.tools[0].gauge_length = Mm(40.0);
     set(&mut client, &library);
     let out = until(&mut client, |m| matches!(m, ServerMessage::State { .. }));
-    assert_eq!(Seen::of(&out[0]).tools[0].gauge_length, Mm(5.0));
-    let after = deepest(&end_heights(&mut client, &stock));
-    // The path never moves: the tip is 5 mm lower, so the cut is 5 mm deeper (to within a cell's rounding).
+    assert_eq!(Seen::of(&out[0]).tools[0].gauge_length, Mm(40.0));
+    let at_40 = deepest(&end_heights(&mut client, &stock));
+    library.tools[0].gauge_length = Mm(45.0);
+    set(&mut client, &library);
+    let out = until(&mut client, |m| matches!(m, ServerMessage::State { .. }));
+    assert_eq!(Seen::of(&out[0]).tools[0].gauge_length, Mm(45.0));
+    let at_45 = deepest(&end_heights(&mut client, &stock));
+    // Heights are whole micrometres, so 0.001 mm is one unit.
     assert!(
-        (before - after - 5000).abs() <= 200,
-        "deepest {before} um before, {after} um after"
+        (at_40 - at_45 - 5000).abs() <= 1,
+        "deepest {at_40} um at 40 mm, {at_45} um at 45 mm"
     );
 }
 
@@ -427,8 +435,12 @@ fn c5_a_new_title_is_one_library_message_and_equal_values_send_nothing() {
 // ---- criterion 6: a live run in setup, running and ended ------------------------------------------------------------
 
 fn live(name: &str, extra: &[&str]) -> (Server, Client, ServerMessage) {
+    live_program(name, "long-wait.nc", extra)
+}
+
+fn live_program(name: &str, program: &str, extra: &[&str]) -> (Server, Client, ServerMessage) {
     let (dir, config) = config_copy(name);
-    let gcode = fixture("long-wait.nc");
+    let gcode = fixture(program);
     let firmware = stand_in();
     let mut args = vec![
         "--live",
@@ -550,6 +562,45 @@ fn c6_set_tools_in_setup_restarts_with_the_new_rules_and_is_refused_while_runnin
     drop(client);
 }
 
+#[test]
+fn c6_set_tools_and_new_tools_are_refused_while_the_run_is_held() {
+    // `pine-sign` has `confirm` on, so the first manual tool change of `grblhal-3axis.nc` holds the run (hzak).
+    let (_server, mut client, hello) =
+        live_program("a9j7-c6-held", "grblhal-3axis.nc", &["--job", "pine-sign"]);
+    let first = Seen::of(&hello);
+    client.send(&ClientMessage::Start);
+    until(&mut client, |m| {
+        matches!(
+            m,
+            ServerMessage::LiveState {
+                state: LiveState::Held,
+                ..
+            }
+        )
+    });
+    let mut edited = first.values();
+    edited.tools[0].diameter = Mm(first.tools[0].diameter.0 + 1.0);
+    set(&mut client, &edited);
+    let refused = until(&mut client, |m| matches!(m, ServerMessage::Error { .. }));
+    assert_eq!(
+        error_text(refused.last().unwrap(), ErrorCode::Running),
+        "stop the run to change the tools"
+    );
+    client.send(&ClientMessage::NewTools);
+    let refused = until(&mut client, |m| matches!(m, ServerMessage::Error { .. }));
+    assert_eq!(
+        error_text(refused.last().unwrap(), ErrorCode::Running),
+        "stop the run to change the tools"
+    );
+    // Nothing changed: no restart, no `Library`, and the working copy is the file's.
+    assert!(
+        !names(&refused).contains(&"Reset") && !names(&refused).contains(&"Library"),
+        "{:?}",
+        names(&refused)
+    );
+    client.send(&ClientMessage::Stop);
+}
+
 // ---- criterion 7: a new library ---------------------------------------------------------------------------------------
 
 #[test]
@@ -629,9 +680,15 @@ fn c8_save_writes_the_file_from_the_working_copy_and_lists_it() {
         tools,
         ["atc-tools", "hobby-tools", "my-tools", "probe-tools"]
     );
-    // The job names the library by its file: its values changed, nothing restarts.
+    // The job names the library by its file: its values changed, nothing restarts. This run has no job file, so there is no job
+    // that could differ from a file and it is not dirty: criterion 10 says "becomes dirty" only for a job that has a file (the
+    // tests of criterion 10 below); the dated note in adrs.md of a9j7 records this reading, for the product owner to confirm.
     match client.read() {
-        ServerMessage::Job { job, .. } => assert_eq!(job.values.tools.as_deref(), Some("my-tools")),
+        ServerMessage::Job { job, .. } => {
+            assert_eq!(job.values.tools.as_deref(), Some("my-tools"));
+            assert_eq!(job.name, None);
+            assert!(!job.dirty);
+        }
         other => panic!("{other:?}"),
     }
     silent(&mut client);
@@ -790,6 +847,24 @@ fn c10_save_job_and_save_setup_wait_for_the_library_and_the_job_follows_its_name
     let text = std::fs::read_to_string(config.join("jobs/my-job.toml")).unwrap();
     assert!(text.contains("tools = \"my-tools\""), "{text}");
     drop(library);
+}
+
+#[test]
+fn c10_a_setup_that_cannot_be_read_is_said_and_not_taken_for_a_saved_library() {
+    // Not in the spec: `SaveJob` asks the setup whether the library is unsaved; when the files cannot be read for that, the
+    // answer is the reading error (once it read as "saved" and the save went on).
+    let (_server, mut client, hello, config) =
+        recorded("a9j7-c10-unreadable", &["--job", "pine-sign"]);
+    let seen = Seen::of(&hello);
+    edited_library(&mut client, &seen);
+    std::fs::remove_file(config.join("jobs/pine-sign.toml")).unwrap();
+    client.send(&ClientMessage::SaveJob {
+        name: "my-job".to_owned(),
+    });
+    let text = error_text(&client.read(), ErrorCode::Save);
+    assert_ne!(text, "the tool library has unsaved changes: save it first");
+    assert!(text.contains("pine-sign"), "{text}");
+    assert!(!config.join("jobs/my-job.toml").exists());
 }
 
 // ---- criterion 11: reading the files again drops the copy ---------------------------------------------------------------
@@ -1081,7 +1156,8 @@ fn c23_a_library_of_99_tools_streams_within_the_ceiling_of_the_changer() {
     client.max_and_play();
     client.until_ended();
     let cpu = server.cpu_seconds() - before;
-    // ed3f criterion 22: m585 criterion 14's 4 s plus 10 percent.
+    // ed3f criterion 22: m585 criterion 14's 4 s of thread CPU time at `Speed max` with stock, plus 10 percent = 4.4 s (both
+    // specs re-read for this test, 2026-12-22).
     println!("99 tools: {cpu:.3} s of server CPU time");
     assert!(cpu <= 4.4, "{cpu} s");
 }

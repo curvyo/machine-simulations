@@ -86,3 +86,24 @@ reversible in one PR.
   `--serve` (`server_child.rs`, `server_host.rs`, `server_log.rs`, spec s9ke). The criterion's "none outside `recent_file.rs` and
   `screenshot*.rs`" is amended to: none outside those and the three server-child files, and none of those writes under the config
   folder. Moving the calls was rejected: they belong with the code that owns the child. The test says so.
+
+## Dated notes (2026-12-22, lead, Proposal; open points for the product owner, each reversible in one PR)
+
+- **Open, needs the product owner and the customer: criterion 22.** The amendment above (the three server-child files may write,
+  none under the config folder) is a lead Proposal and is not accepted. The test now pins the exact write calls of those three
+  files (a new one fails and goes to the lead) besides the "no config" check. If the customer wants the criterion as written,
+  the calls move out of `machsim-app/src` first.
+- **Open, needs the product owner: criterion 10 against "no job file".** The note "A job that names no file is not dirty after
+  `SaveTools` as a new name" above is now a test (`c8_save_writes_the_file_from_the_working_copy_and_lists_it`). The criterion's
+  "the job becomes dirty" is tested for a job that has a file (`c10_save_job_and_save_setup_wait_...`). If the product owner
+  wants it dirty without a file, `SaveJob` would have to be allowed to create the file from nothing; that is a scope change.
+- **Open, needs the product owner: `SetJob` naming another library while the working copy is unsaved** answers `Error job` with
+  the text of criterion 10 (new behaviour, not in the spec). The alternative is to drop the copy silently, which loses an edit.
+  `library::unsaved` now returns the reading error of the setup (as `Error job`, `Error save`) instead of taking an unreadable
+  setup for a saved library (`c10_a_setup_that_cannot_be_read_...`).
+- **Criterion 4 gauge values are testable on `hobby-router`, not on the default machine.** On the default machine the table top is
+  at Z -20, so a 40 mm gauge puts the tip below the table and the cut is clamped; `hobby-router` has the table at -60 and the
+  test uses the spec's 40 to 45 mm with a tolerance of one micrometre (the stream's unit).
+- **`toml_edit` has no ADR file, deliberately.** The spec does not ask for one: no new crate, a permissive dependency that passes
+  `cargo deny` is the lead's decision (CLAUDE.md section 3), and the decision with its options is the dated note above. The
+  architect review of the dependency and of `tools_toml_into` is still open.

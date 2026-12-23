@@ -217,11 +217,10 @@ fn set_job(
     let named = values.tools.as_ref();
     let in_force = playback.library().and_then(|library| library.name.as_ref());
     if request.library.is_some() && named.is_some_and(|name| Some(name) != in_force) {
-        if library::unsaved(&request) {
-            return vec![ServerMessage::Error {
-                code: ErrorCode::Job,
-                text: library::UNSAVED.to_owned(),
-            }];
+        match library::unsaved(&request) {
+            Ok(false) => {}
+            Ok(true) => return vec![bad_job(library::UNSAVED.to_owned())],
+            Err(text) => return vec![bad_job(text)],
         }
         request.library = None;
     }
@@ -290,11 +289,20 @@ pub fn mount(
 
 /// `SaveJob`: writes the values in force as `jobs/<name>.toml`; the job then has that name and is not dirty.
 fn save_job(current: &mut Current, name: &str, playback: &mut Playback) -> Vec<ServerMessage> {
-    if library::unsaved(&current.request) {
-        return vec![ServerMessage::Error {
-            code: ErrorCode::Save,
-            text: library::UNSAVED.to_owned(),
-        }];
+    match library::unsaved(&current.request) {
+        Ok(false) => {}
+        Ok(true) => {
+            return vec![ServerMessage::Error {
+                code: ErrorCode::Save,
+                text: library::UNSAVED.to_owned(),
+            }];
+        }
+        Err(text) => {
+            return vec![ServerMessage::Error {
+                code: ErrorCode::Save,
+                text,
+            }];
+        }
     }
     let values = playback.job().values.clone();
     match save(&current.request.dir, name, &values, playback) {
