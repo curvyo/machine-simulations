@@ -117,3 +117,19 @@ stream format of this part B moves to 9 now that 2vw2 part A has taken 8 (issue 
   server sends it again once the new server answers. Unsaved job edits are not part of an `Open` and are not restored.
 - **A minimum window size (Proposal).** The sheet's columns have fixed parts and no horizontal scroll; the window cannot be
   made smaller than 1100 x 640.
+
+## Lead proposals, 2026-12-23 (part C, tester and review findings)
+
+- **Open on the unchanged setup is one `Open` (Proposal).** Criterion 37 says only that Esc sends nothing; the Open button of a
+  screen opened over a run sends what the form says, so an unchanged form reopens the setup in use (a recorded run restarts at 0). It is
+  never a `Configure`: that is for a changed machine alone (criterion 38).
+- **A machine switch on a sender run disconnects the connected sender (Proposal; amends the dated note "the outside sender stays
+  connected").** The switch restarts the firmware and its power-off closes the TCP senders (2vw2 criterion 14); the port stays bound
+  and `Hello.sender.tcp` is the same, so the sender reconnects to the same address. The firmware's answer is recorded in
+  `acceptance_s9ke_c_tester`; the text "stays connected" in part C's note means the address, not the connection.
+- **The start screen's base is the run the screen was opened over, only while the server has one (Proposal).** `base` and
+  `tcp_kept` are cleared when the screen closes and when the server's `Hello` names no run; `switch_message` and the summary also
+  ask for a run, so an idle server is never sent a `Configure`.
+- **The Tools drop-down names what the `Open` will use (Proposal).** For the machine in use that is the library in use; another
+  combination of one catalog entry is a machine change for the server and shows the entry's memory. Picking the library the `Open` uses
+  anyway asks for nothing, any other pick (the remembered one included) is sent as `tools`.
