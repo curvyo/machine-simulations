@@ -40,6 +40,11 @@ fn search(ui: &mut egui::Ui, screen: &mut StartScreen) {
                 bottom: theme::MARGIN_XXS,
             }),
     );
+    // The screen opened over a run: the search has the keyboard (asked until it has it, the field is new to egui at first).
+    if screen.ask_search {
+        ui.memory_mut(|memory| memory.request_focus(id("start-search")));
+        screen.ask_search = !field.has_focus();
+    }
     // The magnifier at the left of the field.
     let centre = field.rect.left_center() + theme::MAGNIFIER_CENTRE;
     let stroke = egui::Stroke::new(1.3, theme::TEXT_SECONDARY);
@@ -175,6 +180,11 @@ fn table(ui: &mut egui::Ui, sim: &Sim, all: &[Row], screen: &mut StartScreen) {
         .as_ref()
         .is_some_and(|refused| refused.field == Some(machsim_core::open::OpenField::Machine));
     let list_id = id("start-machines");
+    // The Files section's machine button: the list has the keyboard.
+    if screen.ask_machines {
+        ui.memory_mut(|memory| memory.request_focus(list_id));
+        screen.ask_machines = !ui.memory(|memory| memory.has_focus(list_id));
+    }
     let stop_rect = ui.available_rect_before_wrap();
     let mut moved = 0;
     if shown.is_empty() {
@@ -191,7 +201,8 @@ fn table(ui: &mut egui::Ui, sim: &Sim, all: &[Row], screen: &mut StartScreen) {
                 // A choice that was not made with the mouse (a recent setup, the keys) is brought into view once.
                 let seen_id = list_id.with("seen");
                 let seen: Option<String> = ui.data(|data| data.get_temp(seen_id)).flatten();
-                let scroll_to = seen != screen.machine;
+                let scroll_to =
+                    seen != screen.machine || std::mem::take(&mut screen.scroll_machine);
                 ui.data_mut(|data| data.insert_temp(seen_id, screen.machine.clone()));
                 for row in &shown {
                     let selected = screen.machine.as_deref().is_some_and(|m| row.holds(m));

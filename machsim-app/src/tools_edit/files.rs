@@ -159,8 +159,6 @@ impl ToolsUi {
 /// Whether a request replaces the setup and so asks "Discard changes?" while the library is unsaved.
 #[must_use]
 pub fn guards(intent: Intent) -> bool {
-    matches!(
-        intent,
-        Intent::Choose(..) | Intent::OpenSetup | Intent::OpenRecent(_)
-    )
+    // The start screen asks for itself (its footer, spec s9ke part C), before the intent gets here.
+    matches!(intent, Intent::Choose(..))
 }

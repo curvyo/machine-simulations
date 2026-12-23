@@ -245,7 +245,7 @@ fn list_rows(
 }
 
 /// A small triangle: down when closed, up when open.
-fn chevron(painter: &egui::Painter, at: egui::Pos2, open: bool, colour: Colour) {
+pub(super) fn chevron(painter: &egui::Painter, at: egui::Pos2, open: bool, colour: Colour) {
     let up = if open { -1.0 } else { 1.0 };
     painter.add(egui::Shape::convex_polygon(
         vec![

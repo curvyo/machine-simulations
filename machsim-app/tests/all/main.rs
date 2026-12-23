@@ -44,6 +44,7 @@ mod setup_ed3f;
 mod shutoff_anjs;
 mod start_mr92;
 mod start_s9ke;
+mod start_s9ke_c;
 mod start_ui_s9ke;
 mod stock_issue33;
 mod stock_m585;

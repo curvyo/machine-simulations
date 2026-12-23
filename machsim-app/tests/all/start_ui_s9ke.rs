@@ -16,11 +16,11 @@ use machsim_core::stream::{ControllerId, ControllerInfo, Pace, Programs, ServerM
 
 use crate::support::hello;
 
-struct Text {
-    words: String,
-    rect: Rect,
-    clip: Rect,
-    elided: bool,
+pub(crate) struct Text {
+    pub(crate) words: String,
+    pub(crate) rect: Rect,
+    pub(crate) clip: Rect,
+    pub(crate) elided: bool,
 }
 
 fn texts(output: &egui::FullOutput) -> Vec<Text> {
@@ -43,7 +43,7 @@ fn texts(output: &egui::FullOutput) -> Vec<Text> {
     out
 }
 
-fn sim_with(controllers_built: &[ControllerId]) -> Sim {
+pub(crate) fn sim_with(controllers_built: &[ControllerId]) -> Sim {
     sim_with_catalog(controllers_built, true)
 }
 
@@ -117,7 +117,7 @@ fn sim_with_catalog(controllers_built: &[ControllerId], three: bool) -> Sim {
 /// Runs `frames` frames of the screen; `events` is given to the first of them. Returns the texts of the last, what was
 /// asked and the sheet's rectangle.
 #[allow(clippy::needless_pass_by_value)]
-fn run(
+pub(crate) fn run(
     ctx: &egui::Context,
     sim: &Sim,
     screen: &mut StartScreen,
@@ -147,13 +147,17 @@ fn run(
     result
 }
 
-fn context() -> egui::Context {
+pub(crate) fn start_id(name: &str) -> egui::Id {
+    start::id(name)
+}
+
+pub(crate) fn context() -> egui::Context {
     let ctx = egui::Context::default();
     theme::apply(&ctx);
     ctx
 }
 
-fn key(key: Key, modifiers: Modifiers) -> Vec<Event> {
+pub(crate) fn key(key: Key, modifiers: Modifiers) -> Vec<Event> {
     vec![
         Event::Key {
             key,
@@ -172,12 +176,12 @@ fn key(key: Key, modifiers: Modifiers) -> Vec<Event> {
     ]
 }
 
-fn words(texts: &[Text]) -> Vec<&str> {
+pub(crate) fn words(texts: &[Text]) -> Vec<&str> {
     texts.iter().map(|t| t.words.as_str()).collect()
 }
 
 /// Nothing is cut by its clip, outside the window or on another text, except a machine name shortened with an ellipsis.
-fn assert_fits(name: &str, texts: &[Text], size: (f32, f32)) {
+pub(crate) fn assert_fits(name: &str, texts: &[Text], size: (f32, f32)) {
     let window = Rect::from_min_size(Pos2::ZERO, vec2(size.0, size.1));
     let shown: Vec<&Text> = texts
         .iter()
@@ -565,7 +569,7 @@ fn enter_on_a_fresh_screen_opens_the_first_recent_setup() {
     assert_eq!(asked, [Intent::OpenRecent(0)]);
 }
 
-fn click_at(at: Pos2) -> Vec<Event> {
+pub(crate) fn click_at(at: Pos2) -> Vec<Event> {
     let button = |pressed| Event::PointerButton {
         pos: at,
         button: egui::PointerButton::Primary,

@@ -114,8 +114,14 @@ pub enum Intent {
     OpenSetup,
     /// Reopen this recent setup of the start screen.
     OpenRecent(usize),
-    /// Show or hide the start screen (`Ctrl+O`).
+    /// Show or hide the start screen (`Ctrl+O`, or a click on the chip).
     ToggleStart,
+    /// The Files section's machine button: show the start screen with the machine list focused.
+    ChangeMachine,
+    /// Discard in the start screen's "Discard changes?" row: send the `Open` that waited.
+    ConfirmDiscard,
+    /// Cancel or Esc in that row.
+    CancelDiscard,
 }
 
 /// The requests of this frame, filled by keys and egui, emptied by the `apply_intents` system.

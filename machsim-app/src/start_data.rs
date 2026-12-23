@@ -33,6 +33,10 @@ pub struct StartData {
     pub running_error: Option<String>,
     /// Counts the `Error running` answers.
     pub running_errors: u32,
+    /// The latest `Error config` text: the answer to a machine switch (`Configure`) the server refuses.
+    pub config_error: Option<String>,
+    /// Counts the `Error config` answers.
+    pub config_errors: u32,
     /// The file of the latest `SetupSaved` and how many came (spec 2vw2 part C).
     pub saved: Option<(u32, String)>,
     /// How many `Error save` answers said that the setup file exists (`SaveSetup` without `replace`).
@@ -102,6 +106,14 @@ impl StartData {
             } => {
                 self.running_error = Some(text.clone());
                 self.running_errors += 1;
+                false
+            }
+            ServerMessage::Error {
+                code: machsim_core::stream::ErrorCode::Config,
+                text,
+            } => {
+                self.config_error = Some(text.clone());
+                self.config_errors += 1;
                 false
             }
             _ => false,

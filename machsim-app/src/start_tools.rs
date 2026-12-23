@@ -53,6 +53,20 @@ fn pinned(sim: &Sim) -> Option<String> {
         .flatten()
 }
 
+/// The library in use, when `machine` is the machine in use: an `Open` or a `Configure` of the same machine keeps it (a library
+/// chosen by hand included), where another machine's memory would replace it (spec s9ke part C).
+fn kept_for_same_machine(row: &Row, machine: Option<&str>, sim: &Sim) -> Option<String> {
+    let info = sim.info.as_ref()?;
+    let same = machine
+        .zip(info.config.machine.as_deref())
+        .is_some_and(|(wanted, in_use)| memory_name(wanted) == memory_name(in_use));
+    if can_remember(row) && same {
+        info.config.tools.clone()
+    } else {
+        None
+    }
+}
+
 /// The details row "Tools", the library and the tag `saved` of a machine that remembers one.
 #[must_use]
 pub fn saved_row(row: &Row, machine: Option<&str>, sim: &Sim) -> Option<Detail> {
@@ -78,6 +92,7 @@ pub fn choices(sim: &Sim) -> Vec<String> {
 pub fn shown(row: &Row, machine: Option<&str>, sim: &Sim, pick: Option<&str>) -> String {
     pick.map(str::to_owned)
         .or_else(|| pinned(sim).filter(|_| can_remember(row)))
+        .or_else(|| kept_for_same_machine(row, machine, sim))
         .or_else(|| remembered(row, machine, sim))
         .or_else(|| sim.info.as_ref().and_then(|info| info.config.tools.clone()))
         .unwrap_or_else(|| "none (built-in)".to_owned())

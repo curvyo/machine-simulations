@@ -48,6 +48,12 @@ fn choices(ui: &mut egui::Ui, sim: &Sim, enabled: bool, ask: &mut impl FnMut(Int
                 theme::secondary(label),
                 egui::Sense::hover(),
             );
+            // The machine is chosen on the start screen (spec s9ke part C).
+            if kind == ConfigKind::Machine {
+                super::machine_button::show(ui, sim, ask);
+                ui.end_row();
+                continue;
+            }
             let combo = ui.add_enabled_ui(enabled, |ui| {
                 egui::ComboBox::from_id_salt(label)
                     .width(ui.available_width() - theme::ICON)

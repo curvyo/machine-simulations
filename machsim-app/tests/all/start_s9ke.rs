@@ -26,7 +26,7 @@ use machsim_core::stream::{
 use crate::support::{Harness, hello};
 
 /// The three entries of the criterion's test catalog, real values of the snapshot.
-fn catalog_message() -> ServerMessage {
+pub(crate) fn catalog_message() -> ServerMessage {
     let ServerMessage::Catalog { snapshot, entries } = Catalog::load().unwrap().message().unwrap()
     else {
         panic!()
@@ -45,7 +45,7 @@ fn catalog_message() -> ServerMessage {
     }
 }
 
-fn controllers(built: &[ControllerId]) -> Vec<ControllerInfo> {
+pub(crate) fn controllers(built: &[ControllerId]) -> Vec<ControllerInfo> {
     ControllerId::ALL
         .into_iter()
         .map(|id| {
@@ -66,7 +66,7 @@ fn controllers(built: &[ControllerId]) -> Vec<ControllerInfo> {
         .collect()
 }
 
-fn programs() -> Programs {
+pub(crate) fn programs() -> Programs {
     Programs {
         gcode: ["grblhal-3axis.nc", "m0-change.nc", "plate-at-job.nc"]
             .map(String::from)
@@ -78,11 +78,11 @@ fn programs() -> Programs {
 }
 
 /// A `Hello` of the idle server (`run` null) with the three shipped machine files.
-fn idle_hello() -> ServerMessage {
+pub(crate) fn idle_hello() -> ServerMessage {
     with_run(None, Source::None)
 }
 
-fn with_run(run: Option<RunInfo>, source: Source) -> ServerMessage {
+pub(crate) fn with_run(run: Option<RunInfo>, source: Source) -> ServerMessage {
     let mut message = hello(source, None, &[]);
     if let ServerMessage::Hello {
         available,
@@ -102,7 +102,7 @@ fn with_run(run: Option<RunInfo>, source: Source) -> ServerMessage {
     message
 }
 
-fn sim_idle() -> Sim {
+pub(crate) fn sim_idle() -> Sim {
     let mut sim = Sim::new(PathBuf::from("/run/test/machsim.sock"));
     let mut trail = Trail::default();
     sim.apply(NetEvent::Connected, &mut trail);
@@ -115,12 +115,12 @@ fn names(list: &[machsim_app::start_machines::Row]) -> Vec<String> {
     list.iter().map(|row| row.name.clone()).collect()
 }
 
-const LONGMILL: &str = "db:sienci-longmill-mk2-30x30";
-const ALTMILL: &str = "db:sienci-altmill-4x8";
+pub(crate) const LONGMILL: &str = "db:sienci-longmill-mk2-30x30";
+pub(crate) const ALTMILL: &str = "db:sienci-altmill-4x8";
 
 // ---- 24: when the screen is shown ----------------------------------------------------------------------------------------
 
-fn harness() -> (Harness, PathBuf) {
+pub(crate) fn harness() -> (Harness, PathBuf) {
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("s9b-recent");
     drop(std::fs::remove_dir_all(&dir));
     std::fs::create_dir_all(&dir).unwrap();
@@ -1052,7 +1052,7 @@ fn c35_the_key_map_lists_every_key_once_and_the_tab_order_is_the_documented_one(
 
 // ---- 2vw2 part B: the sender on the start screen -----------------------------------------------------------------------------------
 
-fn sender_sim() -> Sim {
+pub(crate) fn sender_sim() -> Sim {
     let mut sim = Sim::new(PathBuf::from("/run/test/machsim.sock"));
     let mut trail = Trail::default();
     sim.apply(NetEvent::Connected, &mut trail);

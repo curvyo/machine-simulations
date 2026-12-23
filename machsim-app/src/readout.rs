@@ -144,6 +144,7 @@ pub fn status(sim: &Sim) -> String {
         Connection::Connected => match &sim.info {
             Some(info) if info.source == Source::Live && sim.live.is_some() => live_status(sim),
             Some(info) if info.source == Source::None => "No setup".to_owned(),
+            Some(info) if sim.start.run.is_some() => setup_status(sim, &info.machine),
             Some(info) => {
                 let source = match info.source {
                     Source::Recorded => "Recorded",
@@ -162,10 +163,65 @@ pub fn status(sim: &Sim) -> String {
     }
 }
 
+/// The longest file name the chip shows whole; a longer one is cut in the middle.
+const FILE_LIMIT: usize = 32;
+
+/// The chip of a run the server says how it was opened (`Hello.run`, spec s9ke part C): the source and state, the machine, the
+/// controller (none for a recording: "Recorded" says it), the file and the job with its unsaved dot:
+/// `Live · Setup · hobby-router · grblHAL · plate-at-job.nc · probe-demo •`, `Recorded · atc-router · 3axis-lines.events.txt.gz`.
+fn setup_status(sim: &Sim, machine: &str) -> String {
+    let Some(run) = &sim.start.run else {
+        return String::new();
+    };
+    let head = match sim.info.as_ref().map(|info| info.source) {
+        Some(Source::Recorded) => format!("Recorded{}", firmware_part(sim)),
+        _ => live_head(sim),
+    };
+    let mut parts = vec![head, machine.to_owned()];
+    parts.extend(run.controller.map(|id| id.label().to_owned()));
+    parts.extend(
+        run.program
+            .iter()
+            .chain(&run.recording)
+            .map(|name| shortened(name, FILE_LIMIT)),
+    );
+    if sim.job.name.is_some() {
+        parts.push(crate::job_panel::title(sim));
+    }
+    parts.join(" \u{b7} ")
+}
+
+/// `Live · Setup` and the like, without the job.
+fn live_head(sim: &Sim) -> String {
+    let state = match sim.live {
+        Some(LiveState::Setup) | None => "Setup",
+        Some(LiveState::Running) => "Running",
+        Some(LiveState::Held) => "Held",
+        Some(LiveState::Ended) => "Ended",
+    };
+    format!("Live \u{b7} {state}{}", firmware_part(sim))
+}
+
+/// `text` cut in the middle with an ellipsis when it has more than `limit` characters.
+#[must_use]
+pub fn shortened(text: &str, limit: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= limit {
+        return text.to_owned();
+    }
+    let keep = limit.saturating_sub(1);
+    let head: String = chars[..keep.div_ceil(2)].iter().collect();
+    let tail: String = chars[chars.len() - keep / 2..].iter().collect();
+    format!("{head}\u{2026}{tail}")
+}
+
 /// `Live · Setup`, `Live · Running`, `Live · Held` or `Live · Ended`, and the job's name with its unsaved dot.
 fn live_status(sim: &Sim) -> String {
     if let (Some(sender), Some(info)) = (&sim.sender, &sim.info) {
         return sender_status(sim, sender, &info.machine);
+    }
+    if let (Some(info), Some(_)) = (&sim.info, &sim.start.run) {
+        return setup_status(sim, &info.machine);
     }
     let state = match sim.live {
         Some(LiveState::Setup) | None => "Setup",
