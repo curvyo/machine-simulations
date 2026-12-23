@@ -52,6 +52,48 @@ fn c22_the_app_writes_files_only_in_recent_file_and_the_screenshots() {
                 !text.to_lowercase().contains("config"),
                 "{name}: a server-child file must not write under the config folder"
             );
+            // The amendment is a lead Proposal, not accepted by the product owner or the customer (adrs.md of a9j7). It lets
+            // through exactly these calls, which touch the app's private folder and the server log; a new write call in
+            // these files fails here and goes to the lead, whatever its text says.
+            for (number, line) in text.lines().enumerate() {
+                let write = [
+                    "DirBuilder::new(",
+                    "OpenOptions::new(",
+                    "remove_dir_all(",
+                    "remove_file(",
+                ]
+                .iter()
+                .any(|call| line.contains(call))
+                    || writes.iter().any(|w| line.contains(w));
+                if write {
+                    let known = [
+                        (
+                            "server_child.rs",
+                            "std::fs::DirBuilder::new().mode(0o700).create(path)",
+                        ),
+                        (
+                            "server_child.rs",
+                            "drop(std::fs::remove_dir_all(entry.path()));",
+                        ),
+                        ("server_child.rs", "std::fs::DirBuilder::new()"),
+                        (
+                            "server_child.rs",
+                            "let file = match std::fs::OpenOptions::new()",
+                        ),
+                        (
+                            "server_host.rs",
+                            "drop(std::fs::remove_dir_all(&self.spec.dir));",
+                        ),
+                        ("server_log.rs", "drop(std::fs::remove_file(old));"),
+                    ];
+                    assert!(
+                        known.contains(&(name.as_str(), line.trim())),
+                        "{name}:{}: a new write call in a server-child file: {}",
+                        number + 1,
+                        line.trim()
+                    );
+                }
+            }
             continue;
         }
         let text = std::fs::read_to_string(file).unwrap();

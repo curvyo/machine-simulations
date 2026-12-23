@@ -92,8 +92,10 @@ pub fn save(request: &Request, name: &str, replace: bool) -> Vec<ServerMessage> 
             name.escape_debug()
         ));
     }
-    if crate::library::unsaved(request) {
-        return fail(crate::library::UNSAVED.to_owned());
+    match crate::library::unsaved(request) {
+        Ok(false) => {}
+        Ok(true) => return fail(crate::library::UNSAVED.to_owned()),
+        Err(text) => return fail(text),
     }
     let Ok(cwd) = std::env::current_dir() else {
         return fail("the current folder of the server is gone".to_owned());
