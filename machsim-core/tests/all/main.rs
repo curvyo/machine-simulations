@@ -19,6 +19,7 @@
 )]
 
 mod acceptance_2vw2_c;
+mod acceptance_a9j7_bc;
 mod acceptance_a9j7_tester;
 mod acceptance_b9zd;
 mod acceptance_ed3f;
