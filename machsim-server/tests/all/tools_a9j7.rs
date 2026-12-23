@@ -326,8 +326,8 @@ fn c3_each_invalid_library_is_refused_with_the_key_and_the_limit_and_nothing_cha
     }
     // The next client sees the same `Hello`: the working copy and the run stayed as they were.
     drop(client);
-    let mut next = server.connect();
-    let again = Seen::of(&next.read());
+    let (_next, hello_again) = server.connect_after_leaving();
+    let again = Seen::of(&hello_again);
     assert_eq!(again.library, first.library);
     assert_eq!(again.tools, first.tools);
     assert_eq!(again.stock, first.stock);

@@ -150,6 +150,26 @@ impl Server {
         }
     }
 
+    /// Connects after a client has left, and returns the new connection with its first message. The server ends the old
+    /// session when it notices the leaving and answers `Error busy` until then (its one-client rule), so that answer is
+    /// waited out here (#74 and the CI run of pull request 100: a reconnect right after `drop` saw `busy`).
+    pub fn connect_after_leaving(&mut self) -> (Client, ServerMessage) {
+        let end = Instant::now() + Duration::from_secs(30);
+        loop {
+            let mut client = self.connect();
+            let first = client.read();
+            let busy = matches!(
+                &first,
+                ServerMessage::Error { code, .. } if *code == machsim_core::stream::ErrorCode::Busy
+            );
+            if !busy {
+                return (client, first);
+            }
+            assert!(Instant::now() < end, "the server stayed busy");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Starts the run of a live server with a client that then leaves: the run goes on without it.
     pub fn start_run(&mut self) {
         let mut client = self.connect();
