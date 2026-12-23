@@ -344,6 +344,30 @@ fn c16_the_selected_tool_is_the_spindles_tool_and_follows_each_valid_keystroke()
 }
 
 #[test]
+fn c16_a_gauge_length_typed_40_to_45_draws_the_tip_5_mm_lower_before_any_message() {
+    let h = connected(Source::Recorded, false);
+    let sim = h.sim();
+    let mut ui = selected(sim, 1);
+    let at = Vec3::new(10.0, 20.0, -5.0);
+    ui.handle(ToolsIntent::Draft(ToolField::Gauge, "40".to_owned()), sim);
+    let at_40 = tool_preview::tip(at, &previewed(&h, &ui, LeftTab::Tools).unwrap());
+    ui.handle(ToolsIntent::Draft(ToolField::Gauge, "45".to_owned()), sim);
+    let at_45 = tool_preview::tip(at, &previewed(&h, &ui, LeftTab::Tools).unwrap());
+    assert!((at_40.z - at_45.z - 5.0).abs() < 0.01, "{at_40} {at_45}");
+    assert!(sent(&h).is_empty(), "nothing was sent");
+}
+
+#[test]
+fn c16_the_chip_says_preview_and_the_number_of_the_selected_tool() {
+    let h = connected(Source::Recorded, false);
+    for number in [1, 2] {
+        let ui = selected(h.sim(), number);
+        let tool = previewed(&h, &ui, LeftTab::Tools).unwrap();
+        assert_eq!(tool_preview::chip_text(&tool), format!("Preview T{number}"));
+    }
+}
+
+#[test]
 fn c16_the_preview_goes_with_the_selection_the_tab_and_a_moving_run() {
     let mut h = connected(Source::Recorded, false);
     let mut ui = selected(h.sim(), 2);
@@ -631,6 +655,8 @@ fn c20_the_tab_is_read_only_while_a_live_run_runs_or_holds() {
         assert_eq!(out.is_empty(), !editable, "{state:?}");
         if !editable {
             assert_eq!(ToolsUi::editable(sim), Err(RUNNING));
+            // Criterion 20: the tooltip of the disabled fields is this text.
+            assert_eq!(RUNNING, "stop the run to change the tools");
             // Save as stays possible.
             assert_eq!(
                 ui.handle(ToolsIntent::SaveNamed("copy".to_owned()), sim)

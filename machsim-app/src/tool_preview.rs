@@ -53,6 +53,12 @@ pub fn detail_of(tool: &ToolInfo) -> ToolDetail {
     }
 }
 
+/// The text of the chip over the previewed cutter.
+#[must_use]
+pub fn chip_text(tool: &ToolInfo) -> String {
+    format!("Preview T{}", tool.number.0)
+}
+
 /// The tip of a previewed tool when the spindle's gauge line is at `position` (mm): the gauge length below it.
 #[must_use]
 #[allow(clippy::cast_possible_truncation)]

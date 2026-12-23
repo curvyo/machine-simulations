@@ -129,11 +129,8 @@ pub fn save(
 }
 
 /// The job's `tools` becomes `name`: its values are edited values from now on, so the job file on disk is unchanged and the job
-/// shows as unsaved.
+/// shows as unsaved, also for a job without a file (spec a9j7 criterion 10).
 fn name_in_job(request: &mut Request, playback: &Playback, name: &str) {
-    if request.job.is_none() && request.names.job.is_none() {
-        return;
-    }
     let mut values = request
         .job
         .clone()

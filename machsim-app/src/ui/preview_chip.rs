@@ -40,7 +40,7 @@ pub(super) fn paint(
             egui::Id::new("preview-chip"),
         ))
         .with_clip_rect(free);
-    let text = format!("Preview T{}", tool.number.0);
+    let text = crate::tool_preview::chip_text(tool);
     let galley = painter.layout_no_wrap(text, theme::font_chip(), theme::TEXT_SECONDARY);
     let size = galley.size() + theme::CHIP_PADDING;
     let mut plate =

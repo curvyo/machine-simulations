@@ -376,11 +376,15 @@ fn c4_a_wider_tool_restarts_the_playback_and_cuts_more() {
     assert!(after > before, "{after} should be more than {before}");
 }
 
+/// The lowest machine Z of `3axis-lines`: the drill cycle's `Z-3`.
+const DRILL_Z: f64 = -3.0;
+
 #[test]
 fn c4_a_longer_gauge_length_puts_the_tip_lower_and_cuts_deeper() {
     // Spec criterion 4: gauge length 40 to 45, so the tip is 5 mm lower (machine Z minus 45, within 0.001 mm) and the cut is
-    // deeper by that amount. The path never moves, so the lowest cell of the stock is the tip's own height. The machine is
-    // `hobby-router` (table top at Z -60): on the default machine the table is at -20 and a 40 mm gauge would only be clamped by it.
+    // deeper by that amount. The path never moves, so the lowest cell of the stock is the tip's own height. The test runs on
+    // `hobby-router` (table top at Z -60): on the default machine the table is at -20, so a gauge of 40 or 45 mm would put the
+    // tip below the table and the table would clamp it; here the tip (Z -48 at most) stays above the table, so nothing clamps it.
     let (_server, mut client, hello, _) = recorded(
         "a9j7-c4-gauge",
         &["--tools", "hobby-tools", "--machine", "hobby-router"],
@@ -403,6 +407,12 @@ fn c4_a_longer_gauge_length_puts_the_tip_lower_and_cuts_deeper() {
     assert!(
         (at_40 - at_45 - 5000).abs() <= 1,
         "deepest {at_40} um at 40 mm, {at_45} um at 45 mm"
+    );
+    // The absolute value: the lowest point of the program is the drill at Z -3, so the tip is at machine Z minus the gauge length.
+    assert!(
+        (at_45 - micrometres(DRILL_Z - 45.0)).abs() <= 1,
+        "deepest {at_45} um, want {} um",
+        micrometres(DRILL_Z - 45.0)
     );
 }
 
@@ -680,14 +690,12 @@ fn c8_save_writes_the_file_from_the_working_copy_and_lists_it() {
         tools,
         ["atc-tools", "hobby-tools", "my-tools", "probe-tools"]
     );
-    // The job names the library by its file: its values changed, nothing restarts. This run has no job file, so there is no job
-    // that could differ from a file and it is not dirty: criterion 10 says "becomes dirty" only for a job that has a file (the
-    // tests of criterion 10 below); the dated note in adrs.md of a9j7 records this reading, for the product owner to confirm.
+    // Criterion 10: the job's `tools` becomes the new name and the job is dirty, also for a run without a job file.
     match client.read() {
         ServerMessage::Job { job, .. } => {
             assert_eq!(job.values.tools.as_deref(), Some("my-tools"));
             assert_eq!(job.name, None);
-            assert!(!job.dirty);
+            assert!(job.dirty);
         }
         other => panic!("{other:?}"),
     }
