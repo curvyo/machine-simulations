@@ -12,6 +12,7 @@
 mod acceptance_2vw2;
 mod acceptance_2vw2_b;
 mod acceptance_2vw2_c;
+mod acceptance_a9j7_bc;
 mod acceptance_a9j7_tester;
 mod acceptance_b9zd;
 mod acceptance_ed3f;
@@ -25,6 +26,7 @@ mod catalog_mr92;
 mod config_ed3f;
 mod dependencies;
 mod dose_qrdr;
+mod edges_a9j7_bc;
 mod hold_hzak;
 mod homing_anjs;
 mod idle_s9ke;
