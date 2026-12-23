@@ -93,7 +93,7 @@ No new dependency (`cargo tree --color never` of the app is unchanged; `toml_edi
 - [x] 10. App UI: the MACHINE section, the Save as check box, the Magazine rows with the drop-down, the start screen's Tools row and drop-down, `Open.tools`. (32, 33, 37)
 - [x] 11. Reference case: `volksfraese-vf1` and `db:unclephil-volksfraese-vf1` each remember their own library (server acceptance test). (25, 26, 28)
 - [x] 12. Docs: `docs/config-formats.md` "Machine tools" (the keys test), README, specs/README (18), spec status; screenshots listed in the report. (39)
-- [ ] 13. Gate: once as is and once with `firmware/` moved away; the ignored suite with `--no-fail-fast`.
+- [x] 13. Gate: green once as is and once with `firmware/` moved away (2121 tests each); the ignored suite with `--no-fail-fast`: 296 passed.
 
 ## Validation approach
 
