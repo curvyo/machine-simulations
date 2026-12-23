@@ -1,6 +1,6 @@
 # Limit, home, door and e-stop inputs from the machine model
 
-Status: In progress (part A Done: A1 PR #92, A2 PR #97; criterion 8's recovery after a hard limit is timing-dependent on the pinned grblHAL, issue #91; part B open); Frage 8jfp answered (no home switches: `$22=0`); Frage 7d31 answered B with a limit alarm (2026-12-21, part A2)
+Status: In progress (part A Done: A1 PR #92, A2 PR #97; criterion 8's recovery after a hard limit follows the firmware's sequence, PR #104; part B open); Frage 8jfp answered (no home switches: `$22=0`); Frage 7d31 answered B with a limit alarm (2026-12-21, part A2)
 Priority: Must (2026-12-17: next after #83)
 Origin: Customer (issue #54, filed by the Curvyo lead session, 2026-12-13; the customer's homing report and his Volksfräse
 VF1 case, issue comments of 2026-12-17); the machine-file keys, the physical start position, the input kinds of the fault
