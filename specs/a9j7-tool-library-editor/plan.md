@@ -57,3 +57,58 @@ the ignored screenshot suite for the pictures. Full gate once as is and once wit
   renderer is idle, so a picture of `running` is not reproducible; `running` and `held` are the same read-only state (headless test).
 - The Discard changes? row of a request from the start screen or the machine choice is drawn in the Tools tab (the tab is shown when it is asked).
 - The server text of a validation error is `T<n> <key>: is <value>; allowed: <rule>`, the file reader's text stays as ed3f has it.
+
+# Plan: the machine remembers its library and its slots (parts B and C)
+
+Spec: [specification.md](specification.md), parts B (criteria 24 to 33) and C (criteria 34 to 39), each with its dated notes. Branch `issue-85bc-machine-tools`.
+Part A is merged (PR #99, stream format 17). Fragen: 9mjm A (answered 2026-12-22, "Use for this machine" is checked by default). Stream format 18
+("next free at merge", `specs/README.md`): `Hello.machine_tools`, `Available.machine_tools`, `Open.tools`, `SaveTools.use_for_machine`, `UseTools`,
+`ForgetTools`, `SetSlots`, `MachineTools`, the warnings `remembered_tools_missing`, `remembered_file_invalid`, `remembered_slot_unknown`.
+
+## Affected crates
+
+- `machsim-core`: `config/machine_tools.rs` (file reader and writer, the key of a machine, the one function `resolve_tools`), `changer.rs` (the slot overlay),
+  `stream` (types, messages, format 18), the warning codes.
+- `machsim-server`: `memory.rs` (read, write, delete, list the memory files), `setup.rs` (the memory in `Setup::load`: names, changer, warnings, `Hello.machine_tools`),
+  `change.rs` (`choose` brings the machine's library), `change_tools.rs` (`SaveTools.use_for_machine`, `UseTools`, `ForgetTools`, `SetSlots`), `open.rs` (`Open.tools`),
+  `args.rs` and `scenario.rs` (`--print-scenario` and `SaveSetup` print what the memory chose).
+- `machsim-ctl`: `plan.rs` (`pick_names` calls the same core function and reads the memory; writes nothing).
+- `machsim-app`: `model.rs` (fold), `tools_edit.rs` and `tools_edit/files.rs` (use, forget, check box, slots in the same history), `ui/tool_machine.rs`
+  (the MACHINE section and the magazine rows), `ui/tool_library.rs` (the check box), the start screen (Tools row, Tools drop-down, `Open.tools`), screenshot steps.
+- Docs: `docs/config-formats.md` ("Machine tools"), `README.md` (Tools tab), `docs/design-system.md` (nothing new), `specs/README.md` (format 18), hzak/a9j7 notes.
+
+No new dependency (`cargo tree --color never` of the app is unchanged; `toml_edit` was added in part A).
+
+## Tasks
+
+- [ ] 1. Core: `parse_machine_tools`, `machine_tools_toml`, the six error fixtures with line and column, `memory_key` for file, built-in, `db:` entry and combination, a laser and path-escaping names; `resolve_tools` with the precedence table. (24, 25, 26)
+- [ ] 2. Core: the slot overlay on `Changer` (`with_slots`, `slots_differing`), the slot limits of the reader. (34, 35, 38)
+- [ ] 3. Stream format 18: the types and messages, round trips, a format 17 `Hello` failing naming 18 and 17. (1 of part A as the format rule; 28 to 33, 36)
+- [ ] 4. Server memory files: read (`valid`, `invalid`, `absent`), write (folders, temporary file, rename), delete, list; `Hello.machine_tools`, `Available.machine_tools`, the three warnings. (25, 27, 31, 35)
+- [ ] 5. Server precedence: `Setup::load` and `choose` apply `resolve_tools`; `--machine`, `Configure`, `Open`, scenario, `--print-scenario`, `SaveSetup`; the job values do not carry the remembered name. (26, 32 server side)
+- [ ] 6. `machsim-ctl run` uses the same function, equality table with the server. (26)
+- [ ] 7. Server `UseTools`, `ForgetTools`, `SaveTools.use_for_machine`, `Open.tools`. (28, 29, 30, 32)
+- [ ] 8. Server `SetSlots`, the slots in the memory file (`[[slot]]` only for the differing ones), the reload rules. (34, 36, 38)
+- [ ] 9. App model and `ToolsUi`: fold, Use, Forget, the check box (checked), slot edits in the history of library edits, Discard for slots. (33, 37)
+- [ ] 10. App UI: the MACHINE section, the Save as check box, the Magazine rows with the drop-down, the start screen's Tools row and drop-down, `Open.tools`. (32, 33, 37)
+- [ ] 11. Reference case: `volksfraese-vf1` and `db:unclephil-volksfraese-vf1` each remember their own library (server acceptance test). (25, 26, 28)
+- [ ] 12. Docs: `docs/config-formats.md` "Machine tools" (the keys test), README, specs/README (18), spec status; screenshots listed in the report. (39)
+- [ ] 13. Gate: once as is and once with `firmware/` moved away; the ignored suite with `--no-fail-fast`.
+
+## Validation approach
+
+Core logic test-first (reader table of the six faults, key table, precedence table, overlay); server tests against recorded runs (no firmware needed) in a temporary config folder;
+app logic headless as in part A; the ignored screenshot suite for the pictures, each looked at against the UX notes.
+
+## Proposals (vetoable at the demo)
+
+- `Hello.machine_tools` is `{ key, tools, slots, slots_dirty }`: `key` is the memory file's key (`hobby-router`, `db/<id>`, `generic-3axis`), `tools` the remembered library or null, `slots`
+  the remembered assignment of the magazine (the machine file's slots with the remembered ones laid over; empty for a manual machine), `slots_dirty` true while the assignment in force differs from it.
+- `MachineTools { machine_tools, available }` carries the same object and the refreshed `Available.machine_tools`.
+- A memory is applied at three places that are one function: `Setup::load` (the library of a request that names none), `choose` (a machine change drops a library that was only chosen so far when the new
+  machine remembers one), and the server and `machsim-ctl` start (the flag pins). A request pins a library when the flag or the scenario named it (`Request.tools_pinned`).
+- The edited job values never carry a remembered name: `job.values.tools` is what a flag, a job file or an edit named, so a job saved from a remembered library does not pin it.
+- The start screen has no Tools drop-down today (s9ke part B left tools to the Job tab); this part adds one row to the setup column, for a mill, that shows the library the Open will use and lets the customer pick another for this Open.
+- Forget and Use do not restart the run. After Forget the assignment in force stays as it is and shows as unsaved (`slots_dirty`) when it differs from the machine file.
+- A `[[slot]]` entry of the memory file for a slot the magazine lacks is a warning (`remembered_slot_unknown`) and is dropped when the file is written again.
+
