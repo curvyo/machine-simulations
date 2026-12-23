@@ -2,6 +2,7 @@
 
 mod args;
 mod change;
+mod change_choose;
 mod change_memory;
 mod change_tools;
 mod conn;

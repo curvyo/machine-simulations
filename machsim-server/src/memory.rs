@@ -5,7 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use machsim_core::config::{
-    MACHINE_TOOLS_DIR, MachineTools, machine_of_key, machine_tools_toml, parse_machine_tools,
+    MACHINE_TOOLS_DIR, MachineTools, machine_of_key, machine_tools_toml, memory_key,
+    parse_machine_tools,
 };
 use machsim_core::stream::MachineToolsName;
 
@@ -83,16 +84,22 @@ pub fn delete(dir: &Path, key: &str) -> Result<(), String> {
     }
 }
 
-/// The machines whose memory file is valid, with their library, sorted by machine; a file with an error is left out.
+/// The machines whose memory file is valid, with their library, sorted by machine; a file with an error is left out, and so is a
+/// file of a machine that has no memory: a laser, or a name that is no plain file name (`memory_key`, which the setup asks too).
 pub fn listing(dir: &Path) -> Vec<MachineToolsName> {
     let folder = dir.join(MACHINE_TOOLS_DIR);
+    let lasers = crate::files::laser_machines(&dir.join(crate::files::Kind::Machine.folder()));
     let mut out = Vec::new();
     for (sub, prefix) in [("", ""), ("db", "db/")] {
         for stem in crate::files::stems(&folder.join(sub)) {
             let key = format!("{prefix}{stem}");
-            if let Memory::Valid(memory) = read(dir, &key) {
+            let machine = machine_of_key(&key);
+            // A catalog entry's file is shared by its combinations, so only a machine file can be told to be a laser here.
+            let remembers = memory_key(Some(&machine)).as_deref() == Some(key.as_str())
+                && !(prefix.is_empty() && lasers.contains(&stem));
+            if let (true, Memory::Valid(memory)) = (remembers, read(dir, &key)) {
                 out.push(MachineToolsName {
-                    machine: machine_of_key(&key),
+                    machine,
                     tools: memory.tools,
                 });
             }

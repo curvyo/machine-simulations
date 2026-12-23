@@ -145,6 +145,10 @@ pub struct MachineToolsInfo {
     /// The magazine in force differs from `slots`.
     #[serde(default)]
     pub slots_dirty: bool,
+    /// Where the library in force comes from (a flag, the job, a choice, this memory); `null` for none. A start screen reads it to
+    /// tell which library an `Open` of another machine keeps.
+    #[serde(default)]
+    pub tools_from: Option<crate::config::ToolsFrom>,
 }
 
 /// One machine with a valid memory file, as `Available.machine_tools` lists it.

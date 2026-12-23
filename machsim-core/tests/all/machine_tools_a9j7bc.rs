@@ -255,6 +255,7 @@ fn the_messages_of_format_18_round_trip_as_one_line_each() {
             key: "db/unclephil-volksfraese-vf1".to_owned(),
             tools: Some("my-tools".to_owned()),
             slots: vec![slot(1, 1)],
+            tools_from: Some(machsim_core::config::ToolsFrom::Memory),
             slots_dirty: true,
         },
         available: vec![MachineToolsName {

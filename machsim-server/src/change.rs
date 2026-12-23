@@ -4,20 +4,18 @@
 use std::path::Path;
 
 use machsim_core::FirmwareEvent;
-use machsim_core::Mm;
 use machsim_core::Program;
-use machsim_core::config::{ToolsFrom, ToolsNames, memory_key, resolve_tools};
-use machsim_core::job::{JobInfo, JobValues, StockValues};
+use machsim_core::job::{JobInfo, JobValues};
 use machsim_core::mount::with_mount;
 use machsim_core::playback::Playback;
 use machsim_core::stream::{ClientMessage, ErrorCode, LiveState, ServerMessage};
 
+use crate::change_choose::choose;
 use crate::change_memory;
 use crate::change_tools;
-use crate::files::{available, read_job};
+use crate::files::available;
 use crate::jobs;
 use crate::library;
-use crate::memory::{self, Memory};
 use crate::setup::{Request, Setup};
 
 pub fn bad_job(text: String) -> ServerMessage {
@@ -239,8 +237,21 @@ fn set_job(
         }
         request.library = None;
     }
+    let machine_before = machine_of(&request);
     request.job = Some(values.clone());
+    // Another machine has another magazine: an assignment of the old one is dropped (spec a9j7 criterion 38), as `Configure` and
+    // `Open` drop it. The job's own machine wins over the explicit one, so it is the loaded setup that tells.
+    if machine_of(&request) != machine_before {
+        request.slots = None;
+    }
     apply(current, run, request, How::SetJob, playback)
+}
+
+/// The machine a request loads, as `Hello.config.machine` names it; `None` for the built-in or a request that does not load.
+fn machine_of(request: &Request) -> Option<String> {
+    Setup::load(request)
+        .ok()
+        .and_then(|setup| setup.hello.config.machine)
 }
 
 /// `NewJob`: the job of the current files, unsaved, with `confirm` on.
@@ -390,188 +401,6 @@ fn only_confirm_differs(old: &JobValues, new: &JobValues) -> bool {
     same.confirm = new.confirm;
     same == *new
 }
-
-/// Applies the names of a `Configure` to `request`. A job's names replace the explicit ones it gives; the names the
-/// message gives win over the job's.
-///
-/// A new machine, tool library or material changes a job that is read from its file in the same way as an edited
-/// one: the job's values are taken from the file first, then the ones the choice makes void are dropped (another
-/// machine has other pads, another material another blank).
-pub(crate) fn choose(
-    request: &mut Request,
-    [machine, tools, material]: [&Option<String>; 3],
-    job: Option<&str>,
-) -> Result<(), String> {
-    // The library the machine in use remembers, when a request names no library: it is "chosen so far" once the machine changes.
-    let remembered_before =
-        (machine.is_some() && tools.is_none() && job.is_none() && request.names.tools.is_none())
-            .then(|| Setup::load(request).ok())
-            .flatten()
-            .filter(|setup| setup.from_memory)
-            .and_then(|setup| setup.hello.config.tools);
-    if let Some(name) = job {
-        let file = read_job(&request.dir, name)?;
-        for (given, slot) in [
-            (&file.values.machine, &mut request.names.machine),
-            (&file.values.tools, &mut request.names.tools),
-            (&file.values.material, &mut request.names.material),
-        ] {
-            if given.is_some() {
-                *slot = None;
-            }
-        }
-        request.names.job = Some(name.to_owned());
-        request.job = None;
-        request.saved = None;
-    }
-    if (machine.is_some() || tools.is_some() || material.is_some())
-        && request.job.is_none()
-        && request.names.job.is_some()
-    {
-        request.job = Some(Setup::load(request)?.values);
-    }
-    let old_top = match (machine, &request.job) {
-        (Some(_), Some(values)) if values.stock.is_some() => Some(
-            Setup::load(request)
-                .ok()
-                .and_then(|setup| setup.machine.table().top_z),
-        ),
-        _ => None,
-    };
-    for (name, slot) in [
-        (machine, &mut request.names.machine),
-        (tools, &mut request.names.tools),
-        (material, &mut request.names.material),
-    ] {
-        if name.is_some() {
-            slot.clone_from(name);
-        }
-    }
-    if let Some(values) = &mut request.job {
-        if machine.is_some() {
-            (values.machine, values.plate, values.setter) = (None, None, None);
-        }
-        if material.is_some() {
-            (values.material, values.stock) = (None, None);
-        }
-        if tools.is_some() {
-            values.tools = None;
-        }
-    }
-    if let Some(old_top) = old_top {
-        follow_table(request, old_top);
-    }
-    remembered_replaces_so_far(
-        request,
-        machine.as_deref(),
-        tools.as_deref(),
-        remembered_before,
-    );
-    Ok(())
-}
-
-/// A new machine that remembers a library replaces the library chosen so far, unless a flag pinned it, the request named
-/// one, or the job names one (spec a9j7 criterion 26); a machine without a memory keeps it.
-fn remembered_replaces_so_far(
-    request: &mut Request,
-    machine: Option<&str>,
-    chosen: Option<&str>,
-    before: Option<String>,
-) {
-    let Some(machine) = machine else {
-        return;
-    };
-    let Some(so_far) = request.names.tools.clone().or(before) else {
-        return;
-    };
-    let laser = Setup::load(request).is_ok_and(|setup| setup.machine.laser().is_some());
-    let key = (!laser).then(|| memory_key(Some(machine))).flatten();
-    let remembered = key.and_then(|key| match memory::read(&request.dir, &key) {
-        Memory::Valid(values) => Some(values.tools),
-        _ => None,
-    });
-    let exists = remembered.as_deref().filter(|name| {
-        request
-            .dir
-            .join("tools")
-            .join(format!("{name}.toml"))
-            .is_file()
-    });
-    let job = request
-        .job
-        .as_ref()
-        .and_then(|values| values.tools.as_deref());
-    let pinned = request.tools_pinned.then_some(so_far.as_str());
-    let keeps = resolve_tools(&ToolsNames {
-        flag: pinned,
-        job,
-        chosen,
-        memory: exists,
-        so_far: Some(&so_far),
-    });
-    match keeps.map(|(_, from)| from) {
-        Some(ToolsFrom::Memory) => request.names.tools = None,
-        Some(ToolsFrom::SoFar) => request.names.tools = Some(so_far),
-        _ => {}
-    }
-}
-
-/// A job stock that lay on the old machine's table (or whose machine had none) lies on the new machine's table: the job
-/// values carry its `top_z`, but it was never positioned in Z (spec mr92 part B). A stock above or below the old table
-/// was, so it stays where it is.
-fn follow_table(request: &mut Request, old_top: Option<Mm>) {
-    let Some(values) = request.job.as_ref() else {
-        return;
-    };
-    let Some(stock) = values.stock else {
-        return;
-    };
-    // The job values store `top_z` resolved; only the job file says whether it was given (and an edit of the height
-    // makes it the customer's own).
-    let file = request
-        .names
-        .job
-        .as_deref()
-        .and_then(|name| read_job(&request.dir, name).ok());
-    let given = file.as_ref().is_some_and(|file| {
-        file.top_given()
-            && file
-                .values
-                .stock
-                .is_some_and(|saved| saved.top_z == stock.top_z)
-    });
-    // Without a table on the old machine nothing says where the stock lay: a job file that gave `top_z` says it was
-    // placed; with no file (SetJob, NewJob, `--stock`) or one that left it out, it never was.
-    let ungiven = file.as_ref().is_none_or(|file| !file.top_given());
-    let rested = match old_top {
-        Some(top) => (stock.top_z.0 - stock.thickness.0 - top.0).abs() <= TABLE_REST_TOLERANCE.0,
-        None => ungiven,
-    };
-    if given || !rested {
-        return;
-    }
-    // The new machine's table: the same job with the stock left to the machine's blank.
-    let mut probe = request.clone();
-    probe.job = Some(JobValues {
-        stock: None,
-        ..values.clone()
-    });
-    let Some(new_top) = Setup::load(&probe)
-        .ok()
-        .and_then(|setup| setup.machine.table().top_z)
-    else {
-        return;
-    };
-    if let Some(values) = &mut request.job {
-        values.stock = Some(StockValues {
-            top_z: Mm(new_top.0 + stock.thickness.0),
-            ..stock
-        });
-    }
-}
-
-/// How far (mm) a stock's bottom may be from the table top to count as resting on it.
-const TABLE_REST_TOLERANCE: Mm = Mm(1e-6);
 
 /// Writes the job and answers with the `Job` message; the client's `playback` takes the new name.
 fn save(

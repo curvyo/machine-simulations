@@ -145,7 +145,8 @@ pub fn machine_of_key(key: &str) -> String {
 }
 
 /// Where a library name comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ToolsFrom {
     /// `--tools` or a scenario file.
     Flag,

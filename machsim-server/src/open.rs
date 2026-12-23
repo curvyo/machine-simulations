@@ -13,7 +13,7 @@ use machsim_core::stream::{
 use machsim_firmware_io::{Ports, PortsConfig};
 
 use crate::args::{Controller, speed_for, tcp_address};
-use crate::change::choose;
+use crate::change_choose::choose;
 use crate::controllers;
 use crate::files::PROGRAMS;
 use crate::host::{Host, Source, open_error as refused};

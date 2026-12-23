@@ -23,10 +23,15 @@ fn refused(refusal: Refusal) -> Vec<ServerMessage> {
 /// The setup in force and the key of its memory file.
 fn loaded(current: &Current) -> Result<(Setup, String), Refusal> {
     let setup = Setup::load(&current.request).map_err(|text| (ErrorCode::Save, text))?;
-    let key = setup
-        .memory_key
-        .clone()
-        .ok_or_else(|| (ErrorCode::Unsupported, "a laser has no tools".to_owned()))?;
+    let key = setup.memory_key.clone().ok_or_else(|| {
+        let text = if setup.machine.laser().is_some() {
+            "a laser has no tools"
+        } else {
+            // The memory file is named by the machine file's name; only letters, digits, `-`, `_` and `.` make a safe file name.
+            "this machine's file name has characters other than letters, digits, - _ . so it cannot remember tools; rename the machine file"
+        };
+        (ErrorCode::Unsupported, text.to_owned())
+    })?;
     Ok((setup, key))
 }
 
@@ -71,6 +76,7 @@ pub fn remember(current: &mut Current, playback: &mut Playback) -> Result<Server
         tools: Some(name),
         slots: setup.changer.slots().to_vec(),
         slots_dirty: false,
+        tools_from: setup.hello.machine_tools.and_then(|info| info.tools_from),
     };
     Ok(announce(current, playback, info))
 }
@@ -105,6 +111,7 @@ pub fn forget_tools(current: &mut Current, playback: &mut Playback) -> Vec<Serve
         tools: None,
         slots: setup.file_changer.slots().to_vec(),
         slots_dirty: differs,
+        tools_from: setup.hello.machine_tools.and_then(|info| info.tools_from),
     };
     vec![announce(current, playback, info)]
 }
