@@ -1,6 +1,6 @@
 # One start and the machine picker: the app starts its own server, the setup is chosen in the app
 
-Status: Part B Done (part A: PR #76, part B: PR #79); part C open; Fragen 0ewc, z7h6 and 8v8j built with default A
+Status: In progress (part C; parts A and B Done: PR #76, PR #79); Fragen 0ewc, z7h6 and 8v8j built with default A
 Priority: Must
 Origin: Customer (issue #69, 2026-12-15). Proposals: the idle server and the `Open` message, the private socket, the stdin
 lifeline, the log files, the `programs/` folder, the recent setups file, the provenance tags, the layout of the start screen
@@ -311,6 +311,32 @@ only for a sender run (its controller after the machine, 2vw2 criterion 23); an 
 address it already holds takes the ports over, any other sender `Open` binds new ports before the old run ends, so a
 refused one changes nothing; the `Open` of a live setup sends `LiveState setup` after `Hello`; the server no longer
 refuses another controller for a `db:` machine (Frage z7h6, A), `machsim-ctl run` still does.
+
+Dated notes (2026-12-23, lead-proposal; part C is built against today's `main`, each reversible in one PR):
+- **Stream format 18 stays.** Part C changes no message (`Configure` and `Open` carry what they need); 19 is the next free number.
+- **The chip (criterion 37).** With `Hello.run` the chip is `<source and state> · <machine> · <controller> · <file> · <job •>`; a
+  recording has no controller word ("Recorded" says it, as the criterion's example shows); a file name above 32 characters is cut in
+  the middle; a sender run keeps 2vw2's chip (machine, controller, address). A server that names no run keeps the old chip.
+  The chip is a button for every state in which the server answers; while a live run runs or holds it shows the tooltip.
+- **"Discard changes?" lives in the start screen's footer** (a9j7's plan drew it in the Tools tab, which the sheet covers). It is
+  asked before any `Open` or `Configure` while the tool library or the magazine is unsaved (the server replaces both by the files),
+  and before an `Open` that names a job (a recent setup) while the job is dirty. The guard a9j7 put in `apply_intents` for
+  `OpenSetup` and `OpenRecent` never ran (the start plugin consumes those first) and is removed.
+- **A run that runs or holds is refused, not stopped first** (criterion 41 as written): no screen, the tooltip "stop the run to
+  change the setup" on the chip and the machine button; Ctrl+O does nothing.
+- **Only the machine changed** is one `Configure { machine }` (a file name, `db:<id>` or a variant combination); the controller, the
+  pace, the file, the sender fields or a library picked for this `Open` make it one `Open` without `job`. A recent setup always sends
+  its `Open`. The server refuses a `Configure` whose machine needs grblHAL (setter, plate, limit switches) on another controller with
+  `Error config` at the switch, as it refuses the `Open`; before, the refusal came at `Start`.
+- **The sender port is kept.** Over a sender run the empty TCP field stands for the address the run holds (shown as its hint and in
+  the summary), so a controller or pace switch binds the same port and the outside sender stays connected; the recent file keeps
+  what the customer asked for, so a reopened setup gets a free port again (2vw2 criterion 30). To get a new port type `0`.
+- **The screen opened over a run empties the search and the filters**, so that the machine in use is in the list, scrolls it into
+  view and shows it in bold; the Tools drop-down shows the library in use for the machine in use and the machine's memory for another.
+- **The Files section's machine choice is a button**; Tools and Material stay drop-downs (criterion 40). Pressing it over a run that
+  runs or holds does nothing and says why, as the chip does.
+- **Criterion 42** is a nightly test of the server (`c42_...`, LinuxCNC and grblHAL built); the default profile tests the chip.
+- **95sn criterion 21's other half** (the rows, the disabled lasers) was built with part B; this part sends the one `Configure`.
 
 ## UX notes
 

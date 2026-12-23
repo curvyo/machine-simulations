@@ -69,3 +69,40 @@ recorded fixtures; Unix socket paths short), `machsim-app/tests/all/start_s9ke.r
   (510 lines, the request, its loading and the values of one setup; no second responsibility to cut off), `machsim-app/src/model.rs`
   (the folded stream, see above). `execute` and `live` no longer grow: the recorded load, the sender start and the `Open`
   refusal are shared with the flags path.
+
+# Plan: switching the setup later, s9ke part C (issue #69, with the Configure half of 95sn criterion 21, issue #70)
+
+Branch `issue-69c-switch-later`. Builds **s9ke criteria 37 to 42** and the half of **95sn criterion 21** that part C carries: choosing a
+machine over a run sends exactly one `Configure { machine }`. The spec was written before many merges; it is built against today's
+`main` (stream format 18, the sender source, catalog machines with variants, lasers, the table, switches and homing, the tool library
+and the machine's remembered tools), and every place where its text no longer fits is a dated note in the specification
+(2026-12-23, lead-proposal). No stream message changes: **format 18 stays** (19 is the next free number if one ever does).
+Fragen: none new; 0ewc, z7h6, 8v8j built with default A.
+
+## Affected crates and files
+
+- `machsim-app`: `start_switch` (new: the run a screen was opened over, "only the machine changed", what loses work, the address a
+  sender run holds; pure), `start_screen` (prefill takes the whole setup, open over a run), `start_plugin` (one `Configure` or one
+  `Open`, "Discard changes?", Ctrl+O, the chip click, the Files button, the refusal of a `Configure`), `start_data` (`Error config`),
+  `start_open` (the sender address), `start_tools` (the library of the machine in use), `readout` (the chip), `ui/chip` (a button),
+  `ui/machine_button` (new), `ui/start` (the question in the footer, Esc), `ui/machine_column` (focus and scroll), `tools_edit/files`
+  (the guard that never ran for the start screen is gone), `screenshot_start` (the steps `reopen` and `change-machine`).
+- `machsim-server`: `live_source` (a `Configure` that the controller's rules refuse is refused at the switch, the run before stays).
+- Docs: `README.md` (user guide), the specification's dated notes, `specs/a9j7-tool-library-editor/plan.md` (the Discard row's place).
+
+## Tasks (test first where the logic is pure; each names its criteria)
+
+- [x] T1 app: the chip names the machine, the controller, the file and the job; a long file is cut in the middle (37, 42)
+- [x] T2 app: the screen opened over a run: machine with its variants, controller, pace, file, sender fields and held address, search and
+  filters emptied, the search focused or the machine list (37, 40; s9ke B notes)
+- [x] T3 app: only the machine changed is one `Configure`, anything else one `Open` without a job; `Error config` ends "Opening" (38, 39, 95sn 21)
+- [x] T4 app: "Discard changes?" in the footer for unsaved tools, slots or a named job; Esc and Cancel; Enter does not answer it (39)
+- [x] T5 app: the chip is a button, Ctrl+O toggles, a run that runs or holds opens nothing and says why (37, 41)
+- [x] T6 app: the Files section's machine choice is a button with the name and the tag (40)
+- [x] T7 server: a `Configure` that a controller's rules refuse is refused at the switch (38; "a switch respects the rules")
+- [x] T8 tests: `start_s9ke_c.rs` (app, headless, 24 tests), `switch_s9ke_c.rs` (server; criterion 42 nightly with LinuxCNC)
+- [ ] T9 screenshots (a few runs, several steps each), README, notes, gate, ignored suite
+
+## Verification
+
+Headless tests as above; the pictures are `screenshot::` tests (stand-in when the firmware is missing), seen with the Read tool.
