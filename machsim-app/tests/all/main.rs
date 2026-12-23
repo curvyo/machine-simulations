@@ -29,6 +29,7 @@ mod job_hzak;
 mod job_ui_hzak;
 mod laser_qrdr;
 mod live_hzak;
+mod machine_tools_a9j7bc;
 mod probe_n030;
 mod readout;
 #[path = "../../../tests/support/reap.rs"]

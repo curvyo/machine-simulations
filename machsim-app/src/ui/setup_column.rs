@@ -20,6 +20,7 @@ pub(super) fn show(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = theme::SPACE_XS;
             machine_details(ui, sim, screen);
+            tools_section(ui, sim, screen);
             theme::separator(ui);
             controller_section(ui, sim, screen);
             theme::separator(ui);
@@ -60,6 +61,49 @@ fn machine_details(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
         });
 }
 
+/// The Tools drop-down: the library the Open will use (the machine's own, else the one in use), and the libraries to pick for
+/// this Open only. A laser and a placeholder have none (spec a9j7 criterion 32).
+fn tools_section(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen) {
+    let Some(row) = screen.selected_row(sim) else {
+        return;
+    };
+    let choices = crate::start_tools::choices(sim);
+    if !crate::start_tools::can_remember(&row) || choices.is_empty() {
+        return;
+    }
+    let machine = screen.machine.clone();
+    let shown =
+        crate::start_tools::shown(&row, machine.as_deref(), sim, screen.tools_pick.as_deref());
+    let own = crate::start_tools::remembered(&row, machine.as_deref(), sim);
+    ui.add_space(theme::SPACE_XS);
+    ui.horizontal(|ui| {
+        text_cell_label(ui, "Tools");
+        egui::ComboBox::from_id_salt("start-tools")
+            .width(ui.available_width().max(theme::SPACE_XL * 2.0))
+            .truncate()
+            .selected_text(shown.clone())
+            .show_ui(ui, |ui| {
+                for name in &choices {
+                    let current = *name == shown;
+                    if super::widgets::option(ui, current, name).clicked() {
+                        // The machine's own library is the default of the Open: picking it asks for nothing more.
+                        screen.tools_pick =
+                            (own.as_deref() != Some(name.as_str())).then(|| name.clone());
+                    }
+                }
+            });
+    });
+}
+
+fn text_cell_label(ui: &mut egui::Ui, text: &str) {
+    super::widgets::label_cell(
+        ui,
+        theme::DETAIL_LABEL,
+        theme::secondary(text),
+        egui::Sense::hover(),
+    );
+}
+
 fn detail_row(ui: &mut egui::Ui, detail: &Detail) {
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), theme::DETAIL_ROW),
@@ -92,6 +136,7 @@ fn detail_row(ui: &mut egui::Ui, detail: &Detail) {
         Tag::Source(id) => (id.clone(), theme::TEXT_SECONDARY),
         Tag::Assumed => ("assumed".to_owned(), theme::WARN),
         Tag::File => ("file".to_owned(), theme::TEXT_SECONDARY),
+        Tag::Saved => ("saved".to_owned(), theme::TEXT_SECONDARY),
         Tag::None => return,
     };
     text_cell(ui, tag, theme::small(text).color(colour), true);

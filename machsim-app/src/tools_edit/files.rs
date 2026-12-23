@@ -20,9 +20,10 @@ impl ToolsUi {
             ToolsIntent::SaveNamed(name) => self.save_named(sim, &name),
             ToolsIntent::ConfirmReplace => {
                 self.save_as = None;
+                let for_machine = self.for_machine;
                 self.replace
                     .take()
-                    .map(|name| self.save_message(name, true))
+                    .map(|name| self.save_message(name, true, for_machine))
                     .into_iter()
                     .collect()
             }
@@ -50,12 +51,14 @@ impl ToolsUi {
             _ => Vec::new(),
         }
     }
-    fn save_message(&mut self, name: String, replace: bool) -> ClientMessage {
+
+    /// The message that saves under `name`; `for_machine` asks the server to remember the library for the machine as well.
+    fn save_message(&mut self, name: String, replace: bool, for_machine: bool) -> ClientMessage {
         self.saving = (!replace).then(|| name.clone());
         ClientMessage::SaveTools {
             name,
             replace,
-            use_for_machine: false,
+            use_for_machine: for_machine,
         }
     }
 
@@ -65,7 +68,7 @@ impl ToolsUi {
         };
         // Save on the library's own file asks nothing.
         if let Some(name) = library.name.clone() {
-            return vec![self.save_message(name, true)];
+            return vec![self.save_message(name, true, false)];
         }
         self.open_save_as(sim);
         Vec::new()
@@ -89,6 +92,8 @@ impl ToolsUi {
             return Vec::new();
         }
         self.name_error = None;
+        // The check box is the customer's wish only for a machine that can remember (a mill).
+        self.for_machine = self.ticked.0 && sim.machine_tools.is_some();
         let own = sim
             .library
             .as_ref()
@@ -102,7 +107,7 @@ impl ToolsUi {
             return Vec::new();
         }
         self.save_as = None;
-        vec![self.save_message(name.to_owned(), own)]
+        vec![self.save_message(name.to_owned(), own, self.for_machine)]
     }
 
     /// Asks "Discard changes?" when the library is unsaved, else does what was asked.
@@ -110,7 +115,7 @@ impl ToolsUi {
         if Self::editable(sim).is_err() {
             return Vec::new();
         }
-        if sim.library_dirty() {
+        if sim.tools_dirty() {
             self.discard = Some(pending);
             Vec::new()
         } else {

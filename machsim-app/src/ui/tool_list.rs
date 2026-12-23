@@ -159,13 +159,3 @@ fn line(
     });
     (clicked, rect)
 }
-
-/// The magazine's slots; nothing for a manual changer.
-pub(super) fn magazine(ui: &mut egui::Ui, sim: &Sim) {
-    for (text, active) in setup_panel::magazine_rows(sim) {
-        ui.label(theme::coloured(
-            text,
-            if active { theme::ACTIVE } else { theme::TEXT },
-        ));
-    }
-}

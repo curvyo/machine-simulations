@@ -28,6 +28,7 @@ mod tool;
 mod tool_form;
 mod tool_library;
 mod tool_list;
+mod tool_machine;
 pub mod travel_label;
 mod variant_selectors;
 mod widgets;

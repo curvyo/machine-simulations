@@ -4,6 +4,7 @@
 
 use bevy::prelude::{Res, ResMut, Resource};
 use machsim_core::ToolNumber;
+use machsim_core::changer::Slot;
 use machsim_core::stream::{ClientMessage, LibraryValues, SETUP_EXISTS, ToolInfo, ToolShape};
 
 use crate::controls::Intent;
@@ -12,10 +13,31 @@ use crate::model::Sim;
 use crate::tools_fields::{self as fields, ToolField, Typed};
 
 mod files;
+mod history;
 pub use files::guards;
 
 /// Why the Tools tab cannot be edited while a live run runs (spec a9j7, Frage h1pd).
 pub const RUNNING: &str = "stop the run to change the tools";
+
+/// What the history keeps of one step: the library and the magazine's assignment, so that Ctrl+Z undoes edits of both in the order
+/// they were made (spec a9j7 criterion 37).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Snapshot {
+    /// The library's values.
+    pub library: LibraryValues,
+    /// The assignment of the magazine's slots; empty without a magazine.
+    pub slots: Vec<Slot>,
+}
+
+/// The "Use for this machine" check box of the Save as row: ticked until it is unticked (spec a9j7 Frage 9mjm, answer A).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ticked(pub bool);
+
+impl Default for Ticked {
+    fn default() -> Self {
+        Ticked(true)
+    }
+}
 
 /// A request that would lose unsaved changes and waits for the answer.
 #[derive(Clone, Debug, PartialEq)]
@@ -57,6 +79,14 @@ pub enum ToolsIntent {
     Undo,
     /// Ctrl+Shift+Z or Ctrl+Y.
     Redo,
+    /// A tool for a magazine slot, from its drop-down (spec a9j7 part C).
+    Slot(u32, u32),
+    /// [Use for this machine]: the machine remembers the library and the slots (spec a9j7 part B).
+    UseForMachine,
+    /// [Forget]: the machine remembers nothing.
+    ForgetForMachine,
+    /// The check box "Use for this machine" of the Save as row.
+    Tick(bool),
     /// Ctrl+S, or the Save button.
     Save,
     /// Ctrl+Shift+S, or the Save as button: opens the name field.
@@ -89,7 +119,7 @@ pub struct ToolsUi {
     /// The title and the form's fields, in [`ToolField::ALL`] order.
     pub fields: [FieldState; 8],
     /// Undo and redo.
-    pub history: History<LibraryValues>,
+    pub history: History<Snapshot>,
     /// "Discard changes?" waits for this.
     pub discard: Option<Pending>,
     /// The "Save as" name field is open with this text.
@@ -100,6 +130,8 @@ pub struct ToolsUi {
     pub name_error: Option<String>,
     /// The name field has just opened and takes the focus once.
     pub name_focus: bool,
+    /// The check box "Use for this machine" of the Save as row.
+    pub ticked: Ticked,
     /// The tool with the valid typed values applied, for the preview; `None` when no field holds text.
     pub draft: Option<ToolInfo>,
     /// The request after Discard that the guard let through once.
@@ -109,6 +141,8 @@ pub struct ToolsUi {
     retry: Option<ClientMessage>,
     saving: Option<String>,
     optimistic: Option<LibraryValues>,
+    optimistic_slots: Option<Vec<Slot>>,
+    for_machine: bool,
     in_flight: u32,
     seen_serial: u32,
     seen_hello: u32,
@@ -141,6 +175,16 @@ impl ToolsUi {
     #[must_use]
     pub fn current(&self, sim: &Sim) -> Option<LibraryValues> {
         self.optimistic.clone().or_else(|| told(sim))
+    }
+
+    /// The assignment the next slot edit starts from: what was sent last and has no answer yet, else what the server said.
+    #[must_use]
+    pub fn current_slots(&self, sim: &Sim) -> Vec<Slot> {
+        self.optimistic_slots.clone().unwrap_or_else(|| {
+            sim.info
+                .as_ref()
+                .map_or_else(Vec::new, |info| info.changer.slots.clone())
+        })
     }
 
     /// The selected tool, if it is in the library.
@@ -189,6 +233,7 @@ impl ToolsUi {
             self.in_flight = self.in_flight.saturating_sub(answers);
             if self.in_flight == 0 {
                 self.optimistic = None;
+                self.optimistic_slots = None;
             }
             self.fields
                 .iter_mut()
@@ -209,6 +254,7 @@ impl ToolsUi {
             self.in_flight = self.in_flight.saturating_sub(refused);
             if self.in_flight == 0 {
                 self.optimistic = None;
+                self.optimistic_slots = None;
             }
             for _ in 0..refused {
                 self.history.rollback();
@@ -265,6 +311,13 @@ impl ToolsUi {
             ToolsIntent::Copy => self.edit(sim, |library, number| fields::copied(library, number?)),
             ToolsIntent::Remove => {
                 self.edit(sim, |library, number| fields::removed(library, number?))
+            }
+            ToolsIntent::Slot(slot, tool) => self.assign(sim, slot, tool),
+            ToolsIntent::UseForMachine => vec![ClientMessage::UseTools],
+            ToolsIntent::ForgetForMachine => vec![ClientMessage::ForgetTools],
+            ToolsIntent::Tick(on) => {
+                self.ticked = Ticked(on);
+                Vec::new()
             }
             ToolsIntent::Undo => self.step(sim, true),
             ToolsIntent::Redo => self.step(sim, false),
@@ -330,7 +383,10 @@ impl ToolsUi {
         if Self::editable(sim).is_err() || values == before {
             return Vec::new();
         }
-        self.history.record(before);
+        self.history.record(Snapshot {
+            library: before,
+            slots: self.current_slots(sim),
+        });
         self.select_after(selected);
         self.send(values)
     }
@@ -349,34 +405,6 @@ impl ToolsUi {
         self.optimistic = Some(values.clone());
         self.in_flight += 1;
         vec![ClientMessage::SetTools { library: values }]
-    }
-
-    fn step(&mut self, sim: &Sim, undo: bool) -> Vec<ClientMessage> {
-        let (Some(current), true) = (self.current(sim), Self::editable(sim).is_ok()) else {
-            return Vec::new();
-        };
-        let wanted = if undo {
-            self.history.undo(current)
-        } else {
-            self.history.redo(current)
-        };
-        match wanted {
-            Some(values) => {
-                // The selected tool may be gone in the values it goes back to.
-                if self
-                    .selected
-                    .is_some_and(|n| !values.tools.iter().any(|t| t.number == ToolNumber(n)))
-                {
-                    self.selected = None;
-                }
-                self.fields
-                    .iter_mut()
-                    .for_each(|f| *f = FieldState::default());
-                self.draft = None;
-                self.send(values)
-            }
-            None => Vec::new(),
-        }
     }
 
     fn typed(&mut self, sim: &Sim, field: ToolField, text: &str) -> Vec<ClientMessage> {

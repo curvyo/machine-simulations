@@ -87,6 +87,8 @@ pub struct StartScreen {
     pub fresh: bool,
     /// The row whose disabled-row tooltip is shown without hovering (the screenshot step `hint`).
     pub hint: Option<String>,
+    /// A library picked in the Tools drop-down for this `Open` only; none while the machine's own (or the one in use) applies.
+    pub tools_pick: Option<String>,
 }
 
 impl Default for StartScreen {
@@ -112,6 +114,7 @@ impl Default for StartScreen {
             pending: None,
             fresh: false,
             hint: None,
+            tools_pick: None,
         }
     }
 }
@@ -146,9 +149,16 @@ impl StartScreen {
             .as_deref()
             .filter(|machine| row.as_ref().is_some_and(|row| row.holds(machine)))
             .map(str::to_owned);
-        self.machine = Some(kept.unwrap_or_else(|| {
+        let machine = kept.unwrap_or_else(|| {
             row.map_or_else(|| id.to_owned(), |row| row.default_machine().to_owned())
-        }));
+        });
+        // The library picked for this Open goes back to the machine's own when another machine is chosen.
+        if self.machine.as_deref().map(crate::start_tools::memory_name)
+            != Some(crate::start_tools::memory_name(&machine))
+        {
+            self.tools_pick = None;
+        }
+        self.machine = Some(machine);
         if self.choice.is_none() {
             self.choice = self.preferred_controller(sim);
         }

@@ -9,6 +9,7 @@ use super::theme;
 use super::tool_form;
 use super::tool_library;
 use super::tool_list;
+use super::tool_machine;
 use super::widgets::{label_cell, section};
 use crate::job_edit::JobIntent;
 use crate::model::Sim;
@@ -52,9 +53,14 @@ pub(super) fn show(
         tool_form::form(ui, sim, tools, &mut ask_tools);
         tool_form::errors(ui, sim);
     });
+    if sim.machine_tools.is_some() {
+        section(ui, "machine-tools", "Machine", true, |ui| {
+            tool_machine::machine_line(ui, sim, &mut ask_tools);
+        });
+    }
     if !setup_panel::magazine_rows(sim).is_empty() {
         section(ui, "magazine", "Magazine", true, |ui| {
-            tool_list::magazine(ui, sim);
+            tool_machine::magazine(ui, sim, tools, &mut ask_tools);
         });
     }
 }

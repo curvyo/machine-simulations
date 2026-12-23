@@ -103,7 +103,7 @@ pub(super) fn questions(
             }
         });
     } else if tools.save_as.is_some() {
-        name_row(ui, tools, ask);
+        name_row(ui, sim, tools, ask);
     }
     if let Some(error) = &sim.save_error
         && tools.save_as.is_none()
@@ -116,7 +116,7 @@ pub(super) fn questions(
 }
 
 /// The inline name field of Save as: Enter saves, Esc cancels, the rule shows only while the text breaks it.
-fn name_row(ui: &mut egui::Ui, tools: &mut ToolsUi, ask: &mut impl FnMut(ToolsIntent)) {
+fn name_row(ui: &mut egui::Ui, sim: &Sim, tools: &mut ToolsUi, ask: &mut impl FnMut(ToolsIntent)) {
     let focus = std::mem::take(&mut tools.name_focus);
     let Some(text) = &mut tools.save_as else {
         return;
@@ -156,6 +156,13 @@ fn name_row(ui: &mut egui::Ui, tools: &mut ToolsUi, ask: &mut impl FnMut(ToolsIn
     });
     if let Some(rule) = &tools.name_error {
         ui.label(theme::coloured(format!("a library name is {rule}"), ERROR));
+    }
+    // A machine that can remember (a mill) offers to remember the library in the same click (spec a9j7 criterion 33).
+    if sim.machine_tools.is_some() {
+        let mut ticked = tools.ticked.0;
+        if ui.checkbox(&mut ticked, "Use for this machine").changed() {
+            ask(ToolsIntent::Tick(ticked));
+        }
     }
 }
 

@@ -163,6 +163,8 @@ pub enum Tag {
     Assumed,
     /// A machine file.
     File,
+    /// Saved for this machine by the customer (spec a9j7 part B): the library its memory file names.
+    Saved,
     /// Not given and not needed.
     None,
 }
@@ -381,6 +383,10 @@ pub fn details_of(row: &Row, machine: Option<&str>, sim: &Sim) -> Details {
             },
         );
     }
+    // The library the machine remembers comes right after the first row (spec a9j7 part B).
+    if let Some(tools) = crate::start_tools::saved_row(row, machine, sim) {
+        rows.insert(1.min(rows.len()), tools);
+    }
     Details {
         caption: format!("{} \u{b7} {} \u{b7} catalog", row.vendor, row.kind_text()),
         name: row.name.clone(),
@@ -471,6 +477,9 @@ fn file_details(row: &Row, sim: &Sim) -> Details {
         if let Some(top) = table.top_z {
             rows.push(file("Table top", format!("{} mm", number(top.0))));
         }
+    }
+    if let Some(tools) = crate::start_tools::saved_row(row, Some(&row.id), sim) {
+        rows.insert(1.min(rows.len()), tools);
     }
     Details {
         caption: format!("{} \u{b7} {} \u{b7} file", row.vendor, row.kind_text()),
