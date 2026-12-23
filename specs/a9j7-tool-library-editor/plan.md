@@ -25,6 +25,10 @@ Load, Reload and the guard of other requests) are in `tools_edit/files.rs`; what
 edits, undo and the stream sync. `stock_edit.rs` (517), `model.rs` (656) and `machsim-server/src/setup.rs` (570) grew by the
 tools routing, the library state and the library in `Hello`; each already had one responsibility and splitting them mid-spec
 would move code the other specs of the same files are changing, so the move is left to the refactorer after the merge.
+Parts B and C: `change.rs` is back to ~420 lines (`choose` and its helpers moved to `change_choose.rs`, the memory resolution
+to `setup_memory.rs`), `machsim-ctl/src/plan.rs` stays under 500 (`pick_names` moved to `remembered.rs`). `machsim-app/src/ui/setup_column.rs`
+(522, was 477) grew by the start screen's Tools drop-down; it is one column of the start screen and the 22 lines over are the
+row itself, so it is justified here and left to the refactorer after the merge.
 
 ## Tasks
 

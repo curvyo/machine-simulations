@@ -156,3 +156,22 @@ reversible in one PR.
 - **A combination of a mill.** The snapshot has no mill with variants (the one entry with variants is a laser), so "a combination
   shares its entry's file" is tested by the key function and by the server (`db:<id>--<v1>--<v2>` names the entry's file); the
   start screen's lookup uses the same rule.
+
+## Dated notes (2026-12-23, lead proposal after tester and review; parts B and C, each reversible in one PR)
+
+- **A library the memory names that does not read is as good as missing.** `remembered_tools_missing` also covers a library file with
+  a syntax or validation error; the machine opens without it (the scope's "a memory never stops a machine"). `machsim-ctl` does the
+  same. The warning is given whenever the memory's library is unusable, also when a flag, the job or the library chosen so far is in
+  use, so the start screen's `Open` of a machine whose library is gone says so. Criterion 27 names a missing library; this extends
+  it to a broken one.
+- **`NewTools` keeps the memory out.** A working copy that was never saved (`NewTools`) is not the remembered library, so the memory
+  is not applied to it: `Hello.library.name` is null (criterion 7) and Save is Save as. The memory applies again after a Reload.
+- **`Hello.machine_tools.tools_from`** (`flag`, `job`, `chosen`, `memory`, null) is a new field of format 18 (unmerged). The start
+  screen needs it to show the library an `Open` of another machine keeps (a flag or the job outranks the memory), and the Tools tab
+  uses it for the second MACHINE line ("this run uses ... (from --tools or the scenario)"). A laser has no `machine_tools`, so a
+  library pinned on a laser is not known to the start screen; accepted, a laser has no tools.
+- **A mill whose file name is not plain ASCII cannot remember tools.** The memory file is named by the machine file's stem and
+  `memory_key` accepts only `[A-Za-z0-9._-]` (path safety). Widening it to Unicode letters was not done; instead the listing uses the
+  same function (no stray row) and `UseTools` says the file name is the reason, not "a laser has no tools".
+- **The start screen's details row stays "saved".** It tells what the machine remembers (a fact); only the drop-down shows what the
+  `Open` uses, as the earlier note says. A remembered library that is not in `tools/` is shown in neither.
