@@ -13,6 +13,11 @@ use crate::start_plugin::run_blocks_open;
 /// What the chip's tooltip says while a live run runs or holds.
 pub const STOP_FIRST: &str = "stop the run to change the setup";
 
+/// Where `ui::draw` leaves whether the chip's tooltip is to show without a pointer (the screenshot step `hint:chip`).
+pub(super) fn hint_id() -> egui::Id {
+    egui::Id::new("chip-hint")
+}
+
 /// Whether a click on the chip does something: the app is connected to a server that told its setup.
 fn clickable(sim: &Sim) -> bool {
     sim.connection == Connection::Connected
@@ -66,7 +71,9 @@ pub(super) fn show(
                         ),
                     );
                 }
-                if blocked {
+                if blocked && ctx.data(|data| data.get_temp(hint_id())).unwrap_or(false) {
+                    response.show_tooltip_text(STOP_FIRST);
+                } else if blocked {
                     response.on_hover_text(STOP_FIRST);
                 } else if response.clicked() {
                     ask(Intent::ToggleStart);
