@@ -1,6 +1,6 @@
 # Machine catalog from the open machine database
 
-Status: Part B Done (parts A and B: PR #73); part C is built with the start screen of spec s9ke (PR #79) except the Configure on a machine switch of criterion 21, which is s9ke part C; Fragen xfdn, ge7s, dhmw built with default A
+Status: Done (parts A and B: PR #73; part C: PR #79 with the start screen of spec s9ke, and PR #102 for the Configure on a machine switch of criterion 21); Fragen xfdn, ge7s, dhmw built with default A
 Priority: Should
 Origin: Customer (issue #70, 2026-12-15); the `db:` names, the assumed values, the stream messages, `machsim-ctl machines` and
 the picker layout are Proposals
