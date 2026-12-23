@@ -160,7 +160,10 @@ fn edit(h: &mut Harness, sim: &Sim, change: impl FnOnce(&mut StartScreen, &Sim))
 // ---- switches that change nothing or are refused ----------------------------------------------------------------------------
 
 #[test]
-fn e01_a_switch_to_the_same_setup_sends_nothing() {
+fn e01_an_open_on_the_unchanged_setup_is_one_open_and_no_configure() {
+    // Spec s9ke part C says nothing of an unchanged setup: Open is the button of the start screen and a recorded run
+    // restarts at 0 (ed3f criterion 18), so one `Open` of the setup in use goes out; a `Configure` would only be for a
+    // changed machine (criterion 38). Esc is what "sends nothing" (criterion 37, test e05).
     let mut h = harness("e01");
     let hello = recorded_hello("atc-router");
     connect(&mut h, hello.clone());
@@ -172,8 +175,8 @@ fn e01_a_switch_to_the_same_setup_sends_nothing() {
     intent(&mut h, Intent::OpenSetup);
     let sent = h.sent();
     assert!(
-        sent.is_empty(),
-        "the setup is the one in use: nothing is sent, got {sent:?}"
+        matches!(sent.as_slice(), [ClientMessage::Open { machine, .. }] if machine == "atc-router"),
+        "the setup in use is opened again, as one Open: {sent:?}"
     );
 }
 
