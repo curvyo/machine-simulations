@@ -7,6 +7,7 @@ use machsim_core::playback::Playback;
 use machsim_core::stream::{ErrorCode, LibraryValues, ServerMessage};
 
 use crate::change::{Current, How, Run, apply};
+use crate::change_memory;
 use crate::library::{self, LibraryWork};
 use crate::setup::{Request, Setup};
 
@@ -74,7 +75,7 @@ pub fn new(current: &mut Current, run: &Run<'_>, playback: &mut Playback) -> Vec
 pub fn save(
     current: &mut Current,
     name: &str,
-    replace: bool,
+    (replace, use_for_machine): (bool, bool),
     playback: &mut Playback,
 ) -> Vec<ServerMessage> {
     let setup = match Setup::load(&current.request) {
@@ -125,6 +126,16 @@ pub fn save(
     }
     current.request = request;
     current.request.saved.clone_from(&saved.saved);
+    if use_for_machine {
+        // The library file is written; the memory file follows, and a failure of it does not undo the library.
+        match change_memory::remember(current, playback) {
+            Ok(message) => out.push(message),
+            Err((_, text)) => out.push(ServerMessage::Error {
+                code: ErrorCode::Save,
+                text: format!("the library was saved; remembering it failed: {text}"),
+            }),
+        }
+    }
     out
 }
 

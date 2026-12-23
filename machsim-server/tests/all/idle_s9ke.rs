@@ -39,6 +39,7 @@ fn open_recording(machine: &str, name: &str) -> ClientMessage {
         sender: None,
         pace: None,
         job: None,
+        tools: None,
     }
 }
 
@@ -51,6 +52,7 @@ fn open_program(machine: &str, program: &str, job: Option<&str>) -> ClientMessag
         sender: None,
         pace: None,
         job: job.map(str::to_owned),
+        tools: None,
     }
 }
 
@@ -260,6 +262,7 @@ fn c15_a_controller_that_is_not_built_has_a_reason_with_the_path_and_the_build_s
         sender: None,
         pace: None,
         job: None,
+        tools: None,
     });
     let (code, text) = error_of(&client.read());
     assert_eq!(code, ErrorCode::Open);
@@ -484,6 +487,7 @@ fn c19_a_refused_open_names_the_field_and_changes_nothing() {
         sender: None,
         pace: None,
         job: None,
+        tools: None,
     };
     let neither = ClientMessage::Open {
         machine: "hobby-router".to_owned(),
@@ -493,6 +497,7 @@ fn c19_a_refused_open_names_the_field_and_changes_nothing() {
         sender: None,
         pace: None,
         job: None,
+        tools: None,
     };
     let mut no_controller = open_program("hobby-router", "grblhal-3axis.nc", None);
     if let ClientMessage::Open { controller, .. } = &mut no_controller {
@@ -697,6 +702,7 @@ fn c22_open_without_a_job_keeps_the_edited_job_and_with_a_job_loads_it() {
         sender: None,
         pace: None,
         job: Some("pine-sign".to_owned()),
+        tools: None,
     });
     let out = recorded_setup(&mut client);
     let ServerMessage::Hello { job, .. } = &out[0] else {
@@ -752,6 +758,7 @@ fn s2vw2_c26_open_a_sender_starts_the_controller_and_binds_the_address() {
         sender: Some(request.clone()),
         pace: None,
         job: Some("probe-demo".to_owned()),
+        tools: None,
     });
     let out = until(&mut client, live_state(LiveState::Setup));
     let ServerMessage::Hello {
@@ -794,6 +801,7 @@ fn s2vw2_c27_a_sender_request_that_cannot_be_served_is_refused_with_its_field() 
         }),
         pace: None,
         job: None,
+        tools: None,
     };
     let text = expect_refused(&mut client, &sender("0.0.0.0:0", false), "sender");
     assert!(text.contains("not a loopback address"), "{text}");
@@ -852,6 +860,7 @@ fn z7h6_a_catalog_machine_runs_on_another_controller_than_its_own() {
         sender: None,
         pace: None,
         job: None,
+        tools: None,
     });
     let out = until(&mut client, live_state(LiveState::Setup));
     let ServerMessage::Hello {

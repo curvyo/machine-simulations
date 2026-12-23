@@ -6,15 +6,18 @@ use std::path::Path;
 use machsim_core::FirmwareEvent;
 use machsim_core::Mm;
 use machsim_core::Program;
+use machsim_core::config::{ToolsFrom, ToolsNames, memory_key, resolve_tools};
 use machsim_core::job::{JobInfo, JobValues, StockValues};
 use machsim_core::mount::with_mount;
 use machsim_core::playback::Playback;
 use machsim_core::stream::{ClientMessage, ErrorCode, LiveState, ServerMessage};
 
+use crate::change_memory;
 use crate::change_tools;
 use crate::files::{available, read_job};
 use crate::jobs;
 use crate::library;
+use crate::memory::{self, Memory};
 use crate::setup::{Request, Setup};
 
 pub fn bad_job(text: String) -> ServerMessage {
@@ -108,6 +111,9 @@ pub fn is_change(message: &ClientMessage) -> bool {
             | ClientMessage::SetTools { .. }
             | ClientMessage::NewTools
             | ClientMessage::SaveTools { .. }
+            | ClientMessage::UseTools
+            | ClientMessage::ForgetTools
+            | ClientMessage::SetSlots { .. }
     )
 }
 
@@ -150,8 +156,15 @@ pub fn change(
         ClientMessage::SaveJob { name } => save_job(current, name, playback),
         ClientMessage::SetTools { library } => change_tools::set(current, run, library, playback),
         ClientMessage::NewTools => change_tools::new(current, run, playback),
-        ClientMessage::SaveTools { name, replace } => {
-            change_tools::save(current, name, *replace, playback)
+        ClientMessage::SaveTools {
+            name,
+            replace,
+            use_for_machine,
+        } => change_tools::save(current, name, (*replace, *use_for_machine), playback),
+        ClientMessage::UseTools => change_memory::use_tools(current, playback),
+        ClientMessage::ForgetTools => change_memory::forget_tools(current, playback),
+        ClientMessage::SetSlots { slots } => {
+            change_memory::set_slots(current, run, slots, playback)
         }
         // invariant: the sessions pass only the messages of `is_change`.
         _ => Vec::new(),
@@ -185,8 +198,10 @@ fn reconfigure(
         request.job = None;
         request.saved = None;
     }
-    // The files are what is on disk: an edited library is dropped (the app asked "Discard changes?" before).
+    // The files are what is on disk: an edited library and an edited assignment are dropped (the app asked "Discard changes?"
+    // before).
     request.library = None;
+    request.slots = None;
     apply(current, run, request, How::Config, playback)
 }
 
@@ -242,6 +257,7 @@ fn new_job(current: &mut Current, run: &Run<'_>, playback: &mut Playback) -> Vec
     });
     request.saved = None;
     request.library = None;
+    request.slots = None;
     apply(current, run, request, How::NewJob, playback)
 }
 
@@ -386,6 +402,13 @@ pub(crate) fn choose(
     [machine, tools, material]: [&Option<String>; 3],
     job: Option<&str>,
 ) -> Result<(), String> {
+    // The library the machine in use remembers, when a request names no library: it is "chosen so far" once the machine changes.
+    let remembered_before =
+        (machine.is_some() && tools.is_none() && job.is_none() && request.names.tools.is_none())
+            .then(|| Setup::load(request).ok())
+            .flatten()
+            .filter(|setup| setup.from_memory)
+            .and_then(|setup| setup.hello.config.tools);
     if let Some(name) = job {
         let file = read_job(&request.dir, name)?;
         for (given, slot) in [
@@ -438,7 +461,59 @@ pub(crate) fn choose(
     if let Some(old_top) = old_top {
         follow_table(request, old_top);
     }
+    remembered_replaces_so_far(
+        request,
+        machine.as_deref(),
+        tools.as_deref(),
+        remembered_before,
+    );
     Ok(())
+}
+
+/// A new machine that remembers a library replaces the library chosen so far, unless a flag pinned it, the request named
+/// one, or the job names one (spec a9j7 criterion 26); a machine without a memory keeps it.
+fn remembered_replaces_so_far(
+    request: &mut Request,
+    machine: Option<&str>,
+    chosen: Option<&str>,
+    before: Option<String>,
+) {
+    let Some(machine) = machine else {
+        return;
+    };
+    let Some(so_far) = request.names.tools.clone().or(before) else {
+        return;
+    };
+    let laser = Setup::load(request).is_ok_and(|setup| setup.machine.laser().is_some());
+    let key = (!laser).then(|| memory_key(Some(machine))).flatten();
+    let remembered = key.and_then(|key| match memory::read(&request.dir, &key) {
+        Memory::Valid(values) => Some(values.tools),
+        _ => None,
+    });
+    let exists = remembered.as_deref().filter(|name| {
+        request
+            .dir
+            .join("tools")
+            .join(format!("{name}.toml"))
+            .is_file()
+    });
+    let job = request
+        .job
+        .as_ref()
+        .and_then(|values| values.tools.as_deref());
+    let pinned = request.tools_pinned.then_some(so_far.as_str());
+    let keeps = resolve_tools(&ToolsNames {
+        flag: pinned,
+        job,
+        chosen,
+        memory: exists,
+        so_far: Some(&so_far),
+    });
+    match keeps.map(|(_, from)| from) {
+        Some(ToolsFrom::Memory) => request.names.tools = None,
+        Some(ToolsFrom::SoFar) => request.names.tools = Some(so_far),
+        _ => {}
+    }
 }
 
 /// A job stock that lay on the old machine's table (or whose machine had none) lies on the new machine's table: the job

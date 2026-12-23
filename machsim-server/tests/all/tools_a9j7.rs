@@ -534,6 +534,7 @@ fn c6_set_tools_in_setup_restarts_with_the_new_rules_and_is_refused_while_runnin
     client.send(&ClientMessage::SaveTools {
         name: "copy-tools".to_owned(),
         replace: false,
+        use_for_machine: false,
     });
     let saved = until(&mut client, |m| matches!(m, ServerMessage::Library { .. }));
     assert!(
@@ -676,6 +677,7 @@ fn c8_save_writes_the_file_from_the_working_copy_and_lists_it() {
     client.send(&ClientMessage::SaveTools {
         name: "my-tools".to_owned(),
         replace: false,
+        use_for_machine: false,
     });
     let (info, tools) = saved_hello(&mut client);
     assert_eq!(
@@ -728,6 +730,7 @@ fn c8_a_bad_name_writes_nothing_and_an_unwritable_folder_keeps_the_copy_dirty() 
         client.send(&ClientMessage::SaveTools {
             name: name.to_owned(),
             replace: false,
+            use_for_machine: false,
         });
         let text = error_text(&client.read(), ErrorCode::Save);
         assert!(text.contains("a-z, 0-9"), "{name:?}: {text}");
@@ -743,6 +746,7 @@ fn c8_a_bad_name_writes_nothing_and_an_unwritable_folder_keeps_the_copy_dirty() 
     client.send(&ClientMessage::SaveTools {
         name: "my-tools".to_owned(),
         replace: false,
+        use_for_machine: false,
     });
     let refused = client.read();
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -770,6 +774,7 @@ fn c9_an_existing_file_is_only_replaced_with_replace_and_never_by_a_late_save_wi
     client.send(&ClientMessage::SaveTools {
         name: "my-tools".to_owned(),
         replace: false,
+        use_for_machine: false,
     });
     let text = error_text(&client.read(), ErrorCode::Save);
     assert!(text.ends_with("the file exists"), "{text}");
@@ -778,6 +783,7 @@ fn c9_an_existing_file_is_only_replaced_with_replace_and_never_by_a_late_save_wi
     client.send(&ClientMessage::SaveTools {
         name: "my-tools".to_owned(),
         replace: true,
+        use_for_machine: false,
     });
     let (info, _) = saved_hello(&mut client);
     assert!(!info.dirty);
@@ -798,6 +804,7 @@ fn c9_save_on_the_librarys_own_file_keeps_its_comments() {
     client.send(&ClientMessage::SaveTools {
         name: "probe-tools".to_owned(),
         replace: true,
+        use_for_machine: false,
     });
     saved_hello(&mut client);
     let text = std::fs::read_to_string(config.join("tools/probe-tools.toml")).unwrap();
@@ -834,6 +841,7 @@ fn c10_save_job_and_save_setup_wait_for_the_library_and_the_job_follows_its_name
     client.send(&ClientMessage::SaveTools {
         name: "my-tools".to_owned(),
         replace: false,
+        use_for_machine: false,
     });
     let first = client.read();
     assert!(matches!(first, ServerMessage::Library { .. }), "{first:?}");
@@ -927,6 +935,7 @@ fn c10_a_library_that_was_never_saved_blocks_save_job_and_an_unedited_one_can_be
     client.send(&ClientMessage::SaveTools {
         name: "copy".to_owned(),
         replace: false,
+        use_for_machine: false,
     });
     let (info, _) = saved_hello(&mut client);
     assert_eq!(info.name.as_deref(), Some("copy"));
@@ -981,6 +990,7 @@ fn c19_a_save_keeps_the_comments_when_the_files_order_is_not_the_number_order() 
     client.send(&ClientMessage::SaveTools {
         name: "commented".to_owned(),
         replace: true,
+        use_for_machine: false,
     });
     saved_hello(&mut client);
     let text = std::fs::read_to_string(config.join("tools/commented.toml")).unwrap();
@@ -996,6 +1006,7 @@ fn c19_a_save_keeps_the_comments_when_the_files_order_is_not_the_number_order() 
     client.send(&ClientMessage::SaveTools {
         name: "commented".to_owned(),
         replace: true,
+        use_for_machine: false,
     });
     saved_hello(&mut client);
     let text = std::fs::read_to_string(config.join("tools/commented.toml")).unwrap();
@@ -1017,6 +1028,7 @@ fn c19_a_renumbered_tool_keeps_the_comments_of_the_others() {
     client.send(&ClientMessage::SaveTools {
         name: "commented".to_owned(),
         replace: true,
+        use_for_machine: false,
     });
     saved_hello(&mut client);
     let text = std::fs::read_to_string(config.join("tools/commented.toml")).unwrap();

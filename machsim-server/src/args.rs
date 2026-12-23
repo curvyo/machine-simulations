@@ -238,6 +238,8 @@ fn build(laid: &Laid, firmware: Option<PathBuf>, extras: Extras) -> Result<Args,
             speed: run_speed,
             setup,
             library: None,
+            tools_pinned: eff.tools.is_some(),
+            slots: None,
         },
     })
 }

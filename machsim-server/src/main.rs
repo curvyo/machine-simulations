@@ -2,6 +2,7 @@
 
 mod args;
 mod change;
+mod change_memory;
 mod change_tools;
 mod conn;
 mod controllers;
@@ -18,12 +19,14 @@ mod live_sender;
 mod live_session;
 mod live_source;
 mod live_tail;
+mod memory;
 mod open;
 mod scenario;
 mod scenario_args;
 mod session;
 mod setup;
 mod setup_db;
+mod setup_memory;
 mod setup_stock;
 mod socket;
 

@@ -78,7 +78,7 @@ fn c07_hello_names_the_laser_and_each_machine_files_kind() {
     else {
         unreachable!()
     };
-    assert_eq!(format_version, 17);
+    assert_eq!(format_version, 18);
     assert_eq!(machine.kind, MachineKind::Laser);
     let laser = machine.laser.expect("the laser head");
     assert_eq!(

@@ -9,9 +9,10 @@ use crate::args::Controller;
 use crate::files::{Kind, available, programs, read};
 use crate::library::{LibraryState, LibraryWork};
 use crate::setup_db::{DbMachine, db_machine};
+use crate::setup_memory::adopt;
 use crate::setup_stock::{sheet_of, stock, table_warning, travel_warning};
 use machsim_core::catalog::{MachineFacts, db_id};
-use machsim_core::changer::Changer;
+use machsim_core::changer::{Changer, Slot};
 use machsim_core::config::{
     ConfigError, JobFile, MachineConfig, Material, Pad, check_library, parse_job, parse_machine,
     parse_material, parse_tools, probes_of, slot_warnings, table_of,
@@ -57,6 +58,11 @@ pub struct Request {
     /// The tool library as the customer edited it (`SetTools`, `NewTools`); without it the file named by `names.tools` is read
     /// (spec a9j7). `Configure`, `Reload`, `Open` and `NewJob` drop it.
     pub library: Option<LibraryWork>,
+    /// The library came from `--tools` or the scenario file: a machine's memory never replaces it (spec a9j7 criterion 26).
+    pub tools_pinned: bool,
+    /// The magazine's assignment as the customer edited it (`SetSlots`), laid over the machine file's slots; without it the
+    /// machine's memory decides (spec a9j7 part C). `Configure`, `Reload`, `Open` and `NewJob` drop it.
+    pub slots: Option<Vec<Slot>>,
 }
 
 /// The `Hello` warning of a catalog machine whose assumed switches were left out for the controller `label` (one that
@@ -131,6 +137,12 @@ pub struct Setup {
     pub db: Option<DbMachine>,
     /// The tool library in force with what its file has; `None` without a library (spec a9j7).
     pub library: Option<LibraryState>,
+    /// The magazine as the machine file has it, before the memory's slots and the customer's edits.
+    pub file_changer: Changer,
+    /// The memory file's key; `None` for a laser.
+    pub memory_key: Option<String>,
+    /// The library in force is the one the machine remembers, not one a flag, a job or a request named.
+    pub from_memory: bool,
 }
 
 /// The job a load starts from: a file just read, edited values, or nothing.
@@ -191,12 +203,15 @@ impl Setup {
     pub fn load(request: &Request) -> Result<Setup, String> {
         let job = JobInput::of(request)?;
         let mut names = effective_names(request, &job);
-        let (machine, changer, machine_file, mut probe_config, db) =
+        let (machine, file_changer, machine_file, mut probe_config, db) =
             machine_of(request, &names, &job)?;
         // The name in force is the machine's own: `db:<entry>` of an entry with variants becomes its default combination.
         if let Some((_, db)) = &db {
             names.machine = Some(db.name.clone());
         }
+        let laser = machine.laser().is_some();
+        let adopted = adopt(request, &mut names, laser, &file_changer);
+        let changer = adopted.remembered.changer.clone();
         let (mut tools, library, material) = libraries(request, &names, &job)?;
         let table_top = machine.table().top_z;
         let blank = blank_of(material.as_ref(), table_top);
@@ -210,14 +225,15 @@ impl Setup {
         } else {
             reject_pads(&wanted, &job)?;
         }
-        let mut warnings = match &machine_file {
-            Some(file) if names.tools.is_some() => slot_warnings(file, &changer, &tools),
-            _ => Vec::new(),
-        };
+        let mut warnings = adopted.warnings;
+        if let Some(file) = &machine_file
+            && names.tools.is_some()
+        {
+            warnings.extend(slot_warnings(file, &changer, &tools));
+        }
         for (number, tool) in &request.tools {
             tools.insert(*number, *tool);
         }
-        let laser = machine.laser().is_some();
         let (stock, stock_values) = stock(
             request,
             material.as_ref(),
@@ -226,12 +242,7 @@ impl Setup {
         )?;
         let sheet = sheet_of(request, &names, material.as_ref(), stock.as_ref(), &machine)?;
         warnings.extend(coarse_cell_warning(sheet.as_ref()));
-        let (probes, plate_warnings) = match &probe_config {
-            Some((file, config)) => {
-                probes_of(file, config, stock.as_ref().map(|s| s.bounds().top_z))
-            }
-            None => (Probes::default(), Vec::new()),
-        };
+        let (probes, plate_warnings) = pads_of(probe_config.as_ref(), stock.as_ref());
         warnings.extend(plate_warnings);
         warnings.extend(site_warnings(
             request,
@@ -245,7 +256,7 @@ impl Setup {
             .as_ref()
             .map(|model| rule_text(model, &wanted.mounts, None));
         let values = values_in_force(
-            &names,
+            (&names, adopted.from_memory),
             wanted,
             stock_values,
             probe_config.as_ref().map(|(_, config)| config),
@@ -280,6 +291,7 @@ impl Setup {
                 controllers: crate::controllers::list(request.firmware.as_ref()),
                 programs: programs(&request.dir),
                 library: library_info,
+                machine_tools: adopted.remembered.info.clone(),
             },
             rules,
             contact,
@@ -287,6 +299,9 @@ impl Setup {
             saved,
             db: db.map(|(_, machine)| machine),
             library,
+            file_changer,
+            memory_key: adopted.remembered.key.clone(),
+            from_memory: adopted.from_memory,
         })
     }
 
@@ -322,6 +337,17 @@ impl Setup {
     }
 }
 
+/// The pads of the run and the warnings about them.
+fn pads_of(
+    config: Option<&(String, MachineConfig)>,
+    stock: Option<&Stock>,
+) -> (Probes, Vec<WarningLine>) {
+    match config {
+        Some((file, config)) => probes_of(file, config, stock.map(|s| s.bounds().top_z)),
+        None => (Probes::default(), Vec::new()),
+    }
+}
+
 /// A mill's blank without `top_z` lies on its table (spec mr92 part B); a laser's sheet stays where the file says.
 fn blank_of(material: Option<&Material>, table_top: Option<Mm>) -> StockBox {
     match material {
@@ -349,14 +375,15 @@ pub fn rule_text(
 
 /// The job's values with everything filled in: the names in use, the stock, and the pads where they stand.
 fn values_in_force(
-    names: &ConfigNames,
+    (names, from_memory): (&ConfigNames, bool),
     wanted: JobValues,
     stock: Option<StockValues>,
     pads: Option<&MachineConfig>,
 ) -> JobValues {
     JobValues {
         machine: names.machine.clone(),
-        tools: names.tools.clone(),
+        // A remembered library is the machine's default, not the job's: the job's values never carry it.
+        tools: names.tools.clone().filter(|_| !from_memory),
         material: names.material.clone(),
         stock,
         anchor: wanted.anchor,

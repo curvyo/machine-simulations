@@ -108,6 +108,13 @@ fn check_flags(given: &Given) -> Result<(), String> {
 pub(crate) fn printed(laid: &Laid, args: &Args) -> String {
     let mut setup = laid.overlaid.setup.clone();
     setup.speed = args.request.speed;
+    // The library the machine remembers is what the setup uses, so the printed file gives the same `Hello` (spec a9j7
+    // criterion 26).
+    if let Ok(loaded) = crate::setup::Setup::load(&args.request)
+        && loaded.from_memory
+    {
+        setup.tools = loaded.hello.config.tools;
+    }
     scenario_toml(&setup)
 }
 

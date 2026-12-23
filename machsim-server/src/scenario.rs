@@ -100,9 +100,15 @@ pub fn save(request: &Request, name: &str, replace: bool) -> Vec<ServerMessage> 
     let Ok(cwd) = std::env::current_dir() else {
         return fail("the current folder of the server is gone".to_owned());
     };
-    let Some(setup) = effective_of(request, &cwd) else {
+    let Some(mut setup) = effective_of(request, &cwd) else {
         return fail("there is no setup to save: open one first".to_owned());
     };
+    // The library the machine remembers is what the run uses: the saved setup names it (spec a9j7 criterion 26).
+    if let Ok(loaded) = crate::setup::Setup::load(request)
+        && loaded.from_memory
+    {
+        setup.tools = loaded.hello.config.tools;
+    }
     let folder = Path::new(&setup.config).join(SCENARIOS);
     let path = folder.join(format!("{name}.toml"));
     let text = scenario_toml(&setup);
