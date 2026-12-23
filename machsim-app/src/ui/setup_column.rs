@@ -440,7 +440,12 @@ fn sender_section(ui: &mut egui::Ui, screen: &mut StartScreen) {
                 ui.add(
                     egui::TextEdit::singleline(&mut text)
                         .id(id("start-tcp"))
-                        .hint_text("127.0.0.1, free port")
+                        .hint_text(
+                            screen
+                                .tcp_kept
+                                .clone()
+                                .unwrap_or_else(|| "127.0.0.1, free port".to_owned()),
+                        )
                         .desired_width(ui.available_width()),
                 );
             });

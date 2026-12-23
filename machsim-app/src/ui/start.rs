@@ -361,7 +361,18 @@ pub(super) fn text_cell(
 }
 
 fn foot(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen, ask: &mut impl FnMut(Intent)) {
-    if let Some(refused) = &screen.refused {
+    if screen.discard.is_some() {
+        // The same inline question as the Job and Tools tabs ask (hzak criterion 20, a9j7 criterion 20).
+        ui.horizontal(|ui| {
+            ui.label("Discard changes?");
+            if ui.button("Discard").clicked() {
+                ask(Intent::ConfirmDiscard);
+            }
+            if ui.button("Cancel").clicked() {
+                ask(Intent::CancelDiscard);
+            }
+        });
+    } else if let Some(refused) = &screen.refused {
         ui.add(egui::Label::new(theme::coloured(refused.text.clone(), theme::ERROR)).truncate());
     } else {
         ui.add_space(theme::ROW / 2.0);
@@ -462,7 +473,10 @@ fn keys(
         ctx.memory_mut(|memory| memory.request_focus(self::id("start-search")));
     }
     if escape && !escape_is_theirs {
-        if screen.search.is_empty() {
+        if screen.discard.is_some() {
+            // Esc answers the question first.
+            ask(Intent::CancelDiscard);
+        } else if screen.search.is_empty() {
             let has_run = sim
                 .info
                 .as_ref()

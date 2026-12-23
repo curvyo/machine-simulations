@@ -181,17 +181,28 @@ impl StartScreen {
         self.play == Play::Sender && matches!(self.choice, Some(Choice::Controller(_)))
     }
 
+    /// The address the sender asks for: what is typed, else the address the sender run being switched holds.
+    #[must_use]
+    pub fn tcp_text(&self) -> String {
+        let typed = self.tcp.trim();
+        if typed.is_empty() {
+            self.tcp_kept.clone().unwrap_or_default()
+        } else {
+            typed.to_owned()
+        }
+    }
+
     /// What is wrong with the TCP field, if anything.
     #[must_use]
     pub fn tcp_problem(&self) -> Option<String> {
         if !self.sender_chosen() {
             return None;
         }
-        tcp_problem(&self.tcp, self.network)
+        tcp_problem(&self.tcp_text(), self.network)
     }
 
     /// The file or path to open: the Path field wins over the list row.
-    fn file(&self) -> Option<String> {
+    pub(crate) fn file(&self) -> Option<String> {
         let path = self.path.trim();
         if path.is_empty() {
             match &self.play {
@@ -252,9 +263,9 @@ impl StartScreen {
     }
 
     /// The sender request the fields make.
-    fn sender_request(&self) -> SenderRequest {
+    pub(crate) fn sender_request(&self) -> SenderRequest {
         SenderRequest {
-            tcp: Some(self.tcp.trim().to_owned()).filter(|text| !text.is_empty()),
+            tcp: Some(self.tcp_text()).filter(|text| !text.is_empty()),
             pty: self.pty,
             open_to_network: self.network,
         }
@@ -345,10 +356,11 @@ impl StartScreen {
             Some(Choice::Controller(id)) => {
                 parts.push(id.label().to_owned());
                 if self.sender_chosen() {
-                    let address = if self.tcp.trim().is_empty() {
+                    let address = self.tcp_text();
+                    let address = if address.is_empty() {
                         "127.0.0.1"
                     } else {
-                        self.tcp.trim()
+                        &address
                     };
                     parts.push(format!("sender on {address}"));
                     if self.pty {
@@ -377,6 +389,7 @@ impl StartScreen {
 
     /// Takes a recent setup over into the choices; the machine must be in the lists (see [`recent_missing`]).
     pub fn take_recent(&mut self, setup: &RecentSetup) {
+        self.tcp_kept = None;
         self.machine = Some(setup.machine.clone());
         self.choice = Some(match setup.controller {
             Some(id) => Choice::Controller(id),

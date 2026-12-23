@@ -14,6 +14,7 @@ use crate::recent_file;
 use crate::scene::{Outbox, apply_intents};
 use crate::start_open::{recent_missing, recent_open};
 use crate::start_screen::StartScreen;
+use crate::start_switch::loses_work;
 
 /// Where the recent setups are kept; `None` keeps them in memory only.
 #[derive(Resource, Clone, Debug, Default)]
@@ -115,7 +116,7 @@ fn start_sync(
     path: Res<RecentPath>,
     mut last: ResMut<LastOpen>,
     outbox: Res<Outbox>,
-    mut seen: Local<(u32, u32, bool, u32)>,
+    mut seen: Local<(u32, u32, bool, u32, u32)>,
 ) {
     if !seen.2 {
         seen.2 = true;
@@ -132,6 +133,15 @@ fn start_sync(
     if sim.start.open_errors != seen.1 {
         seen.1 = sim.start.open_errors;
         if let Some(text) = sim.start.open_error.clone() {
+            screen.refuse(&text);
+        }
+    }
+    if sim.start.config_errors != seen.4 {
+        seen.4 = sim.start.config_errors;
+        // A machine switch (`Configure`) the server refuses, such as a machine whose setter needs another controller.
+        if screen.opening
+            && let Some(text) = sim.start.config_error.clone()
+        {
             screen.refuse(&text);
         }
     }
@@ -195,7 +205,13 @@ fn start_intents(
     let mine = |intent: &Intent| {
         matches!(
             intent,
-            Intent::OpenSetup | Intent::OpenRecent(_) | Intent::ToggleStart | Intent::ServerPrimary
+            Intent::OpenSetup
+                | Intent::OpenRecent(_)
+                | Intent::ToggleStart
+                | Intent::ServerPrimary
+                | Intent::ChangeMachine
+                | Intent::ConfirmDiscard
+                | Intent::CancelDiscard
         )
     };
     let asked: Vec<Intent> = intents.0.iter().copied().filter(mine).collect();
@@ -205,34 +221,51 @@ fn start_intents(
             Intent::ServerPrimary if screen.shown => {
                 intents.0.retain(|other| *other != Intent::ServerPrimary);
                 let first = screen.recent_focus.then_some(screen.recent_row).flatten();
-                send(&sim, &mut screen, &outbox, &mut last, first);
+                send(&sim, &mut screen, &outbox, &mut last, (first, false));
             }
             Intent::OpenSetup => {
                 intents.0.retain(|other| *other != Intent::OpenSetup);
-                send(&sim, &mut screen, &outbox, &mut last, None);
+                send(&sim, &mut screen, &outbox, &mut last, (None, false));
             }
             Intent::OpenRecent(index) => {
                 intents
                     .0
                     .retain(|other| !matches!(other, Intent::OpenRecent(_)));
-                send(&sim, &mut screen, &outbox, &mut last, Some(index));
+                send(&sim, &mut screen, &outbox, &mut last, (Some(index), false));
+            }
+            Intent::ConfirmDiscard => {
+                intents.0.retain(|other| *other != Intent::ConfirmDiscard);
+                if let Some(recent) = screen.discard.take() {
+                    send(&sim, &mut screen, &outbox, &mut last, (recent, true));
+                }
+            }
+            Intent::CancelDiscard => {
+                intents.0.retain(|other| *other != Intent::CancelDiscard);
+                screen.discard = None;
             }
             Intent::ToggleStart => {
                 intents.0.retain(|other| *other != Intent::ToggleStart);
-                toggle(&sim, &mut screen);
+                toggle(&sim, &mut screen, false);
+            }
+            Intent::ChangeMachine => {
+                intents.0.retain(|other| *other != Intent::ChangeMachine);
+                toggle(&sim, &mut screen, true);
             }
             _ => {}
         }
     }
 }
 
-/// Ctrl+O: shows the screen with the current setup chosen, or hides it when a run exists to go back to.
-fn toggle(sim: &Sim, screen: &mut StartScreen) {
+/// Ctrl+O and a click on the chip: shows the screen with the current setup chosen, or hides it when a run exists to go back
+/// to. The Files section's machine button (`machines`) only shows it, with the machine list focused.
+fn toggle(sim: &Sim, screen: &mut StartScreen, machines: bool) {
     if sim.connection != Connection::Connected || sim.info.is_none() {
         return;
     }
     if screen.shown {
-        if has_run(sim) {
+        if machines {
+            screen.ask_machines = true;
+        } else if has_run(sim) {
             screen.close();
         }
         return;
@@ -240,26 +273,23 @@ fn toggle(sim: &Sim, screen: &mut StartScreen) {
     if run_blocks_open(sim) {
         return;
     }
-    screen.shown = true;
-    screen.fresh = true;
-    if let (Some(run), Some(info)) = (&sim.start.run, &sim.info) {
-        screen.prefill(run, info.config.machine.as_deref(), sim);
-    }
+    screen.open_over(sim, machines);
 }
 
-/// Sends the `Open` of the form, or of recent setup `recent`; the button reads Opening until the answer.
+/// Sends what the form or the recent setup `recent` asks for: one `Configure` when only the machine of the run changed, else
+/// one `Open`. The button reads Opening until the answer. Unsaved work asks "Discard changes?" first, unless `confirmed`.
 fn send(
     sim: &Sim,
     screen: &mut StartScreen,
     outbox: &Outbox,
     last: &mut LastOpen,
-    recent: Option<usize>,
+    (recent, confirmed): (Option<usize>, bool),
 ) {
     if screen.opening || !screen.shown {
         return;
     }
     let now = now_secs();
-    let (message, setup): (ClientMessage, Option<RecentSetup>) = if let Some(index) = recent {
+    let (open, setup): (ClientMessage, Option<RecentSetup>) = if let Some(index) = recent {
         let Some(setup) = screen.recent.get(index).cloned() else {
             return;
         };
@@ -275,10 +305,27 @@ fn send(
         let setup = StartScreen::setup_of(&message, None, now);
         (message, setup)
     };
-    if outbox.0.send(message.clone()).is_ok() {
-        last.message = Some(message);
+    // The recent setup keeps what was asked for, not the address a running sender holds.
+    let message = if recent.is_some() {
+        open.clone()
+    } else {
+        screen.switch_message(open.clone(), sim)
+    };
+    if !confirmed {
+        // The question is open: Enter or Open again does not answer it.
+        if screen.discard.is_some() {
+            return;
+        }
+        if loses_work(sim, &message) {
+            screen.discard = Some(recent);
+            return;
+        }
+    }
+    if outbox.0.send(message).is_ok() {
+        last.message = Some(open);
         screen.opening = true;
         screen.refused = None;
-        screen.pending = setup;
+        screen.discard = None;
+        screen.pending = setup.map(|setup| screen.without_kept(setup));
     }
 }

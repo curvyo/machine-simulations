@@ -58,6 +58,7 @@ pub mod start_plugin;
 pub mod start_recent;
 pub mod start_rows;
 pub mod start_screen;
+pub mod start_switch;
 pub mod start_tools;
 pub mod stock;
 pub mod stock_draw;

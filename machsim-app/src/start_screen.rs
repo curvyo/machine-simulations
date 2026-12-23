@@ -89,6 +89,18 @@ pub struct StartScreen {
     pub hint: Option<String>,
     /// A library picked in the Tools drop-down for this `Open` only; none while the machine's own (or the one in use) applies.
     pub tools_pick: Option<String>,
+    /// The setup of the run the screen was opened over (spec s9ke part C): what "only the machine changed" is measured against.
+    pub base: Option<crate::start_switch::Base>,
+    /// "Discard changes?" is asked of the `Open` that would lose unsaved work: the recent setup it is for, or `None` for the form.
+    pub discard: Option<Option<usize>>,
+    /// The search field is to get the keyboard focus (the screen was opened over a run): asked each frame until it has it.
+    pub ask_search: bool,
+    /// The machine list is to get the keyboard focus (the Files section's machine button).
+    pub ask_machines: bool,
+    /// The machine list scrolls the selected machine into view once more (the screen was opened over a run).
+    pub scroll_machine: bool,
+    /// The address the sender run holds now, used when the TCP field is empty: the same address keeps the bound port.
+    pub tcp_kept: Option<String>,
 }
 
 impl Default for StartScreen {
@@ -115,6 +127,12 @@ impl Default for StartScreen {
             fresh: false,
             hint: None,
             tools_pick: None,
+            base: None,
+            discard: None,
+            ask_search: false,
+            ask_machines: false,
+            scroll_machine: false,
+            tcp_kept: None,
         }
     }
 }
@@ -124,6 +142,7 @@ impl StartScreen {
     fn changed(&mut self) {
         self.refused = None;
         self.recent_focus = false;
+        self.discard = None;
     }
 
     /// The search text changed.
@@ -276,11 +295,15 @@ impl StartScreen {
         self.fresh = false;
         self.recent_ask = false;
         self.opening = false;
+        self.discard = None;
+        self.ask_search = false;
+        self.ask_machines = false;
     }
 
     /// Fills the choices from how the current run was opened (the screen opened over a run).
     pub fn prefill(&mut self, run: &RunInfo, machine: Option<&str>, sim: &Sim) {
         self.refused = None;
+        self.tcp_kept = None;
         self.machine = machine.map(str::to_owned);
         self.choice = Some(match run.controller {
             Some(id) => Choice::Controller(id),
@@ -293,6 +316,11 @@ impl StartScreen {
                 self.tcp = sender.tcp.clone().unwrap_or_default();
                 self.pty = sender.pty;
                 self.network = sender.open_to_network;
+                // A request without a fixed port would bind a new port; the address the run holds is kept instead.
+                self.tcp_kept = crate::start_switch::kept_address(
+                    sender,
+                    sim.sender.as_ref().and_then(|held| held.tcp.as_deref()),
+                );
                 Play::Sender
             }
             (Some(name), _, _) | (_, Some(name), _) => Play::File(name.clone()),
@@ -307,6 +335,7 @@ impl StartScreen {
                 self.play = Play::Nothing;
             }
         }
+        self.note_base(sim);
     }
 
     /// The machines in the list now (after the search and the filters).

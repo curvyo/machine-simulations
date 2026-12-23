@@ -8,6 +8,7 @@ mod icon_shapes;
 pub mod icons;
 pub mod job;
 mod lines;
+pub mod machine_button;
 mod machine_column;
 mod pad_overlay;
 mod picker;
@@ -225,7 +226,7 @@ pub fn layout(
         free.max.x -= theme::READOUT_WIDTH;
     }
 
-    let chip = chip::show(ctx, sim, free.min.x);
+    let chip = chip::show(ctx, sim, free.min.x, ask);
     let strip_rect = strip::show(
         ctx,
         sim,
