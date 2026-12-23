@@ -29,7 +29,7 @@ jobs:
     name: screenshot tests on lavapipe
     runs-on: ubuntu-latest
     # Locally the five tests take about 70 s on lavapipe; a shared runner has fewer cores, plus the build.
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Install a software Vulkan driver, a virtual display and the libraries winit loads at run time
