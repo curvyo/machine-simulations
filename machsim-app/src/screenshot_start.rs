@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use machsim_core::stream::{ControllerId, Source};
+use machsim_core::stream::{ControllerId, LiveState, Source};
 
 use crate::controls::{Intent, Intents};
 use crate::model::Sim;
@@ -50,6 +50,8 @@ pub enum StartStep {
     Pty,
     /// Tick "Reachable from the network".
     Network,
+    /// Pick this library in the Tools drop-down for the next Open.
+    Library(String),
     /// Press Open.
     Open,
     /// Wait until the server has a run (the screen closed after an Open).
@@ -58,6 +60,14 @@ pub enum StartStep {
     WaitRefusal,
     /// Press Start of the live run and wait until it runs.
     Start,
+    /// Press Ctrl+O: show the screen over the run (spec s9ke part C); nothing happens while a live run runs or holds.
+    Reopen,
+    /// Wait until the live run is in this state.
+    WaitLive(LiveState),
+    /// Wait until the tool library has unsaved changes.
+    WaitTools,
+    /// A request of the Tools tab (`tools-...`, as `--screenshot-job` names them), made while a run exists.
+    Tools(crate::tools_edit::ToolsIntent),
     /// Wait this many seconds.
     Wait(f64),
 }
@@ -89,10 +99,24 @@ pub fn step_named(text: &str) -> Option<StartStep> {
         "tcp" => StartStep::Tcp(value),
         "pty" => StartStep::Pty,
         "network" => StartStep::Network,
+        "library" => StartStep::Library(value),
         "open" => StartStep::Open,
         "wait-run" => StartStep::WaitRun,
         "wait-refusal" => StartStep::WaitRefusal,
         "start" => StartStep::Start,
+        "reopen" => StartStep::Reopen,
+        "wait-tools" => StartStep::WaitTools,
+        "wait-live" => StartStep::WaitLive(match value.as_str() {
+            "setup" => LiveState::Setup,
+            "running" => LiveState::Running,
+            "held" => LiveState::Held,
+            "ended" => LiveState::Ended,
+            _ => return None,
+        }),
+        _ if name.starts_with("tools-") => match crate::screenshot::job_step_named(text)? {
+            crate::screenshot::JobStep::Tools(intent) => StartStep::Tools(intent),
+            _ => return None,
+        },
         "wait" => StartStep::Wait(value.parse().ok()?),
         _ => return None,
     })
@@ -130,6 +154,15 @@ impl StartShot {
     }
 }
 
+/// The `hint` step's name for the chip's tooltip (the screen is not shown then).
+const CHIP: &str = "chip";
+
+fn has_run(sim: &Sim) -> bool {
+    sim.info
+        .as_ref()
+        .is_some_and(|info| info.source != Source::None)
+}
+
 /// Whether the step can be made now.
 fn ready(step: &StartStep, sim: &Sim, screen: &StartScreen) -> bool {
     match step {
@@ -144,6 +177,11 @@ fn ready(step: &StartStep, sim: &Sim, screen: &StartScreen) -> bool {
         }
         StartStep::WaitRefusal => screen.refused.is_some(),
         StartStep::Start => sim.startable(),
+        StartStep::Reopen | StartStep::Tools(_) => has_run(sim) && !screen.shown,
+        StartStep::WaitLive(state) => sim.live == Some(*state),
+        StartStep::WaitTools => sim.tools_dirty(),
+        // The tooltip of the chip needs the run the chip is a button of; the other hints a screen.
+        StartStep::Hint(id) if id == CHIP => has_run(sim) && !screen.shown,
         StartStep::Wait(_) => true,
         // Every other step is made on the screen, once the idle server's `Hello` and `Catalog` have come.
         _ => screen.shown && sim.start.catalog.is_some(),
@@ -165,7 +203,7 @@ fn make(
     step: &StartStep,
     sim: &Sim,
     screen: &mut StartScreen,
-    intents: &mut Intents,
+    (intents, job_intents): (&mut Intents, &mut crate::stock_edit::JobIntents),
     waiting_until: &mut Option<Instant>,
 ) -> bool {
     match step {
@@ -193,9 +231,17 @@ fn make(
         StartStep::Tcp(text) => text.clone_into(&mut screen.tcp),
         StartStep::Pty => screen.pty = true,
         StartStep::Network => screen.network = true,
+        StartStep::Library(name) => screen.tools_pick = Some(name.clone()),
         StartStep::Open => intents.0.push(Intent::OpenSetup),
         StartStep::Start => intents.0.push(Intent::Start),
-        StartStep::WaitRun | StartStep::WaitRefusal => {}
+        StartStep::Reopen => intents.0.push(Intent::ToggleStart),
+        StartStep::Tools(intent) => job_intents
+            .0
+            .push(crate::job_edit::JobIntent::Tools(intent.clone())),
+        StartStep::WaitRun
+        | StartStep::WaitRefusal
+        | StartStep::WaitLive(_)
+        | StartStep::WaitTools => {}
         StartStep::Wait(seconds) => {
             let until = *waiting_until
                 .get_or_insert_with(|| Instant::now() + Duration::from_secs_f64(*seconds));
@@ -214,6 +260,7 @@ pub fn drive(
     sim: Res<Sim>,
     mut screen: ResMut<StartScreen>,
     mut intents: ResMut<Intents>,
+    mut job_intents: ResMut<crate::stock_edit::JobIntents>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -224,7 +271,13 @@ pub fn drive(
     if let Some(step) = shot.steps.get(shot.at).cloned() {
         if ready(&step, &sim, &screen) {
             let mut waiting = shot.waiting_until;
-            if make(&step, &sim, &mut screen, &mut intents, &mut waiting) {
+            if make(
+                &step,
+                &sim,
+                &mut screen,
+                (&mut intents, &mut job_intents),
+                &mut waiting,
+            ) {
                 shot.at += 1;
                 shot.since = Instant::now();
                 shot.pause = STEP_FRAMES;

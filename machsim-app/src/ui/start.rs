@@ -123,7 +123,7 @@ fn sheet(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen, ask: &mut impl 
         ui,
         footer.shrink2(egui::vec2(theme::SPACE_M, theme::SPACE_XS)),
         |ui| {
-            foot(ui, sim, screen, ask);
+            super::start_foot::show(ui, sim, screen, ask);
         },
     );
 }
@@ -358,86 +358,6 @@ pub(super) fn text_cell(
         egui::Layout::left_to_right(egui::Align::Center)
     };
     child(ui, rect, layout).add(egui::Label::new(text).truncate());
-}
-
-fn foot(ui: &mut egui::Ui, sim: &Sim, screen: &mut StartScreen, ask: &mut impl FnMut(Intent)) {
-    if screen.discard.is_some() {
-        // The same inline question as the Job and Tools tabs ask (hzak criterion 20, a9j7 criterion 20).
-        ui.horizontal(|ui| {
-            ui.label("Discard changes?");
-            if ui.button("Discard").clicked() {
-                ask(Intent::ConfirmDiscard);
-            }
-            if ui.button("Cancel").clicked() {
-                ask(Intent::CancelDiscard);
-            }
-        });
-    } else if let Some(refused) = &screen.refused {
-        ui.add(egui::Label::new(theme::coloured(refused.text.clone(), theme::ERROR)).truncate());
-    } else {
-        ui.add_space(theme::ROW / 2.0);
-    }
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if open_button(ui, sim, screen) {
-            ask(Intent::OpenSetup);
-        }
-        ui.add_space(theme::SPACE_S);
-        ui.add(egui::Label::new(theme::secondary(screen.summary(sim))).truncate());
-    });
-}
-
-/// The Open button; true when it was clicked.
-fn open_button(ui: &mut egui::Ui, sim: &Sim, screen: &StartScreen) -> bool {
-    let can = screen.can_open(sim);
-    let label = if screen.opening { "Opening" } else { "Open" };
-    let (rect, button) = ui.allocate_exact_size(
-        egui::vec2(theme::OPEN_WIDTH, theme::ROW),
-        egui::Sense::hover(),
-    );
-    // The allocation has no id of ours and is no stop: the stop of the Tab order is an interaction on its rectangle.
-    let button = if can {
-        ui.interact(rect, id("start-open"), egui::Sense::click())
-    } else {
-        button
-    };
-    let fill = match (can, button.is_pointer_button_down_on(), button.hovered()) {
-        (false, _, _) => theme::BG_RAISED,
-        (true, true, _) | (true, _, true) => theme::ACCENT_FILL_ACTIVE,
-        _ => theme::ACCENT_FILL,
-    };
-    let text = if can {
-        theme::TEXT_ON_ACCENT
-    } else {
-        theme::TEXT_DISABLED
-    };
-    ui.painter()
-        .rect_filled(rect, egui::CornerRadius::same(theme::RADIUS), fill);
-    ui.painter().text(
-        rect.left_center() + egui::vec2(theme::SPACE_M, 0.0),
-        egui::Align2::LEFT_CENTER,
-        label,
-        theme::font_body(),
-        text,
-    );
-    ui.painter().text(
-        rect.right_center() - egui::vec2(theme::SPACE_M, 0.0),
-        egui::Align2::RIGHT_CENTER,
-        "Enter",
-        theme::font_small(),
-        text,
-    );
-    if button.has_focus() {
-        theme::focus_ring(ui.painter(), rect);
-    }
-    if !can
-        && !screen.opening
-        && let Some(why) = screen.open_blocker(sim)
-    {
-        // A disabled control says why.
-        button.on_hover_text(why);
-        return false;
-    }
-    button.clicked() && can
 }
 
 /// Esc, `/` and Enter, which no widget owns.

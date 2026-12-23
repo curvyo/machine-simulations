@@ -21,6 +21,7 @@ mod setup;
 mod setup_column;
 mod setup_save;
 pub mod start;
+mod start_foot;
 mod stock_overlay;
 pub mod strip;
 mod switch_markers;
@@ -111,6 +112,8 @@ pub fn draw(
         theme::apply(ctx);
         *themed = true;
     }
+    // The screenshot step `hint:chip` shows the chip's tooltip without a pointer resting on it.
+    ctx.data_mut(|data| data.insert_temp(chip::hint_id(), start.hint.as_deref() == Some("chip")));
     let mut ask = |intent: Intent| intents.0.push(intent);
     let job_intents = &mut *job.1;
     let mut ask_job = |intent: JobIntent| job_intents.0.push(intent);

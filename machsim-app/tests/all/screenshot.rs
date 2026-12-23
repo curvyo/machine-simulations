@@ -1078,6 +1078,108 @@ fn s9ke_c33_an_open_the_server_refuses_shows_its_text_above_the_button() {
     );
 }
 
+// ---- switching the setup later (spec s9ke part C) -----------------------------------------------------------------------------
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s9ke_c37_the_start_screen_opened_over_a_run_has_its_setup_chosen() {
+    shoot_start(
+        "switch-reopen",
+        &[
+            "machine:hobby-router",
+            "controller:grblhal",
+            "file:plate-at-job.nc",
+            "open",
+            "wait-run",
+            "wait-live:setup",
+            "reopen",
+        ],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s9ke_c41_a_run_that_is_held_shows_its_setup_in_the_chip_and_refuses_the_screen() {
+    shoot_start(
+        "switch-held",
+        &[
+            "machine:hobby-router",
+            "controller:grblhal",
+            "file:m0-change.nc",
+            "open",
+            "wait-run",
+            "start",
+            "wait-live:held",
+            "reopen",
+            "hint:chip",
+        ],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s9ke_c39_a_recorded_cnc_run_is_switched_to_a_laser_in_sender_mode() {
+    shoot_start(
+        "switch-sender",
+        &[
+            "machine:atc-router",
+            "controller:recording",
+            "file:3axis-lines.events.txt.gz",
+            "open",
+            "wait-run",
+            "reopen",
+            "machine:diode-laser-10w",
+            "controller:grblhal",
+            "sender",
+            "open",
+            "wait-run",
+        ],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s9ke_c39_an_unsaved_tool_library_asks_discard_changes_before_the_switch() {
+    shoot_start(
+        "switch-discard",
+        &[
+            "machine:hobby-router",
+            "controller:grblhal",
+            "file:plate-at-job.nc",
+            "library:hobby-tools",
+            "open",
+            "wait-run",
+            "wait-live:setup",
+            "tools-select:1",
+            "tools-type:diameter=4",
+            "wait-tools",
+            "reopen",
+            "machine:atc-router",
+            "open",
+        ],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn s9ke_c37_the_chip_of_a_sender_run_with_the_volksfraese_names_machine_controller_and_address() {
+    shoot_start(
+        "switch-vf1-sender",
+        &[
+            "machine:volksfraese-vf1",
+            "controller:grblhal",
+            "sender",
+            "open",
+            "wait-run",
+        ],
+        None,
+    );
+}
+
 // ---- the laser (spec qrdr part B) ---------------------------------------------------------------------------------------------
 
 /// The server arguments of the laser fixture run: its recording on the demo job.

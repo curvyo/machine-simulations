@@ -258,6 +258,10 @@ fn c38_only_the_machine_changed_sends_one_configure_and_no_open() {
     choose(&mut h, |screen, sim| {
         screen.select_machine("atc-router", sim);
     });
+    assert_eq!(
+        screen(&h).summary(h.sim()),
+        "machine: hobby-router -> atc-router"
+    );
     ask(&mut h, Intent::OpenSetup);
     let sent = h.sent();
     assert_eq!(

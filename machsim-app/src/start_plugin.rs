@@ -41,7 +41,7 @@ pub const START_KEYS: [(&str, &str); 12] = [
     ),
     (
         "Esc",
-        "empty the search; close the screen when the search is empty and a run exists",
+        "answer Discard changes? with Cancel; else empty the search; else close the screen when a run exists",
     ),
     ("/", "focus the search (the start screen is shown)"),
     (

@@ -56,7 +56,7 @@ fn choices(ui: &mut egui::Ui, sim: &Sim, enabled: bool, ask: &mut impl FnMut(Int
             }
             let combo = ui.add_enabled_ui(enabled, |ui| {
                 egui::ComboBox::from_id_salt(label)
-                    .width(ui.available_width() - theme::ICON)
+                    .width(ui.available_width())
                     .selected_text(egui::RichText::new(setup_panel::choice(sim, kind)).strong())
                     .show_ui(ui, |ui| {
                         for (index, (name, current)) in

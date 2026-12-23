@@ -335,17 +335,25 @@ impl StartScreen {
     /// The line left of the Open button: what Open will do.
     #[must_use]
     pub fn summary(&self, sim: &Sim) -> String {
-        let Some(row) = self.selected_row(sim) else {
-            return String::new();
-        };
-        let name = match self
+        let Some(name) = self
             .machine
             .as_deref()
-            .and_then(|machine| row.combination(machine))
-        {
-            Some(combo) => format!("{} ({})", row.name, combo.names.join(", ")),
-            None => row.name.clone(),
+            .and_then(|id| machine_label(id, sim))
+        else {
+            return String::new();
         };
+        // Over a run, a change of the machine alone (one `Configure`) says what changes, as the ux notes sketch it.
+        if let Some(base) = &self.base
+            && base.machine.as_deref() != self.machine.as_deref()
+            && base.fields == self.fields(sim)
+            && self.tools_pick.is_none()
+            && let Some(before) = base
+                .machine
+                .as_deref()
+                .and_then(|id| machine_label(id, sim))
+        {
+            return format!("machine: {before} -> {name}");
+        }
         let mut parts = vec![name];
         match self.choice {
             None => {}
@@ -411,6 +419,18 @@ impl StartScreen {
             (None, None) => Play::Nothing,
         };
     }
+}
+
+/// The machine `id` (a file stem, `db:<id>` or a variant combination) as the lists name it: the row's name, and the variants of a
+/// combination in brackets.
+fn machine_label(id: &str, sim: &Sim) -> Option<String> {
+    let row = crate::start_machines::rows(sim)
+        .into_iter()
+        .find(|row| row.holds(id))?;
+    Some(match row.combination(id) {
+        Some(combo) => format!("{} ({})", row.name, combo.names.join(", ")),
+        None => row.name,
+    })
 }
 
 /// What is wrong with a TCP address text: not a port or address, or not a loopback address without the checkbox.
