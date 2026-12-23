@@ -10,6 +10,7 @@ use super::widgets::{label_cell, option};
 use crate::model::{Connection, Sim};
 use crate::tool_pick::{self, Choice};
 use crate::tools_edit::{ToolsIntent, ToolsUi};
+use machsim_core::config::ToolsFrom;
 
 /// The machine's line and its two buttons; nothing for a machine that cannot remember (a laser, or no run).
 pub(super) fn machine_line(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(ToolsIntent)) {
@@ -30,12 +31,24 @@ pub(super) fn machine_line(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(To
             }
         }
     });
+    // Which library the run uses and why, when that is not what the machine remembers: a flag, the job or a choice.
+    let in_use =
+        sim.library
+            .as_ref()
+            .map_or(InUse::BuiltIn, |library| match library.name.as_deref() {
+                Some(name) => InUse::File(name),
+                None => InUse::Unsaved,
+            });
+    if let Some(text) = in_use_line(remembered.tools.as_deref(), in_use, remembered.tools_from) {
+        ui.label(theme::coloured(text, theme::TEXT_SECONDARY));
+    }
     let connected = sim.connection == Connection::Connected;
     let library = sim.library.as_ref();
     let named = library.and_then(|library| library.name.as_deref());
     let clean = library.is_some_and(|library| !library.dirty);
     // The reason the first button is off: the library has to be a file, and the file not the one remembered already.
     let reason = match (named, clean) {
+        _ if library.is_none() => Some("no tool library to remember; start one with New"),
         (_, false) | (None, _) => Some("save the library first"),
         (Some(name), true) if remembered.tools.as_deref() == Some(name) && !sim.slots_dirty() => {
             Some("already remembered")
@@ -62,6 +75,38 @@ pub(super) fn machine_line(ui: &mut egui::Ui, sim: &Sim, ask: &mut impl FnMut(To
             ask(ToolsIntent::ForgetForMachine);
         }
     });
+}
+
+/// What the run uses of the tools, for [`in_use_line`].
+#[derive(Clone, Copy)]
+enum InUse<'a> {
+    /// No library: the built-in tools.
+    BuiltIn,
+    /// A library that was never saved.
+    Unsaved,
+    /// A library file.
+    File(&'a str),
+}
+
+/// The second line of the MACHINE section: the library the run uses and why, when it is not the remembered one.
+fn in_use_line(
+    remembered: Option<&str>,
+    in_use: InUse<'_>,
+    from: Option<ToolsFrom>,
+) -> Option<String> {
+    let name = match in_use {
+        InUse::BuiltIn => return Some("this run uses the built-in tools".to_owned()),
+        InUse::File(name) if Some(name) == remembered => return None,
+        InUse::File(name) => format!("`{name}`"),
+        InUse::Unsaved => "an unsaved library".to_owned(),
+    };
+    let why = match from {
+        Some(ToolsFrom::Flag) => " (from --tools or the scenario)",
+        Some(ToolsFrom::Job) => " (from the job)",
+        Some(ToolsFrom::Chosen | ToolsFrom::SoFar) => " (chosen)",
+        Some(ToolsFrom::Memory) | None => "",
+    };
+    Some(format!("this run uses {name}{why}"))
 }
 
 /// How a slot's tool reads in the drop-down: the number, the size and the name of the library's tool.
@@ -148,5 +193,36 @@ pub(super) fn magazine(
                 combo.on_disabled_hover_text("start a library with New");
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_second_line_names_the_library_in_use_and_why_when_it_is_not_the_remembered_one() {
+        // The remembered library is in use: nothing to add.
+        assert_eq!(
+            in_use_line(Some("a"), InUse::File("a"), Some(ToolsFrom::Memory)),
+            None
+        );
+        assert_eq!(
+            in_use_line(Some("a"), InUse::File("b"), Some(ToolsFrom::Flag)).as_deref(),
+            Some("this run uses `b` (from --tools or the scenario)")
+        );
+        assert_eq!(
+            in_use_line(Some("a"), InUse::File("b"), Some(ToolsFrom::Job)).as_deref(),
+            Some("this run uses `b` (from the job)")
+        );
+        assert_eq!(
+            in_use_line(None, InUse::Unsaved, None).as_deref(),
+            Some("this run uses an unsaved library")
+        );
+        // No library at all: the built-in tools, which the "not remembered" line alone does not say.
+        assert_eq!(
+            in_use_line(Some("a"), InUse::BuiltIn, None).as_deref(),
+            Some("this run uses the built-in tools")
+        );
     }
 }

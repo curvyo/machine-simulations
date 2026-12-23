@@ -13,7 +13,7 @@ use machsim_app::tools_fields::ToolField;
 use machsim_core::ToolNumber;
 use machsim_core::catalog::Catalog;
 use machsim_core::changer::{Changer, Slot};
-use machsim_core::config::{parse_machine, parse_tools_values};
+use machsim_core::config::{ToolsFrom, parse_machine, parse_tools_values};
 use machsim_core::stream::{
     ChangerInfo, ClientMessage, ControllerId, ControllerInfo, LibraryInfo, LibraryValues,
     MachineToolsInfo, MachineToolsName, ServerMessage, Source,
@@ -52,6 +52,7 @@ fn remembered(tools: Option<&str>, slots: &[Slot], dirty: bool) -> MachineToolsI
         tools: tools.map(str::to_owned),
         slots: slots.to_vec(),
         slots_dirty: dirty,
+        tools_from: None,
     }
 }
 
@@ -348,6 +349,11 @@ fn start_sim() -> Sim {
 }
 
 fn start_sim_with(listed: Vec<MachineToolsName>) -> Sim {
+    start_sim_in_use(listed, None)
+}
+
+/// The start screen's model while a run uses `in_use` (a library and where it comes from; none for the built-in tools).
+fn start_sim_in_use(listed: Vec<MachineToolsName>, in_use: Option<(&str, ToolsFrom)>) -> Sim {
     let ServerMessage::Catalog { snapshot, entries } = Catalog::load().unwrap().message().unwrap()
     else {
         panic!()
@@ -364,9 +370,21 @@ fn start_sim_with(listed: Vec<MachineToolsName>) -> Sim {
     if let ServerMessage::Hello {
         available,
         controllers,
+        config,
+        machine_tools,
         ..
     } = &mut message
     {
+        if let Some((name, from)) = in_use {
+            config.tools = Some(name.to_owned());
+            *machine_tools = Some(MachineToolsInfo {
+                key: "generic-3axis".to_owned(),
+                tools: None,
+                slots: Vec::new(),
+                slots_dirty: false,
+                tools_from: Some(from),
+            });
+        }
         available.machines = ["atc-router", "hobby-router"].map(String::from).to_vec();
         available.tools = ["atc-tools", "hobby-tools", "my-tools"]
             .map(String::from)
@@ -442,4 +460,57 @@ fn c32_open_carries_a_library_only_when_one_was_picked_and_the_pick_goes_with_th
     // Choosing another machine returns the drop-down to the machine's own.
     screen.select_machine("atc-router", &sim);
     assert_eq!(screen.tools_pick, None);
+}
+
+fn shown_for(sim: &Sim, id: &str, pick: Option<&str>) -> String {
+    let row = rows(sim).into_iter().find(|row| row.id == id).unwrap();
+    machsim_app::start_tools::shown(&row, Some(id), sim, pick)
+}
+
+#[test]
+fn c32_a_flag_or_job_library_stays_in_the_drop_down_over_the_memory_of_the_machine() {
+    // The server keeps a library a flag, a scenario or the job named whatever machine is opened (criterion 26).
+    for from in [ToolsFrom::Flag, ToolsFrom::Job] {
+        let sim = start_sim_in_use(listed(), Some(("atc-tools", from)));
+        assert_eq!(
+            shown_for(&sim, "hobby-router", None),
+            "atc-tools",
+            "{from:?}"
+        );
+        // The details still say what the machine remembers, as `saved`.
+        assert_eq!(
+            tools_row(&sim, "hobby-router", Some("hobby-router")),
+            Some(("hobby-tools".to_owned(), Tag::Saved))
+        );
+        assert_eq!(
+            shown_for(&sim, "hobby-router", Some("my-tools")),
+            "my-tools"
+        );
+    }
+    // A library that was chosen or came from a memory gives way to the memory of the machine opened.
+    for from in [ToolsFrom::Chosen, ToolsFrom::Memory] {
+        let sim = start_sim_in_use(listed(), Some(("atc-tools", from)));
+        assert_eq!(
+            shown_for(&sim, "hobby-router", None),
+            "hobby-tools",
+            "{from:?}"
+        );
+    }
+}
+
+#[test]
+fn c32_a_remembered_library_that_is_not_in_tools_is_not_offered() {
+    let sim = start_sim_with(vec![MachineToolsName {
+        machine: "hobby-router".to_owned(),
+        tools: "gone".to_owned(),
+    }]);
+    assert_eq!(tools_row(&sim, "hobby-router", Some("hobby-router")), None);
+    assert_eq!(shown_for(&sim, "hobby-router", None), "none (built-in)");
+}
+
+fn listed() -> Vec<MachineToolsName> {
+    vec![MachineToolsName {
+        machine: "hobby-router".to_owned(),
+        tools: "hobby-tools".to_owned(),
+    }]
 }
