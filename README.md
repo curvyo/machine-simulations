@@ -66,8 +66,31 @@ own (found next to the app) and the **start screen** follows. Nothing else has t
 4. **Open** (`Enter`). The server is told by a message and replaces its run; a refused setup shows the server's reason above
    the button and marks the field. With a sender the **Connect your sender to** strip shows the address with Copy buttons and
    whether a sender is connected. The last eight setups are on the left under **Recent**; the first one is selected, so
-   `Enter` opens yesterday's setup (`$XDG_STATE_HOME/machsim/recent.toml`). `Ctrl+O` shows the screen again over a run that
-   is not running; `/` focuses the search, `Tab` goes through the sections, `Up`/`Down` move in a list.
+   `Enter` opens yesterday's setup (`$XDG_STATE_HOME/machsim/recent.toml`). `/` focuses the search, `Tab` goes through the
+   sections, `Up`/`Down` move in a list.
+
+**Switch machine, controller or file later (no restart of the app or the server).** The chip above the 3D view names the setup:
+`Live · Setup · hobby-router · grblHAL · plate-at-job.nc · probe-demo •` (source and state, machine, controller, file, job; a
+recording has no controller word: `Recorded · atc-router · 3axis-lines.events.txt.gz`; a sender run shows its address instead of a
+file). Click the chip or press `Ctrl+O` and the start screen opens over the run with the setup chosen (the machine in the list, in
+bold, with its variants; the controller, pace and file; the sender's serial device and network box; the library in the Tools
+drop-down), the search ready to type in. Change what you want and press **Open**:
+
+- only the **machine** changed: the app sends one `Configure`; the run restarts with the new machine and your job values stay
+  (the job shows its dot when they differ from the file);
+- the **controller**, the **pace**, the **file**, a **sender** setting or a **library** picked on the screen changed: one `Open`
+  replaces the run (the job values stay as well). A sender run keeps its port: the empty address field stands for the address the
+  run holds (shown in grey), so a new controller on the same port leaves your sender connected; type `0` for a new free port;
+- unsaved changes of the tool library, its magazine slots, or of a job that a recent setup would load ask **Discard changes?** in
+  the screen's footer first (**Discard** sends, **Cancel** or `Esc` goes back);
+- a machine that needs grblHAL (tool setter, touch plate, limit switches) on another controller is refused with the reason, and
+  the run stays as it was.
+
+While a live run is **running or held** nothing opens: the chip, `Ctrl+O` and the Files section's machine button answer "stop the
+run to change the setup" (stop it, or let it end, then switch). In the Job tab's Files section the machine is a button (name and tag
+`file` or `catalog`); it opens the same screen with the machine list focused. Tools and Material stay drop-downs there.
+For example, to test a laser cutter and a CNC mill with a connector one after the other: `Ctrl+O`, pick the other machine
+(and **Nothing: a sender connects**), `Enter`; the **Connect your sender to** strip shows the new address.
 
 `config/programs/` holds the example programs and recordings; put your own files there (only the top folder is read:
 `*.nc`, `*.ngc`, `*.gcode`, `*.tap`, and `*.events.txt`, `*.events.txt.gz`). `machsim-app --serve` (no flags after it) starts the
