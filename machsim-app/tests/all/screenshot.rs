@@ -9,6 +9,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod memory;
 mod shutoff;
 mod table;
 mod tools;
@@ -921,6 +922,16 @@ fn s2vw2_c24_the_controller_is_off_after_stop() {
 /// Runs `machsim-app --serve` (an idle server of its own, on the stand-in when the grblHAL simulator is not built) with the
 /// start-screen `steps`, a recent file in a scratch `XDG_STATE_HOME`, and returns the picture. The steps are what a person does.
 fn shoot_start(name: &str, steps: &[&str], recent: Option<&str>) -> std::path::PathBuf {
+    shoot_start_with(name, steps, recent, &[])
+}
+
+/// [`shoot_start`] with more flags for the server the app starts (a copy of `config/`, for instance).
+fn shoot_start_with(
+    name: &str,
+    steps: &[&str],
+    recent: Option<&str>,
+    server_flags: &[&str],
+) -> std::path::PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     drop(std::fs::remove_dir_all(&dir));
@@ -941,7 +952,10 @@ fn shoot_start(name: &str, steps: &[&str], recent: Option<&str>) -> std::path::P
     for step in steps {
         command.arg("--start-step").arg(step);
     }
-    command.arg("--").args(stand_in_when_no_firmware(&root));
+    command
+        .arg("--")
+        .args(server_flags)
+        .args(stand_in_when_no_firmware(&root));
     let mut app = crate::reap::Reaped(command.spawn().unwrap());
     let end = Instant::now() + Duration::from_secs(300);
     let status = loop {

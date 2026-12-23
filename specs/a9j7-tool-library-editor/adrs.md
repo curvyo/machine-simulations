@@ -124,3 +124,35 @@ reversible in one PR.
 - **(2026-12-23, lead) `SetJob` naming another library while the working copy is unsaved:** decided: the server refuses with
   `Error job` and changes nothing, and the app asks "Discard changes?" before it sends such a `SetJob` (criterion 20's row).
   The server refusal is tested by `c10_another_library_named_by_set_job_is_refused_while_the_working_copy_is_unsaved`.
+
+## Dated notes (2026-12-23, implementer, Proposal; parts B and C, each reversible in one PR)
+
+- **Where the memory is applied.** `Setup::load` adopts the machine's library when the request names none (flag, job, `Configure`
+  and `Open` all count as naming one); `choose` (`Configure`, `Open`) clears a library that was only chosen so far when the new
+  machine remembers one, unless a flag pinned it (`Request.tools_pinned`), the request names one, or the job's values name one.
+  All three ask `machsim_core::config::resolve_tools`; `machsim-ctl` asks it too and reads the file through the same reader.
+  Options: (A) one place, `Setup::load` (chosen: a library chosen by hand has to survive a later machine without a memory, which
+  only `choose` can tell); (B) writing the remembered name into the request at every choice (the name is then indistinguishable
+  from the customer's and a flag-pinned run cannot be told from a remembered one).
+- **The job's values never carry a remembered name.** `Setup.values.tools` is what a flag, a job file or an edit named; a library
+  that came from the memory is in `Hello.config.tools` and `Hello.library` only. Otherwise a job edit (`SetJob`) would pin the
+  remembered library of the machine it was made on, and `Save job` would write it into the job file.
+- **`Hello.machine_tools` and `MachineTools`.** `{ key, tools, slots, slots_dirty }`; `slots` is the magazine as the machine
+  remembers it (the machine file's slots with the remembered ones laid over), `slots_dirty` is true while the magazine in force
+  differs. `MachineTools` carries the same object and the refreshed `Available.machine_tools`; `UseTools` and `ForgetTools` answer
+  with it and restart nothing. `ForgetTools` keeps the library and the slots in force (as unsaved values); the next `Reload` drops
+  them.
+- **`SetSlots` is an overlay.** The list is laid over the machine file's slots (a whole assignment is the normal case); a slot the
+  magazine lacks, a tool outside 1 to 99 and a slot given twice answer `Error tools` naming the slot. An assignment equal to the one
+  in force is not an edit (no message, no restart), as `SetTools` with equal values.
+- **The reference case** is a server acceptance test: `volksfraese-vf1` and `db:unclephil-volksfraese-vf1` each remember their own
+  library and each machine choice brings its own back.
+- **Criterion 34's `T5 M6`.** The recorded fixtures have changes to T1 and T2 only (`3axis-fast-a`), so the test moves T2 to slot 3
+  (T5 to slot 2) and checks that `T2 M6` gives `ToolChange.slot` 3 and no `not_in_magazine`; the overlay does not depend on the number.
+- **The start screen had no Tools drop-down.** s9ke part B kept tools off it. This part adds one row to the setup column of a mill
+  that can be opened (a laser and a placeholder have none): it shows the library the Open will use and lets the customer pick
+  another for that Open; the details get the row "Tools  <library>  saved" only for a machine that remembers one. No new column
+  and no new button, as the UX notes say.
+- **A combination of a mill.** The snapshot has no mill with variants (the one entry with variants is a laser), so "a combination
+  shares its entry's file" is tested by the key function and by the server (`db:<id>--<v1>--<v2>` names the entry's file); the
+  start screen's lookup uses the same rule.

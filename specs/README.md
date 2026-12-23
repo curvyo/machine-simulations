@@ -35,6 +35,8 @@ and B: `Spindle.s` in thousandths, `Power`, `MachineInfo.kind`, `laser` and `pha
 
 2026-12-22: 17 (a9j7 part A: `Hello.library`, `SetTools`, `NewTools`, `SaveTools`, `Library`, `Error tools`).
 
+2026-12-23: 18 (a9j7 parts B and C: `Hello.machine_tools`, `Available.machine_tools`, `Open.tools`, `SaveTools.use_for_machine`, `UseTools`, `ForgetTools`, `SetSlots`, `MachineTools`, the warnings `remembered_tools_missing`, `remembered_file_invalid`, `remembered_slot_unknown`).
+
 ## Specification template
 
 ```text

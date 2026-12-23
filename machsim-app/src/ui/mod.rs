@@ -280,7 +280,7 @@ fn tab_names(sim: &Sim) -> Vec<(LeftTab, String)> {
                     "Job (Disconnected)".to_owned()
                 }
                 // An unsaved library is not forgotten while another tab is shown.
-                LeftTab::Tools if sim.library_dirty() => "Tools \u{2022}".to_owned(),
+                LeftTab::Tools if sim.tools_dirty() => "Tools \u{2022}".to_owned(),
                 other => other.name().to_owned(),
             };
             (tab, name)

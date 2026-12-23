@@ -13,6 +13,7 @@ config/
   materials/<name>.toml    --material <name>
   jobs/<name>.toml         --job <name>
   scenarios/<name>.toml    --scenario <path>   (setups saved from the app, examples)
+  machine-tools/<key>.toml                     (what a machine remembers: its library and slots, written by the app's server)
 ```
 
 A name is the file stem. Without a flag the built-in value applies: the machine `generic-3axis` (X 0..300, Y 0..200,
@@ -307,6 +308,52 @@ number order, each with its keys in the order of the table above, an optional ke
 keys whose values changed change, a new tool is appended after the last tool in the style of the file, a deleted tool goes with
 its table and the comments directly above it; every other comment, blank line and key order stays as it was. A tool whose number
 is changed is a deleted tool and a new one. A hand-edited file that is not a tool library is replaced by the canonical form.
+
+## Machine tools (`machine-tools/<key>.toml`, spec a9j7 parts B and C)
+
+A machine remembers the tool library it uses, and the magazine slots the customer changed. The file is written by
+`machsim-server` only (the Tools tab's [Use for this machine], the check box "Use for this machine" of Save as, [Forget]) and
+may be edited by hand; the machine file itself is never touched.
+
+| Key | Type | Range | Meaning |
+|---|---|---|---|
+| `format_version` | integer | 1 | File format. |
+| `tools` | string | a library name, `[a-z0-9][a-z0-9_-]{0,63}` | The library in `tools/` the machine uses (required). |
+| `slot` | array of tables | optional | One `[[slot]]` per magazine slot the customer changed from the machine file (part C). |
+| `slot` | integer | 1 to 99, each once | The magazine slot (inside `[[slot]]`). |
+| `tool` | integer | 1 to 99 | The tool in that slot (inside `[[slot]]`); one the library lacks shows `unknown_slot_tool`. |
+
+```toml
+format_version = 1
+tools = "my-tools"
+
+[[slot]]
+slot = 3
+tool = 5
+```
+
+**Where the file is.** `machine-tools/<stem>.toml` for `machines/<stem>.toml`; `machine-tools/generic-3axis.toml` for the
+built-in machine; `machine-tools/db/<id>.toml` for the machine `db:<id>` of the machine database, where `<id>` is the entry's
+id, so every combination `db:<id>--<variant>--<variant>` of an entry shares one file (the tools stay when the laser module or the
+extension changes). A laser has no tools and no file. A name that is no plain file name (a path, `..`) has no file.
+
+**Which library a run uses.** In this order: the `--tools` flag (or the `tools` of a scenario file), the job's `tools`, the library
+`Configure` or `Open` names, the library the machine remembers, the library chosen so far, none (every tool number is a flat 6 mm
+end mill). A flag, a job or a scenario that names a library is never replaced by a memory, so a pinned run is unchanged.
+Choosing another machine (`Configure`, `Open`, the start screen) brings the library that machine remembers in place of one that was
+only chosen so far; a machine that remembers nothing keeps the library in use. `machsim-ctl run` and `machsim-server` use the same
+function, and `--print-scenario` prints the library the machine remembered, so the printed file gives the same run.
+
+**What a broken memory never does: stop a machine.** An error in the file is one line `<file>:<line>:<column>: <what is wrong>`
+(a missing `tools`, a library name that breaks the rule, an unknown key, a wrong type, another `format_version`, a syntax error, a
+slot or tool outside 1 to 99, a slot twice). It is a warning in `Hello.warnings` (`remembered_file_invalid`) and the machine runs as
+if nothing was remembered. A library the file names that does not exist is the warning `remembered_tools_missing`, a slot the
+machine's magazine lacks (or any slot of a manual machine) is `remembered_slot_unknown` and that entry is ignored.
+
+**Written by the server.** [Use for this machine] writes the library in use (it has to be saved and unchanged) and a `[[slot]]` for
+every slot that differs from the machine file, none when the magazine is as the machine file has it; the file goes through a
+temporary file and a rename and the folders are created. [Forget] deletes the file and nothing else. Save as with the check box
+ticked writes the library file first and the memory file second; if the second fails the library stays saved.
 
 ## Material (`materials/<name>.toml`)
 
