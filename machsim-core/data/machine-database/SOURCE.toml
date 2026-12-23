@@ -1,6 +1,7 @@
 # Written by scripts/sync_machine_database.py; nothing in this folder is edited by hand.
 repository = "https://github.com/curvyo/machine-database"
 commit = "71ac7d9271668c22aa1d69803ef8005d5c2b6791"
+tag = "v1"
 commit_date = "2026-12-17T19:17:13+01:00"
 
 [[file]]
