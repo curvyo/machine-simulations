@@ -53,6 +53,8 @@ machsim-app          # second terminal: the Connect strip, the Received log, the
 - `Stop` in the app is a soft reset and the controller off: TCP senders are disconnected and a new one reads
   `[MSG:machsim: the controller is off; press Start in the app]`. `Start` brings it back on the same address (a pty keeps its
   path), with a fresh stock.
+- A second TCP sender that writes while another one owns the port is told `[MSG:busy: another sender is connected]` and
+  disconnected; one that has written nothing may stay (at most 32 connections; the oldest idle one makes room).
 - A sender that leaves while the machine still moves does not end the run; the next one is let in and the log goes on.
 - Non-loopback addresses need `--open-to-network` (also for `machsim-ctl run --tcp`); the server prints the warning once.
 
