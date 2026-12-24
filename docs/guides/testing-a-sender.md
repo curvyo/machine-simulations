@@ -56,6 +56,26 @@ machsim-app          # second terminal: the Connect strip, the Received log, the
 - A sender that leaves while the machine still moves does not end the run; the next one is let in and the log goes on.
 - Non-loopback addresses need `--open-to-network` (also for `machsim-ctl run --tcp`); the server prints the warning once.
 
+## One error answers every later G-code line
+
+Issue 78. After `G999` (`error:20`) the line `G0 Z5` is answered `error:20` too, and so is every G-code line after it. This is
+the firmware's own rule, not the simulator's, the event tap's or the broker's: in the pinned core
+(`firmware/grblhal-sim/src/grbl/protocol.c`) the main loop keeps the result of the last line in `gc_state.last_error`
+(lines 252-270) and, `#if COMPATIBILITY_LEVEL == 0` (lines 265-267, "Block if error is active and not tool change pending"),
+runs a G-code block only while it is `Status_OK` (or `Status_GcodeToolChangePending`); otherwise the block is not run and the
+old error is reported again (line 285). `COMPATIBILITY_LEVEL` is 0 unless the build sets it (`config.h:103`), and neither
+`scripts/build_grblhal.sh` nor the simulator's files set it, so this build is a normal grblHAL build (driver builds that do not define it
+keep that default, which is what controllers ship; a build with a level above 0 behaves like GRBL 1.1 and does not block). What a sender has to do:
+
+- Stop streaming at the first `error:n`; the lines sent before the error was read are refused
+  with the same error and did not run.
+- Clear it with any `$` line (`$X`, `$G`, `$#`; it answers `ok`), an empty line (`ok`) or the cancel byte (`protocol.c:215-217`),
+  then go on. A refused `$H` (`error:5`) is an error of its own and blocks the G-code lines after it: send `$X` (or any `$` line).
+- `?` and the other realtime bytes neither set nor clear it.
+
+`machsim-firmware-io/tests/all/repeated_error.rs` pins it (nightly) on the patched build through the broker, on the patched
+firmware alone, and on the unpatched firmware alone (`firmware/grblhal-sim-unpatched`): all three answer the same.
+
 ## Homing and limit switches
 
 Spec [anjs](../../specs/anjs-limit-home-door-estop-inputs/specification.md), parts A1 and A2. A machine with switches (a machine file with
