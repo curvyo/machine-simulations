@@ -5,7 +5,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod state;
 
@@ -372,9 +372,16 @@ impl Broker {
         self.shared.send_upstream(bytes);
     }
 
-    /// The firmware's last reported state word (`Idle`, `Run`, `Tool`, ...).
-    pub(crate) fn machine_state(&self) -> Option<String> {
-        self.shared.lock().machine.clone()
+    /// Whether a status report that came in after `asked` says the firmware is at rest (see `State::at_rest`); an older
+    /// report may predate the program the firmware was just given, and on a busy host the answer to the `?` can lag.
+    pub(crate) fn machine_at_rest_since(&self, asked: Instant) -> bool {
+        let state = self.shared.lock();
+        state.last_status.is_some_and(|at| at >= asked) && state.at_rest()
+    }
+
+    /// The position field of the firmware's last status report.
+    pub(crate) fn machine_position(&self) -> Option<String> {
+        self.shared.lock().position.clone()
     }
 
     pub(crate) fn has_sender(&self) -> bool {
