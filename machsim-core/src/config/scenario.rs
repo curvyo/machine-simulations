@@ -7,7 +7,9 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use toml::{Spanned, Value};
 
+use super::scenario_fault::{RawFault, faults_of};
 use super::{ConfigError, Source};
+use crate::fault::Fault;
 use crate::job::{NAME_RULE, valid_name};
 use crate::stream::ControllerId;
 
@@ -60,6 +62,8 @@ pub struct Scenario {
     pub settings: Vec<(String, At)>,
     /// What plays, with the position of its key or table.
     pub source: Option<(ScenarioSource, At)>,
+    /// The fault script, in file order (spec kthx part B).
+    pub faults: Vec<Fault>,
 }
 
 #[derive(Deserialize)]
@@ -78,6 +82,7 @@ struct Raw {
     program: Option<Spanned<Value>>,
     recording: Option<Spanned<Value>>,
     sender: Option<Spanned<RawSender>>,
+    fault: Option<Vec<Spanned<RawFault>>>,
 }
 
 #[derive(Deserialize)]
@@ -147,6 +152,7 @@ pub fn parse_scenario(file: &str, text: &str) -> Result<Scenario, ConfigError> {
         raw.recording.as_ref(),
         raw.sender,
     )?;
+    let faults = faults_of(&source, raw.fault.as_deref().unwrap_or_default())?;
     Ok(Scenario {
         config,
         machine,
@@ -157,6 +163,7 @@ pub fn parse_scenario(file: &str, text: &str) -> Result<Scenario, ConfigError> {
         speed,
         settings,
         source: source_key,
+        faults,
     })
 }
 

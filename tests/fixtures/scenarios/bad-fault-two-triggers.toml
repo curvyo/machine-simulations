@@ -1,0 +1,6 @@
+format_version = 1
+
+[[fault]]
+kind = "stuck"
+line = 4
+time = 2.0

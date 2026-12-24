@@ -59,6 +59,7 @@ mod review_95sn;
 mod review_anjs_a1;
 mod scenario_2vw2;
 mod scenario_kthx;
+mod scenario_kthx_b;
 mod scripts_95sn;
 mod shutoff_anjs;
 mod stock;

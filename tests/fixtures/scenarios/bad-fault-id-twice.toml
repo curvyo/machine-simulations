@@ -1,0 +1,11 @@
+format_version = 1
+
+[[fault]]
+id = "a"
+kind = "stuck"
+line = 2
+
+[[fault]]
+id = "a"
+kind = "reset"
+line = 5

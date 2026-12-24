@@ -123,8 +123,8 @@ fn c33_kthx_fixtures_parse_and_fail_as_before() {
     let settings = read("settings.toml").unwrap();
     assert_eq!(settings.job.unwrap().0, "probe-demo");
     assert!(settings.machine.is_none() && settings.source.is_none());
-    let line = error_of("bad-fault-before-part-b.toml");
-    assert!(line.contains("unknown key `fault`"), "{line}");
+    // The `[[fault]]` table of part A's fixture is read since part B (2026-12-25 dated note).
+    assert_eq!(read("fault-error-3.toml").unwrap().faults.len(), 1);
 }
 
 mod overlay {

@@ -80,12 +80,11 @@ fn c02_a_job_that_is_not_a_string_is_named_at_its_value() {
 }
 
 #[test]
-fn c02_a_fault_table_is_an_unknown_key_until_part_b() {
-    let line = error_of("bad-fault-before-part-b.toml");
-    assert!(
-        line.starts_with("bad-fault-before-part-b.toml:3:3: unknown key `fault`"),
-        "{line}"
-    );
+fn c02_a_fault_table_is_read_since_part_b() {
+    // Part A said "unknown key `fault`" (2026-12-25 dated note: part B reads the table).
+    let scenario = read("fault-error-3.toml").unwrap();
+    assert_eq!(scenario.faults.len(), 1);
+    assert_eq!(scenario.faults[0].id, "fault-0");
 }
 
 #[test]

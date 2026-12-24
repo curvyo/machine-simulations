@@ -1,0 +1,6 @@
+format_version = 1
+
+[[fault]]
+kind = "garble"
+line = 4
+byte = 0
