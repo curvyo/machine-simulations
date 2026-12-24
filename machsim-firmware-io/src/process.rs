@@ -257,16 +257,32 @@ impl Simulator {
     pub fn wait_idle(&self, timeout: Duration) -> bool {
         let end = Instant::now() + timeout;
         loop {
+            let asked = Instant::now();
             self.broker.send(b"?");
             thread::sleep(Duration::from_millis(100));
-            if self
-                .broker
-                .machine_state()
-                .is_some_and(|state| state == "Idle" || state.starts_with("Alarm"))
-            {
+            if self.broker.machine_at_rest_since(asked) {
                 return true;
             }
             if Instant::now() >= end {
+                return false;
+            }
+        }
+    }
+
+    /// Like [`Simulator::wait_idle`], but `stall` is the time without progress that ends the wait, not the time in all:
+    /// a firmware that is still moving (its reported position changes) is waited for, so that a run on a busy host,
+    /// where the same steps take longer, ends where it ends on a quiet one.
+    #[must_use]
+    pub fn wait_idle_while_moving(&self, stall: Duration) -> bool {
+        let mut progress = Progress::new(stall, Instant::now());
+        loop {
+            let asked = Instant::now();
+            self.broker.send(b"?");
+            thread::sleep(Duration::from_millis(100));
+            if self.broker.machine_at_rest_since(asked) {
+                return true;
+            }
+            if progress.stalled(self.broker.machine_position(), Instant::now()) {
                 return false;
             }
         }
@@ -317,6 +333,32 @@ impl Simulator {
         }
         self.process.kill();
         Ok(StopOutcome::Killed)
+    }
+}
+
+/// The wait for a moving firmware: it ends when the reported position has not changed for `stall`.
+struct Progress {
+    stall: Duration,
+    position: Option<String>,
+    since: Instant,
+}
+
+impl Progress {
+    fn new(stall: Duration, now: Instant) -> Progress {
+        Progress {
+            stall,
+            position: None,
+            since: now,
+        }
+    }
+
+    /// Takes the position of a status report at `now`; true when it has been the same for `stall` (or never reported).
+    fn stalled(&mut self, position: Option<String>, now: Instant) -> bool {
+        if position.is_some() && position != self.position {
+            self.position = position;
+            self.since = now;
+        }
+        now.duration_since(self.since) >= self.stall
     }
 }
 
@@ -432,4 +474,41 @@ pub(crate) fn send_setup(stream: &mut TcpStream, lines: &[String]) -> Result<(),
     stream
         .set_read_timeout(None)
         .map_err(Error::io("set read timeout"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(start: Instant, ms: u64) -> Instant {
+        start + Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn a_position_that_keeps_changing_never_stalls_however_long_it_takes() {
+        let start = Instant::now();
+        let mut progress = Progress::new(Duration::from_millis(500), start);
+        for step in 1..=100u64 {
+            let position = Some(format!("MPos:0.000,{step}.000,0.000"));
+            assert!(!progress.stalled(position, at(start, step * 400)));
+        }
+    }
+
+    #[test]
+    fn a_position_that_stands_still_stalls_after_the_stall_time() {
+        let start = Instant::now();
+        let mut progress = Progress::new(Duration::from_millis(500), start);
+        let position = Some("MPos:0.000,5.000,0.000".to_owned());
+        assert!(!progress.stalled(position.clone(), at(start, 100)));
+        assert!(!progress.stalled(position.clone(), at(start, 599)));
+        assert!(progress.stalled(position, at(start, 600)));
+    }
+
+    #[test]
+    fn no_report_at_all_stalls_after_the_stall_time() {
+        let start = Instant::now();
+        let mut progress = Progress::new(Duration::from_millis(500), start);
+        assert!(!progress.stalled(None, at(start, 499)));
+        assert!(progress.stalled(None, at(start, 500)));
+    }
 }

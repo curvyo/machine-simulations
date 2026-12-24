@@ -24,6 +24,12 @@ pub(crate) struct State {
     /// A Ctrl-F from a sender is dropped: its power belongs to whoever runs the firmware (the sender source of spec 2vw2).
     pub(super) refuse_shutdown: bool,
     pub(crate) machine: Option<String>,
+    /// The position field (`MPos:...` or `WPos:...`) of the last status report: it changes while the machine moves.
+    pub(crate) position: Option<String>,
+    /// Free planner blocks of the last status report (`Bf:`), and the most any report showed: a machine that says `Idle`
+    /// with blocks still queued has not started them yet.
+    pub(crate) planner_free: Option<u32>,
+    pub(crate) planner_most_free: u32,
     pub(super) shutdown_sent: bool,
     pub(super) senders_done: u32,
     /// Characters of the owner's current line (realtime characters and blanks do not count).
@@ -63,6 +69,17 @@ fn is_realtime(byte: u8) -> bool {
 }
 
 impl State {
+    /// The last report says `Idle` with an empty planner, or an alarm: the firmware does nothing more of its own.
+    pub(crate) fn at_rest(&self) -> bool {
+        match self.machine.as_deref() {
+            Some("Idle") => self
+                .planner_free
+                .is_none_or(|free| free >= self.planner_most_free),
+            Some(state) => state.starts_with("Alarm"),
+            None => false,
+        }
+    }
+
     /// Counts the owner's lines in `bytes`; nothing is held back.
     pub(super) fn count(&mut self, bytes: &[u8]) {
         for &byte in bytes {
@@ -151,6 +168,16 @@ impl State {
                 .chars()
                 .take_while(|c| !matches!(c, '|' | '>'))
                 .collect();
+            self.position = status
+                .split('|')
+                .find(|field| field.starts_with("MPos:") || field.starts_with("WPos:"))
+                .map(str::to_owned);
+            self.planner_free = status
+                .split('|')
+                .find_map(|field| field.strip_prefix("Bf:"))
+                .and_then(|value| value.split(',').next())
+                .and_then(|value| value.parse().ok());
+            self.planner_most_free = self.planner_most_free.max(self.planner_free.unwrap_or(0));
             self.machine = Some(word);
             self.last_status = Some(Instant::now());
         }

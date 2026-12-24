@@ -153,7 +153,12 @@ fn execute(run: &Run) -> Result<()> {
         let finished =
             run.exit_when_idle && simulator.senders_done() > 0 && !simulator.has_sender();
         if signalled.load(Ordering::Relaxed) || finished {
-            finish(run, &mut simulator, &dumper)?;
+            finish(
+                run,
+                &mut simulator,
+                &dumper,
+                signalled.load(Ordering::Relaxed),
+            )?;
             break;
         }
         thread::sleep(Duration::from_millis(50));
@@ -222,8 +227,14 @@ fn answer(dumper: &Dumper, command: &str) -> String {
 
 /// A job still running is let finish for a while, the end dump is written, and the firmware is shut down; whatever
 /// happens the event file ends with a full line.
-fn finish(run: &Run, simulator: &mut Simulator, dumper: &Dumper) -> Result<()> {
-    let _idle = simulator.wait_idle(IDLE_WAIT);
+fn finish(run: &Run, simulator: &mut Simulator, dumper: &Dumper, signalled: bool) -> Result<()> {
+    // A run that ends by itself waits for the end of the job however long the host takes for it (the same steps take
+    // longer on a busy host); a signal gives the job a fixed time.
+    let _idle = if signalled {
+        simulator.wait_idle(IDLE_WAIT)
+    } else {
+        simulator.wait_idle_while_moving(IDLE_WAIT)
+    };
     if let Some(path) = &run.dump {
         let dump = dumper.dump(Reason::End);
         let text = dump.map(|dump| dump.to_pretty());
@@ -322,14 +333,19 @@ fn send_and_stop(
         Ok(()) | Err(machsim_firmware_io::Error::Cancelled) => {}
         Err(error @ machsim_firmware_io::Error::LineRejected { .. }) if run.dump.is_some() => {
             // A line the firmware refuses (`error:9` after an alarm): the run is over, and its end dump is still wanted.
-            if let Err(second) = finish(run, &mut simulator, dumper) {
+            if let Err(second) = finish(run, &mut simulator, dumper, true) {
                 eprintln!("machsim-ctl: {second:#}");
             }
             return Err(error.into());
         }
         Err(error) => return Err(error.into()),
     }
-    finish(run, &mut simulator, dumper)?;
+    finish(
+        run,
+        &mut simulator,
+        dumper,
+        signalled.load(Ordering::Relaxed),
+    )?;
     rebase(run, events)?;
     cut_off(dumper)
 }

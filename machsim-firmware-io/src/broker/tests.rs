@@ -5,6 +5,41 @@ use std::net::TcpListener;
 use std::time::Instant;
 
 #[test]
+fn idle_with_a_block_still_queued_is_not_at_rest_and_idle_with_an_empty_planner_is() {
+    let mut state = State::default();
+    let mut out = Vec::new();
+    assert!(!state.at_rest(), "no report yet");
+    state.line_done(
+        b"<Idle|MPos:0.000,0.000,0.000|Bf:100,1023|FS:0,0>",
+        0,
+        &mut out,
+    );
+    assert!(state.at_rest());
+    // The move was accepted but the stepper has not started: the report says Idle with a block queued.
+    state.line_done(
+        b"<Idle|MPos:0.000,0.000,0.000|Bf:99,1023|FS:0,0>",
+        0,
+        &mut out,
+    );
+    assert!(!state.at_rest());
+    state.line_done(
+        b"<Run|MPos:0.000,1.000,0.000|Bf:99,1023|FS:78,0>",
+        0,
+        &mut out,
+    );
+    assert!(!state.at_rest());
+    assert_eq!(state.position.as_deref(), Some("MPos:0.000,1.000,0.000"));
+    state.line_done(
+        b"<Idle|MPos:0.000,500.000,0.000|Bf:100,1023|FS:0,0>",
+        0,
+        &mut out,
+    );
+    assert!(state.at_rest());
+    state.line_done(b"<Alarm|MPos:0.000,5.000,0.000|Bf:99,1023>", 0, &mut out);
+    assert!(state.at_rest());
+}
+
+#[test]
 fn a_carriage_return_and_line_feed_pair_ends_one_line() {
     let mut state = State::default();
     state.count(b"G0 X1\r\nG0 X2\n");
