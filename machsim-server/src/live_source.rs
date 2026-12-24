@@ -246,8 +246,8 @@ impl LiveSource {
             .and_then(|update| update.failed)
     }
 
-    /// Powers the controller off for good, whatever else still holds the source: a session that is stuck writing to a
-    /// client that does not read must not keep the firmware alive when the server ends.
+    /// Powers the controller off for good, whatever else still holds the source: a session that is closing its
+    /// connection to a client that does not read must not keep the firmware alive when the server ends.
     pub fn shutdown(&self) {
         // The firmware's own power off disconnects its senders; ports an `Open` took over stay with the new run.
         let run = self.inner().run.take();
