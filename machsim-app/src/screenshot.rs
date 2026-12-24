@@ -125,6 +125,7 @@ impl ScreenshotJob {
                 step,
                 JobStep::WaitHold
                     | JobStep::WaitMounted
+                    | JobStep::WaitPressed(_)
                     | JobStep::OpenPicker
                     | JobStep::Pick(_)
                     | JobStep::Continue(_)
@@ -252,6 +253,17 @@ pub fn drive(
     picture(&mut job, &mut commands, &mut exit);
 }
 
+/// Whether the run is where `wait` waits for it.
+fn arrived(wait: Wait, sim: &Sim) -> bool {
+    match wait {
+        Wait::Time => false,
+        Wait::State(state) => sim.live == Some(state),
+        Wait::Hold => sim.hold.is_some(),
+        Wait::Mounted => sim.programmed.is_some(),
+        Wait::Pressed(pressed) => pressed.now(&sim.homing),
+    }
+}
+
 /// Makes the next step of a live run's script; true when all are made and the run is where the picture is taken.
 fn script(
     job: &mut ScreenshotJob,
@@ -276,13 +288,7 @@ fn script(
     }
     if let Some((until, wait)) = job.waiting {
         let over = std::time::Instant::now() >= until;
-        let arrived = match wait {
-            Wait::Time => false,
-            Wait::State(state) => sim.live == Some(state),
-            Wait::Hold => sim.hold.is_some(),
-            Wait::Mounted => sim.programmed.is_some(),
-        };
-        if !(over || arrived) {
+        if !(over || arrived(wait, sim)) {
             return false;
         }
         job.waiting = None;
@@ -318,6 +324,11 @@ fn script(
         }
         JobStep::WaitHold => job.waiting = Some((in_thirty_seconds(), Wait::Hold)),
         JobStep::WaitMounted => job.waiting = Some((in_thirty_seconds(), Wait::Mounted)),
+        // A homing cycle at real time: the switch may be minutes away.
+        JobStep::WaitPressed(pressed) => {
+            let in_two_minutes = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            job.waiting = Some((in_two_minutes, Wait::Pressed(pressed)));
+        }
         JobStep::OpenPicker => picker.open = true,
         JobStep::Pick(tool) => picker.chosen = Some(tool),
         JobStep::Continue(tool) => {
@@ -451,6 +462,7 @@ fn run_steps(
             | JobStep::Wait(_)
             | JobStep::WaitHold
             | JobStep::WaitMounted
+            | JobStep::WaitPressed(_)
             | JobStep::OpenPicker
             | JobStep::Pick(_)
             | JobStep::Continue(_)
