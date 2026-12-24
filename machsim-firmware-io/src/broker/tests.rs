@@ -72,7 +72,7 @@ fn while_lines_are_held_only_realtime_bytes_pass_and_the_rest_is_counted_on_rele
         hold: Hold::Held,
         ..State::default()
     };
-    assert_eq!(state.owner_bytes(b"G1 X1\n?G1 X2\n"), b"?");
+    assert_eq!(state.owner_bytes(b"G1 X1\n?G1 X2\n").send, b"?");
     assert_eq!((state.outstanding, state.counts.started), (0, 0));
     assert_eq!(state.held, b"G1 X1\nG1 X2\n");
     state.hold = Hold::Off;
@@ -161,7 +161,7 @@ fn a_soft_reset_during_a_hold_drops_the_held_lines_and_passes_through() {
         outstanding: 2,
         ..State::default()
     };
-    assert_eq!(state.owner_bytes(b"G1 X1\n\x18G1 X2\n"), [SOFT_RESET]);
+    assert_eq!(state.owner_bytes(b"G1 X1\n\x18G1 X2\n").send, [SOFT_RESET]);
     assert_eq!(state.outstanding, 0);
     assert_eq!(state.held, b"G1 X2\n");
 }

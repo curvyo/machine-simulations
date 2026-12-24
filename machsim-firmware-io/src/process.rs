@@ -7,6 +7,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use machsim_core::fault::{Fault, Schedule};
+
 use crate::Error;
 use crate::broker::Broker;
 use crate::fluidnc::Pump;
@@ -15,6 +17,8 @@ use crate::sender::program_block;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a restart waits for the old firmware to shut down before it kills it.
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN: u8 = 0x06;
 const SOFT_RESET: u8 = 0x18;
 
@@ -112,65 +116,35 @@ impl Simulator {
     /// # Errors
     /// The binary is missing, the process exits early or never listens, or a setup line is rejected.
     pub fn start(config: &Config) -> Result<Simulator, Error> {
-        if !config.executable.is_file() {
-            return Err(Error::FirmwareMissing(config.executable.clone()));
-        }
-        let block = config
-            .program
-            .as_deref()
-            .map_or_else(String::new, program_block);
-        std::fs::write(&config.events, &block).map_err(Error::io("start the event file"))?;
-        let workdir = fresh_dir()?;
-        let port = free_port()?;
-        let mut command = Command::new(&config.executable);
-        command.args([
-            "-n",
-            "-t",
-            &config.speed.to_string(),
-            "-p",
-            &port.to_string(),
-            "-E",
-        ]);
-        command.arg(&config.events);
-        if let Some(rules) = &config.probe_rules {
-            let file = workdir.join("probe.rules");
-            if let Err(source) = std::fs::write(&file, rules) {
-                drop(std::fs::remove_dir_all(&workdir));
-                return Err(Error::Io {
-                    what: "write the probe rules",
-                    source,
-                });
-            }
-            command.arg("-P").arg(file);
-        }
-        let child = command
-            .current_dir(&workdir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        let child = match child {
-            Ok(child) => child,
-            Err(source) => {
-                drop(std::fs::remove_dir_all(&workdir));
-                return Err(Error::Io {
-                    what: "start firmware",
-                    source,
-                });
-            }
-        };
-        let mut process = Process {
-            child,
-            workdir,
-            own_group: false,
-        };
-        let mut upstream = process.connect(port)?;
-        // The firmware opens the event file before it listens: by now it has either appended or truncated.
-        if block_overwritten(&config.events, &block) {
-            return Err(Error::StaleFirmware(config.executable.clone()));
-        }
-        send_setup(&mut upstream, &config.setup)?;
+        let (process, upstream) = launch(config)?;
         Simulator::new(process, upstream, None)
+    }
+
+    /// Replaces the firmware by a new process behind the same broker (spec kthx part C): the old one is shut down (Ctrl-F,
+    /// killed after `STOP_TIMEOUT`), the event file starts empty, the new one runs in a fresh directory and gets the setup
+    /// lines, and the broker starts a new run with `faults`. The listeners, the connected senders and the owner stay; the
+    /// senders receive the new firmware's welcome line. What senders write meanwhile is dropped.
+    ///
+    /// # Errors
+    /// As [`Simulator::start`]; after an error the old firmware is gone and the simulator must not be used again.
+    pub fn restart(&mut self, config: &Config, faults: Vec<Fault>) -> Result<(), Error> {
+        self.broker.set_restarting(true);
+        let result = self.replace(config, faults);
+        self.broker.set_restarting(false);
+        result
+    }
+
+    fn replace(&mut self, config: &Config, faults: Vec<Fault>) -> Result<(), Error> {
+        self.stop(STOP_TIMEOUT)?;
+        let (process, upstream) = launch(config)?;
+        // The old process and its directory go with the value that is replaced.
+        self.process = process;
+        self.broker.rearm(upstream, Schedule::new(faults))
+    }
+
+    /// Installs the run's fault script (spec kthx part B); nothing has fired.
+    pub fn set_faults(&self, faults: Vec<Fault>) {
+        self.broker.set_faults(Schedule::new(faults));
     }
 
     /// A simulator that is running: the process, its connection and, for FluidNC, the tap converter.
@@ -366,6 +340,70 @@ impl Progress {
         }
         now.duration_since(self.since) >= self.stall
     }
+}
+
+/// Starts the simulator process of `config` in a fresh directory, with its event file started, connects to it and sends
+/// the setup lines.
+fn launch(config: &Config) -> Result<(Process, TcpStream), Error> {
+    if !config.executable.is_file() {
+        return Err(Error::FirmwareMissing(config.executable.clone()));
+    }
+    let block = config
+        .program
+        .as_deref()
+        .map_or_else(String::new, program_block);
+    std::fs::write(&config.events, &block).map_err(Error::io("start the event file"))?;
+    let workdir = fresh_dir()?;
+    let port = free_port()?;
+    let mut command = Command::new(&config.executable);
+    command.args([
+        "-n",
+        "-t",
+        &config.speed.to_string(),
+        "-p",
+        &port.to_string(),
+        "-E",
+    ]);
+    command.arg(&config.events);
+    if let Some(rules) = &config.probe_rules {
+        let file = workdir.join("probe.rules");
+        if let Err(source) = std::fs::write(&file, rules) {
+            drop(std::fs::remove_dir_all(&workdir));
+            return Err(Error::Io {
+                what: "write the probe rules",
+                source,
+            });
+        }
+        command.arg("-P").arg(file);
+    }
+    let child = command
+        .current_dir(&workdir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let child = match child {
+        Ok(child) => child,
+        Err(source) => {
+            drop(std::fs::remove_dir_all(&workdir));
+            return Err(Error::Io {
+                what: "start firmware",
+                source,
+            });
+        }
+    };
+    let mut process = Process {
+        child,
+        workdir,
+        own_group: false,
+    };
+    let mut upstream = process.connect(port)?;
+    // The firmware opens the event file before it listens: by now it has either appended or truncated.
+    if block_overwritten(&config.events, &block) {
+        return Err(Error::StaleFirmware(config.executable.clone()));
+    }
+    send_setup(&mut upstream, &config.setup)?;
+    Ok((process, upstream))
 }
 
 impl Process {

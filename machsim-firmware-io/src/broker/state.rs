@@ -5,8 +5,10 @@ use std::net::TcpStream;
 use std::time::Instant;
 
 use machsim_core::dump::LineCounts;
+use machsim_core::fault::Schedule;
 
 use super::Sink;
+use super::wire::{Fed, Wire};
 use crate::activity::Activity;
 use crate::query::{Capture, Hold};
 
@@ -61,14 +63,36 @@ pub(crate) struct State {
     pub(crate) last_status: Option<Instant>,
     /// TCP senders by id, to disconnect them at power off.
     pub(super) closers: HashMap<u64, TcpStream>,
+    /// The fault script of the run (spec kthx part B).
+    pub(crate) faults: Schedule,
+    /// What the fault stage remembers.
+    pub(crate) wire: Wire,
 }
 
 /// Realtime bytes (and Ctrl-F) go to the firmware at once even while the owner's lines are held back.
-fn is_realtime(byte: u8) -> bool {
+pub(super) fn is_realtime(byte: u8) -> bool {
     matches!(byte, b'?' | b'!' | b'~' | SOFT_RESET | SHUTDOWN) || byte >= 0x80
 }
 
 impl State {
+    /// A new firmware run behind the same senders (spec kthx part C): the counts, the fault script and everything half
+    /// done start again; who is connected, who owns the machine and what the senders did stay.
+    pub(super) fn start_over(&mut self, faults: Schedule) {
+        *self = State {
+            next_id: self.next_id,
+            owner: self.owner,
+            clients: std::mem::take(&mut self.clients),
+            written: std::mem::take(&mut self.written),
+            refuse_shutdown: self.refuse_shutdown,
+            senders_done: self.senders_done,
+            activity: std::mem::take(&mut self.activity),
+            closers: std::mem::take(&mut self.closers),
+            faults,
+            ..State::default()
+        };
+        self.activity.reset();
+    }
+
     /// The last report says `Idle` with an empty planner, or an alarm: the firmware does nothing more of its own.
     pub(crate) fn at_rest(&self) -> bool {
         match self.machine.as_deref() {
@@ -80,79 +104,48 @@ impl State {
         }
     }
 
-    /// Counts the owner's lines in `bytes`; nothing is held back.
-    pub(super) fn count(&mut self, bytes: &[u8]) {
+    /// What of the owner's `bytes` goes where now: all of it through the fault stage, or only the realtime bytes while
+    /// lines are held, or only the realtime bytes while our soft reset waits for the firmware's welcome line.
+    pub(super) fn owner_bytes(&mut self, bytes: &[u8]) -> Fed {
+        let mut plain = Vec::with_capacity(bytes.len());
         for &byte in bytes {
-            if byte == SOFT_RESET {
-                // The firmware drops the lines it has not answered and answers none of them.
-                // An answer still to be dropped belonged to a line that reset flushed.
-                self.outstanding = 0;
-                self.swallow = 0;
-                self.partial = 0;
-                self.status_wanted = 0;
-                self.after_cr = false;
-                self.activity.realtime(byte);
-                self.activity.reset();
-            } else if byte == b'\n' || byte == b'\r' {
-                let line_feed_after_cr = byte == b'\n' && self.after_cr;
-                self.after_cr = byte == b'\r';
-                if line_feed_after_cr {
+            if self.wire.welcome_wait.is_some() {
+                if byte == SOFT_RESET {
+                    // The sender's own reset replaces ours.
+                    self.wire.cancel_welcome();
+                } else if !is_realtime(byte) {
+                    self.wire.behind_reset.push(byte);
                     continue;
                 }
-                if self.partial > 0 {
-                    self.counts.started += 1;
-                    self.counts.forwarded += 1;
-                }
-                self.outstanding += 1;
-                self.partial = 0;
-                self.activity.line_end();
-            } else {
-                self.after_cr = false;
-                if is_realtime(byte) {
-                    self.activity.realtime(byte);
-                    self.status_wanted += u32::from(byte == b'?');
-                } else {
-                    self.activity.text_byte(byte);
-                    if byte > b' ' && byte < 0x80 {
-                        self.partial += 1;
-                    }
-                }
             }
+            plain.push(byte);
         }
-    }
-
-    /// What of the owner's `bytes` goes to the firmware now: all of it, or only the realtime bytes while lines are held.
-    pub(super) fn owner_bytes(&mut self, bytes: &[u8]) -> Vec<u8> {
         if self.hold != Hold::Held {
-            self.count(bytes);
-            return bytes.to_vec();
+            return self.count(&plain);
         }
-        let mut now = Vec::new();
-        for &byte in bytes {
+        let mut fed = Fed::default();
+        for byte in plain {
             if byte == SOFT_RESET {
                 // What was held is dropped by the reset, as the firmware drops its own queue.
                 self.held.clear();
                 self.held_counted = 0;
-                self.count(&[byte]);
             }
             if is_realtime(byte) {
-                if byte != SOFT_RESET {
-                    self.activity.realtime(byte);
-                    self.status_wanted += u32::from(byte == b'?');
-                }
-                now.push(byte);
+                fed.merge(self.count(&[byte]));
             } else {
                 self.held.push(byte);
             }
         }
-        now
+        fed
     }
 
     /// Nothing of the owner's is on its way: no line unanswered, none half written, no reply to drop.
     pub(crate) fn is_quiet(&self) -> bool {
         self.swallow == 0
             && self.capture.is_none()
-            && (self.owner.is_none() || (self.outstanding == 0 && self.partial == 0))
+            && self.wire.welcome_wait.is_none()
+            && (self.owner.is_none()
+                || (self.outstanding == 0 && self.partial == 0 && !self.wire.owes_replies()))
     }
 }
 
@@ -192,6 +185,7 @@ impl State {
             self.status_wanted = 0;
         }
         let mut dropped = false;
+        let mut garble = None;
         if !taken && (text.starts_with("ok") || text.starts_with("error")) {
             if self.swallow > 0 {
                 self.swallow -= 1;
@@ -200,12 +194,24 @@ impl State {
                 self.outstanding = self.outstanding.saturating_sub(1);
                 self.counts.answered += 1;
                 self.activity.answered(text);
+                garble = self.reply_came();
             }
+        }
+        if text.starts_with("GrblHAL") || text.starts_with("Grbl ") {
+            self.welcome_came();
         }
         // What of the line was held back (while a capture waits or an answer is to be dropped) goes now, unless it was
         // the broker's own reply or the answer to drop.
         if (!taken && !dropped) || shared_report {
-            out.extend_from_slice(line.get(sent..).unwrap_or_default());
+            match garble {
+                // The line was held back whole from its first byte (`holds_for_garble`), so `sent` is 0.
+                Some((index, garble)) if sent == 0 => {
+                    let changed = self.garbled(index, garble, line);
+                    out.extend(changed);
+                }
+                _ => out.extend_from_slice(line.get(sent..).unwrap_or_default()),
+            }
         }
+        self.deliver_injections(out);
     }
 }

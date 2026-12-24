@@ -203,7 +203,7 @@ fn c6_c14_a_pty_sender_is_connected_from_its_first_byte_until_it_closes_and_hear
     .unwrap();
     ports.attach(&simulator);
     let mut watch = simulator.watch();
-    let device = ports.pty().unwrap().to_path_buf();
+    let device = ports.pty().unwrap();
     let mut port = OpenOptions::new()
         .read(true)
         .write(true)

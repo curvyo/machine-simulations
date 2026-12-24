@@ -2722,6 +2722,7 @@ dependencies = [
  "flate2",
  "machsim-core",
  "rustix 1.1.6",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

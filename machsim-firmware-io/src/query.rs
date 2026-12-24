@@ -133,6 +133,12 @@ impl Prober {
         self.shared.lock().counts
     }
 
+    /// What the fault script did so far (spec kthx part B).
+    #[must_use]
+    pub fn faults(&self) -> Vec<machsim_core::fault::FaultReport> {
+        self.shared.lock().faults.report()
+    }
+
     /// Asks for the full status report (0x87: `?` leaves out the fields it sends only every few reports, so its text
     /// would depend on how often anyone asked before); if the firmware is idle or in alarm and the sender has no line outstanding, also `$$`, `$#` and `$G`.
     /// The sender's next line waits meanwhile and none of the replies reaches it.
