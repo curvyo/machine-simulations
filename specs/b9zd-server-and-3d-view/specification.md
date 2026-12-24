@@ -66,6 +66,18 @@ Every message has `"t"` (type). The first server message is always `Hello`.
 The server starts a recorded run paused at 0 and sends `Position` for the start. Messages in
 one `Position` run are in non-decreasing `at_ns` except directly after `Reset`.
 
+*Lead note (2026-12-24, lead-proposal; issue 107): **a live run never waits for a stream client.** The firmware run and the
+sender's replies do not depend on how fast, or whether, a client reads; each client has an outbox written by a thread of
+its own (`machsim-server/src/outbox.rs`). What a client has not taken is bounded: from 256 KiB held on, a `Position` that
+directly follows a `Position` replaces it (latest wins); every other message (stock deltas, lines, tool changes, warnings,
+switches, alarms, state changes) stays, in order, up to 8 MiB held (a batch the run makes at once is taken whole; the bound is checked against what is already held); past that the client gets one `Error failed` ("reads
+the stream too slowly ... reconnect") and the connection is closed. Reconnecting gives a fresh snapshot (`attach`, the same
+late join every new client gets), which is why a disconnect and not an in-stream resync snapshot was chosen: no new message,
+no change to `format_version`, nothing new for the client to handle. A client that reads keeps getting the whole stream
+unchanged, because nothing is coalesced while it keeps up. Before this note a session blocked in the socket write and
+dropped the client silently after 5 s without reading; the run itself was not slowed (measured: `$H` on the built simulator
+takes 29.5 s of wall time and 30.5 s of machine time with a reading client, a client that never reads, and none).
+
 ## Acceptance criteria
 
 Part A (`machsim-core`, `machsim-server`; tests use a socket client in `machsim-server/tests/`, a fake clock, the w51j fixtures):
