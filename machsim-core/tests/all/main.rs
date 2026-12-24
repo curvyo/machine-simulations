@@ -39,6 +39,7 @@ mod dependencies;
 mod dose_qrdr;
 mod dump_dose_qrdr;
 mod dump_kthx;
+mod event_file_cut_112;
 mod fixtures;
 mod golden_m585;
 mod idle_marker;
