@@ -42,6 +42,8 @@ locates and pulls off at `$24` (mm/min) in machine time. With the environment va
 requests meanwhile (other bytes wait for the end of the cycle) and writing its events in batches: an axis that finds its
 switch first stays on it while the others seek on, long enough for the app's picture (the screenshot tests set it). Other
 moves still take no wall time.
+Spec kthx part B: every soft reset (0x18) prints the welcome line `GrblHAL 1.1f ['$' or '$HELP' for help]` as the firmware does
+(the broker's own reset of a `reset` fault, and the one that starts a new run, wait for it).
 A line with the comment `(run <seconds>)` leaves the firmware in `Run` for that many wall seconds after its `ok` (a planner
 buffer that is still executing; a soft reset ends it), and one with `(die)` makes it exit with status 1 before it answers.
 """
@@ -564,10 +566,12 @@ while True:
         idle_since = time.monotonic()
     for byte in data:
         if byte == 0x18:
+            # Every soft reset prints the welcome line, as the firmware does (spec kthx part B: the broker's own reset waits for it).
+            client.sendall(b"\r\nGrblHAL 1.1f ['$' or '$HELP' for help]\r\n")
             if critical:
                 # As the firmware after a reset out of a critical alarm (protocol.c: the lock message once the input is flushed):
                 # a sender waits for this line before it sends anything, as bytes sent earlier are thrown away (issue 91).
-                client.sendall(b"\r\nGrblHAL 1.1f ['$' or '$HELP' for help]\r\n[MSG:'$H'|'$X' to unlock]\r\n")
+                client.sendall(b"[MSG:'$H'|'$X' to unlock]\r\n")
             critical = False
             received.write("0x18\n")
             received.flush()

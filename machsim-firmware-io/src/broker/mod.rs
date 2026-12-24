@@ -2,18 +2,21 @@
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 mod state;
+mod wire;
 
 use crate::Error;
 use crate::activity::{Connected, Via};
 use crate::ports::{self, Target};
 use crate::query::Hold;
+use machsim_core::fault::Schedule;
 use state::{SHUTDOWN, State};
+use wire::Fed;
 
 const BUSY: &[u8] = b"[MSG:busy: another sender is connected]\r\n";
 
@@ -23,6 +26,8 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How many TCP senders are kept at once; a new one beyond it takes the place of the oldest that has written nothing (one
 /// that wrote without owning the port was refused and disconnected at once).
 const MAX_TCP_SENDERS: usize = 32;
+/// How long a sender's lines wait behind the broker's own soft reset for the firmware's welcome line.
+const WELCOME_WAIT: Duration = Duration::from_secs(5);
 
 /// What the broker writes to a sender. Each sink has its own lock, so that a slow sender holds back its own writes only,
 /// never the state of the broker.
@@ -36,6 +41,8 @@ pub(crate) struct Shared {
     /// Held by a `Prober::read` from its first to its last byte.
     pub(crate) probing: Mutex<()>,
     closing: Arc<AtomicBool>,
+    /// Counts the firmware processes behind the broker: the reader of an earlier one reads no more.
+    epoch: AtomicU64,
 }
 
 impl Shared {
@@ -63,9 +70,12 @@ impl Shared {
         state.hold = Hold::Off;
         let held = std::mem::take(&mut state.held);
         let counted = std::mem::take(&mut state.held_counted);
-        state.count(held.get(counted..).unwrap_or_default());
+        let fed = state.count(held.get(counted..).unwrap_or_default());
+        let owner = state.owner;
         self.changed.notify_all();
-        if held.is_empty() {
+        let mut send = held.get(..counted).unwrap_or_default().to_vec();
+        send.extend_from_slice(&fed.send);
+        if send.is_empty() && fed.reply.is_empty() && !fed.close {
             return;
         }
         let mut stream = self
@@ -73,7 +83,26 @@ impl Shared {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         drop(state);
-        drop(stream.write_all(&held));
+        drop(stream.write_all(&send));
+        drop(stream);
+        if let Some(owner) = owner {
+            self.effects(owner, &fed);
+        }
+    }
+
+    /// What the fault stage wants done to the sender itself: the replies it gives, and closing its connection. Returns
+    /// whether the connection was closed.
+    fn effects(&self, id: u64, fed: &Fed) -> bool {
+        if !fed.reply.is_empty() {
+            let sink = self.lock().clients.get(&id).cloned();
+            if let Some(sink) = sink {
+                self.write_to(id, &sink, &fed.reply);
+            }
+        }
+        if fed.close {
+            self.drop_client(id);
+        }
+        fed.close
     }
 
     pub(crate) fn register(&self, sink: Box<dyn Write + Send>, who: Connected) -> u64 {
@@ -113,7 +142,7 @@ impl Shared {
             let mut buffer = [0_u8; 4096];
             loop {
                 match stream.read(&mut buffer) {
-                    Ok(n) if n > 0 => shared.client_wrote(id, &buffer[..n]),
+                    Ok(n) if n > 0 => drop(shared.client_wrote(id, &buffer[..n])),
                     _ => break,
                 }
             }
@@ -186,8 +215,14 @@ impl Shared {
 
     /// A sender wrote `bytes`: the first one to write owns the machine, the others are told it is busy (a TCP sender is then
     /// disconnected, so peers that do not own the port never pile up and a new sender can take it once the owner leaves).
-    pub(crate) fn client_wrote(&self, id: u64, bytes: &[u8]) {
+    ///
+    /// Returns whether a fault closed the sender's connection: the pty bridge opens a new pty then.
+    pub(crate) fn client_wrote(&self, id: u64, bytes: &[u8]) -> bool {
         let mut state = self.lock();
+        if state.wire.restarting {
+            // The firmware is being replaced: what is written now is for no firmware.
+            return false;
+        }
         state.written.insert(id);
         if state.owner.is_none() {
             state.owner = Some(id);
@@ -203,11 +238,12 @@ impl Shared {
             if bytes.contains(&SHUTDOWN) {
                 state.shutdown_sent = true;
             }
-            let now = state.owner_bytes(bytes);
+            let fed = state.owner_bytes(bytes);
             drop(state);
-            if !now.is_empty() {
-                self.send_upstream(&now);
+            if !fed.send.is_empty() {
+                self.send_upstream(&fed.send);
             }
+            self.effects(id, &fed)
         } else if let Some(sink) = state.clients.get(&id).cloned() {
             let tcp = state.closers.contains_key(&id);
             drop(state);
@@ -215,6 +251,9 @@ impl Shared {
             if tcp {
                 self.drop_client(id);
             }
+            false
+        } else {
+            false
         }
     }
 
@@ -239,13 +278,15 @@ impl Shared {
                 // have at once without the dump; they are counted now, and an unfinished one is ended.
                 let held = state.held.clone();
                 let counted = state.held_counted;
-                state.count(&held[counted..]);
-                state.held_counted = held.len();
-                state.swallow += u32::from(state.partial > 0);
-                if state.partial > 0 {
+                let fed = state.count(&held[counted..]);
+                state.held.truncate(counted);
+                state.held.extend_from_slice(&fed.send);
+                let ends_line = state.partial > 0 && state.wire.line_reached_firmware();
+                state.swallow += u32::from(ends_line);
+                if ends_line {
                     state.held.extend_from_slice(b"#\n");
-                    state.held_counted = state.held.len();
                 }
+                state.held_counted = state.held.len();
                 state.partial = 0;
             }
             if !held_lines {
@@ -259,13 +300,17 @@ impl Shared {
             if state.hold == Hold::Wanted && state.is_quiet() {
                 state.hold = Hold::Held;
             }
-            if state.partial > 0 {
+            let unfinished = state.partial > 0 && state.wire.line_reached_firmware();
+            state.wire.owner_left();
+            if unfinished {
                 // An unfinished line must not become the start of the next sender's line: end it with a word
                 // the firmware rejects without executing anything, and drop its `error` answer.
                 state.partial = 0;
                 state.swallow += 1;
                 drop(state);
                 self.send_upstream(b"#\n");
+            } else {
+                state.partial = 0;
             }
         }
         self.changed.notify_all();
@@ -281,7 +326,7 @@ impl Shared {
             if kept {
                 line.push(byte);
             }
-            if state.capture.is_none() && state.swallow == 0 {
+            if state.capture.is_none() && state.swallow == 0 && !state.wire.holds_for_garble() {
                 // Everything of the line that was held back while a capture was set or an answer is dropped goes now.
                 if kept {
                     out.extend_from_slice(line.get(*sent..).unwrap_or_default());
@@ -300,6 +345,11 @@ impl Shared {
             state.hold = Hold::Held;
         }
         self.changed.notify_all();
+        let release = state
+            .wire
+            .welcome_wait
+            .as_ref()
+            .is_some_and(|wait| wait.welcomed);
         let target = state
             .owner
             .filter(|_| !out.is_empty())
@@ -307,6 +357,42 @@ impl Shared {
         drop(state);
         if let Some((owner, sink)) = target {
             self.write_to(owner, &sink, &out);
+        }
+        if release {
+            self.release_welcome();
+        }
+    }
+
+    /// The firmware has printed its welcome line after our soft reset (or the wait is over): the sender's bytes that
+    /// waited behind it go on, through the fault stage again.
+    fn release_welcome(&self) {
+        let mut state = self.lock();
+        if state.wire.welcome_wait.take().is_none() {
+            return;
+        }
+        let behind = std::mem::take(&mut state.wire.behind_reset);
+        let owner = state.owner;
+        let fed = state.owner_bytes(&behind);
+        self.changed.notify_all();
+        drop(state);
+        if !fed.send.is_empty() {
+            self.send_upstream(&fed.send);
+        }
+        if let Some(owner) = owner {
+            self.effects(owner, &fed);
+        }
+    }
+
+    /// Called every 100 ms while the firmware is quiet: a welcome line that never comes must not hold the sender back.
+    fn tick(&self) {
+        let overdue = self
+            .lock()
+            .wire
+            .welcome_wait
+            .as_ref()
+            .is_some_and(|wait| wait.since.elapsed() > WELCOME_WAIT);
+        if overdue {
+            self.release_welcome();
         }
     }
 }
@@ -319,32 +405,73 @@ pub(crate) struct Broker {
 impl Broker {
     /// Takes over the connection to the simulator.
     pub(crate) fn start(upstream: TcpStream) -> Result<Broker, Error> {
-        let mut reader = upstream
+        let reader = upstream
             .try_clone()
             .map_err(Error::io("clone connection"))?;
-        reader
-            .set_read_timeout(Some(Duration::from_millis(100)))
-            .map_err(Error::io("set read timeout"))?;
         let shared = Arc::new(Shared {
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
             upstream: Mutex::new(upstream),
             probing: Mutex::new(()),
             closing: Arc::new(AtomicBool::new(false)),
+            epoch: AtomicU64::new(0),
         });
-        let from_firmware = Arc::clone(&shared);
-        thread::spawn(move || {
-            let (mut buffer, mut line, mut sent) = ([0_u8; 4096], Vec::new(), 0);
-            while !from_firmware.closing.load(Ordering::Relaxed) {
-                match reader.read(&mut buffer) {
-                    Ok(0) => break,
-                    Ok(n) => from_firmware.firmware_wrote(&buffer[..n], &mut line, &mut sent),
-                    Err(e) if is_timeout(&e) => {}
-                    Err(_) => break,
-                }
-            }
-        });
+        spawn_reader(&shared, reader, 0)?;
         Ok(Broker { shared })
+    }
+
+    /// Points the broker at a new firmware process (spec kthx part C): the senders, the listeners and the owner stay;
+    /// the run's counts, the fault script and everything half done start again. The firmware's welcome line is asked for
+    /// with a soft reset of the broker's own, which no sender sees counted, and waited for.
+    pub(crate) fn rearm(&self, upstream: TcpStream, faults: Schedule) -> Result<(), Error> {
+        let reader = upstream
+            .try_clone()
+            .map_err(Error::io("clone connection"))?;
+        let epoch = self.shared.epoch.fetch_add(1, Ordering::SeqCst) + 1;
+        {
+            let mut state = self.shared.lock();
+            let welcomes = state.wire.welcomes;
+            state.start_over(faults);
+            state.wire.welcomes = welcomes;
+            *self
+                .shared
+                .upstream
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = upstream;
+        }
+        spawn_reader(&self.shared, reader, epoch)?;
+        let before = self.shared.lock().wire.welcomes;
+        self.shared.send_upstream(&[state::SOFT_RESET]);
+        self.wait_welcome(before)
+    }
+
+    /// Waits until a welcome line has come after `before` were counted.
+    fn wait_welcome(&self, before: u64) -> Result<(), Error> {
+        let end = Instant::now() + Duration::from_secs(10);
+        let mut state = self.shared.lock();
+        while state.wire.welcomes == before {
+            let now = Instant::now();
+            if now >= end {
+                return Err(Error::NotReady);
+            }
+            state = self
+                .shared
+                .changed
+                .wait_timeout(state, end - now)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
+        Ok(())
+    }
+
+    /// Senders' bytes are dropped from now until [`Broker::rearm`] has finished: a restart is under way.
+    pub(crate) fn set_restarting(&self, restarting: bool) {
+        self.shared.lock().wire.restarting = restarting;
+    }
+
+    /// The fault script of the run, made again: nothing has fired.
+    pub(crate) fn set_faults(&self, faults: Schedule) {
+        self.shared.lock().faults = faults;
     }
 
     /// The listeners of this one firmware: they end with the broker.
@@ -365,7 +492,7 @@ impl Broker {
 
     /// Opens a pty and bridges it; returns the slave device a sender opens as a serial port.
     pub(crate) fn listen_pty(&self) -> Result<std::path::PathBuf, Error> {
-        ports::spawn_pty(&self.own_target(), &self.shared.closing)
+        ports::spawn_pty(&self.own_target(), &self.shared.closing).map(|pty| pty.current())
     }
 
     pub(crate) fn send(&self, bytes: &[u8]) {
@@ -412,6 +539,28 @@ impl Broker {
     }
 }
 
+/// Reads what the firmware of `epoch` writes until it closes, the broker closes, or a later firmware replaces it.
+fn spawn_reader(shared: &Arc<Shared>, mut reader: TcpStream, epoch: u64) -> Result<(), Error> {
+    reader
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .map_err(Error::io("set read timeout"))?;
+    let shared = Arc::clone(shared);
+    thread::spawn(move || {
+        let (mut buffer, mut line, mut sent) = ([0_u8; 4096], Vec::new(), 0);
+        while !shared.closing.load(Ordering::Relaxed)
+            && shared.epoch.load(Ordering::SeqCst) == epoch
+        {
+            match reader.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => shared.firmware_wrote(&buffer[..n], &mut line, &mut sent),
+                Err(e) if is_timeout(&e) => shared.tick(),
+                Err(_) => break,
+            }
+        }
+    });
+    Ok(())
+}
+
 fn is_timeout(error: &std::io::Error) -> bool {
     matches!(
         error.kind(),
@@ -427,3 +576,5 @@ impl Drop for Broker {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wire_tests;

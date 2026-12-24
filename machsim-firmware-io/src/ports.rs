@@ -85,12 +85,56 @@ pub struct PortsConfig {
 /// new sender hear that the controller is off.
 pub struct Ports {
     tcp: Option<SocketAddr>,
-    pty: Option<PathBuf>,
+    pty: Option<Arc<PtyPath>>,
     target: Target,
     /// Ends the TCP listener when the last [`Ports`] that shares it is dropped (or on [`Ports::close`]).
     tcp_stop: Arc<StopOnDrop>,
     /// Ends the pty bridge of this value.
     pty_stop: Arc<AtomicBool>,
+}
+
+/// The slave device of a pty bridge. It changes when a fault closes the sender's end (spec kthx part B): the bridge then
+/// opens a new pty and tells whoever listens.
+pub(crate) struct PtyPath {
+    path: Mutex<PathBuf>,
+    told: Mutex<Option<Told>>,
+}
+
+/// What is called with the new slave device when the bridge opens a pty again.
+type Told = Box<dyn Fn(&Path) + Send>;
+
+impl PtyPath {
+    fn new(path: PathBuf) -> Arc<PtyPath> {
+        Arc::new(PtyPath {
+            path: Mutex::new(path),
+            told: Mutex::new(None),
+        })
+    }
+
+    pub(crate) fn current(&self) -> PathBuf {
+        self.path
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// A new pty replaces the old one.
+    fn reopened(&self, path: &Path) {
+        path.clone_into(
+            &mut self
+                .path
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        if let Some(told) = self
+            .told
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
+            told(path);
+        }
+    }
 }
 
 /// A stop flag that is set when its last owner lets go.
@@ -159,10 +203,20 @@ impl Ports {
         self.tcp
     }
 
-    /// The device a serial sender opens.
+    /// The device a serial sender opens; a new one after a `drop` fault closed the old one.
     #[must_use]
-    pub fn pty(&self) -> Option<&Path> {
-        self.pty.as_deref()
+    pub fn pty(&self) -> Option<PathBuf> {
+        self.pty.as_ref().map(|pty| pty.current())
+    }
+
+    /// `told` is called with the new slave device whenever the bridge opens one again (spec kthx part B, a `drop` fault on
+    /// a pty): the old path then ends for the sender.
+    pub fn on_pty_reopened(&self, told: impl Fn(&Path) + Send + 'static) {
+        if let Some(pty) = &self.pty {
+            *pty.told
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(told));
+        }
     }
 
     /// Whether the TCP port is reachable from other computers.
@@ -257,8 +311,8 @@ impl Ports {
         if let Some(address) = self.tcp {
             writeln!(out, "tcp {address}")?;
         }
-        if let Some(path) = &self.pty {
-            writeln!(out, "pty {}", path.display())?;
+        if let Some(pty) = &self.pty {
+            writeln!(out, "pty {}", pty.current().display())?;
         }
         out.flush()
     }
@@ -321,14 +375,14 @@ fn tell_off(mut stream: TcpStream) {
 }
 
 /// Opens a pty and bridges it to whatever firmware `target` holds; returns the slave device a sender opens.
-pub(crate) fn spawn_pty(target: &Target, stop: &Arc<AtomicBool>) -> Result<PathBuf, Error> {
+pub(crate) fn spawn_pty(target: &Target, stop: &Arc<AtomicBool>) -> Result<Arc<PtyPath>, Error> {
     let pty = pty::open()?;
     let mut master = pty.master;
     let (target, stop) = (Arc::clone(target), Arc::clone(stop));
-    let slave = pty.slave.clone();
+    let path = PtyPath::new(pty.slave);
+    let own = Arc::clone(&path);
     thread::spawn(move || {
         use std::io::Read;
-        let peer = slave.display().to_string();
         let mut buffer = [0_u8; 4096];
         // The firmware and the id of this opener in it; the opener is told once per opening that the controller is off.
         let mut bound: Option<(Arc<Shared>, u64)> = None;
@@ -366,13 +420,23 @@ pub(crate) fn spawn_pty(target: &Target, stop: &Arc<AtomicBool>) -> Result<PathB
                             Box::new(writer),
                             Connected {
                                 via: Via::Pty,
-                                peer: peer.clone(),
+                                peer: own.current().display().to_string(),
                             },
                         );
                         bound = Some((current, id));
                     }
-                    if let Some((shared, id)) = &bound {
-                        shared.client_wrote(*id, &buffer[..n]);
+                    let closed = bound
+                        .as_ref()
+                        .is_some_and(|(shared, id)| shared.client_wrote(*id, &buffer[..n]));
+                    if closed {
+                        // A fault closed the sender's end: the sender's reads end, and the next sender gets a new pty.
+                        if let Some((shared, id)) = bound.take() {
+                            shared.client_left(id);
+                        }
+                        let Ok(next) = pty::open() else { break };
+                        master = next.master;
+                        own.reopened(&next.slave);
+                        told_off = false;
                     }
                 }
                 // The slave was closed: the sender is gone; the next opener is a new sender.
@@ -386,7 +450,7 @@ pub(crate) fn spawn_pty(target: &Target, stop: &Arc<AtomicBool>) -> Result<PathB
             }
         }
     });
-    Ok(pty.slave)
+    Ok(path)
 }
 
 #[cfg(test)]
