@@ -8,13 +8,9 @@ use bevy::prelude::*;
 
 use crate::controls::{Intent, Intents};
 use crate::model::Sim;
-use crate::screenshot::picture;
+use crate::screenshot::{IDLE_FRAMES, RenderIdle, SETTLE_FRAMES, picture};
 use crate::server_state;
 
-/// Frames to wait after the keys so that the cards are drawn.
-const SETTLE_FRAMES: u32 = 30;
-/// Wall time to wait as well (a software renderer is slow to start).
-const SETTLE_WALL: Duration = Duration::from_secs(5);
 /// How long the run waits for a card before it gives up.
 const CARD_WITHIN: Duration = Duration::from_secs(60);
 
@@ -51,11 +47,13 @@ pub fn drive(
     mut intents: ResMut<Intents>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
+    idle: Res<RenderIdle>,
 ) {
-    let Some(at) = shot.keys_at else {
+    let Some(_at) = shot.keys_at else {
         // The Starting card passes by; the pictures are of the cards that stay until someone acts.
         if server_state::card(&sim).is_some_and(|card| card != server_state::Card::Starting) {
             shot.keys_at = Some(Instant::now());
+            idle.restart();
             let keys = shot.keys.clone();
             intents.0.extend(keys);
         } else if shot.started.elapsed() > CARD_WITHIN {
@@ -65,7 +63,7 @@ pub fn drive(
         return;
     };
     shot.frames += 1;
-    if shot.frames < SETTLE_FRAMES || at.elapsed() < SETTLE_WALL {
+    if shot.requested.is_none() && (shot.frames < SETTLE_FRAMES || idle.frames() < IDLE_FRAMES) {
         return;
     }
     let (path, mut requested) = (shot.path.clone(), shot.requested);

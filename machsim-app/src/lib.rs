@@ -201,17 +201,19 @@ pub fn run(config: AppConfig) -> AppExit {
         app.insert_resource(server_plugin::ServerHost(std::sync::Arc::clone(host)));
     }
     if let (Some(path), Some(steps)) = (&config.screenshot, config.screenshot_start.clone()) {
-        app.insert_resource(screenshot_start::StartShot::new(path.clone(), steps))
+        app.add_plugins(screenshot::RenderIdlePlugin)
+            .insert_resource(screenshot_start::StartShot::new(path.clone(), steps))
             .add_systems(
                 Update,
                 screenshot_start::drive.before(server_plugin::serve_intents),
             );
     } else if let (Some(path), true) = (&config.screenshot, config.screenshot_card) {
-        app.insert_resource(screenshot_card::CardShot::new(
-            path.clone(),
-            config.screenshot_keys.clone(),
-        ))
-        .add_systems(Update, screenshot_card::drive);
+        app.add_plugins(screenshot::RenderIdlePlugin)
+            .insert_resource(screenshot_card::CardShot::new(
+                path.clone(),
+                config.screenshot_keys.clone(),
+            ))
+            .add_systems(Update, screenshot_card::drive);
     } else if let Some(path) = config.screenshot {
         let mut job = screenshot::ScreenshotJob::new(path, config.screenshot_at);
         job.keys = config.screenshot_keys;

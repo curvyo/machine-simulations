@@ -15,9 +15,9 @@ use crate::start_screen::{Choice, StartScreen};
 
 /// Frames to wait after a step so that the panel draws what it changed.
 const STEP_FRAMES: u32 = 4;
-/// Frames and wall time to wait after the last step so that the picture is complete.
-const SETTLE_FRAMES: u32 = 30;
-const SETTLE_WALL: Duration = Duration::from_secs(5);
+/// Frames to wait after the last step so that the picture is complete; the picture also waits until the renderer
+/// has been idle for [`IDLE_FRAMES`] frames (no pipeline still compiling), however long a software renderer takes.
+use crate::screenshot::{IDLE_FRAMES, RenderIdle, SETTLE_FRAMES};
 /// How long one step may wait for the server before the run gives up.
 const STEP_WITHIN: Duration = Duration::from_secs(90);
 
@@ -132,7 +132,7 @@ pub struct StartShot {
     pause: u32,
     waiting_until: Option<Instant>,
     settled: u32,
-    settle_from: Option<Instant>,
+    settling: bool,
     requested: Option<u32>,
 }
 
@@ -148,7 +148,7 @@ impl StartShot {
             pause: 0,
             waiting_until: None,
             settled: 0,
-            settle_from: None,
+            settling: false,
             requested: None,
         }
     }
@@ -263,6 +263,7 @@ pub fn drive(
     mut job_intents: ResMut<crate::stock_edit::JobIntents>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
+    idle: Res<RenderIdle>,
 ) {
     if shot.pause > 0 {
         shot.pause -= 1;
@@ -290,8 +291,11 @@ pub fn drive(
         return;
     }
     shot.settled += 1;
-    let from = *shot.settle_from.get_or_insert_with(Instant::now);
-    if shot.settled < SETTLE_FRAMES || from.elapsed() < SETTLE_WALL {
+    if !shot.settling {
+        shot.settling = true;
+        idle.restart();
+    }
+    if shot.requested.is_none() && (shot.settled < SETTLE_FRAMES || idle.frames() < IDLE_FRAMES) {
         return;
     }
     let (path, requested) = (shot.path.clone(), shot.requested);
