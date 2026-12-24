@@ -160,7 +160,7 @@ fn execute(run: &Run) -> Result<()> {
             bail!("firmware exited early ({status})");
         }
         if let Ok(request) = requests.try_recv() {
-            serve_reset(&mut current, (&mut simulator, &dumper), &events, &request)?;
+            reset::serve(&mut current, (&mut simulator, &dumper), &events, &request)?;
             continue;
         }
         let finished =
@@ -176,7 +176,7 @@ fn execute(run: &Run) -> Result<()> {
         }
         // A request wakes the wait at once; with none it is the 50 ms of the polling before.
         if let Ok(request) = requests.recv_timeout(Duration::from_millis(50)) {
-            serve_reset(&mut current, (&mut simulator, &dumper), &events, &request)?;
+            reset::serve(&mut current, (&mut simulator, &dumper), &events, &request)?;
         }
     }
 
@@ -193,59 +193,6 @@ fn parts_of(plan: &Plan) -> Parts {
         job: plan.job.clone(),
         tools: plan.tools.clone(),
     }
-}
-
-/// Carries out a `reset` of the control socket and answers it. A scenario that cannot be used is refused before anything
-/// is stopped; a firmware that does not come up again ends the run with that error (the old one is gone by then).
-fn serve_reset(
-    current: &mut Run,
-    (simulator, dumper): (&mut Simulator, &Dumper),
-    events: &std::path::Path,
-    request: &reset::Request,
-) -> Result<()> {
-    let say = |text: String| drop(request.answer.send(text));
-    let failure = |message: String| serde_json::json!({ "error": message }).to_string();
-    let (next, plan) = match reset::prepare(current, request.scenario.as_deref()) {
-        Ok(prepared) => prepared,
-        Err(error) => {
-            say(failure(format!("{error:#}")));
-            return Ok(());
-        }
-    };
-    match restart(current, (simulator, dumper), (&next, &plan), events) {
-        Ok(()) => {
-            *current = next;
-            say(serde_json::json!({ "reset": "ok" }).to_string());
-            Ok(())
-        }
-        Err(error) => {
-            say(failure(format!("{error:#}")));
-            Err(error)
-        }
-    }
-}
-
-/// The reset itself: the run that ends is let finish and dumped (`--dump`, reason `reset`), the firmware is replaced, and
-/// the dump follows the new scenario.
-fn restart(
-    run: &Run,
-    (simulator, dumper): (&mut Simulator, &Dumper),
-    (next, plan): (&Run, &Plan),
-    events: &std::path::Path,
-) -> Result<()> {
-    // A move that is still on is waited for (the planner's last block may not have started either).
-    let _idle = simulator.wait_idle_while_moving(IDLE_WAIT);
-    if let Some(path) = &run.dump {
-        let text = dumper.dump(Reason::Reset)?.to_pretty();
-        std::fs::write(path, text)
-            .with_context(|| format!("cannot write the dump {}", path.display()))?;
-    }
-    let config = grblhal_config(next, plan, events, None)?;
-    simulator
-        .restart(&config, plan.faults.clone())
-        .map_err(|error| setup_error(next, plan, error.into()))?;
-    dumper.retarget(parts_of(plan));
-    dumper.seed()
 }
 
 /// A run in which a shut-off switch took the power from the motors ends non-zero with the switch named: the machine did not

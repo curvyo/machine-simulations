@@ -12,7 +12,8 @@ use std::process::{Command, Stdio};
 pub(crate) use self::pump::Pump;
 pub use self::tap::{TapConverter, TapError, fluidnc_tap_to_events};
 use crate::Error;
-use crate::process::{Process, Simulator, free_port, fresh_dir, locate_program, send_setup};
+use crate::launch::send_setup;
+use crate::process::{Process, Simulator, free_port, fresh_dir, locate_program};
 use crate::sender::program_block;
 
 /// Where `scripts/build_fluidnc.sh` puts the program, relative to the repository root.

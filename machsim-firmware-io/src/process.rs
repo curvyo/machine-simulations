@@ -1,9 +1,8 @@
 //! Spawns the firmware simulator in a fresh directory, waits until it listens, and stops it cleanly.
 
-use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,11 +11,11 @@ use machsim_core::fault::{Fault, Schedule};
 use crate::Error;
 use crate::broker::Broker;
 use crate::fluidnc::Pump;
+use crate::launch::launch;
+use crate::progress::Progress;
 use crate::query::Prober;
-use crate::sender::program_block;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
-const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a restart waits for the old firmware to shut down before it kills it.
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN: u8 = 0x06;
@@ -24,14 +23,6 @@ const SOFT_RESET: u8 = 0x18;
 
 /// Where the build script puts the simulator, relative to the repository root.
 const BUILT: &str = "firmware/grblhal-sim/build/grblHAL_sim";
-
-/// Whether the file no longer starts with `block`.
-fn block_overwritten(events: &Path, block: &str) -> bool {
-    use std::io::Read;
-    let mut start = vec![0; block.len()];
-    let read = std::fs::File::open(events).and_then(|mut file| file.read_exact(&mut start));
-    read.is_err() || start != block.as_bytes()
-}
 
 /// The simulator binary: `given` if set, else the one `scripts/build_grblhal.sh` builds.
 ///
@@ -316,96 +307,6 @@ impl Simulator {
     }
 }
 
-/// The wait for a moving firmware: it ends when the reported position has not changed for `stall`.
-struct Progress {
-    stall: Duration,
-    position: Option<String>,
-    since: Instant,
-}
-
-impl Progress {
-    fn new(stall: Duration, now: Instant) -> Progress {
-        Progress {
-            stall,
-            position: None,
-            since: now,
-        }
-    }
-
-    /// Takes the position of a status report at `now`; true when it has been the same for `stall` (or never reported).
-    fn stalled(&mut self, position: Option<String>, now: Instant) -> bool {
-        if position.is_some() && position != self.position {
-            self.position = position;
-            self.since = now;
-        }
-        now.duration_since(self.since) >= self.stall
-    }
-}
-
-/// Starts the simulator process of `config` in a fresh directory, with its event file started, connects to it and sends
-/// the setup lines.
-fn launch(config: &Config) -> Result<(Process, TcpStream), Error> {
-    if !config.executable.is_file() {
-        return Err(Error::FirmwareMissing(config.executable.clone()));
-    }
-    let block = config
-        .program
-        .as_deref()
-        .map_or_else(String::new, program_block);
-    std::fs::write(&config.events, &block).map_err(Error::io("start the event file"))?;
-    let workdir = fresh_dir()?;
-    let port = free_port()?;
-    let mut command = Command::new(&config.executable);
-    command.args([
-        "-n",
-        "-t",
-        &config.speed.to_string(),
-        "-p",
-        &port.to_string(),
-        "-E",
-    ]);
-    command.arg(&config.events);
-    if let Some(rules) = &config.probe_rules {
-        let file = workdir.join("probe.rules");
-        if let Err(source) = std::fs::write(&file, rules) {
-            drop(std::fs::remove_dir_all(&workdir));
-            return Err(Error::Io {
-                what: "write the probe rules",
-                source,
-            });
-        }
-        command.arg("-P").arg(file);
-    }
-    let child = command
-        .current_dir(&workdir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    let child = match child {
-        Ok(child) => child,
-        Err(source) => {
-            drop(std::fs::remove_dir_all(&workdir));
-            return Err(Error::Io {
-                what: "start firmware",
-                source,
-            });
-        }
-    };
-    let mut process = Process {
-        child,
-        workdir,
-        own_group: false,
-    };
-    let mut upstream = process.connect(port)?;
-    // The firmware opens the event file before it listens: by now it has either appended or truncated.
-    if block_overwritten(&config.events, &block) {
-        return Err(Error::StaleFirmware(config.executable.clone()));
-    }
-    send_setup(&mut upstream, &config.setup)?;
-    Ok((process, upstream))
-}
-
 impl Process {
     pub(crate) fn exited(&mut self) -> Result<Option<ExitStatus>, Error> {
         self.child
@@ -463,96 +364,4 @@ pub(crate) fn fresh_dir() -> Result<PathBuf, Error> {
     let dir = std::env::temp_dir().join(format!("machsim-{}-{stamp}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(Error::io("create working directory"))?;
     Ok(dir)
-}
-
-/// Synchronises with the firmware, then sends each setup line and reads until it answers `ok`.
-///
-/// A freshly started simulator may print a stray `error:7` (no settings stored yet) before it has seen any input; an
-/// empty line, which the firmware answers with `ok`, separates that from the replies that matter.
-pub(crate) fn send_setup(stream: &mut TcpStream, lines: &[String]) -> Result<(), Error> {
-    stream
-        .set_read_timeout(Some(SETUP_TIMEOUT))
-        .map_err(Error::io("set read timeout"))?;
-    let mut reader = BufReader::new(stream.try_clone().map_err(Error::io("clone connection"))?);
-    stream
-        .write_all(b"\n")
-        .map_err(Error::io("send first line"))?;
-    loop {
-        let mut reply = String::new();
-        if reader
-            .read_line(&mut reply)
-            .map_err(Error::io("read first reply"))?
-            == 0
-        {
-            return Err(Error::NotReady);
-        }
-        if reply.trim() == "ok" {
-            break;
-        }
-    }
-    for line in lines {
-        stream
-            .write_all(format!("{line}\n").as_bytes())
-            .map_err(Error::io("send setup line"))?;
-        loop {
-            let mut reply = String::new();
-            if reader
-                .read_line(&mut reply)
-                .map_err(Error::io("read setup reply"))?
-                == 0
-            {
-                return Err(Error::NotReady);
-            }
-            let reply = reply.trim();
-            if reply == "ok" {
-                break;
-            }
-            if reply.starts_with("error") {
-                return Err(Error::SetupRejected {
-                    line: line.clone(),
-                    reply: reply.to_owned(),
-                });
-            }
-        }
-    }
-    stream
-        .set_read_timeout(None)
-        .map_err(Error::io("set read timeout"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn at(start: Instant, ms: u64) -> Instant {
-        start + Duration::from_millis(ms)
-    }
-
-    #[test]
-    fn a_position_that_keeps_changing_never_stalls_however_long_it_takes() {
-        let start = Instant::now();
-        let mut progress = Progress::new(Duration::from_millis(500), start);
-        for step in 1..=100u64 {
-            let position = Some(format!("MPos:0.000,{step}.000,0.000"));
-            assert!(!progress.stalled(position, at(start, step * 400)));
-        }
-    }
-
-    #[test]
-    fn a_position_that_stands_still_stalls_after_the_stall_time() {
-        let start = Instant::now();
-        let mut progress = Progress::new(Duration::from_millis(500), start);
-        let position = Some("MPos:0.000,5.000,0.000".to_owned());
-        assert!(!progress.stalled(position.clone(), at(start, 100)));
-        assert!(!progress.stalled(position.clone(), at(start, 599)));
-        assert!(progress.stalled(position, at(start, 600)));
-    }
-
-    #[test]
-    fn no_report_at_all_stalls_after_the_stall_time() {
-        let start = Instant::now();
-        let mut progress = Progress::new(Duration::from_millis(500), start);
-        assert!(!progress.stalled(None, at(start, 499)));
-        assert!(progress.stalled(None, at(start, 500)));
-    }
 }

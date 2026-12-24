@@ -197,6 +197,12 @@ impl State {
                 garble = self.reply_came();
             }
         }
+        // The lines of a reply nobody waits for any more (`$121=10.000` for the unfinished `$121` of a sender that
+        // dropped) belong to that reply: they go with it, as its `ok` does.
+        let content = text.starts_with('$') || (text.starts_with('[') && !text.starts_with("[MSG"));
+        if !taken && self.swallow > 0 && content {
+            dropped = true;
+        }
         if text.starts_with("GrblHAL") || text.starts_with("Grbl ") {
             self.welcome_came();
         }
