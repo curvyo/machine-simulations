@@ -8,8 +8,8 @@
 //! `<tick> O <x|y|z> <min|max>` (a shut-off switch took the power from the motors; part A2; files without these parse
 //! as before); a set direction bit
 //! means negative. `0 G <n> <text>` is line `n` of the program the run was made from: the block of such lines (1 up,
-//! no gap) stands at tick 0 before every other event. Blank lines are ignored. A last line that has no end of line and cannot
-//! be read is the end of a run that was cut short: it is left out and named, not an error.
+//! no gap) stands at tick 0 before every other event. Blank lines are ignored. [`parse_event_file_cut_short`] reads the file of a run that
+//! ended and takes a last line that has no end of line and stops short as the end of a cut-short run: left out and named.
 
 use std::str::{FromStr, SplitWhitespace};
 
@@ -88,6 +88,18 @@ pub enum ParseErrorKind {
     },
 }
 
+impl ParseErrorKind {
+    /// Whether a valid line cut short can fail this way: it ends before a field, or inside the name of a state or switch.
+    fn is_truncation(&self) -> bool {
+        matches!(
+            self,
+            ParseErrorKind::MissingField(_)
+                | ParseErrorKind::UnknownState(_)
+                | ParseErrorKind::BadSwitch(_)
+        )
+    }
+}
+
 /// A parsed event file: the events and the program block, if the file has one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EventFile {
@@ -95,13 +107,12 @@ pub struct EventFile {
     pub program: Option<Program>,
     /// The events, in file order.
     pub events: Vec<FirmwareEvent>,
-    /// The 1-based number of the last line when it had no end of line and could not be read: the firmware was stopped in
-    /// the middle of writing it (a cut-short run). The line is left out and everything before it is in `events`.
+    /// The 1-based number of the last line when it had no end of line and stops short (before a field, or inside a state
+    /// or switch name): the firmware was stopped in the middle of writing it (a cut-short run). The line is left out and everything before it is in `events`.
     pub cut: Option<usize>,
 }
 
-/// Parses an event file; events keep the order of the file (equal ticks stay in file order). A last line without its end
-/// of line that cannot be read is left out (see [`EventFile::cut`]).
+/// Parses an event file; events keep the order of the file (equal ticks stay in file order).
 ///
 /// # Errors
 /// The first bad line, with its number; later lines are not looked at.
@@ -114,6 +125,21 @@ pub fn parse_events(text: &str, clock: ClockRate) -> Result<Vec<FirmwareEvent>, 
 /// # Errors
 /// The first bad line, with its number; later lines are not looked at.
 pub fn parse_event_file(text: &str, clock: ClockRate) -> Result<EventFile, ParseError> {
+    read_event_file(text, clock, false)
+}
+
+/// [`parse_event_file`] for the file of a run that has ended (a recorded file, a file the firmware wrote to its end): a
+/// last line without its end of line that stops short (before a field, or inside a state or switch name) is where the
+/// firmware was stopped, not a bad file. It is left out, its number is in [`EventFile::cut`], and everything before it is
+/// kept. Any other bad line, the last one included, is an error as in [`parse_event_file`].
+///
+/// # Errors
+/// The first bad line that is not such a cut, with its number.
+pub fn parse_event_file_cut_short(text: &str, clock: ClockRate) -> Result<EventFile, ParseError> {
+    read_event_file(text, clock, true)
+}
+
+fn read_event_file(text: &str, clock: ClockRate, cut_short: bool) -> Result<EventFile, ParseError> {
     let mut state = Reading {
         events: Vec::new(),
         program: Vec::new(),
@@ -121,14 +147,14 @@ pub fn parse_event_file(text: &str, clock: ClockRate) -> Result<EventFile, Parse
     };
     let mut cut = None;
     let last = text.lines().count();
-    let unterminated = !text.is_empty() && !text.ends_with('\n');
+    let unterminated = cut_short && !text.is_empty() && !text.ends_with('\n');
     for (index, raw) in text.lines().enumerate() {
         if raw.trim().is_empty() {
             continue;
         }
         if let Err(kind) = state.read(raw, clock) {
-            // A last line without its end that cannot be read is where the firmware was stopped, not a bad file.
-            if unterminated && index + 1 == last {
+            // A last line without its end that stops short of a field is where the firmware was stopped, not a bad file.
+            if unterminated && index + 1 == last && kind.is_truncation() {
                 cut = Some(index + 1);
                 break;
             }
