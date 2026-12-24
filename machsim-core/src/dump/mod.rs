@@ -151,6 +151,9 @@ struct WarningOut {
     /// The S in question (`beam_on_still`).
     #[serde(skip_serializing_if = "Option::is_none", serialize_with = "s_opt")]
     s: Option<SpindleS>,
+    /// The event file line that was cut short (`event_file_cut`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    line: Option<usize>,
 }
 
 #[allow(clippy::ref_option, clippy::trivially_copy_pass_by_ref)]
@@ -316,6 +319,21 @@ pub struct Dump {
 }
 
 impl Dump {
+    /// The dump of a run whose event file ended in the middle of line `line`: the warning `event_file_cut` names the line,
+    /// at the time of the run's last event.
+    #[must_use]
+    pub fn cut_short(mut self, line: usize) -> Dump {
+        self.warnings.push(WarningOut {
+            kind: "event_file_cut",
+            axis: None,
+            time_ns: self.time_ns.0,
+            position: None,
+            s: None,
+            line: Some(line),
+        });
+        self
+    }
+
     /// The dump as one JSON line without a line end.
     #[must_use]
     pub fn to_line(&self) -> String {
@@ -404,6 +422,7 @@ pub fn build(input: &Input<'_>) -> Dump {
                 y: mm3(w.y),
             }),
             s: w.s,
+            line: None,
         }));
         if let Some(sheet) = input.sheet
             && sheet.cell_coarser_than_kerf()
@@ -416,6 +435,7 @@ pub fn build(input: &Input<'_>) -> Dump {
                     time_ns: 0,
                     position: None,
                     s: None,
+                    line: None,
                 },
             );
         }
@@ -435,6 +455,7 @@ pub fn build(input: &Input<'_>) -> Dump {
                 y: mm3(w.y),
             }),
             s: None,
+            line: None,
         }));
         warnings.sort_by_key(|w| w.time_ns);
     }
@@ -512,6 +533,7 @@ fn replay(
                 time_ns: event.at().0,
                 position: None,
                 s: None,
+                line: None,
             });
         }
         if matches!(event, FirmwareEvent::ToolChanged { .. })
@@ -524,6 +546,7 @@ fn replay(
                 time_ns: event.at().0,
                 position: None,
                 s: None,
+                line: None,
             });
         }
         // A step on an axis the machine lacks is left out: the dump shows what the machine can place.
@@ -541,6 +564,7 @@ fn replay(
                         time_ns: event.at().0,
                         position: None,
                         s: None,
+                        line: None,
                     });
                 }
             }

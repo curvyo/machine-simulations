@@ -8,7 +8,8 @@
 //! `<tick> O <x|y|z> <min|max>` (a shut-off switch took the power from the motors; part A2; files without these parse
 //! as before); a set direction bit
 //! means negative. `0 G <n> <text>` is line `n` of the program the run was made from: the block of such lines (1 up,
-//! no gap) stands at tick 0 before every other event. Blank lines are ignored.
+//! no gap) stands at tick 0 before every other event. Blank lines are ignored. A last line that has no end of line and cannot
+//! be read is the end of a run that was cut short: it is left out and named, not an error.
 
 use std::str::{FromStr, SplitWhitespace};
 
@@ -94,9 +95,13 @@ pub struct EventFile {
     pub program: Option<Program>,
     /// The events, in file order.
     pub events: Vec<FirmwareEvent>,
+    /// The 1-based number of the last line when it had no end of line and could not be read: the firmware was stopped in
+    /// the middle of writing it (a cut-short run). The line is left out and everything before it is in `events`.
+    pub cut: Option<usize>,
 }
 
-/// Parses an event file; events keep the order of the file (equal ticks stay in file order).
+/// Parses an event file; events keep the order of the file (equal ticks stay in file order). A last line without its end
+/// of line that cannot be read is left out (see [`EventFile::cut`]).
 ///
 /// # Errors
 /// The first bad line, with its number; later lines are not looked at.
@@ -109,36 +114,73 @@ pub fn parse_events(text: &str, clock: ClockRate) -> Result<Vec<FirmwareEvent>, 
 /// # Errors
 /// The first bad line, with its number; later lines are not looked at.
 pub fn parse_event_file(text: &str, clock: ClockRate) -> Result<EventFile, ParseError> {
-    let mut events = Vec::new();
-    let mut program: Vec<String> = Vec::new();
-    let mut previous: Option<u64> = None;
+    let mut state = Reading {
+        events: Vec::new(),
+        program: Vec::new(),
+        previous: None,
+    };
+    let mut cut = None;
+    let last = text.lines().count();
+    let unterminated = !text.is_empty() && !text.ends_with('\n');
     for (index, raw) in text.lines().enumerate() {
         if raw.trim().is_empty() {
             continue;
         }
-        let error = |kind| ParseError {
-            line: index + 1,
-            kind,
-        };
-        if let Some((tick, rest)) = program_line(raw) {
-            let misplaced = tick != "0" || !events.is_empty();
-            let text = parse_program_line(rest, program.len(), misplaced).map_err(error)?;
-            program.push(text);
-            continue;
+        if let Err(kind) = state.read(raw, clock) {
+            // A last line without its end that cannot be read is where the firmware was stopped, not a bad file.
+            if unterminated && index + 1 == last {
+                cut = Some(index + 1);
+                break;
+            }
+            return Err(ParseError {
+                line: index + 1,
+                kind,
+            });
         }
-        let (tick, event) = parse_line(raw, clock).map_err(error)?;
-        if let Some(previous) = previous
-            && tick < previous
-        {
-            return Err(error(ParseErrorKind::TickWentBack { tick, previous }));
-        }
-        previous = Some(tick);
-        events.push(event);
     }
     Ok(EventFile {
-        program: (!program.is_empty()).then(|| Program::new(program)),
-        events,
+        program: (!state.program.is_empty()).then(|| Program::new(state.program)),
+        events: state.events,
+        cut,
     })
+}
+
+/// What the lines read so far have given.
+struct Reading {
+    events: Vec<FirmwareEvent>,
+    program: Vec<String>,
+    previous: Option<u64>,
+}
+
+impl Reading {
+    /// Reads one non-blank line; nothing is changed when it fails.
+    fn read(&mut self, raw: &str, clock: ClockRate) -> Result<(), ParseErrorKind> {
+        if let Some((tick, rest)) = program_line(raw) {
+            let misplaced = tick != "0" || !self.events.is_empty();
+            let text = parse_program_line(rest, self.program.len(), misplaced)?;
+            self.program.push(text);
+            return Ok(());
+        }
+        let (tick, event) = parse_line(raw, clock)?;
+        if let Some(previous) = self.previous
+            && tick < previous
+        {
+            return Err(ParseErrorKind::TickWentBack { tick, previous });
+        }
+        self.previous = Some(tick);
+        self.events.push(event);
+        Ok(())
+    }
+}
+
+/// The part of `text` up to its last end of line, and the 1-based number of the line after it when that has text: a line
+/// the firmware is still writing, or where it was stopped. Blank text after the last end of line is no line.
+#[must_use]
+pub fn whole_lines(text: &str) -> (&str, Option<usize>) {
+    let end = text.rfind('\n').map_or(0, |end| end + 1);
+    let (whole, rest) = text.split_at(end);
+    let line = (!rest.trim().is_empty()).then(|| whole.matches('\n').count() + 1);
+    (whole, line)
 }
 
 /// The tick text and the part after the tag of a `<tick> G <n> <text>` line; `None` for other lines.

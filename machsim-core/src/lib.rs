@@ -36,7 +36,9 @@ mod units;
 pub use event::FirmwareEvent;
 pub use laser::{CurvePoint, LaserSpec, MachineKind, MaterialLaser};
 pub use machine::{AxisConfig, Machine, MachineError};
-pub use parse::{EventFile, ParseError, ParseErrorKind, parse_event_file, parse_events};
+pub use parse::{
+    EventFile, ParseError, ParseErrorKind, parse_event_file, parse_events, whole_lines,
+};
 pub use program::Program;
 pub use run::{Run, RunError};
 pub use state::{ApplyError, CoolantState, MachineState, OutOfTravel, SpindleState};
