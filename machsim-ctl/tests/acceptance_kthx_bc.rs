@@ -439,7 +439,12 @@ fn c16_the_built_simulator_swallows_the_error_of_the_unfinished_line() {
     assert_eq!(sender.next_line(), None);
     let mut again = Sender::connect(address);
     // The `error` of `$111#` is swallowed: the first reply the new owner gets is the answer to its own line.
-    assert_eq!(again.answer("$I"), "ok");
+    let reply = again.send("$I");
+    assert!(
+        reply[0].starts_with("[VER:"),
+        "nothing of the unfinished line's reply is left: {reply:?}"
+    );
+    assert_eq!(reply.last().unwrap(), "ok");
     assert_eq!(again.settings()[&111], "4000.000");
 }
 
