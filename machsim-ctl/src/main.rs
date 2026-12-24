@@ -225,8 +225,10 @@ fn answer(dumper: &Dumper, command: &str) -> String {
     }
 }
 
-/// A job still running is let finish for a while, the end dump is written, and the firmware is shut down; whatever
-/// happens the event file ends with a full line.
+/// A job still running is let finish for a while, the end dump is written, and the firmware is shut down. The tap writes
+/// whole lines only and flushes on Ctrl-F, SIGTERM and SIGINT, so the event file ends on a line boundary even when the
+/// firmware has to be killed; a file that ends in the middle of a line anyway (an older firmware, a power cut) is read up to
+/// that line, and the end dump has the warning `event_file_cut` with its number.
 fn finish(run: &Run, simulator: &mut Simulator, dumper: &Dumper, signalled: bool) -> Result<()> {
     // A run that ends by itself waits for the end of the job however long the host takes for it (the same steps take
     // longer on a busy host); a signal gives the job a fixed time.
@@ -416,7 +418,9 @@ fn execute_linuxcnc(run: &Run, events: &std::path::Path, signalled: &AtomicBool)
 fn rebase(run: &Run, events: &std::path::Path) -> Result<()> {
     if let Some(rebased) = &run.rebased {
         let text = std::fs::read_to_string(events).context("read the event file")?;
-        std::fs::write(rebased, rebase_idle(&text, idle_gap_ticks(run))?)
+        // A last line the firmware did not finish is left out, as the dump leaves it out.
+        let (whole, _) = machsim_core::whole_lines(&text);
+        std::fs::write(rebased, rebase_idle(whole, idle_gap_ticks(run))?)
             .context("write the rebased event file")?;
     }
     Ok(())
