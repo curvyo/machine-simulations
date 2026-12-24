@@ -219,6 +219,12 @@ impl Simulator {
         Prober::new(self.broker.shared())
     }
 
+    /// The process id of the firmware (a test sends it signals).
+    #[must_use]
+    pub fn pid(&self) -> u32 {
+        self.process.child.id()
+    }
+
     /// `Some(status)` once the process has ended.
     ///
     /// # Errors

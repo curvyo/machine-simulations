@@ -9,6 +9,7 @@ mod fluidnc_live;
 mod g2core;
 mod g2core_live;
 mod hzak_live;
+mod killed_112;
 mod laser_qrdr;
 mod linuxcnc;
 mod live;
