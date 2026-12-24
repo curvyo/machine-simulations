@@ -42,6 +42,7 @@ Contrast (WCAG 2.x relative luminance, computed by `theme::contrast`, checked by
 | `WARN` | 8.4 | 7.4 | | |
 | `ERROR` | 5.3 | 4.7 | | |
 | `TEXT_ON_ACCENT` on `ACCENT_FILL` / `ACCENT_FILL_ACTIVE` | 4.7 / 5.9 | | | |
+| `BG_VIEW` on `OK` / `ERROR` (the lit tag of a pressed switch) | 7.9 / 5.7 | | | |
 
 Every text is at least 4.5 : 1 on the background it is drawn on. `TEXT_DISABLED` (3.0 : 1) is exempt, as WCAG allows for
 disabled controls; a disabled control keeps its value visible and explains itself by its tooltip.
@@ -93,7 +94,9 @@ The view is the product, the chrome stays out of its way. The clear colour is `B
 The travel box is drawn at 35 percent opacity (`theme::BOX_ALPHA`), a guide and not the loudest thing on screen. The selection
 outline, the handles and the snap guides are `ACCENT`; guides are dashed. A ghost (the block or a pad while it is dragged) is
 `ACCENT` at 40 percent (`theme::GHOST_ALPHA`); the work-zero tripod and the pad markers are drawn at 60 percent
-(`theme::MARKER_ALPHA`). A pad that was touched is `OK`. Text on the view, like the chip of a dragged value, sits on `BG_RAISED`.
+(`theme::MARKER_ALPHA`). A pad that was touched is `OK`. Text on the view, like the chip of a dragged value, sits on `BG_RAISED`. Tags on the
+view (a switch's `X−`) stand at the end of a short leader and never cover one another, the tool or the travel label; a tag
+whose state is on is lit: the plate in the state's colour, its text `BG_VIEW`.
 
 ## Layout
 

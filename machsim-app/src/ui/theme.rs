@@ -175,7 +175,7 @@ pub fn luminance(colour: Colour) -> f32 {
 
 /// Every text colour the panels draw with the backgrounds it is drawn on: its name, the text, the backgrounds. A test checks
 /// that each pair has at least 4.5 : 1.
-pub const TEXT_PAIRS: [(&str, Colour, &[Colour]); 8] = [
+pub const TEXT_PAIRS: [(&str, Colour, &[Colour]); 9] = [
     (
         "text",
         TEXT,
@@ -200,6 +200,8 @@ pub const TEXT_PAIRS: [(&str, Colour, &[Colour]); 8] = [
         &[ACCENT_FILL, ACCENT_FILL_ACTIVE],
     ),
     ("accent line", ACCENT, &[BG_PANEL]),
+    // The name on the lit tag of a pressed switch (issue 90).
+    ("on lit tag", BG_VIEW, &[OK, ERROR]),
 ];
 
 /// No colour at all.
