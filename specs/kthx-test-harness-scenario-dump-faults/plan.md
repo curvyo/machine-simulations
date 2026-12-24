@@ -155,3 +155,16 @@ event file.
 None. The demos are terminal transcripts, kept as text files and read back with the Read tool:
 `screens53bc/part-b-faults.txt` (a run with one fault of each kind and the dump's fault records) and
 `screens53bc/part-c-twenty-resets.txt` (twenty resets in a row with the time each took).
+
+### Results (2026-12-25)
+
+- Gate of CLAUDE.md section 6: fmt, clippy `-D warnings`, `cargo nextest run --workspace` (2353 tests passed, 320 ignored), doc with
+  `-D warnings` and `scripts/check_docs.py`, green; the same nextest run once more with the `firmware/` folder renamed away
+  inside the repository (and moved back): 2353 passed.
+- Ignored suite (`xvfb-run -a cargo nextest run --workspace --profile screenshots --run-ignored only --no-fail-fast`): 316 of
+  320 passed. The four that failed are not from this part: `acceptance_s9ke::c03_private_folder_and_two_apps_at_once` fails on
+  `main` too (it did not find the format line of a second app); `acceptance_n030::live_c15_the_rules_cost_at_most_10_percent...`
+  and `screenshot::s2vw2_c24_the_connect_strip_waits_for_a_sender...` failed only in the full parallel run and pass alone;
+  `sender_2vw2_nightly::c10_the_cut_after_a_mount_is_that_of_the_mounted_tool` is flaky under load on `main` as well (the
+  client's `Mount` races the sender's `~`: 8 failures in 20 runs next to another test on `main`, 5 in 20 on this branch, 0 in 3
+  alone). The six ignored tests of `acceptance_kthx_bc` (criteria 15, 16, 19, 20, 24, 28) passed in every run.
