@@ -24,6 +24,8 @@ pub mod start;
 mod start_foot;
 mod stock_overlay;
 pub mod strip;
+pub(crate) mod switch_dump;
+mod switch_layout;
 mod switch_markers;
 pub mod theme;
 mod tool;
@@ -143,8 +145,8 @@ pub fn draw(
 
     stock_overlay::paint(ctx, &sim, &edit, &camera, free);
     preview_chip::paint(ctx, &sim, &preview, &camera, free);
-    travel_label::paint(ctx, &sim, &camera, free);
-    switch_markers::paint(ctx, &sim, &camera, free);
+    let label = travel_label::paint(ctx, &sim, &camera, free);
+    switch_markers::paint(ctx, &sim, &camera, free, label);
     pad_overlay::paint(ctx, &sim, &pads, &camera, free);
     let rect = view_rect(ctx, free);
     if view.0 != rect {

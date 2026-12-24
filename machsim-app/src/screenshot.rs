@@ -1,5 +1,8 @@
 //! `--screenshot <png>`: plays the run at full speed to its end (or seeks to `--screenshot-at`), presses the
 //! `--screenshot-key` keys, saves one picture and exits.
+//!
+//! Beside the picture it writes `<png stem>.markers.txt`, the switch tags of the frame it shows
+//! (one line per tag and one for the tool tip), when the machine has switches: the screenshot tests count them.
 
 use std::path::PathBuf;
 
@@ -178,7 +181,14 @@ pub fn drive(
     mut picker: ResMut<ToolPicker>,
     mut tools: ResMut<crate::tools_edit::ToolsUi>,
     idle: Option<Res<RenderIdle>>,
+    mut contexts: Query<&mut bevy_egui::EguiContext, With<bevy_egui::PrimaryEguiContext>>,
 ) {
+    // The picture was asked for in the frame before: the tags that frame drew go beside it.
+    if job.requested == Some(0)
+        && let Some(mut context) = contexts.iter_mut().next()
+    {
+        write_markers(context.get_mut(), &job.path);
+    }
     // Without a renderer (a headless app) there is no pipeline to wait for.
     let idle = idle.as_deref().cloned().unwrap_or_default();
     if server_gone(&mut job, &sim, &mut exit) {
@@ -523,6 +533,19 @@ fn start_run(at: Option<Ns>, sim: &Sim, outbox: &Outbox) {
             factor: SpeedFactor::Max,
         }));
         drop(outbox.0.send(ClientMessage::Play));
+    }
+}
+
+/// Writes the switch tags the latest frame drew to `<picture stem>.markers.txt`; nothing for a machine without switches.
+fn write_markers(ctx: &bevy_egui::egui::Context, picture: &std::path::Path) {
+    let shown = ctx.data(|data| {
+        data.get_temp::<crate::ui::switch_dump::Shown>(crate::ui::switch_dump::shown_id())
+    });
+    if let Some(shown) = shown {
+        let path = picture.with_extension("markers.txt");
+        if let Err(error) = std::fs::write(&path, shown.text()) {
+            eprintln!("machsim-app: {}: {error}", path.display());
+        }
     }
 }
 

@@ -80,13 +80,18 @@ pub fn plate_at(
         .unwrap_or(below)
 }
 
-/// Paints the label into `free`, the part of the window the panels leave for the 3D view (points).
-pub(super) fn paint(ctx: &egui::Context, sim: &Sim, camera: &OrbitCamera, free: egui::Rect) {
+/// Paints the label into `free`, the part of the window the panels leave for the 3D view (points); returns its plate.
+pub(super) fn paint(
+    ctx: &egui::Context,
+    sim: &Sim,
+    camera: &OrbitCamera,
+    free: egui::Rect,
+) -> Option<egui::Rect> {
     if free.width() < 1.0 || free.height() < 1.0 {
-        return;
+        return None;
     }
     let (Some(text), Some(info)) = (text(sim), sim.info.as_ref()) else {
-        return;
+        return None;
     };
     let axis = |index: usize| info.travel.get(index).copied().unwrap_or((0.0, 0.0));
     // The box's top back-left corner.
@@ -96,9 +101,7 @@ pub(super) fn paint(ctx: &egui::Context, sim: &Sim, camera: &OrbitCamera, free: 
         origin: Vec2::new(free.min.x, free.min.y),
         size: Vec2::new(free.width(), free.height()),
     };
-    let Some(at) = view.project(corner) else {
-        return;
-    };
+    let at = view.project(corner)?;
     let painter = ctx
         .layer_painter(egui::LayerId::new(
             egui::Order::Middle,
@@ -121,4 +124,5 @@ pub(super) fn paint(ctx: &egui::Context, sim: &Sim, camera: &OrbitCamera, free: 
         galley,
         theme::TEXT_SECONDARY,
     );
+    Some(plate)
 }

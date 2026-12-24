@@ -124,3 +124,22 @@ after the state's word (`Live · Sender connected · Alarm 1 · Motors off · <m
 `off` in `ERROR` below Switches, and a machine file's facts have the rows `Home switches` and `Shut-off switches` (tag `file`).
 The travel note of the readout ("Y 911.000 mm is 1.000 mm above its travel") no longer shows up to a switch beyond the
 travel's end (the switch zone).
+
+*(2026-12-24, ux-engineer, issue 90; replaces the squares-with-ticks of "3D view: switch markers" and of the 2026-12-21
+review rounds, Proposal, vetoable at the demo)* At the default camera the three squares of a corner overlapped into one grey
+rectangle over the tool tip, and a square alone does not say which switch it is. Each switch is now a **tag**: a plate 16 px
+high (`BG_RAISED`, `RADIUS`) with the 8 x 8 px square (filled: home, outlined 1.5 px: shut-off; `TEXT_SECONDARY` at
+`MARKER_ALPHA`) and the axis end in 11 px type (`X−`, `Y+`, `Z−`: the names of the readout's Switches row) in
+`TEXT_SECONDARY`, joined to its anchor on the box edge by a 1.5 px leader that starts 4 px off the anchor, so the corner and a
+tool tip standing on it stay visible. The anchors are those of the first bullet. Placement (`ui/switch_layout.rs`): each tag
+takes the direction nearest the one it wants (X out of the front face, Y out of the left face, Z beyond its end: up for the
+top switch, down for the bottom one) in 15 degree steps, and the shortest leader (12 to 64 px) at which it keeps 4 px from
+every other tag, crosses no leader, covers no anchor, the travel label or the chip, stays inside the view and stays off the
+tool where it can stand on the anchor (from the anchor up, a shank's width). The tags are placed in the order of the switch
+list, so the layout depends on the camera alone and a tag does not jump when its switch closes. **Pressed:** the plate lit
+in `OK` (home) or `ERROR` (shut-off) with the square and the text in `BG_VIEW` (7.9 and 5.7 : 1), the leader in the same
+colour, painted after the released tags. The hover takes the tag nearest the pointer (2 px slop), the tooltip text is
+unchanged. The tag's text is a name, not a hint: "No label on the view" above meant no explanatory text, and the box label
+stays the only sentence. The screenshot check of views 1, 4 and 6 now reads the tags the app drew (`out.markers.txt` beside
+the picture) and their pixels: the expected names, none overlapping, none on the tool tip, the pressed one lit.
+
