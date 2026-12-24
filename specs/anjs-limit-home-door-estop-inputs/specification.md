@@ -422,7 +422,10 @@ Part A2 additions (2026-12-21)
     and `R alarm` follow. `machsim-ctl run` exits non-zero when the program ends, with the line above; the dump has
     `power_cut` (left out of the dump when no switch cut the motors, not `null`). The file's VF1 settings are those of
     `config/scenarios/vf1-file-sender.toml`, `$21=1` among them; the criterion's "hard and soft limits off" reads: without `$21`
-    the firmware raises no alarm and `?` shows `Pn:Y`.)*
+    the firmware raises no alarm and `?` shows `Pn:Y`.)* *(2026-12-24, issue 110: the cut step never depended on the host; the
+    flake was `machsim-ctl` ending a run after 10 s of wall time or at a stale `Idle` report, on a host too busy to finish the
+    move, and the killed firmware left a half line. `machsim-ctl` now waits while the reported position changes and takes
+    only an `Idle` report newer than its `?` with an empty planner as the end.)*
 38. Given the run of criterion 37 in the server's sender source, then the sender's connection closes, the stream has
     `PowerCut { axis: y, end: max, position: 911 }` and `LiveState` `ended`; Start brings the controller on at the machine's
     `start` (Y 455) on the same address (Frage 7d31, default A). *(2026-12-22, Frage 7d31 answered B with a limit alarm: the
