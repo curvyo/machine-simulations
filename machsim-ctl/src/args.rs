@@ -112,12 +112,20 @@ pub enum Command {
         /// The socket of the run.
         control: PathBuf,
     },
+    /// `machsim-ctl reset --control <path> [--scenario <file>]`: start a running `machsim-ctl run` again (spec kthx part C).
+    Reset {
+        /// The socket of the run.
+        control: PathBuf,
+        /// The scenario to start from, as an absolute path; the run's own when `None`.
+        scenario: Option<PathBuf>,
+    },
 }
 
 pub const USAGE: &str = "usage: machsim-ctl run --events <file> [--tcp <port|addr:port>] [--pty] [--open-to-network] [--controller grblhal|linuxcnc|fluidnc|g2core] [--gcode <file>] [--firmware <path>] [--tap <file>] [--raw <dir>] [--speed <factor>] \
 [--setup <line>]... [--exit-when-idle] [--idle-gap <seconds>] [--rebased <file>] \
 [--config <dir>] [--machine <name>] [--tools <name>] [--material <name>] [--scenario <file>] [--print-scenario] [--dump <file>] [--control <path>]
        machsim-ctl dump --control <path>
+       machsim-ctl reset --control <path> [--scenario <file>]
        machsim-ctl machines";
 
 /// Parses the arguments after the program name.
@@ -126,6 +134,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
     match args.next().as_deref() {
         Some("run") => parse_run(args).map(|run| Command::Run(Box::new(run))),
         Some("dump") => parse_dump(args),
+        Some("reset") => parse_reset(args),
         Some("machines") => match args.next() {
             None => Ok(Command::Machines),
             Some(other) => Err(format!("unknown argument `{other}`; {USAGE}")),
@@ -147,6 +156,30 @@ fn parse_dump(mut args: impl Iterator<Item = String>) -> Result<Command, String>
     }
     control
         .map(|control| Command::Dump { control })
+        .ok_or_else(|| format!("--control is required; {USAGE}"))
+}
+
+/// `reset --control <path> [--scenario <file>]`.
+fn parse_reset(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let (mut control, mut scenario) = (None, None);
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--control" => {
+                control = Some(PathBuf::from(args.next().ok_or("--control needs a value")?));
+            }
+            "--scenario" => {
+                let path = args.next().ok_or("--scenario needs a value")?;
+                // The run reads the file from its own working directory: the client's path must mean the same there.
+                scenario = Some(
+                    std::path::absolute(&path)
+                        .map_err(|error| format!("--scenario {path}: {error}"))?,
+                );
+            }
+            other => return Err(format!("unknown argument `{other}`; {USAGE}")),
+        }
+    }
+    control
+        .map(|control| Command::Reset { control, scenario })
         .ok_or_else(|| format!("--control is required; {USAGE}"))
 }
 

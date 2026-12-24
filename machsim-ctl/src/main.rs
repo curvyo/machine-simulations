@@ -5,6 +5,7 @@ mod control;
 mod dump;
 mod plan;
 mod remembered;
+mod reset;
 mod scenario_apply;
 
 use std::io::Write;
@@ -25,12 +26,14 @@ use machsim_firmware_io::{
 
 use crate::args::{Command, Controller, Run};
 use crate::control::Control;
-use crate::dump::Dumper;
+use crate::dump::{Dumper, Parts};
 use crate::plan::Plan;
 
 const IDLE_WAIT: Duration = Duration::from_secs(10);
 const STOP_WAIT: Duration = Duration::from_secs(5);
 const JOB_LIMIT: Duration = Duration::from_hours(6);
+/// How long a `reset` may take before the client is told it did not finish.
+const RESET_WAIT: Duration = Duration::from_secs(120);
 
 fn main() -> ExitCode {
     if std::env::args().skip(1).any(|a| a == "--help" || a == "-h") {
@@ -48,6 +51,9 @@ fn main() -> ExitCode {
         Command::Run(run) => run_command(&run),
         Command::Machines => machines(),
         Command::Dump { control } => control::dump_of(&control).map(|line| println!("{line}")),
+        Command::Reset { control, scenario } => {
+            control::reset_of(&control, scenario.as_deref()).map(|line| println!("{line}"))
+        }
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -117,21 +123,23 @@ fn execute(run: &Run) -> Result<()> {
     let program = read_program(run)?;
     let mut simulator = start_simulator(run, &plan, &events, program.clone())
         .map_err(|error| setup_error(run, &plan, error))?;
+    simulator.set_faults(plan.faults.clone());
     let dumper = Arc::new(Dumper::new(
-        (
-            plan.machine.clone(),
-            plan.sheet.clone(),
-            plan.scenario.clone(),
-            plan.job.clone(),
-            plan.tools.clone(),
-        ),
+        parts_of(&plan),
         (&events, idle_gap_ticks(run)),
         simulator.prober(),
     ));
     if run.dump.is_some() || run.control.is_some() {
         dumper.seed()?;
     }
-    let (ports, _control) = open_front_ends(run, &simulator, &dumper)?;
+    // A reset is for a run that waits for senders; a program sends itself and ends.
+    let (resets, requests) = std::sync::mpsc::channel();
+    let (ports, _control) = open_front_ends(
+        run,
+        &simulator,
+        &dumper,
+        program.is_none().then(|| resets.clone()),
+    )?;
     let address = ports.tcp();
 
     if let (Some(program), Some(address)) = (&program, address) {
@@ -143,12 +151,17 @@ fn execute(run: &Run) -> Result<()> {
             &signalled,
         );
     }
+    let mut current = run.clone();
     loop {
         if let Some(status) = simulator.exited()? {
             if simulator.shutdown_requested() {
                 break;
             }
             bail!("firmware exited early ({status})");
+        }
+        if let Ok(request) = requests.try_recv() {
+            serve_reset(&mut current, (&mut simulator, &dumper), &events, &request)?;
+            continue;
         }
         let finished =
             run.exit_when_idle && simulator.senders_done() > 0 && !simulator.has_sender();
@@ -161,11 +174,78 @@ fn execute(run: &Run) -> Result<()> {
             )?;
             break;
         }
-        thread::sleep(Duration::from_millis(50));
+        // A request wakes the wait at once; with none it is the 50 ms of the polling before.
+        if let Ok(request) = requests.recv_timeout(Duration::from_millis(50)) {
+            serve_reset(&mut current, (&mut simulator, &dumper), &events, &request)?;
+        }
     }
 
     rebase(run, &events)?;
     cut_off(&dumper)
+}
+
+/// What a dump needs of a plan.
+fn parts_of(plan: &Plan) -> Parts {
+    Parts {
+        machine: plan.machine.clone(),
+        sheet: plan.sheet.clone(),
+        scenario: plan.scenario.clone(),
+        job: plan.job.clone(),
+        tools: plan.tools.clone(),
+    }
+}
+
+/// Carries out a `reset` of the control socket and answers it. A scenario that cannot be used is refused before anything
+/// is stopped; a firmware that does not come up again ends the run with that error (the old one is gone by then).
+fn serve_reset(
+    current: &mut Run,
+    (simulator, dumper): (&mut Simulator, &Dumper),
+    events: &std::path::Path,
+    request: &reset::Request,
+) -> Result<()> {
+    let say = |text: String| drop(request.answer.send(text));
+    let failure = |message: String| serde_json::json!({ "error": message }).to_string();
+    let (next, plan) = match reset::prepare(current, request.scenario.as_deref()) {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            say(failure(format!("{error:#}")));
+            return Ok(());
+        }
+    };
+    match restart(current, (simulator, dumper), (&next, &plan), events) {
+        Ok(()) => {
+            *current = next;
+            say(serde_json::json!({ "reset": "ok" }).to_string());
+            Ok(())
+        }
+        Err(error) => {
+            say(failure(format!("{error:#}")));
+            Err(error)
+        }
+    }
+}
+
+/// The reset itself: the run that ends is let finish and dumped (`--dump`, reason `reset`), the firmware is replaced, and
+/// the dump follows the new scenario.
+fn restart(
+    run: &Run,
+    (simulator, dumper): (&mut Simulator, &Dumper),
+    (next, plan): (&Run, &Plan),
+    events: &std::path::Path,
+) -> Result<()> {
+    // A move that is still on is waited for (the planner's last block may not have started either).
+    let _idle = simulator.wait_idle_while_moving(IDLE_WAIT);
+    if let Some(path) = &run.dump {
+        let text = dumper.dump(Reason::Reset)?.to_pretty();
+        std::fs::write(path, text)
+            .with_context(|| format!("cannot write the dump {}", path.display()))?;
+    }
+    let config = grblhal_config(next, plan, events, None)?;
+    simulator
+        .restart(&config, plan.faults.clone())
+        .map_err(|error| setup_error(next, plan, error.into()))?;
+    dumper.retarget(parts_of(plan));
+    dumper.seed()
 }
 
 /// A run in which a shut-off switch took the power from the motors ends non-zero with the switch named: the machine did not
@@ -183,6 +263,7 @@ fn open_front_ends(
     run: &Run,
     simulator: &Simulator,
     dumper: &Arc<Dumper>,
+    resets: Option<std::sync::mpsc::Sender<reset::Request>>,
 ) -> Result<(Ports, Option<Control>)> {
     let ports = Ports::bind(&PortsConfig {
         tcp: run.tcp,
@@ -200,10 +281,19 @@ fn open_front_ends(
         ports.tcp().map(|a| a.to_string()),
         ports.pty().map(|path| path.display().to_string()),
     );
+    // A `drop` fault on the pty gives the sender a new device: it is printed again and the dump names it.
+    let moved = Arc::clone(dumper);
+    ports.on_pty_reopened(move |path| {
+        println!("pty {}", path.display());
+        let _ = std::io::stdout().flush();
+        moved.pty_reopened(path);
+    });
     let control = match &run.control {
         Some(path) => {
             let asked = Arc::clone(dumper);
-            let control = Control::start(path, move |command| answer(&asked, command))?;
+            let control = Control::start(path, move |command| {
+                answer(&asked, resets.as_ref(), command)
+            })?;
             writeln!(out, "control {}", path.display())?;
             Some(control)
         }
@@ -214,14 +304,34 @@ fn open_front_ends(
 }
 
 /// The answer to one command of the control socket: one JSON line.
-fn answer(dumper: &Dumper, command: &str) -> String {
+fn answer(
+    dumper: &Dumper,
+    resets: Option<&std::sync::mpsc::Sender<reset::Request>>,
+    command: &str,
+) -> String {
     let failure = |message: String| serde_json::json!({ "error": message }).to_string();
+    if let Some(reset::Command { scenario }) = reset::parse(command) {
+        let Some(resets) = resets else {
+            return failure(
+                "reset needs a run that waits for senders, not one with --gcode".to_owned(),
+            );
+        };
+        let (answer, answered) = std::sync::mpsc::channel();
+        if resets.send(reset::Request { scenario, answer }).is_err() {
+            return failure("the run has ended".to_owned());
+        }
+        return answered
+            .recv_timeout(RESET_WAIT)
+            .unwrap_or_else(|_| failure("the reset did not finish in time".to_owned()));
+    }
     match command {
         "dump" => match dumper.dump(Reason::Request) {
             Ok(dump) => dump.to_line(),
             Err(error) => failure(format!("{error:#}")),
         },
-        other => failure(format!("unknown command `{other}`; the command is `dump`")),
+        other => failure(format!(
+            "unknown command `{other}`; the commands are `dump` and `reset`"
+        )),
     }
 }
 
@@ -296,14 +406,26 @@ fn start_simulator(
             tap,
         })?);
     }
-    Ok(Simulator::start(&Config {
+    Ok(Simulator::start(&grblhal_config(
+        run, plan, events, program,
+    )?)?)
+}
+
+/// How the grblHAL simulator of `run` is started.
+fn grblhal_config(
+    run: &Run,
+    plan: &Plan,
+    events: &std::path::Path,
+    program: Option<String>,
+) -> Result<Config> {
+    Ok(Config {
         executable: locate(run.firmware.as_deref())?,
         events: events.to_path_buf(),
         speed: run.speed,
         setup: plan.setup.clone(),
         probe_rules: plan.rules.clone(),
         program,
-    })?)
+    })
 }
 
 /// Reads the `--gcode` file, if any; a program the firmware cannot take is refused here, naming the line.
