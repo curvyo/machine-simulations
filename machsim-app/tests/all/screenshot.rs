@@ -684,6 +684,17 @@ fn shoot_sender(
     )
     .unwrap();
     let address = line.trim().strip_prefix("tcp ").expect(&line).to_owned();
+    // The server prints its sender port before it listens on its socket; an app started in between finds no server
+    // (seen on the CI runner with three tests at a time).
+    let end = Instant::now() + Duration::from_secs(20);
+    while !socket.exists() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        socket.exists(),
+        "the server never listened on {}",
+        socket.display()
+    );
     let sender = script.map(|script| std::thread::spawn(move || script(address)));
     let mut app = crate::reap::Reaped(
         Command::new(env!("CARGO_BIN_EXE_machsim-app"))
