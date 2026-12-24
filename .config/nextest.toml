@@ -26,11 +26,18 @@ test-group = "firmware-live"
 filter = "package(machsim-ctl) | package(machsim-server) | package(machsim-firmware-io) | package(machsim-app) | test(live) | test(linuxcnc) | test(c14_core_builds)"
 test-group = "firmware-live"
 
-# The screenshot job (`.github/workflows/screenshots.yml`): `--profile screenshots --run-ignored only`; software
-# rendering on a shared runner is slow (about 20 s per picture locally), so a longer stop than the default.
+# The screenshot job (`.github/workflows/screenshots.yml`): `--profile screenshots --run-ignored only`. Software
+# rendering is slow (a frame takes 0.3 to 2 s on lavapipe, one test 5 to 60 s) but mostly waits on one thread, so
+# three pictures at a time fit a 4-core runner. Each test has its own socket, scratch folder, state folder and TCP
+# port 0 (an address the server picks); no test in this set touches LinuxCNC, its lock file or a timing comparison.
+# A picture is taken when the renderer has been idle for a number of frames, not after a time, so a slow parallel
+# run takes longer but does not draw a different picture. Slow-timeout: a test that runs 6 minutes is stuck.
+[test-groups.screenshots]
+max-threads = 3
+
 [profile.screenshots]
 slow-timeout = { period = "120s", terminate-after = 3 }
 
 [[profile.screenshots.overrides]]
 filter = "package(machsim-app)"
-test-group = "firmware-live"
+test-group = "screenshots"

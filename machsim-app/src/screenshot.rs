@@ -22,12 +22,13 @@ use crate::stock_edit::{JobIntents, StockEdit};
 use crate::stock_pick::{DragKind, Limits, drag};
 use crate::tool_pick::ToolPicker;
 
-/// Frames to wait after the end so that the last positions are drawn.
-const SETTLE_FRAMES: u32 = 30;
+/// Frames to wait after the end so that the last positions are drawn. Few: the picture also waits for
+/// [`IDLE_FRAMES`] idle frames after this moment, and a software renderer needs 0.3 to 2 s per frame.
+pub(crate) const SETTLE_FRAMES: u32 = 6;
 /// Rendered frames in a row, counted from the moment the picture is due, in which no pipeline is still compiling: a
 /// software renderer (lavapipe) compiles the mesh and gizmo pipelines over seconds while frames keep coming, and a
 /// picture taken earlier misses the machine, the stock and the trail.
-const IDLE_FRAMES: u32 = 10;
+pub(crate) const IDLE_FRAMES: u32 = 5;
 /// Frames a live run waits after `Hello` before it presses its keys.
 const KEY_FRAMES: u32 = 20;
 /// How long a screenshot run waits for a server to answer before it gives up.
@@ -42,13 +43,13 @@ pub struct RenderIdle(Option<std::sync::Arc<std::sync::atomic::AtomicU32>>);
 
 impl RenderIdle {
     /// The renderer's idle frames; without a renderer (a headless app: `None`) there is no pipeline to wait for.
-    fn frames(&self) -> u32 {
+    pub(crate) fn frames(&self) -> u32 {
         self.0.as_ref().map_or(u32::MAX, |count| {
             count.load(std::sync::atomic::Ordering::Relaxed)
         })
     }
 
-    fn restart(&self) {
+    pub(crate) fn restart(&self) {
         if let Some(count) = &self.0 {
             count.store(0, std::sync::atomic::Ordering::Relaxed);
         }
@@ -235,7 +236,7 @@ pub fn drive(
         idle.restart();
     }
     job.ready_since.get_or_insert_with(std::time::Instant::now);
-    if job.settled < SETTLE_FRAMES || idle.frames() < IDLE_FRAMES {
+    if job.requested.is_none() && (job.settled < SETTLE_FRAMES || idle.frames() < IDLE_FRAMES) {
         return;
     }
     picture(&mut job, &mut commands, &mut exit);
@@ -395,7 +396,7 @@ fn live_picture(
         idle.restart();
     }
     job.ready_since.get_or_insert_with(std::time::Instant::now);
-    if job.settled < SETTLE_FRAMES || idle.frames() < IDLE_FRAMES {
+    if job.requested.is_none() && (job.settled < SETTLE_FRAMES || idle.frames() < IDLE_FRAMES) {
         return;
     }
     picture(job, commands, exit);
