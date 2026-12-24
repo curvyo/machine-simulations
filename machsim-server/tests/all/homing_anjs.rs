@@ -17,7 +17,7 @@ const REASON: &str = "needs firmware/grblhal-sim/build/grblHAL_sim from scripts/
 const WITHIN: Duration = Duration::from_secs(60);
 
 /// The settings of `tests/fixtures/scenarios/limits-home.toml`, as `--setup` flags.
-const HOME_SETTINGS: [&str; 9] = [
+pub(crate) const HOME_SETTINGS: [&str; 9] = [
     "$22=9", "$23=3", "$24=100", "$25=1000", "$26=25", "$27=1", "$130=300", "$131=200", "$132=100",
 ];
 
@@ -120,7 +120,9 @@ const CYCLE: [&str; 8] = [
     "seek", "pressed", "pull-off", "released", "locate", "pressed", "pull-off", "released",
 ];
 
-fn homing_of_limits_router(firmware: &Path, name: &str) {
+/// `reads`: the stream client reads while the cycle runs; else it reads nothing until `$H` is answered (issue 107: the run
+/// and the answer do not wait for a client, and the client that comes back to its stream finds all of it).
+fn homing_of_limits_router(firmware: &Path, name: &str, reads: bool) {
     let (_server, mut client, mut sender, hello) =
         start(name, firmware, "limits-router", &HOME_SETTINGS);
     let ServerMessage::Hello { machine, .. } = &hello else {
@@ -143,8 +145,16 @@ fn homing_of_limits_router(firmware: &Path, name: &str) {
     let first = until(&mut client, |m| matches!(m, ServerMessage::Position { .. }));
     assert_near(last_position(&first), [150.0, 100.0, -50.0]);
 
-    assert_eq!(sender.line("$H"), "ok");
-    let cycle = until(&mut client, firmware_is(FirmwareState::Idle));
+    let cycle = if reads {
+        sender.write("$H\n");
+        let cycle = until(&mut client, firmware_is(FirmwareState::Idle));
+        // The answer (status messages may come before it).
+        while sender.read_until("\r\n").trim() != "ok" {}
+        cycle
+    } else {
+        assert_eq!(sender.line("$H"), "ok");
+        until(&mut client, firmware_is(FirmwareState::Idle))
+    };
     assert!(
         cycle.iter().any(firmware_is(FirmwareState::Home)),
         "{cycle:?}"
@@ -189,14 +199,26 @@ fn homing_of_limits_router(firmware: &Path, name: &str) {
 
 #[test]
 fn c30_limits_router_stands_at_its_start_and_homes_to_zero() {
-    homing_of_limits_router(&stand_in(), "anjs-c30");
+    homing_of_limits_router(&stand_in(), "anjs-c30", false);
+}
+
+#[test]
+fn c30_the_same_with_a_client_that_reads_while_the_cycle_runs() {
+    homing_of_limits_router(&stand_in(), "anjs-c30-reads", true);
 }
 
 #[test]
 #[ignore = "anjs criterion 30 on the built simulator: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
 fn c30_limits_router_stands_at_its_start_and_homes_to_zero_on_the_built_simulator() {
     let _ = REASON;
-    homing_of_limits_router(&real(), "anjs-c30-real");
+    homing_of_limits_router(&real(), "anjs-c30-real", false);
+}
+
+#[test]
+#[ignore = "anjs criterion 30 on the built simulator, the client reads: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c30_the_same_with_a_client_that_reads_while_the_cycle_runs_on_the_built_simulator() {
+    let _ = REASON;
+    homing_of_limits_router(&real(), "anjs-c30-real-reads", true);
 }
 
 fn without_22(firmware: &Path, name: &str) {
@@ -241,8 +263,7 @@ fn hard_limit(firmware: &Path, name: &str) {
     let mut setup = vec!["$21=1"];
     setup.extend(HOME_SETTINGS);
     let (_server, mut client, mut sender, _) = start(name, firmware, "limits-router", &setup);
-    // The stream is read while the cycle runs (the built simulator homes in real time, and a client that does not read
-    // for that long is left behind); `$H` is answered when the cycle is over.
+    // The stream is read while the cycle runs; `$H` is answered when the cycle is over.
     sender.write("$H\n");
     until(&mut client, |m| matches!(m, ServerMessage::Homed { .. }));
     until(&mut client, firmware_is(FirmwareState::Idle));
