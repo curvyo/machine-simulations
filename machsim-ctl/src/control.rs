@@ -104,13 +104,27 @@ fn serve(stream: UnixStream, answer: &impl Fn(&str) -> String) {
 
 /// `machsim-ctl dump`: asks the run at `path` for its state dump and returns the JSON line.
 pub fn dump_of(path: &Path) -> Result<String> {
+    ask(path, "dump", Duration::from_secs(60))
+}
+
+/// `machsim-ctl reset`: asks the run at `path` to start again (from `scenario` when given) and returns its answer line.
+pub fn reset_of(path: &Path, scenario: Option<&Path>) -> Result<String> {
+    let command = match scenario {
+        Some(scenario) => format!("reset {}", scenario.display()),
+        None => "reset".to_owned(),
+    };
+    ask(path, &command, Duration::from_secs(150))
+}
+
+/// Sends one command line to the control socket and returns the one line it answers; an `{"error": ...}` answer is an error.
+fn ask(path: &Path, command: &str, wait: Duration) -> Result<String> {
     let mut stream = UnixStream::connect(path)
         .with_context(|| format!("cannot reach the control socket {}", path.display()))?;
     stream
-        .set_read_timeout(Some(Duration::from_secs(60)))
+        .set_read_timeout(Some(wait))
         .context("set the control socket's timeout")?;
     stream
-        .write_all(b"dump\n")
+        .write_all(format!("{command}\n").as_bytes())
         .with_context(|| format!("cannot write to the control socket {}", path.display()))?;
     let mut reply = String::new();
     BufReader::new(stream)
@@ -120,8 +134,11 @@ pub fn dump_of(path: &Path) -> Result<String> {
     if reply.is_empty() {
         bail!("no answer from the control socket {}", path.display());
     }
-    if reply.starts_with("{\"error\"") {
-        bail!("{path}: {reply}", path = path.display());
+    if let Ok(serde_json::Value::Object(answer)) = serde_json::from_str(&reply)
+        && let Some(message) = answer.get("error").and_then(serde_json::Value::as_str)
+    {
+        // One line, the message as the run worded it (`<file>:<line>:<column>: <message>` for a scenario).
+        bail!("{message}");
     }
     Ok(reply)
 }

@@ -9,6 +9,7 @@ use machsim_core::config::{
     EffectiveSource, FlagPorts, Flags, Overlaid, ToolsFrom, is_bare_name, overlay, parse_scenario,
     scenario_toml, speed_in_force,
 };
+use machsim_core::fault::{Fault, faults_toml};
 
 use crate::args::{Controller, Run};
 
@@ -37,7 +38,7 @@ fn flags_of(run: &Run, file_has_source: bool) -> Flags {
 }
 
 /// The flags laid over the scenario file (if any).
-fn lay(run: &Run) -> Result<Overlaid> {
+fn lay(run: &Run) -> Result<(Overlaid, Vec<Fault>)> {
     let file = match &run.scenario {
         Some(path) => {
             let name = path.display().to_string();
@@ -56,10 +57,13 @@ fn lay(run: &Run) -> Result<Overlaid> {
     )
     .map_err(anyhow::Error::msg)?;
     // The job lives in the file only (there is no `--job`); its name is printed with the rest.
+    let faults = file
+        .as_ref()
+        .map_or_else(Vec::new, |(_, s)| s.faults.clone());
     if laid.setup.job.is_none() {
         laid.setup.job = file.and_then(|(_, s)| s.job.map(|(name, _)| name));
     }
-    Ok(laid)
+    Ok((laid, faults))
 }
 
 /// `run` with the scenario's machine, tools, material, controller, speed, program and sender ports where no flag says
@@ -71,7 +75,7 @@ pub fn apply(run: &Run) -> Result<Run> {
     if run.scenario.is_none() {
         return Ok(run.clone());
     }
-    let laid = lay(run)?;
+    let (laid, _) = lay(run)?;
     let setup = &laid.setup;
     let mut out = run.clone();
     out.config = PathBuf::from(&setup.config);
@@ -126,7 +130,8 @@ pub fn apply(run: &Run) -> Result<Run> {
 pub fn printed(run: &Run) -> Result<String> {
     // The same checks as a run, so that a setup that would not start is not printed either.
     apply(run)?;
-    let mut setup = lay(run)?.setup;
+    let (laid, faults) = lay(run)?;
+    let mut setup = laid.setup;
     setup.speed = speed_in_force(setup.controller, setup.speed);
     // The library the machine remembers is what the run uses, so the printed file gives the same run (spec a9j7 criterion 26).
     if setup.tools.is_none() {
@@ -138,5 +143,6 @@ pub fn printed(run: &Run) -> Result<String> {
             setup.tools = Some(name);
         }
     }
-    Ok(scenario_toml(&setup))
+    // The fault script is the file's only: no flag has one.
+    Ok(scenario_toml(&setup) + &faults_toml(&faults))
 }

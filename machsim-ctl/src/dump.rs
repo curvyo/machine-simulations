@@ -12,14 +12,11 @@ use machsim_firmware_io::{Prober, rebase_idle_marked};
 
 /// What a dump needs besides the firmware: the files and names of the run.
 pub struct Dumper {
-    machine: Machine,
-    sheet: Option<LaserSheet>,
-    tools: ToolTable,
+    /// The names and files of the run: another scenario replaces them at a reset.
+    parts: Mutex<Parts>,
     events: PathBuf,
     /// The idle gap of the rebased time base, in ticks.
     gap: u64,
-    scenario: Option<String>,
-    job: Option<String>,
     prober: Prober,
     /// Where the front ends listen; set once they do.
     transport: Mutex<Transport>,
@@ -29,26 +26,21 @@ pub struct Dumper {
     memory: Mutex<Reads>,
 }
 
+/// What a dump needs of the setup: the machine, the sheet, the tools and the names.
+pub struct Parts {
+    pub machine: Machine,
+    pub sheet: Option<LaserSheet>,
+    pub scenario: Option<String>,
+    pub job: Option<String>,
+    pub tools: ToolTable,
+}
+
 impl Dumper {
-    pub fn new(
-        (machine, sheet, scenario, job, tools): (
-            Machine,
-            Option<LaserSheet>,
-            Option<String>,
-            Option<String>,
-            ToolTable,
-        ),
-        (events, gap): (&Path, u64),
-        prober: Prober,
-    ) -> Dumper {
+    pub fn new(parts: Parts, (events, gap): (&Path, u64), prober: Prober) -> Dumper {
         Dumper {
-            machine,
-            sheet,
-            tools,
+            parts: Mutex::new(parts),
             events: events.to_path_buf(),
             gap,
-            scenario,
-            job,
             prober,
             transport: Mutex::new(Transport::default()),
             memory: Mutex::new(Reads::default()),
@@ -60,6 +52,18 @@ impl Dumper {
     /// stale) to show instead of none.
     pub fn seed(&self) -> Result<()> {
         self.dump(Reason::Request).map(drop)
+    }
+
+    /// A reset with another scenario: the dump names its machine, tools and files from now on, and what it remembers of the
+    /// firmware's settings is forgotten.
+    pub fn retarget(&self, parts: Parts) {
+        *lock(&self.parts) = parts;
+        *lock(&self.memory) = Reads::default();
+    }
+
+    /// The bridge opened a new pty after a `drop` fault.
+    pub fn pty_reopened(&self, path: &Path) {
+        lock(&self.transport).pty = Some(path.display().to_string());
     }
 
     /// Tells the dump where the front ends listen.
@@ -88,18 +92,21 @@ impl Dumper {
             memory.stale = true;
         }
         let transport = lock(&self.transport).clone();
+        let faults = self.prober.faults();
+        let parts = lock(&self.parts);
         let dump = dump::build(&Input {
             reason,
-            scenario: self.scenario.as_deref(),
-            job: self.job.as_deref(),
-            machine: &self.machine,
+            scenario: parts.scenario.as_deref(),
+            job: parts.job.as_deref(),
+            machine: &parts.machine,
             events: &events,
             reads: &memory,
             lines: self.prober.counts(),
             transport,
-            sheet: self.sheet.as_ref(),
-            tools: &self.tools,
-        });
+            sheet: parts.sheet.as_ref(),
+            tools: &parts.tools,
+        })
+        .with_faults(faults);
         // While the run goes on a last line without its end is the firmware writing it; at the end it is where the firmware
         // was stopped.
         Ok(match cut {
@@ -110,7 +117,10 @@ impl Dumper {
 
     /// The line of the shut-off switch that took the power from the motors, once one did (spec anjs part A2).
     pub fn power_cut(&self) -> Result<Option<String>> {
-        Ok(dump::power_cut_text(&self.machine, &self.events_now()?))
+        Ok(dump::power_cut_text(
+            &lock(&self.parts).machine,
+            &self.events_now()?,
+        ))
     }
 
     /// The events of the run so far in the rebased time base; a line the firmware is still writing is left out.

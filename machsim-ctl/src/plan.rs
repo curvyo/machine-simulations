@@ -14,6 +14,7 @@ use machsim_core::config::{
 };
 use machsim_core::cut::ToolTable;
 use machsim_core::dose::LaserSheet;
+use machsim_core::fault::Fault;
 use machsim_core::job::{JobValues, origin_point, start_lines};
 use machsim_core::probe::ContactModel;
 use machsim_core::stock::StockBox;
@@ -40,6 +41,8 @@ pub struct Plan {
     pub sheet: Option<LaserSheet>,
     /// The tool library of the run (the dump's `tool_in_table` needs the gauge lengths).
     pub tools: ToolTable,
+    /// The scenario's fault script (spec kthx part B).
+    pub faults: Vec<Fault>,
 }
 
 /// A machine from the machine database.
@@ -71,6 +74,9 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         .and_then(|values| values.stock)
         .map_or(files.blank, |stock| stock.to_box());
     let scenario = scenario.map(|(_, scenario)| scenario);
+    let faults = scenario
+        .as_ref()
+        .map_or_else(Vec::new, |scenario| scenario.faults.clone());
     let sheet = sheet_of(
         files.config.as_ref().map(|(_, config)| &config.machine),
         files.material.as_ref(),
@@ -120,6 +126,7 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         db: db.map(|(name, _, lines)| DbMachine { name, lines }),
         sheet,
         tools: files.tools,
+        faults,
     })
 }
 
