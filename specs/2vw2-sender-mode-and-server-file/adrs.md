@@ -98,7 +98,7 @@ No new ADR file: no new crate, platform, licence, simulation model or firmware r
   asked for, and the same window exists for jobs. If it matters later, `SaveSetup { name, replace }` with the answer
   `Error save` for an existing file without `replace` is one stream-format change.
 - **Lead note 2026-12-16 (Proposal): faults and the server.** `machsim-server` refuses a `[[fault]]` table with "faults are
-  for machsim-ctl run" (`parse_server_scenario`); the core reader and `machsim-ctl` keep the unknown-key error until kthx part B.
+  for machsim-ctl run" (`parse_server_scenario`); the core reader and `machsim-ctl` keep the unknown-key error until kthx part B. (2026-12-25: kthx part B reads the table in `machsim-ctl`; the server's refusal is unchanged.)
 
 - **Lead note 2026-12-16 (review of C): "Replace?" for a file that appeared after the last `Hello`, closed.**
   `SaveSetup { name, replace }` (format 10, no further bump; `replace` defaults to false on decode). The server creates the

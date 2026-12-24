@@ -1,4 +1,6 @@
-# Plan: test harness, part A (kthx, issue #53)
+# Plan: test harness, parts A, B and C (kthx, issue #53)
+
+Parts B and C are below, after part A's deviations ("Parts B and C").
 
 Branch `issue-53a-scenario-dump`. Part A only (criteria 1 to 14): `--scenario`, `--dump`, `--control` with
 `machsim-ctl dump`, the state dump `machsim-dump` 1 and the tap's `A <code>` event. Parts B (wire faults), C (reset) and D
@@ -70,3 +72,80 @@ FluidNC stand-in that dies late); the cause of the remaining variance in yq50 `l
   by the server and `machsim-ctl`; `job::start_lines` is `setup_lines` without `$341=0`.
 - **Sizes**: `machsim-ctl/tests/acceptance_kthx.rs` (about 1000 lines) holds the criteria in one file like the other
   acceptance files; `broker.rs` grew to 416 lines.
+
+## Parts B and C (branch `issue-53bc-wire-faults-and-reset`, 2026-12-25)
+
+Criteria 15 to 28: the fault kinds `error`, `drop`, `garble`, `stuck` and `reset` at a `line` trigger, applied in the broker
+between the sender and the firmware (the firmware is real or absent, ADR aafb: a fault changes what crosses the wire and is
+never emulated), each recorded in the dump's `faults`; and `machsim-ctl reset [--scenario <file>]` so that many tests run in
+a row against one running `machsim-ctl`. Part D (`time` and `position` triggers, `delay`, the inputs file) is not built: such
+a key is an error that says so. Frage j8t0 takes its default A. The stream `format_version` stays 18 (no stream message
+changes). There is no UI: `ux-notes.md` does not exist for this spec; the "UI" is the text the commands print, checked
+against the spec's wording (see Screens below).
+
+Where the spec's text no longer fits today's main, the dated notes of 2026-12-25 in `adrs.md` say so; the places are the
+scenario format, the split broker, the `Ports` value, the busy answer, `machsim-ctl`'s wait for a moving job, and the cut-short
+event file.
+
+### Affected crates
+
+- `machsim-core`: new `fault` module (the checked fault, the schedule that says which fault fires at which line, the garble
+  function, the dump's report, the text of a fault table) (15 to 23); `config::scenario_fault` (the `[[fault]]` tables of a
+  scenario, 21) and `Scenario.faults`; `Dump::with_faults` (15, 22).
+- `machsim-firmware-io`: `broker/wire.rs` (the fault stage between the sender's bytes and the firmware: counts lines, withholds,
+  injects, closes, garbles, waits for the welcome line after its own soft reset) (15 to 20, 22, 23); `Ports` learns that a
+  pty can be opened again (17); `Simulator::restart`, `Simulator::set_faults`, `Prober::faults`, `Broker::rearm` (24 to 28).
+  New dependency: `serde_json` (already in the workspace, for the detail of a fault in the dump).
+- `machsim-ctl`: the plan carries the faults; the dump gets them; `reset` command, control socket command and client (24 to 28);
+  the new pty path is printed (17).
+- `tests/stand-in/grblhal_stand_in.py`: every soft reset prints the welcome line, as the firmware does (19, 20, 25).
+- Docs: README ("Testing a sender with faults"), `docs/guides/testing-a-sender.md`, `docs/config-formats.md` ("Scenario",
+  "State dump"), spec 2vw2's dated note for criterion 35, `tests/fixtures/scenarios/fault-*.toml`.
+
+### Tasks
+
+- [x] B0 Plan, status line, dated notes (all).
+- [x] B1 Core: the fault, the schedule, the garble function, the report; unit tests (15, 18, 22, 23).
+- [x] B2 Core: `[[fault]]` in the scenario reader with one fixture per error case; the server keeps refusing the table (21, 2vw2 35).
+- [x] B3 Firmware-io: the fault stage for `error`, `stuck`, `drop`, `garble`, `reset`; the order of an injected reply behind
+  the replies the firmware still owes; unit tests on the stage and tests over a loopback pair (15, 16, 18, 19, 20, 22, 23).
+- [x] B4 Firmware-io and ctl: `drop` on a pty opens a new pty and prints it (17).
+- [x] B5 Ctl: faults from the scenario to the broker and the dump; refused with other controllers (15 to 23, 7).
+- [x] C1 Firmware-io: `Simulator::restart` behind the same broker; the welcome line reaches the owner (24, 25, 28).
+- [x] C2 Ctl: `reset` on the control socket and `machsim-ctl reset`; another scenario is read before anything stops (24, 26, 27, 28).
+- [x] E1 Acceptance tests on the stand-in for 15 to 28, and on the built simulator for 15, 19, 20, 24, 28 (`#[ignore]`).
+- [x] E2 Docs and demo transcripts.
+
+### Deviations (Proposals, vetoable at the demo)
+
+- **The line of a fault is counted at its first non-blank byte** (not at its end), so that `drop` can cut it and `reset` can
+  come before it; the dump's `lines.started` and `lines.forwarded` still count at the line's end, as in part A (a dropped line is
+  counted when it is dropped).
+- **`garble` applies to the reply the firmware gives to line N**, which is the first `ok` or `error` after it for a sender that
+  waits for each reply; a sender that streams gets the garble on the right reply, not on an earlier line's.
+- **An injected `error` is delivered behind the replies the firmware still owes**, so a streaming sender sees the replies in
+  line order. It counts in `lines.answered`, not in `lines.forwarded`.
+- **`stuck` lasts until the sender's 0x18**, also across a reconnect (the spec says "until the sender sends 0x18"); a later fault
+  does not fire while it lasts (`fired` stays false). Blank lines are swallowed too.
+- **`reset` at a line**: the broker sends 0x18, holds the sender's bytes from that line on until the firmware's welcome line
+  has come (or 5 s), then forwards them; the fault's `line` is that line's number and the line is not counted twice.
+- **`drop`'s `bytes` count from the line's first non-blank byte** and include its line end; 0 closes before any byte of it.
+- **Default fault ids are `fault-<index>`, index from 0 in file order** (the tap's `F <n>` of part D counts from 0 too).
+- **A `drop` on a pty**: the bridge closes the master, opens a new pty, prints `pty <path>` again and updates the dump's
+  `transport.pty`; `Ports::pty()` returns the current path by value.
+- **`reset` is sticky**: `reset --scenario other.toml` makes `other.toml` the scenario of the run; a later bare `reset` starts from
+  it, re-reading the file. The sender ports of the scenario's `[sender]` are ignored by a reset (the listeners stay).
+- **A reset waits for a moving job** (as `machsim-ctl` does at the end of a run), writes the `--dump` file with reason `reset`,
+  stops the firmware (Ctrl-F, killed after 5 s), and starts the next one in a fresh directory. A firmware that does not come up
+  again (a setting it rejects) ends the run non-zero with the error line; the old one is gone by then. A scenario that is invalid
+  is refused before anything stops.
+- **After a reset the owner gets the firmware's welcome line**: the broker asks for it with a soft reset of its own after the
+  setup lines, which no sender's counts see. Bytes a sender writes while the firmware is replaced are dropped.
+- **`reset` is refused with `--gcode`** (that run sends its program itself and ends).
+- **Sizes**: `process.rs` is about 560 lines (the launch moved out of `start` and grew `restart`), `broker/wire.rs` about 380.
+
+### Screens
+
+None. The demos are terminal transcripts, kept as text files and read back with the Read tool:
+`screens53bc/part-b-faults.txt` (a run with one fault of each kind and the dump's fault records) and
+`screens53bc/part-c-twenty-resets.txt` (twenty resets in a row with the time each took).
