@@ -1,8 +1,9 @@
-//! The steps of a screenshot run: what a person would do with the panel before the picture, and how the command line
-//! names them (spec hzak).
+//! The steps a screenshot run takes before the picture, named as the command line names them (spec hzak).
 
+use bevy::prelude::KeyCode;
 use machsim_core::job::StockField;
 
+use crate::controls::{Intent, key_intent};
 use crate::pad_pick::PadKind;
 
 /// A change of the job the screenshot run makes before the picture (spec hzak), as a person would with the panel.
@@ -222,6 +223,29 @@ fn tools_step(text: &str) -> Option<JobStep> {
         _ => return None,
     };
     Some(JobStep::Tools(intent))
+}
+
+/// The request of a key named on the command line (`f`, `0`, `1`, `3`, `7`, ...: the letter or digit of the key).
+#[must_use]
+pub fn key_named(name: &str) -> Option<Intent> {
+    let key = match name.to_ascii_lowercase().as_str() {
+        "log" => return Some(Intent::ToggleLog),
+        "enter" => return Some(Intent::ServerPrimary),
+        "f" => KeyCode::KeyF,
+        "t" => KeyCode::KeyT,
+        "s" => KeyCode::KeyS,
+        "m" => KeyCode::KeyM,
+        "g" => KeyCode::KeyG,
+        "p" => KeyCode::KeyP,
+        "l" => KeyCode::KeyL,
+        "tab" => KeyCode::Tab,
+        "0" => KeyCode::Digit0,
+        "1" => KeyCode::Digit1,
+        "3" => KeyCode::Digit3,
+        "7" => KeyCode::Digit7,
+        _ => return None,
+    };
+    key_intent(key, false)
 }
 
 #[cfg(test)]

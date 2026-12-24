@@ -7,12 +7,11 @@ use machsim_core::Mm;
 use machsim_core::job::{Anchor, JobValues, StockField, valid_name};
 use machsim_core::stream::ClientMessage;
 
+pub use crate::edit_history::{HISTORY_MAX, History};
 use crate::model::Sim;
 pub use crate::pad_field::{PAD_FIELDS, PadField, commit_pad_text, pad_index_of, with_pad_field};
 use crate::pad_pick::follow_stock;
 
-/// The undo history keeps at most this many steps.
-pub const HISTORY_MAX: usize = 50;
 /// The fields of the Stock section, in the order they are shown.
 pub const FIELDS: [StockField; 5] = [
     StockField::X,
@@ -79,70 +78,6 @@ pub fn commit_text(values: &JobValues, field: StockField, text: &str) -> Typed {
         return Typed::Unchanged;
     }
     with_field(values, field, value).map_or(Typed::Unchanged, Typed::Send)
-}
-
-/// The values before each edit, for Ctrl+Z, and the values undone, for Ctrl+Shift+Z (the job's, or the tool library's).
-#[derive(Clone, Debug, PartialEq)]
-pub struct History<T = JobValues> {
-    undo: Vec<T>,
-    redo: Vec<T>,
-}
-
-impl<T> Default for History<T> {
-    fn default() -> Self {
-        History {
-            undo: Vec::new(),
-            redo: Vec::new(),
-        }
-    }
-}
-
-impl<T> History<T> {
-    /// An edit is made from `before`: it can be undone, and nothing is left to redo.
-    pub fn record(&mut self, before: T) {
-        self.undo.push(before);
-        if self.undo.len() > HISTORY_MAX {
-            self.undo.remove(0);
-        }
-        self.redo.clear();
-    }
-
-    /// Takes back the last `record`, as when the server refused the edit.
-    pub fn rollback(&mut self) {
-        self.undo.pop();
-    }
-
-    /// The values before the last edit; `current` becomes redoable.
-    pub fn undo(&mut self, current: T) -> Option<T> {
-        let previous = self.undo.pop()?;
-        self.redo.push(current);
-        Some(previous)
-    }
-
-    /// The values the last undo took back; `current` becomes undoable.
-    pub fn redo(&mut self, current: T) -> Option<T> {
-        let next = self.redo.pop()?;
-        self.undo.push(current);
-        Some(next)
-    }
-
-    /// Forgets everything (another job was loaded).
-    pub fn clear(&mut self) {
-        self.undo.clear();
-        self.redo.clear();
-    }
-
-    /// Steps that can be undone.
-    #[must_use]
-    pub fn undo_len(&self) -> usize {
-        self.undo.len()
-    }
-
-    /// Steps that can be redone.
-    #[must_use]
-    pub fn redo_len(&self) -> usize {
-        self.redo.len()
-    }
 }
 
 /// What a person asked for in the Job panel or with a key.
