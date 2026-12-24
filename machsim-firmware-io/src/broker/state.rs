@@ -1,0 +1,184 @@
+//! Bookkeeping of which line of which sender the firmware's next answer belongs to.
+
+use std::collections::{HashMap, HashSet};
+use std::net::TcpStream;
+use std::time::Instant;
+
+use machsim_core::dump::LineCounts;
+
+use super::Sink;
+use crate::activity::Activity;
+use crate::query::{Capture, Hold};
+
+/// Ctrl-F: the firmware shuts down cleanly once it is idle.
+pub(super) const SHUTDOWN: u8 = 0x06;
+pub(super) const SOFT_RESET: u8 = 0x18;
+
+#[derive(Default)]
+pub(crate) struct State {
+    pub(super) next_id: u64,
+    pub(super) owner: Option<u64>,
+    pub(super) clients: HashMap<u64, Sink>,
+    /// The senders that have written a byte (an idle connection is the first to make room).
+    pub(super) written: HashSet<u64>,
+    /// A Ctrl-F from a sender is dropped: its power belongs to whoever runs the firmware (the sender source of spec 2vw2).
+    pub(super) refuse_shutdown: bool,
+    pub(crate) machine: Option<String>,
+    pub(super) shutdown_sent: bool,
+    pub(super) senders_done: u32,
+    /// Characters of the owner's current line (realtime characters and blanks do not count).
+    pub(super) partial: usize,
+    /// Answers still to be dropped: the firmware replies to the line we cancelled for a sender that left.
+    pub(super) swallow: u32,
+    /// Lines of the owner the firmware has not answered yet (every line end counts, blank lines too).
+    pub(super) outstanding: u32,
+    /// `?` the owner sent that no status report has answered yet. A firmware that answers status requests late (a homing
+    /// cycle answers none until it ends) writes one report for all that came meanwhile, so a report the broker's own
+    /// query takes is shared with the owner when this is not zero.
+    pub(super) status_wanted: u32,
+    /// The last byte of the owner was a carriage return: a line feed right behind it ends nothing (grblHAL answers a
+    /// CR LF pair once).
+    pub(super) after_cr: bool,
+    /// The owner's lines since the run began.
+    pub(crate) counts: LineCounts,
+    /// Whether the broker keeps the owner's next line back for its own queries (module `query`).
+    pub(crate) hold: Hold,
+    /// The owner's bytes kept back while `hold` is `Held`.
+    pub(super) held: Vec<u8>,
+    /// How many leading bytes of `held` are counted already (the lines of a sender that left during the hold).
+    pub(super) held_counted: usize,
+    /// The replies the broker's own query is waiting for.
+    pub(crate) capture: Option<Capture>,
+    /// What the sender did since power-on (spec 2vw2).
+    pub(crate) activity: Activity,
+    /// When a status report last came from the firmware, whoever asked for it.
+    pub(crate) last_status: Option<Instant>,
+    /// TCP senders by id, to disconnect them at power off.
+    pub(super) closers: HashMap<u64, TcpStream>,
+}
+
+/// Realtime bytes (and Ctrl-F) go to the firmware at once even while the owner's lines are held back.
+fn is_realtime(byte: u8) -> bool {
+    matches!(byte, b'?' | b'!' | b'~' | SOFT_RESET | SHUTDOWN) || byte >= 0x80
+}
+
+impl State {
+    /// Counts the owner's lines in `bytes`; nothing is held back.
+    pub(super) fn count(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            if byte == SOFT_RESET {
+                // The firmware drops the lines it has not answered and answers none of them.
+                // An answer still to be dropped belonged to a line that reset flushed.
+                self.outstanding = 0;
+                self.swallow = 0;
+                self.partial = 0;
+                self.status_wanted = 0;
+                self.after_cr = false;
+                self.activity.realtime(byte);
+                self.activity.reset();
+            } else if byte == b'\n' || byte == b'\r' {
+                let line_feed_after_cr = byte == b'\n' && self.after_cr;
+                self.after_cr = byte == b'\r';
+                if line_feed_after_cr {
+                    continue;
+                }
+                if self.partial > 0 {
+                    self.counts.started += 1;
+                    self.counts.forwarded += 1;
+                }
+                self.outstanding += 1;
+                self.partial = 0;
+                self.activity.line_end();
+            } else {
+                self.after_cr = false;
+                if is_realtime(byte) {
+                    self.activity.realtime(byte);
+                    self.status_wanted += u32::from(byte == b'?');
+                } else {
+                    self.activity.text_byte(byte);
+                    if byte > b' ' && byte < 0x80 {
+                        self.partial += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    /// What of the owner's `bytes` goes to the firmware now: all of it, or only the realtime bytes while lines are held.
+    pub(super) fn owner_bytes(&mut self, bytes: &[u8]) -> Vec<u8> {
+        if self.hold != Hold::Held {
+            self.count(bytes);
+            return bytes.to_vec();
+        }
+        let mut now = Vec::new();
+        for &byte in bytes {
+            if byte == SOFT_RESET {
+                // What was held is dropped by the reset, as the firmware drops its own queue.
+                self.held.clear();
+                self.held_counted = 0;
+                self.count(&[byte]);
+            }
+            if is_realtime(byte) {
+                if byte != SOFT_RESET {
+                    self.activity.realtime(byte);
+                    self.status_wanted += u32::from(byte == b'?');
+                }
+                now.push(byte);
+            } else {
+                self.held.push(byte);
+            }
+        }
+        now
+    }
+
+    /// Nothing of the owner's is on its way: no line unanswered, none half written, no reply to drop.
+    pub(crate) fn is_quiet(&self) -> bool {
+        self.swallow == 0
+            && self.capture.is_none()
+            && (self.owner.is_none() || (self.outstanding == 0 && self.partial == 0))
+    }
+}
+
+impl State {
+    /// A complete line from the firmware: remembers the state word, hands a line the broker's query asked for to it,
+    /// and counts the replies to the owner's lines. A line the query did not want, while it waits, is added to `out`
+    /// (what of it was not forwarded yet).
+    pub(super) fn line_done(&mut self, line: &[u8], sent: usize, out: &mut Vec<u8>) {
+        let text = String::from_utf8_lossy(line);
+        let text = text.trim_end();
+        if let Some(status) = text.strip_prefix('<') {
+            let word: String = status
+                .chars()
+                .take_while(|c| !matches!(c, '|' | '>'))
+                .collect();
+            self.machine = Some(word);
+            self.last_status = Some(Instant::now());
+        }
+        let taken = sent == 0
+            && self
+                .capture
+                .as_mut()
+                .is_some_and(|capture| capture.takes(text));
+        // One report answers every status request that came before it: the one the query took is the owner's `?` too.
+        let shared_report = taken && text.starts_with('<') && self.status_wanted > 0;
+        if text.starts_with('<') {
+            self.status_wanted = 0;
+        }
+        let mut dropped = false;
+        if !taken && (text.starts_with("ok") || text.starts_with("error")) {
+            if self.swallow > 0 {
+                self.swallow -= 1;
+                dropped = true;
+            } else {
+                self.outstanding = self.outstanding.saturating_sub(1);
+                self.counts.answered += 1;
+                self.activity.answered(text);
+            }
+        }
+        // What of the line was held back (while a capture waits or an answer is to be dropped) goes now, unless it was
+        // the broker's own reply or the answer to drop.
+        if (!taken && !dropped) || shared_report {
+            out.extend_from_slice(line.get(sent..).unwrap_or_default());
+        }
+    }
+}
