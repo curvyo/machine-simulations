@@ -1,8 +1,10 @@
 # The `#[ignore]`d screenshot tests of machsim-app (b9zd 27, m585 25, ed3f 29, n030 23, 8s5x 24, issue 22) on software
 # Vulkan (Mesa lavapipe) under Xvfb; the PNGs are uploaded as an artifact (issue 19, Frage grfx A).
-# A separate workflow because only changes to the app, the core, the machine configs or this file need it (a job in
-# ci.yml cannot filter by path). The tests use recorded fixtures only: the firmware is not built here, and
-# `machsim-server` runs with `--events`. The test filter is the module `screenshot` of machsim-app's test binary.
+# A separate workflow because only changes to what the pictures depend on need it (a job in ci.yml cannot filter by
+# path): the app, the core, the server and the firmware crate the tests start, the stand-in firmware, the fixtures, the
+# machine configs, the lock file, the nextest profile and this file. The firmware is not built here: the sender and
+# live tests run on the Python stand-in. Recorded runs use `--events`.
+# The test filter is the module `screenshot` of machsim-app's test binary.
 name: Screenshots
 
 on:
@@ -10,7 +12,14 @@ on:
     paths:
       - "machsim-app/**"
       - "machsim-core/**"
+      - "machsim-server/**"
+      - "machsim-firmware-io/**"
       - "config/**"
+      - "tests/stand-in/**"
+      - "tests/fixtures/**"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - ".config/nextest.toml"
       - ".github/workflows/screenshots.yml"
   workflow_dispatch:
 
@@ -28,7 +37,8 @@ jobs:
   screenshots:
     name: screenshot tests on lavapipe
     runs-on: ubuntu-latest
-    # Locally the five tests take about 70 s on lavapipe; a shared runner has fewer cores, plus the build.
+    # About 75 pictures, three at a time (`.config/nextest.toml`), on 4 cores: expected well under 20 minutes plus the
+    # build; the limit leaves room for a cold cache and a slow runner.
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -46,7 +56,7 @@ jobs:
       - run: cargo build -q -p machsim-server -p machsim-app
       - name: Run the screenshot tests
         run: >
-          xvfb-run -a cargo nextest run --workspace --profile screenshots --run-ignored only --no-fail-fast
+          xvfb-run -a cargo nextest run -p machsim-app --profile screenshots --run-ignored only --no-fail-fast
           -E 'package(machsim-app) & test(/^screenshot::/)'
       - uses: actions/upload-artifact@v4
         if: always()
