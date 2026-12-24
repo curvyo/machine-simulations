@@ -189,14 +189,21 @@ pub fn axis_letter(axis: Axis) -> String {
     }
 }
 
+/// The short name of an axis end for people: `X−`, `Z+` (the readout's Switches row, the marker's tag).
+#[must_use]
+pub fn end_name(axis: Axis, end: End) -> String {
+    let sign = match end {
+        End::Min => '\u{2212}',
+        End::Max => '+',
+    };
+    format!("{}{sign}", axis_letter(axis).to_uppercase())
+}
+
 /// The text of a switch for people: `Home switch X− at X −1 mm` or `Shut-off switch Y+ at Y 911 mm`; `assumed` adds the tag.
 #[must_use]
 pub fn describe(switch: &Switch, assumed: bool) -> String {
     let letter = axis_letter(switch.axis).to_uppercase();
-    let sign = match switch.end {
-        End::Min => '\u{2212}',
-        End::Max => '+',
-    };
+    let name_of_end = end_name(switch.axis, switch.end);
     let at = crate::table::number(switch.at.0).replace('-', "\u{2212}");
     let tag = if assumed { " (assumed)" } else { "" };
     let name = match switch.kind {
@@ -207,7 +214,7 @@ pub fn describe(switch: &Switch, assumed: bool) -> String {
         Contact::No => "",
         Contact::Nc => ", normally closed",
     };
-    format!("{name} {letter}{sign} at {letter} {at} mm{contact}{tag}")
+    format!("{name} {name_of_end} at {letter} {at} mm{contact}{tag}")
 }
 
 #[cfg(test)]
