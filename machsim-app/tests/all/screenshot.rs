@@ -671,6 +671,8 @@ fn shoot_sender(
             )
             .args(server_args)
             .args(stand_in_when_no_firmware(&root))
+            // The stand-in homes in real time, as the simulator does: a picture can show a cycle under way (issue 90).
+            .env("STAND_IN_PACE_HOMING", "1")
             .arg("--socket")
             .arg(&socket)
             .stdout(Stdio::piped())
@@ -843,7 +845,7 @@ fn anjs_c34_the_chip_names_the_seek_of_z_while_the_volksfraese_homes() {
 const LIMITS_ROUTER_TAGS: [&str; 3] = ["X\u{2212}", "Y\u{2212}", "Z+"];
 
 /// Issue 90: X and Y seek together and X reaches its switch first; it stays on it, lit, while Y seeks on (`$25=300` and
-/// 600 mm to go make that two minutes, so the picture falls into it however long the app takes to start).
+/// 600 mm to go make that two minutes in real time). The picture waits for that state in the stream, not for a time.
 #[test]
 #[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
 fn anjs_c34_homing_lights_the_x_switch_while_y_still_seeks() {
@@ -858,7 +860,12 @@ fn anjs_c34_homing_lights_the_x_switch_while_y_still_seeks() {
         "homing-vf1-pressed",
         &VF1_SENDER,
         Some(script),
-        &["--screenshot-key", "g", "--screenshot-job", "wait:25"],
+        &[
+            "--screenshot-key",
+            "g",
+            "--screenshot-job",
+            "wait-pressed:x-min@y",
+        ],
     );
     markers::assert_tags(&picture, &LIMITS_ROUTER_TAGS, &["X\u{2212}"]);
 }

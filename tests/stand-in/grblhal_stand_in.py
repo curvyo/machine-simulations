@@ -36,6 +36,12 @@ the input with `$5` applied, as the firmware does, and a hard limit is a change 
 <min|max> <steps>` lines (`machsim-inputs 2`) are shut-off switches: wired to the limit input of their axis like a limit switch,
 and the step that reaches one is the machine's last (`O <x|y|z> <min|max>` after the `N` line); the firmware goes on believing it
 moves (MPos), no step is written, the controller stays on. `$H` runs the cycles `$44`..`$46` (axis masks, default Z, then X Y).
+Issue 90: `$J=<words>` jogs (a G1 move whose G90/G91 and F do not stay modal, as in the firmware). `$H` seeks at `$25` and
+locates and pulls off at `$24` (mm/min) in machine time. With the environment variable STAND_IN_PACE_HOMING set and
+`-t <factor>` above 0 the cycle also runs at that factor of real time, as the simulator does with `-t 1`, answering status
+requests meanwhile (other bytes wait for the end of the cycle) and writing its events in batches: an axis that finds its
+switch first stays on it while the others seek on, long enough for the app's picture (the screenshot tests set it). Other
+moves still take no wall time.
 A line with the comment `(run <seconds>)` leaves the firmware in `Run` for that many wall seconds after its `ok` (a planner
 buffer that is still executing; a soft reset ends it), and one with `(die)` makes it exit with status 1 before it answers.
 """
@@ -54,6 +60,11 @@ RUN_AHEAD = 100
 
 args = sys.argv[1:]
 port = int(args[args.index("-p") + 1])
+# Machine time per wall time in a homing cycle; 0: as fast as it can.
+speed = float(args[args.index("-t") + 1]) if "-t" in args and os.environ.get("STAND_IN_PACE_HOMING") else 0.0
+pending = b""  # bytes the sender sent during a paced homing cycle, other than status requests
+pacing = False  # a paced homing cycle runs: event lines are flushed in batches, as the simulator's stdio buffer does
+PACE_BATCH = 0.02  # seconds of machine time written at once while pacing
 events = open(args[args.index("-E") + 1], "a")  # append: the sender may have written the program block
 received = open(args[args.index("-E") + 1] + ".received", "w")  # every line the sender sent, for the tests
 realtime = open(args[args.index("-E") + 1] + ".realtime", "w")  # every `~` (cycle start), for the tests
@@ -142,7 +153,8 @@ def emit_q(thousands):
 
 def emit(text):
     events.write(f"{tick} {text}\n")
-    events.flush()
+    if not pacing:
+        events.flush()
 
 
 class HardLimit(Exception):
@@ -204,7 +216,36 @@ def alarm(code):
     emit(f"A {code}")
 
 
-def home_cycle(axes):
+def step_ticks(rate):
+    """The ticks between two steps at `rate` mm/min."""
+    return max(1, round(HZ * 60 / (max(rate, 1.0) * PER_MM)))
+
+
+def keep_pace(start):
+    """With `-t` above 0: waits until the wall clock has caught up with the ticks since `start` (wall time, tick),
+    answering status requests and keeping the other bytes for later."""
+    global pending, client
+    if speed <= 0 or client is None:
+        return
+    due = start[0] + (tick - start[1]) / HZ / speed
+    if due - time.monotonic() < PACE_BATCH:
+        return
+    events.flush()
+    while (left := due - time.monotonic()) > 0:
+        ready, _, _ = select.select([client], [], [], min(left, 0.05))
+        if not ready:
+            continue
+        data = client.recv(4096)
+        if not data:
+            return
+        for byte in data:
+            if byte in (ord("?"), 0x80, 0x87):
+                client.sendall(status(byte == 0x87).encode())
+            else:
+                pending += bytes([byte])
+
+
+def home_cycle(axes, start):
     """One cycle of `$H` for `axes`: seek, pull off, locate, pull off. Returns the failure's alarm code or None."""
     global tick
     dirs = int(float(settings[23]))
@@ -216,26 +257,29 @@ def home_cycle(axes):
     limit = {a: round(1.5 * setting(130 + a) * PER_MM) for a in axes}
     for phase in ("seek", "locate"):
         free, count = set(axes), 0
+        ticks = step_ticks(setting(25) if phase == "seek" else setting(24))
         while free:
             if count >= (limit[min(free)] if phase == "seek" else 2 * pulloff):
                 return 9
             mask = sum(1 << a for a in free)
             negative = sum(1 << a for a in free if toward[a] < 0)
             busy()
-            tick += STEP_TICKS
+            tick += ticks
             emit(f"S {mask} {negative}")
             for a in free:
                 pos[a] += toward[a]
             count += 1
             update_limits()
+            keep_pace(start)
             free -= {a for a in free if seen_axes() >> a & 1}
         for _ in range(pulloff):
-            tick += STEP_TICKS
+            tick += step_ticks(setting(24))
             mask = sum(1 << a for a in axes)
             emit(f"S {mask} {sum(1 << a for a in axes if toward[a] > 0)}")
             for a in axes:
                 pos[a] -= toward[a]
             update_limits()
+            keep_pace(start)
         if seen_axes() & mask_of(axes):
             return 8
     return None
@@ -250,16 +294,28 @@ homed = 0
 
 def home():
     """`$H`: the cycles `$44..$46` are axis masks, by default Z, then X and Y together."""
-    global state, homed, tick
+    global state, pacing
     if int(float(settings[22])) & 1 == 0:
         return "error:5\r\n"
     state = "Home"
     emit_state("home")
+    start = (time.monotonic(), tick)
+    pacing = speed > 0
+    try:
+        return home_cycles(start)
+    finally:
+        pacing = False
+        events.flush()
+
+
+def home_cycles(start):
+    """The cycles of `$H` after `R home`; returns the reply."""
+    global state, homed
     for cycle in (44, 45, 46):
         axes = [a for a in range(3) if int(float(settings[cycle])) >> a & 1]
         if not axes:
             continue
-        code = home_cycle(axes)
+        code = home_cycle(axes, start)
         if code:
             alarm(code)
             return f"ALARM:{code}\r\n"
@@ -315,12 +371,13 @@ def move(target, lit):
         emit_q(0)
 
 
-def run_line(line):
-    """Executes one G-code line and returns the reply text."""
+def run_line(line, log=True):
+    """Executes one G-code line and returns the reply text; `log`: the sender sent it (not a jog's own move)."""
     global tick, state, tool_wanted, line_number, run_until, relative, tool, probe_result, spindle_on
     global feed_given, m0_pending, spindle_ccw, programmed_s, motion_g1, last_q
-    received.write(line + "\n")
-    received.flush()
+    if log:
+        received.write(line + "\n")
+        received.flush()
     if "(die)" in line:
         events.flush()
         sys.exit(1)
@@ -409,9 +466,15 @@ def run_line(line):
 
 def run_system_line(line):
     """`$I`, `$$`, `$#`, `$G`, `$H`, `$X` and `$n=v`."""
-    global state
+    global state, relative, motion_g1, feed_given
     if line == "$H":
         return home()
+    if line.startswith("$J="):
+        # A jog is a G1 move; its distance mode and feed are its own, the parser state stays as it was.
+        kept = (relative, motion_g1, feed_given)
+        reply = run_line("G1 " + line[3:], log=False)
+        relative, motion_g1, feed_given = kept
+        return reply
     if line == "$X":
         if critical:
             return "error:79\r\n"
@@ -477,8 +540,8 @@ client = None
 
 while True:
     readable = [server] + ([client] if client else [])
-    ready, _, _ = select.select(readable, [], [], 0.005)
-    if not ready:
+    ready, _, _ = select.select(readable, [], [], 0 if pending else 0.005)
+    if not ready and not pending:
         continue
     if server in ready:
         conn, _ = server.accept()
@@ -488,12 +551,13 @@ while True:
         else:
             conn.close()
         continue
-    data = client.recv(4096)
-    if not data:
+    fresh = client.recv(4096) if client in ready else None
+    if fresh == b"":
         client.close()
         client = None
-        inbuf = b""
+        inbuf, pending = b"", b""
         continue
+    data, pending = pending + (fresh or b""), b""
     if idle and any(b not in b"?~!\x80\x87" for b in data):
         # The simulator's clock ran ahead while it waited for this line.
         tick += int((time.monotonic() - idle_since) * HZ * RUN_AHEAD)

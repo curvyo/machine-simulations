@@ -38,6 +38,9 @@ pub enum JobStep {
     WaitHold,
     /// Wait until a tool other than the program's is mounted.
     WaitMounted,
+    /// Wait until the switch at this end of the first axis is pressed while a homing phase names the second axis
+    /// (issue 90): `wait-pressed:x-min@y`.
+    WaitPressed(Pressed),
     /// Open the tool picker's list.
     OpenPicker,
     /// Choose this tool in the picker, at a hold.
@@ -67,10 +70,57 @@ pub(crate) enum Wait {
     Hold,
     /// A mounted tool.
     Mounted,
+    /// A pressed switch during homing.
+    Pressed(Pressed),
 }
 
-/// The step a `--screenshot-job` value names: `select`, `move:<x>,<y>`, `resize:<length>,<width>` or
-/// `type:<x|y|length|width|thickness>=<text>`.
+/// A switch pressed while homing still drives another axis: `switch` pressed, the firmware homing, `homing` in a phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pressed {
+    /// The axis and end of the switch.
+    pub switch: (machsim_core::Axis, machsim_core::switch::End),
+    /// The axis whose homing phase is still on.
+    pub homing: machsim_core::Axis,
+}
+
+impl Pressed {
+    /// `x-min@y`: the axis letter, `min` or `max`, `@` and the letter of the axis still homing.
+    fn named(text: &str) -> Option<Pressed> {
+        use machsim_core::switch::End;
+        let axis = |letter: &str| {
+            ["x", "y", "z"]
+                .iter()
+                .position(|l| *l == letter)
+                .and_then(|i| u8::try_from(i).ok())
+                .map(machsim_core::Axis)
+        };
+        let (switch, homing) = text.trim().split_once('@')?;
+        let (letter, end) = switch.split_once('-')?;
+        let end = match end {
+            "min" => End::Min,
+            "max" => End::Max,
+            _ => return None,
+        };
+        Some(Pressed {
+            switch: (axis(letter)?, end),
+            homing: axis(homing)?,
+        })
+    }
+
+    /// Whether `homing`, the app's homing state, is at this moment.
+    #[must_use]
+    pub fn now(self, homing: &crate::homing_view::HomingShown) -> bool {
+        homing.firmware == machsim_core::homing::FirmwareState::Home
+            && homing.pressed.contains(&self.switch)
+            && homing
+                .phases
+                .get(usize::from(self.homing.0))
+                .is_some_and(Option::is_some)
+    }
+}
+
+/// The step a `--screenshot-job` value names: `select`, `move:<x>,<y>`, `resize:<length>,<width>`,
+/// `type:<x|y|length|width|thickness>=<text>`, `wait:<seconds>`, `wait-pressed:<axis>-<min|max>@<axis>`, ...
 #[must_use]
 pub fn job_step_named(text: &str) -> Option<JobStep> {
     let pair = |value: &str| {
@@ -93,6 +143,7 @@ pub fn job_step_named(text: &str) -> Option<JobStep> {
             pair(value).map(|(x, y)| JobStep::GhostPad(PadKind::Setter, x, y))
         }
         Some(("wait", value)) => value.trim().parse::<f64>().ok().map(JobStep::Wait),
+        Some(("wait-pressed", value)) => Pressed::named(value).map(JobStep::WaitPressed),
         Some(("anchor", value)) => machsim_core::job::Anchor::from_name(value).map(JobStep::Anchor),
         None if text == "select-plate" => Some(JobStep::SelectPad(PadKind::Plate)),
         None if text == "select-setter" => Some(JobStep::SelectPad(PadKind::Setter)),
@@ -171,4 +222,49 @@ fn tools_step(text: &str) -> Option<JobStep> {
         _ => return None,
     };
     Some(JobStep::Tools(intent))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::homing_view::HomingShown;
+    use machsim_core::Axis;
+    use machsim_core::homing::{FirmwareState, Phase};
+    use machsim_core::switch::End;
+
+    #[test]
+    fn wait_pressed_names_a_switch_and_the_axis_still_homing() {
+        let x_min = Pressed {
+            switch: (Axis(0), End::Min),
+            homing: Axis(1),
+        };
+        assert_eq!(
+            job_step_named("wait-pressed:x-min@y"),
+            Some(JobStep::WaitPressed(x_min))
+        );
+        for wrong in [
+            "wait-pressed:x-min",
+            "wait-pressed:a-min@y",
+            "wait-pressed:x-low@y",
+            "wait-pressed:x-min@w",
+        ] {
+            assert_eq!(job_step_named(wrong), None, "{wrong}");
+        }
+        // Pressed while Y seeks: the moment; Y done, the cycle over or the switch released: not.
+        let mut homing = HomingShown {
+            pressed: vec![(Axis(0), End::Min)],
+            firmware: FirmwareState::Home,
+            phases: [Some(Phase::Seek), Some(Phase::Seek), None],
+            ..HomingShown::default()
+        };
+        assert!(x_min.now(&homing));
+        homing.phases[1] = None;
+        assert!(!x_min.now(&homing));
+        homing.phases[1] = Some(Phase::Seek);
+        homing.firmware = FirmwareState::Idle;
+        assert!(!x_min.now(&homing));
+        homing.firmware = FirmwareState::Home;
+        homing.pressed.clear();
+        assert!(!x_min.now(&homing));
+    }
 }
