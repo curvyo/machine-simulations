@@ -4,7 +4,7 @@
 
 use machsim_core::homing::{FirmwareState, Phase};
 use machsim_core::stream::ServerMessage;
-use machsim_core::switch::{End, Kind, Switch, axis_letter};
+use machsim_core::switch::{End, Kind, Switch, axis_letter, end_name};
 use machsim_core::{Axis, Mm};
 
 /// The switches that are pressed, the firmware's state, the phase of each axis, the axes homed, and the alarm.
@@ -221,13 +221,7 @@ impl HomingShown {
         Some(
             self.pressed
                 .iter()
-                .map(|(axis, end)| {
-                    format!(
-                        "{}{}",
-                        axis_letter(*axis).to_uppercase(),
-                        if *end == End::Min { '\u{2212}' } else { '+' }
-                    )
-                })
+                .map(|(axis, end)| end_name(*axis, *end))
                 .collect::<Vec<_>>()
                 .join(" "),
         )
