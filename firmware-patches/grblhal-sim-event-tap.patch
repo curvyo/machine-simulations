@@ -1,8 +1,8 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..b023998 100644
+index 246471e..ba09a58 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,566 @@
+@@ -32,6 +32,633 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -10,6 +10,9 @@ index 246471e..b023998 100644
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <pthread.h>
++#include <stdarg.h>
++#include <stdio_ext.h>
++#include <time.h>
 +#include "grbl/planner.h"
 +#include "grbl/state_machine.h"
 +
@@ -21,15 +24,79 @@ index 246471e..b023998 100644
 +// is flushed when 20 ms of machine time (EVENT_FLUSH_TICKS) passed since the last flush, by a step or a SysTick, so that a viewer
 +// following a paced run (-t other than 0) sees every step within about 21 ms of machine time at any feed. Without a pace
 +// (-t 0) it is the buffer being full or the next other line.
++// Issue 112: the buffer is flushed whole lines at a time, never in the middle of one. Every line goes through event_put(), which
++// flushes first when the line would not fit in what is left of the buffer, so a flush (full buffer, deadline, flushed line,
++// signal, end) always ends on a line boundary, and a firmware that is killed (SIGKILL cannot be caught) leaves the file ending
++// on one. SIGTERM and SIGINT flush what is buffered (sim_tap_signal_flush) before the process ends.
 +static pthread_mutex_t event_lock = PTHREAD_MUTEX_INITIALIZER;
 +static uint64_t event_last_tick;
 +static uint64_t event_flushed_tick; // the event tick of the last flush
++
++// With event_lock held: one whole line (with its end of line) into the stream's buffer.
++static void event_put (const char *line, size_t length)
++{
++    if(length > (size_t)(EVENT_BUFFER_SIZE) - __fpending(args.event_out_file)) {
++        event_flushed_tick = event_last_tick;
++        fflush(args.event_out_file);
++    }
++    fwrite(line, 1, length, args.event_out_file);
++}
++
++// With event_lock held: a formatted line (at most 255 characters, as long as any tap line is) through event_put().
++static void event_printf (const char *fmt, ...)
++{
++    char line[256];
++    va_list args_list;
++    int length;
++
++    va_start(args_list, fmt);
++    length = vsnprintf(line, sizeof(line), fmt, args_list);
++    va_end(args_list);
++    if(length < 0)
++        return;
++    if((size_t)length >= sizeof(line))
++        length = (int)sizeof(line) - 1;
++    event_put(line, (size_t)length);
++}
++
++// For the signal handler of SIGTERM and SIGINT (main.c): writes out what is buffered, as whole lines. It takes event_lock
++// without waiting for it (pthread_mutex_trylock, and nanosleep, are async-signal-safe in glibc): a thread that holds the lock
++// is in the middle of a line and lets it go within microseconds, so the handler tries for up to 20 ms. When the lock is not
++// got (the signal arrived in the thread that holds it, which cannot go on), nothing is flushed and the file ends at the last
++// flush, which is a line boundary as well. fflush is not async-signal-safe in general; it is called here only with event_lock
++// held, which is the only lock any other user of this stream (the writers) takes before the stream's own, and a
++// handler that interrupts the stream's own code in this thread meets a recursive lock.
++void sim_tap_signal_flush (void)
++{
++    const struct timespec pause = { 0, 100000 };
++
++    if(!args.event_out_file)
++        return;
++    for(unsigned attempt = 0; attempt < 200; attempt++) {
++        if(pthread_mutex_trylock(&event_lock) == 0) {
++            fflush(args.event_out_file);
++            pthread_mutex_unlock(&event_lock);
++            return;
++        }
++        nanosleep(&pause, NULL);
++    }
++}
++
++// The orderly end (main.c, after the simulator loop): the lock is taken and kept, so that the grbl thread that is stopped next
++// is not in the middle of a line, and what is buffered is written out.
++void sim_tap_end (void)
++{
++    if(args.event_out_file) {
++        pthread_mutex_lock(&event_lock);
++        fflush(args.event_out_file);
++    }
++}
 +#define EVENT_FLUSH_TICKS (F_CPU / 50) // a step waits at most 20 ms of machine time in the buffer
 +#define EVENT_WRITE(fmt, ...) do { \
 +    uint64_t machine_tick = sim.masterclock - sim.held_ticks; \
 +    uint64_t event_tick = machine_tick < event_last_tick ? event_last_tick : machine_tick; \
 +    event_last_tick = event_tick; \
-+    fprintf(args.event_out_file, "%" PRIu64 " " fmt "\n", event_tick, __VA_ARGS__); \
++    event_printf("%" PRIu64 " " fmt "\n", event_tick, __VA_ARGS__); \
 +    event_flushed_tick = event_tick; \
 +    fflush(args.event_out_file); } while(0)
 +#define EVENT(fmt, ...) do { if(args.event_out_file) { \
@@ -67,7 +134,7 @@ index 246471e..b023998 100644
 +        *out++ = (char)('0' + value % 10);
 +    }
 +    *out++ = '\n';
-+    fwrite(line, 1, (size_t)(out - line), args.event_out_file);
++    event_put(line, (size_t)(out - line));
 +    if(args.speedup != 0.0 && event_last_tick - event_flushed_tick >= EVENT_FLUSH_TICKS) { // -t 0 has no pace to follow
 +        event_flushed_tick = event_last_tick;
 +        fflush(args.event_out_file);
@@ -330,7 +397,7 @@ index 246471e..b023998 100644
 +        tap_state_written = name;
 +        tap_state_tracking = strcmp(name, "idle") != 0;
 +        pthread_mutex_lock(&event_lock);
-+        fprintf(args.event_out_file, "%" PRIu64 " R %s\n", event_last_tick, name);
++        event_printf("%" PRIu64 " R %s\n", event_last_tick, name);
 +        fflush(args.event_out_file);
 +        pthread_mutex_unlock(&event_lock);
 +    }
@@ -451,7 +518,7 @@ index 246471e..b023998 100644
 +    if(end < event_last_tick)
 +        end = event_last_tick;
 +    event_last_tick = end;
-+    fprintf(args.event_out_file, "%" PRIu64 " I 1\n", end);
++    event_printf("%" PRIu64 " I 1\n", end);
 +    fflush(args.event_out_file);
 +    tap_delay_open = false;
 +    tap_delay_ms = 0;
@@ -518,7 +585,7 @@ index 246471e..b023998 100644
 +                letters[count++] = "XYZ"[axis];
 +        }
 +        pthread_mutex_lock(&event_lock);
-+        fprintf(args.event_out_file, "%" PRIu64 " H %s %u\n", event_last_tick, count ? letters : "-", (unsigned)success);
++        event_printf("%" PRIu64 " H %s %u\n", event_last_tick, count ? letters : "-", (unsigned)success);
 +        fflush(args.event_out_file);
 +        pthread_mutex_unlock(&event_lock);
 +    }
@@ -551,7 +618,7 @@ index 246471e..b023998 100644
 +{
 +    if(args.event_out_file) {
 +        pthread_mutex_lock(&event_lock);
-+        fprintf(args.event_out_file, "%" PRIu64 " A %u\n", event_last_tick, (unsigned)code);
++        event_printf("%" PRIu64 " A %u\n", event_last_tick, (unsigned)code);
 +        fflush(args.event_out_file);
 +        pthread_mutex_unlock(&event_lock);
 +    }
@@ -569,7 +636,7 @@ index 246471e..b023998 100644
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -62,6 +622,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
+@@ -62,6 +689,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
  
  static void driver_delay_ms (uint32_t ms, void (*callback)(void))
  {
@@ -577,7 +644,7 @@ index 246471e..b023998 100644
      if((delay.ms = ms) > 0) {
          systick_timer.enable = 1;
          if(!(delay.callback = callback))
-@@ -131,6 +692,9 @@ static void stepperWakeUp (void)
+@@ -131,6 +759,9 @@ static void stepperWakeUp (void)
  // Disables stepper driver interrupts
  static void stepperGoIdle (bool clear_signals)
  {
@@ -587,7 +654,7 @@ index 246471e..b023998 100644
      timer[STEPPER_TIMER].value = 0;
      timer[STEPPER_TIMER].load = 0;
      mcu_timer_enable(STEPPER_TIMER, false);  // disable + keep timer_enabled_mask in sync
-@@ -159,6 +723,22 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +790,22 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
@@ -610,7 +677,7 @@ index 246471e..b023998 100644
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -227,9 +807,21 @@ static limit_signals_t limitsGetHomeState()
+@@ -227,9 +874,21 @@ static limit_signals_t limitsGetHomeState()
  
  #endif
  
@@ -633,7 +700,7 @@ index 246471e..b023998 100644
      gpio[LIMITS_PORT0].irq_state.mask = 0;
  
    #if SQUARING_ENABLED
-@@ -267,34 +859,56 @@ probe_state_t probeGetState (void)
+@@ -267,34 +926,56 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -692,15 +759,15 @@ index 246471e..b023998 100644
  }
  
  // Returns spindle state in a spindle_state_t variable
-@@ -312,17 +926,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -312,17 +993,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
      if(spindle == NULL)
          return false;
  
 -	static spindle_pwm_t spindle_pwm;
--
--	spindle_precompute_pwm_values(spindle, &spindle_pwm, &settings.pwm_spindle, 1000000);
 +	spindle_precompute_pwm_values(spindle, &sim_spindle_pwm, &settings.pwm_spindle, 1000000);
  
+-	spindle_precompute_pwm_values(spindle, &spindle_pwm, &settings.pwm_spindle, 1000000);
+-
 -//    spindle_update_caps(spindle, spindle->cap.variable ? &spindle_pwm : NULL);
 +    // Spec qrdr part A: $30, $31 and $32 take effect without a restart (ADR aafb open problem 3).
 +    spindle_update_caps(spindle, spindle->cap.variable ? &sim_spindle_pwm : NULL);
@@ -714,7 +781,7 @@ index 246471e..b023998 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -354,6 +968,8 @@ static uint_fast16_t valueSetAtomic (volatile uint_fast16_t *ptr, uint_fast16_t
+@@ -354,6 +1035,8 @@ static uint_fast16_t valueSetAtomic (volatile uint_fast16_t *ptr, uint_fast16_t
  
  void settings_changed (settings_t *settings, settings_changed_flags_t changed)
  {
@@ -723,7 +790,7 @@ index 246471e..b023998 100644
      if(changed.spindle) {
          spindleConfig(spindle_get_hal(spindle_id, SpindleHAL_Configured));
          if(spindle_id == spindle_get_default())
-@@ -444,7 +1060,25 @@ __attribute__((weak)) void board_init (void)
+@@ -444,7 +1127,25 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
@@ -749,7 +816,7 @@ index 246471e..b023998 100644
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
  
-@@ -460,6 +1094,23 @@ bool driver_init ()
+@@ -460,6 +1161,23 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -773,7 +840,7 @@ index 246471e..b023998 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -561,6 +1212,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +1279,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
@@ -782,7 +849,7 @@ index 246471e..b023998 100644
  
      if(delay.ms && --delay.ms == 0) {
 diff --git a/src/main.c b/src/main.c
-index a992e7d..0071af8 100644
+index a992e7d..27543e4 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -73,6 +73,8 @@ void print_usage(const char* badarg)
@@ -794,7 +861,19 @@ index a992e7d..0071af8 100644
        "    -e <EEPROM file>   : file containing grblHAL settings.  default = EEPROM.DAT\n"
        "    -p <port>          : port to open raw telnet communication.\n"
  	  "    -d <directory>     : directory to mount as local filing system.\n"
-@@ -285,6 +287,21 @@ int main(int argc, char *argv[])
+@@ -215,8 +217,11 @@ uint8_t sim_socket_in()
+ 
+ #endif
+ 
++static char event_buffer[EVENT_BUFFER_SIZE]; // the event stream's buffer (driver.c writes whole lines into it)
++
+ static void exithandler (int signum)
+ {
++    sim_tap_signal_flush(); // issue 112: the buffered event lines are written out (whole lines) before the process ends
+     eeprom_close();
+ 	// returning from the handler left the process running (and spinning a core) after SIGTERM/SIGINT
+ 	_exit(128 + signum);
+@@ -285,6 +290,21 @@ int main(int argc, char *argv[])
                      }
                      break;
  
@@ -805,7 +884,7 @@ index a992e7d..0071af8 100644
 +                        printf("Error opening : %s\n",*argv);
 +                        exit(-1);
 +                    }
-+                    setvbuf(args.event_out_file, NULL, _IOFBF, 1 << 16); // the steps wait in it for the next flushed line (driver.c)
++                    setvbuf(args.event_out_file, event_buffer, _IOFBF, EVENT_BUFFER_SIZE); // own buffer: event_put() (driver.c) counts on this size; the steps wait in it for the next flushed line
 +                    break;
 +
 +                case 'P': //Probe rules file
@@ -816,7 +895,7 @@ index a992e7d..0071af8 100644
                  case 'e': //EEPROM file
                      argv++; argc--;
                      set_eeprom_name(*argv);
-@@ -440,7 +457,7 @@ int main(int argc, char *argv[])
+@@ -440,7 +460,7 @@ int main(int argc, char *argv[])
          }
  
          server_addr.sin_family = AF_INET;
@@ -825,7 +904,21 @@ index a992e7d..0071af8 100644
          server_addr.sin_port = htons(args.port);
  
          if (bind(socket_fd, (struct sockaddr *) &server_addr, addrlen) < 0) {
-@@ -500,6 +517,8 @@ int main(int argc, char *argv[])
+@@ -488,18 +508,22 @@ int main(int argc, char *argv[])
+     // Do not leave EEPROM file in an inconsistent state on ^C.
+     atexit(eeprom_close);
+     signal(SIGTERM, exithandler);
++    signal(SIGINT, exithandler);
+ 
+     // All the stream io and interrupt happen in this thread.
+     sim_loop();
+ 
+     // Graceful exit
+     shutdown_simulator();
++    sim_tap_end(); // issue 112: the buffered event lines are written out, and the grbl thread is not stopped in the middle of one
+ 
+     platform_kill_thread(th); //need force kill since original main has no return.
+ 
      // close the files we opened
  	if (args.block_out_file != stdout && args.block_out_file != args.serial_out_file)
  		fclose(args.block_out_file);
@@ -1105,10 +1198,20 @@ index 1a2bd3a..3c05416 100644
          continuation = (len >= 128); 
          len = 0;
 diff --git a/src/simulator.h b/src/simulator.h
-index 6f9f3e6..fd4dede 100644
+index 6f9f3e6..5bc96fd 100644
 --- a/src/simulator.h
 +++ b/src/simulator.h
-@@ -38,6 +38,8 @@ typedef struct sim_vars {
+@@ -31,6 +31,9 @@
+ typedef void (*sim_hook_fp)(void); // Signature of functions to be inserted in sim loop.
+ 
+ //simulation globals
++// The event tap's stream buffer, in bytes (driver.c writes whole lines into it, main.c sets it up).
++#define EVENT_BUFFER_SIZE (1 << 16)
++
+ typedef struct sim_vars {
+     uint64_t masterclock;
+     // NOTE: sim time (seconds since start) is derived lazily from masterclock at
+@@ -38,6 +41,8 @@ typedef struct sim_vars {
      // longer stored/updated per tick. See print_steps() in grbl_interface.c.
      uint8_t started;  // don't start timers until first char recieved.
  	volatile uint8_t stepper_held; // the stepper waited for the grbl thread this tick, so the frame ends here
@@ -1117,7 +1220,7 @@ index 6f9f3e6..fd4dede 100644
      volatile uint32_t grbl_pulse; // grbl thread main-loop heartbeat; 0 until the boot sequence (which flushes the input stream) is done
      enum {exit_NO, exit_REQ, exit_OK} exit;
      float speedup; // current factor how much faster/slower sim time is compared to real time
-@@ -62,6 +64,8 @@ typedef struct arg_vars {
+@@ -62,6 +67,8 @@ typedef struct arg_vars {
      FILE *block_out_file;
      FILE *step_out_file;
      FILE *serial_out_file;
@@ -1126,6 +1229,17 @@ index 6f9f3e6..fd4dede 100644
      float speedup;          // desired factor how much faster/slower sim time is compared to real time. 0 means "a fast at possible"
      double step_time;       // Minimum time step for printing stepper values, in sim time. Given by user via command line
      uint8_t comment_char;   // Char to prefix comments; default  '#' 
+@@ -82,6 +89,10 @@ void shutdown_simulator (void);
+ // Simulates the hardware until sim.exit is set.
+ void sim_loop (void);
+ 
++// The event tap (driver.c, issue 112): flush the buffered lines from a signal handler; flush and hold the lock at the orderly end.
++void sim_tap_signal_flush (void);
++void sim_tap_end (void);
++
+ // Call the stepper interrupt until one block is finished
+ // (defined in serial.c)
+ void simulate_serial (void);
 diff --git a/machine_limits.c b/machine_limits.c
 index 1e6bb14..2755907 100644
 --- a/machine_limits.c
