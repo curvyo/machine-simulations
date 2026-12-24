@@ -12,6 +12,7 @@ pub mod cut;
 pub mod dose;
 pub mod dump;
 mod event;
+pub mod fault;
 pub mod homing;
 pub mod job;
 pub mod laser;

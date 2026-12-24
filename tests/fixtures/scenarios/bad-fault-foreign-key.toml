@@ -1,0 +1,6 @@
+format_version = 1
+
+[[fault]]
+kind = "drop"
+line = 2
+code = 3

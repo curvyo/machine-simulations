@@ -312,8 +312,8 @@ pub struct Dump {
     /// The shut-off switch that cut the motors' power; left out when none did (spec anjs part A2).
     #[serde(skip_serializing_if = "Option::is_none")]
     power_cut: Option<PowerCutOut>,
-    /// Filled by spec kthx part B; always empty in part A.
-    faults: Vec<serde_json::Value>,
+    /// The fault script in file order, what fired and when (spec kthx part B).
+    faults: Vec<crate::fault::FaultReport>,
     lines: LineCounts,
     transport: Transport,
 }
@@ -331,6 +331,13 @@ impl Dump {
             s: None,
             line: Some(line),
         });
+        self
+    }
+
+    /// The dump with the fault script's report (spec kthx part B): the broker knows it, the events do not.
+    #[must_use]
+    pub fn with_faults(mut self, faults: Vec<crate::fault::FaultReport>) -> Dump {
+        self.faults = faults;
         self
     }
 

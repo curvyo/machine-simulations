@@ -1,0 +1,38 @@
+format_version = 1
+
+# One fault of each kind of kthx part B (criterion 23).
+settings = ["$110=5000", "$111=4000", "$112=3000"]
+
+[[fault]]
+id = "third-line-fails"
+kind = "error"
+line = 3
+code = 3
+
+[[fault]]
+id = "cable-drops"
+kind = "drop"
+line = 5
+bytes = 4
+
+[[fault]]
+id = "reply-flipped"
+kind = "garble"
+line = 2
+mode = "flip"
+byte = 0
+bit = 0
+
+[[fault]]
+kind = "garble"
+line = 7
+mode = "truncate"
+byte = 1
+
+[[fault]]
+kind = "stuck"
+line = 9
+
+[[fault]]
+kind = "reset"
+line = 11
