@@ -15,6 +15,7 @@ mod live;
 mod ports_2vw2;
 mod pty;
 mod rebase;
+mod repeated_error;
 mod run;
 mod sender_8s5x;
 mod support;

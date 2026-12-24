@@ -7,7 +7,7 @@ use std::time::Duration;
 use machsim_core::{ClockRate, FirmwareEvent, SpindleS, parse_events};
 use machsim_firmware_io::{Config, Simulator, locate, rebase_idle};
 
-use crate::support::{Sender, root, scratch};
+use crate::support::{Sender, root, scratch, unpatched_simulator};
 
 const REASON: &str = "needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh";
 
@@ -243,10 +243,7 @@ fn c06_the_patch_changes_no_motion() {
     // `MACHSIM_UNPATCHED_SIM` names it; else `firmware/grblhal-sim-unpatched/build/grblHAL_sim` (gitignored: a copy of the checkout
     // reset to the pinned commit and built as scripts/build_grblhal.sh builds). The 5 percent CPU bound of criterion 6 is not
     // asserted: the tap itself costs more than that (adrs.md, lead proposal 2026-12-16), so it waits for the customer's decision.
-    let default = root().join("firmware/grblhal-sim-unpatched/build/grblHAL_sim");
-    let unpatched = std::env::var_os("MACHSIM_UNPATCHED_SIM")
-        .map(std::path::PathBuf::from)
-        .or_else(|| default.exists().then_some(default));
+    let unpatched = unpatched_simulator();
     if let Some(unpatched) = unpatched {
         let (cpu, blocks) = run_from_stdin(&unpatched, false, "qrdr-c6c");
         assert!(

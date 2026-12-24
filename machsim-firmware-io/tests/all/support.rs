@@ -21,6 +21,16 @@ pub fn g2core_stand_in() -> PathBuf {
 }
 
 /// The text of a gzip file in `tests/fixtures/`.
+/// The simulator built from the pinned commit without the event tap, when the machine has one: `MACHSIM_UNPATCHED_SIM`, else
+/// `firmware/grblhal-sim-unpatched/build/grblHAL_sim` (gitignored: a copy of the checkout reset to the pinned commit and built
+/// as `scripts/build_grblhal.sh` builds).
+pub fn unpatched_simulator() -> Option<PathBuf> {
+    let default = root().join("firmware/grblhal-sim-unpatched/build/grblHAL_sim");
+    std::env::var_os("MACHSIM_UNPATCHED_SIM")
+        .map(PathBuf::from)
+        .or_else(|| default.exists().then_some(default))
+}
+
 pub fn gunzip(name: &str) -> String {
     use std::io::Read;
     let bytes = std::fs::read(root().join("tests/fixtures").join(name)).unwrap();
