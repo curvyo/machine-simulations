@@ -122,7 +122,7 @@ fn a_stuck_run_swallows_every_line_blank_ones_too_but_not_realtime_bytes() {
     assert_eq!(state.count(b"G0 X1\n").send, b"G0 X1\n");
     let fed = state.count(b"G0 X2\n\nG0 X3\n?!~");
     assert_eq!(fed.send, b"?!~");
-    assert!(fed.reply.is_empty());
+    assert_eq!(fed.reply, b"");
     assert_eq!(state.outstanding, 1, "only line 1 is owed");
     let report = serde_json::to_value(state.faults.report()).unwrap();
     assert_eq!(report[0]["detail"]["swallowed"], 2);
@@ -204,4 +204,23 @@ fn the_senders_own_reset_cancels_ours_and_forgets_what_is_owed() {
     let fed = state.owner_bytes(&[SOFT_RESET]);
     assert_eq!(fed.send, [SOFT_RESET]);
     assert!(state.wire.welcome_wait.is_none() && state.wire.behind_reset.is_empty());
+}
+
+#[test]
+fn the_content_lines_of_a_reply_nobody_waits_for_go_with_its_ok() {
+    // `$121` of a sender that dropped is a read, not an error: the firmware prints the setting, then `ok`.
+    let mut state = state_with(Vec::new());
+    state.swallow = 1;
+    assert_eq!(ok_line(&mut state, b"$121=10.000\r\n"), b"");
+    assert_eq!(ok_line(&mut state, b"[VER:1.1f:]\r\n"), b"");
+    assert_eq!(
+        ok_line(&mut state, b"[MSG:Caution: Unlocked]\r\n"),
+        b"[MSG:Caution: Unlocked]\r\n"
+    );
+    assert_eq!(ok_line(&mut state, b"ok\r\n"), b"");
+    assert_eq!(state.swallow, 0);
+    assert_eq!(
+        ok_line(&mut state, b"$110=5000.000\r\n"),
+        b"$110=5000.000\r\n"
+    );
 }

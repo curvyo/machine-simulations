@@ -7,6 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod restart;
 mod state;
 mod wire;
 
@@ -14,7 +15,6 @@ use crate::Error;
 use crate::activity::{Connected, Via};
 use crate::ports::{self, Target};
 use crate::query::Hold;
-use machsim_core::fault::Schedule;
 use state::{SHUTDOWN, State};
 use wire::Fed;
 
@@ -362,39 +362,6 @@ impl Shared {
             self.release_welcome();
         }
     }
-
-    /// The firmware has printed its welcome line after our soft reset (or the wait is over): the sender's bytes that
-    /// waited behind it go on, through the fault stage again.
-    fn release_welcome(&self) {
-        let mut state = self.lock();
-        if state.wire.welcome_wait.take().is_none() {
-            return;
-        }
-        let behind = std::mem::take(&mut state.wire.behind_reset);
-        let owner = state.owner;
-        let fed = state.owner_bytes(&behind);
-        self.changed.notify_all();
-        drop(state);
-        if !fed.send.is_empty() {
-            self.send_upstream(&fed.send);
-        }
-        if let Some(owner) = owner {
-            self.effects(owner, &fed);
-        }
-    }
-
-    /// Called every 100 ms while the firmware is quiet: a welcome line that never comes must not hold the sender back.
-    fn tick(&self) {
-        let overdue = self
-            .lock()
-            .wire
-            .welcome_wait
-            .as_ref()
-            .is_some_and(|wait| wait.since.elapsed() > WELCOME_WAIT);
-        if overdue {
-            self.release_welcome();
-        }
-    }
 }
 
 /// The front ends of one simulator run.
@@ -418,60 +385,6 @@ impl Broker {
         });
         spawn_reader(&shared, reader, 0)?;
         Ok(Broker { shared })
-    }
-
-    /// Points the broker at a new firmware process (spec kthx part C): the senders, the listeners and the owner stay;
-    /// the run's counts, the fault script and everything half done start again. The firmware's welcome line is asked for
-    /// with a soft reset of the broker's own, which no sender sees counted, and waited for.
-    pub(crate) fn rearm(&self, upstream: TcpStream, faults: Schedule) -> Result<(), Error> {
-        let reader = upstream
-            .try_clone()
-            .map_err(Error::io("clone connection"))?;
-        let epoch = self.shared.epoch.fetch_add(1, Ordering::SeqCst) + 1;
-        {
-            let mut state = self.shared.lock();
-            let welcomes = state.wire.welcomes;
-            state.start_over(faults);
-            state.wire.welcomes = welcomes;
-            *self
-                .shared
-                .upstream
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = upstream;
-        }
-        spawn_reader(&self.shared, reader, epoch)?;
-        let before = self.shared.lock().wire.welcomes;
-        self.shared.send_upstream(&[state::SOFT_RESET]);
-        self.wait_welcome(before)
-    }
-
-    /// Waits until a welcome line has come after `before` were counted.
-    fn wait_welcome(&self, before: u64) -> Result<(), Error> {
-        let end = Instant::now() + Duration::from_secs(10);
-        let mut state = self.shared.lock();
-        while state.wire.welcomes == before {
-            let now = Instant::now();
-            if now >= end {
-                return Err(Error::NotReady);
-            }
-            state = self
-                .shared
-                .changed
-                .wait_timeout(state, end - now)
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .0;
-        }
-        Ok(())
-    }
-
-    /// Senders' bytes are dropped from now until [`Broker::rearm`] has finished: a restart is under way.
-    pub(crate) fn set_restarting(&self, restarting: bool) {
-        self.shared.lock().wire.restarting = restarting;
-    }
-
-    /// The fault script of the run, made again: nothing has fired.
-    pub(crate) fn set_faults(&self, faults: Schedule) {
-        self.shared.lock().faults = faults;
     }
 
     /// The listeners of this one firmware: they end with the broker.
