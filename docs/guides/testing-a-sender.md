@@ -55,8 +55,10 @@ changes only what crosses the wire; the firmware itself is never faked. Write `[
   error the firmware repeated is in no entry.
 - A `drop` over TCP closes your connection; connect again (a connection that writes while the old owner's close is still
   being handled is told `[MSG:busy: another sender is connected]`, so a reconnect that gets it tries again). The firmware
-  got the first `bytes` bytes and then `#` and a line end, and its `error` for that is swallowed, so the new owner's first
-  reply is its own. Over `--pty` the old path ends (reads fail) and `machsim-ctl` prints a second `pty <path>`.
+  got the first `bytes` bytes and then `#` and a line end, and its whole reply (the `ok` or `error`, and the lines of a
+  `$` read such as `$121=10.000`) is swallowed, so the new owner's first reply is its own. If the cut line was G-code, the
+  firmware's own rule applies to the new owner: its last error is repeated for G-code lines until a `$` line, so start the
+  new session with one (`$X`, `$G`). Over `--pty` the old path ends (reads fail) and `machsim-ctl` prints a second `pty <path>`.
 - A `reset` fault in motion is the firmware's own soft reset: what it does (`ALARM:3` when the steppers were stopped
   mid-move, otherwise a plain reset; the built grblHAL does either, depending on the moment) is in the event file (`A 3`)
   and the dump's `alarms`. Wait for the end position of a move before you trust it: after `ok` it may not have started.
@@ -81,8 +83,9 @@ arms the fault script again and restarts the line count; your connection stays o
 welcome line `GrblHAL 1.1f ['$' or '$HELP' for help]` as after a real reset (a connector's reconnect logic sees what it
 would on a machine). Settings your test wrote, the position and the event file are gone; your sender's own 0x18 is not a
 reset in this sense (the firmware keeps its settings, fired faults stay fired, the line count goes on). A scenario that has an
-error is refused with its error line and nothing changes. One reset takes the time of a firmware start (about a second on
-the built simulator; `docs/` in the demo of the spec lists twenty).
+error is refused with its error line and nothing changes. A reset takes the time of a firmware start: 147 to 166 ms
+on the built simulator in the demo of twenty in a row (`screens53bc/part-c-twenty-resets.txt` of the PR, which also shows
+one simulator process and one run directory after them).
 
 ## Watching the sender in the app
 

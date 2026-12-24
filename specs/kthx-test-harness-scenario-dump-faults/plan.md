@@ -142,7 +142,13 @@ event file.
 - **After a reset the owner gets the firmware's welcome line**: the broker asks for it with a soft reset of its own after the
   setup lines, which no sender's counts see. Bytes a sender writes while the firmware is replaced are dropped.
 - **`reset` is refused with `--gcode`** (that run sends its program itself and ends).
-- **Sizes**: `process.rs` is about 560 lines (the launch moved out of `start` and grew `restart`), `broker/wire.rs` about 380.
+- **The reply of the unfinished line of a sender that left is swallowed whole** (new, found with the built firmware): the end-of-line
+  rule of yq50 ends a cut line with `#`, which the firmware rejects for G-code but reads as `$121` for a `$` line (it prints
+  `$121=10.000` and `ok`). The broker now drops the content lines (`$...`, `[...]` except `[MSG`) of an answer it swallows, so
+  the new owner's first reply is its own (criterion 16); status reports, `[MSG` and `ALARM` lines still pass.
+- **Sizes**: `machsim-ctl/src/plan.rs` is 506 lines (7 over, the one field and its lines: left as it is); the launch of the firmware moved out of
+  `process.rs` into `launch.rs`, `Progress` into `progress.rs`, the restart and welcome wait out of `broker/mod.rs` into
+  `broker/restart.rs`, and the serving of a reset out of `main.rs` into `reset.rs`, to stay under 500.
 
 ### Screens
 
