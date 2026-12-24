@@ -22,6 +22,7 @@ mod live_source;
 mod live_tail;
 mod memory;
 mod open;
+mod outbox;
 mod scenario;
 mod scenario_args;
 mod session;

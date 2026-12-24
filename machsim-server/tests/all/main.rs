@@ -52,6 +52,7 @@ mod scenario_2vw2_c;
 mod sender_2vw2;
 mod sender_2vw2_nightly;
 mod shutoff_anjs;
+mod slow_client_107;
 mod stock_m585;
 mod support;
 mod switch_s9ke_c;

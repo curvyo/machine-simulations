@@ -263,7 +263,8 @@ impl Follow {
     }
 }
 
-/// Follows a live run for one client; returns when it leaves, a write fails or `stop` is set.
+/// Follows a live run for one client; returns when it leaves, a write fails, it is too far behind (it is told and cut off,
+/// see [`crate::outbox`]) or `stop` is set. The run itself never waits for the client.
 pub fn live(
     conn: &mut Conn,
     source: &LiveSource,
@@ -320,9 +321,9 @@ pub fn live(
     }
     while !stop.load(Ordering::Relaxed) {
         let (out, failure) = follow.feed(source);
-        conn.send(&out)?;
+        conn.send_live(&out)?;
         if let Some(text) = failure {
-            conn.send(&[ServerMessage::Error {
+            conn.send_live(&[ServerMessage::Error {
                 code: ErrorCode::Failed,
                 text,
             }])?;
@@ -338,30 +339,30 @@ pub fn live(
                 // `Open` while the run runs or holds is refused by `host.open`.
                 match host.open(&message) {
                     Ok(()) => return Ok(Outcome::Switched),
-                    Err(out) => conn.send(&out)?,
+                    Err(out) => conn.send_live(&out)?,
                 }
             }
-            Ok(Inbound::Message(ClientMessage::Start)) => conn.send(&follow.start(source))?,
-            Ok(Inbound::Message(ClientMessage::Stop)) => conn.send(&follow.stop(source))?,
+            Ok(Inbound::Message(ClientMessage::Start)) => conn.send_live(&follow.start(source))?,
+            Ok(Inbound::Message(ClientMessage::Stop)) => conn.send_live(&follow.stop(source))?,
             Ok(Inbound::Message(ClientMessage::Continue { tool })) => {
-                conn.send(&follow.go_on(source, tool))?;
+                conn.send_live(&follow.go_on(source, tool))?;
             }
             Ok(Inbound::Message(ClientMessage::Mount { tool })) => {
-                conn.send(&follow.mount(source, tool))?;
+                conn.send_live(&follow.mount(source, tool))?;
             }
             Ok(Inbound::Message(ClientMessage::SaveSetup { name, replace })) => {
-                conn.send(&crate::scenario::save(
+                conn.send_live(&crate::scenario::save(
                     &host.source().request(),
                     &name,
                     replace,
                 ))?;
             }
             Ok(Inbound::Message(message)) if is_change(&message) => {
-                conn.send(&follow.change(source, &message))?;
+                conn.send_live(&follow.change(source, &message))?;
             }
-            Ok(Inbound::Message(message)) => conn.send(&follow.playback.handle(&message))?,
-            Ok(Inbound::Bad(text)) => conn.send(&[bad_message(text)])?,
-            Ok(Inbound::BadJob(text)) => conn.send(&[bad_job(text)])?,
+            Ok(Inbound::Message(message)) => conn.send_live(&follow.playback.handle(&message))?,
+            Ok(Inbound::Bad(text)) => conn.send_live(&[bad_message(text)])?,
+            Ok(Inbound::BadJob(text)) => conn.send_live(&[bad_job(text)])?,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(Outcome::Done),
         }

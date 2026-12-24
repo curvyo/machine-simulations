@@ -1,16 +1,15 @@
 //! One client connection: a reader thread that decodes control lines, and a writer for stream lines.
 
-use std::io::{BufRead, BufReader, BufWriter, Read, Write};
+use std::io::{BufRead, BufReader, Read};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Duration;
 
 use machsim_core::catalog::Catalog;
-use machsim_core::stream::{ClientMessage, ErrorCode, ServerMessage, decode_client, encode_server};
+use machsim_core::stream::{ClientMessage, ErrorCode, ServerMessage, decode_client};
 
-/// A client that does not read for this long is dropped.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+use crate::outbox::{LIMITS, Outbox};
+
 /// A control line is a few dozen bytes; longer lines are refused.
 const MAX_LINE: u64 = 4096;
 
@@ -26,7 +25,7 @@ pub enum Inbound {
 
 /// The two halves of a client connection.
 pub struct Conn {
-    writer: BufWriter<UnixStream>,
+    out: Outbox,
     /// Lines from the client; disconnected when it has gone.
     pub inbox: Receiver<Inbound>,
 }
@@ -35,12 +34,11 @@ impl Conn {
     /// Starts the reader thread.
     pub fn new(stream: UnixStream) -> std::io::Result<Conn> {
         stream.set_nonblocking(false)?;
-        stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
         let reader = BufReader::new(stream.try_clone()?);
         let (sender, inbox) = mpsc::channel();
         thread::spawn(move || read_lines(reader, &sender));
         Ok(Conn {
-            writer: BufWriter::new(stream),
+            out: Outbox::new(stream, LIMITS)?,
             inbox,
         })
     }
@@ -57,16 +55,16 @@ impl Conn {
         self.send(&[message])
     }
 
-    /// Writes the messages, one line each, and flushes.
+    /// Queues the messages, one line each, for a client that must have them in full: waits for room, and fails when the
+    /// client takes nothing for [`crate::outbox::Limits::stall`] or has gone.
     pub fn send(&mut self, messages: &[ServerMessage]) -> std::io::Result<()> {
-        if messages.is_empty() {
-            return Ok(());
-        }
-        for message in messages {
-            self.writer.write_all(encode_server(message).as_bytes())?;
-            self.writer.write_all(b"\n")?;
-        }
-        self.writer.flush()
+        self.out.send(messages)
+    }
+
+    /// Queues the messages of a live run and never waits for the client (see [`crate::outbox`]); fails when the client
+    /// has gone or is too far behind.
+    pub fn send_live(&mut self, messages: &[ServerMessage]) -> std::io::Result<()> {
+        self.out.send_live(messages)
     }
 }
 
