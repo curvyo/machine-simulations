@@ -248,6 +248,12 @@ pub(crate) fn load(path: &Path) -> Result<EventFile> {
     .with_context(|| format!("cannot read the event file {}", path.display()))?;
     let file = parse_event_file(&text, ClockRate::GRBLHAL_SIM)
         .with_context(|| format!("{}", path.display()))?;
+    if let Some(line) = file.cut {
+        eprintln!(
+            "{}: line {line} is cut short (the firmware was stopped while writing it); the run ends before it",
+            path.display()
+        );
+    }
     anyhow::ensure!(
         !file.events.is_empty(),
         "{}: the event file has no events",

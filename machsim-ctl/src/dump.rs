@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use machsim_core::cut::ToolTable;
 use machsim_core::dose::LaserSheet;
 use machsim_core::dump::{self, Dump, Input, Reads, Reason, Transport};
-use machsim_core::{ClockRate, Machine, parse_events};
+use machsim_core::{ClockRate, Machine, parse_events, whole_lines};
 use machsim_firmware_io::{Prober, rebase_idle_marked};
 
 /// What a dump needs besides the firmware: the files and names of the run.
@@ -71,7 +71,7 @@ impl Dumper {
     pub fn dump(&self, reason: Reason) -> Result<Dump> {
         let _alone = lock(&self.one_at_a_time);
         let replies = self.prober.read();
-        let events = self.events_now()?;
+        let (events, cut) = self.events_and_cut()?;
         let time_ns = dump::run_time(&events);
         let mut memory = lock(&self.memory);
         if replies.settings.is_some() {
@@ -88,7 +88,7 @@ impl Dumper {
             memory.stale = true;
         }
         let transport = lock(&self.transport).clone();
-        Ok(dump::build(&Input {
+        let dump = dump::build(&Input {
             reason,
             scenario: self.scenario.as_deref(),
             job: self.job.as_deref(),
@@ -99,7 +99,13 @@ impl Dumper {
             transport,
             sheet: self.sheet.as_ref(),
             tools: &self.tools,
-        }))
+        });
+        // While the run goes on a last line without its end is the firmware writing it; at the end it is where the firmware
+        // was stopped.
+        Ok(match cut {
+            Some(line) if reason == Reason::End => dump.cut_short(line),
+            _ => dump,
+        })
     }
 
     /// The line of the shut-off switch that took the power from the motors, once one did (spec anjs part A2).
@@ -109,12 +115,17 @@ impl Dumper {
 
     /// The events of the run so far in the rebased time base; a line the firmware is still writing is left out.
     fn events_now(&self) -> Result<Vec<machsim_core::FirmwareEvent>> {
+        self.events_and_cut().map(|(events, _)| events)
+    }
+
+    /// `events_now`, and the number of the line left out when the file ends in the middle of one.
+    fn events_and_cut(&self) -> Result<(Vec<machsim_core::FirmwareEvent>, Option<usize>)> {
         let text = std::fs::read_to_string(&self.events).context("read the event file")?;
-        let whole = text
-            .get(..text.rfind('\n').map_or(0, |end| end + 1))
-            .unwrap_or_default();
+        let (whole, cut) = whole_lines(&text);
         let rebased = rebase_idle_marked(whole, self.gap).context("rebase the event file")?;
-        parse_events(&rebased, ClockRate::GRBLHAL_SIM).context("read the event file")
+        let events =
+            parse_events(&rebased, ClockRate::GRBLHAL_SIM).context("read the event file")?;
+        Ok((events, cut))
     }
 }
 

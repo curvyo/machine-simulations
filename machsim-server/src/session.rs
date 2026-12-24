@@ -34,7 +34,9 @@ impl Recorded {
         request: Request,
         setup: &crate::setup::Setup,
     ) -> anyhow::Result<Recorded> {
-        let machsim_core::EventFile { program, events } = crate::load(file)?;
+        let machsim_core::EventFile {
+            program, events, ..
+        } = crate::load(file)?;
         let playback = setup
             .recorded(&events, program.as_ref())
             .map_err(|error| anyhow::anyhow!("{}: {error}", file.display()))?;
