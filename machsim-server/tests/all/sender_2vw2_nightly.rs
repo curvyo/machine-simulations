@@ -177,12 +177,180 @@ fn c8_a_sender_program_cuts_the_same_stock_as_the_server_sending_it() {
     );
 }
 
+/// Sends a program line by line with the `ok` handshake and returns the `[PRB:...]` lines the sender receives.
+fn prb_lines(sender: &mut Sender, program: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    for line in program.lines() {
+        sender.write(&format!("{line}\n"));
+        loop {
+            let reply = sender.read_until("\r\n");
+            let reply = reply.trim().to_owned();
+            let done = reply.starts_with("ok") || reply.starts_with("error");
+            if reply.starts_with("[PRB:") {
+                lines.push(reply.clone());
+            }
+            if done {
+                assert!(!reply.starts_with("error"), "`{line}` -> {reply}");
+                break;
+            }
+        }
+    }
+    lines
+}
+
+fn probes_until_quiet(client: &mut Client) -> Vec<ServerMessage> {
+    let mut probes = Vec::new();
+    while let Some(message) = client.read_within(Duration::from_secs(2)) {
+        if matches!(message, ServerMessage::Probe { .. }) {
+            probes.push(message);
+        }
+    }
+    probes
+}
+
+/// The `[PRB:...]` lines a sender gets from `machsim-ctl run` with the scenario `job` (the same program, the same setup).
+fn ctl_prb_lines(
+    dir: &std::path::Path,
+    config: &str,
+    program: &str,
+    firmware: &std::path::Path,
+) -> Vec<String> {
+    let ctl =
+        std::path::Path::new(env!("CARGO_BIN_EXE_machsim-server")).with_file_name("machsim-ctl");
+    assert!(
+        ctl.exists(),
+        "build machsim-ctl first (cargo build -p machsim-ctl): {}",
+        ctl.display()
+    );
+    let scenario = dir.join("ctl.toml");
+    std::fs::write(
+        &scenario,
+        format!(
+            "format_version = 1\nconfig = \"{config}\"\nmachine = \"probe-router\"\njob = \"probe-demo\"\nspeed = 0.0\n"
+        ),
+    )
+    .unwrap();
+    let mut child = std::process::Command::new(ctl)
+        .args(["run", "--scenario"])
+        .arg(&scenario)
+        .arg("--events")
+        .arg(dir.join("ctl-events.txt"))
+        .arg("--firmware")
+        .arg(firmware)
+        .args(["--tcp", "0", "--exit-when-idle"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut first = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(child.stdout.take().unwrap()),
+        &mut first,
+    )
+    .unwrap();
+    let address = first.trim().strip_prefix("tcp ").expect(&first).to_owned();
+    let mut sender = Sender::connect(&address);
+    let lines = prb_lines(&mut sender, program);
+    drop(sender);
+    let status = child.wait().unwrap();
+    assert!(status.success(), "machsim-ctl run: {status}");
+    lines
+}
+
 #[test]
 #[ignore = "needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
-fn c12_a_plate_probe_from_a_sender_gives_the_probe_lines_and_messages_of_the_servers_own_run() {
+fn c12_a_plate_probe_from_a_sender_gives_the_probe_lines_and_messages_of_the_ctl_and_the_servers_own_run()
+ {
     let firmware = locate(None).expect(REASON);
     let program = std::fs::read_to_string(fixture("plate-at-job.nc")).unwrap();
     let (dir, config) = config_copy("s75-c12");
+    let config = config.to_str().unwrap();
+    let args = [
+        "--config",
+        config,
+        "--machine",
+        "probe-router",
+        "--job",
+        "probe-demo",
+        "--speed",
+        "0",
+    ];
+    // The sender run: its `[PRB:...]` lines and the client's `Probe` messages.
+    let mut server = Server::sender_on(&dir, &args, &firmware);
+    let address = server
+        .stdout_line()
+        .strip_prefix("tcp ")
+        .unwrap()
+        .to_owned();
+    let (mut client, _) = hello(&mut server);
+    let mut sender = Sender::connect(&address);
+    let lines = prb_lines(&mut sender, &program);
+    let probes_sender = probes_until_quiet(&mut client);
+    drop((client, sender, server));
+    assert_eq!(
+        lines.len(),
+        1,
+        "the plate probe gives one [PRB:...] line: {lines:?}"
+    );
+    assert!(lines[0].ends_with(":1]"), "{lines:?}");
+    assert_eq!(probes_sender.len(), 1, "{probes_sender:?}");
+    // `machsim-ctl run` with the same job and program: the same lines.
+    assert_eq!(
+        ctl_prb_lines(&dir, config, &program, &firmware),
+        lines,
+        "the ctl's lines"
+    );
+    // `machsim-server --live --gcode` with the same job: the same `Probe` messages.
+    let gcode = fixture("plate-at-job.nc");
+    let mut own = Server::start(
+        &dir,
+        &[
+            "--live",
+            "--gcode",
+            gcode.to_str().unwrap(),
+            "--config",
+            config,
+            "--machine",
+            "probe-router",
+            "--job",
+            "probe-demo",
+            "--speed",
+            "0",
+            "--firmware",
+            firmware.to_str().unwrap(),
+        ],
+    );
+    let mut client = own.connect();
+    client.read();
+    client.send(&machsim_core::stream::ClientMessage::Start);
+    let probes_own = probes_until_quiet(&mut client);
+    // `at_ns` is the firmware's clock at the contact: it counts the program sender's own pauses in the server's run (265 s
+    // against 43 s here), so the messages are compared by what they say: how many, and whether the probe triggered.
+    let triggered = |probes: &[ServerMessage]| -> Vec<bool> {
+        probes
+            .iter()
+            .map(|message| {
+                matches!(
+                    message,
+                    ServerMessage::Probe {
+                        triggered: true,
+                        ..
+                    }
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        triggered(&probes_sender),
+        triggered(&probes_own),
+        "the Probe messages of the server's own run"
+    );
+}
+
+/// A sender run on probe-router (job `holds`): `T2 M6`, the hold, `Mount { tool }`, the sender's `~`, then the same cut. The
+/// deepest point of the stock below its top (micrometres) at the end.
+fn depth_after_mounting(name: &str, tool: u32, firmware: &std::path::Path) -> i64 {
+    let (dir, config) = config_copy(name);
     let config = config.to_str().unwrap();
     let mut server = Server::sender_on(
         &dir,
@@ -192,48 +360,73 @@ fn c12_a_plate_probe_from_a_sender_gives_the_probe_lines_and_messages_of_the_ser
             "--machine",
             "probe-router",
             "--job",
-            "probe-demo",
+            "holds",
             "--speed",
             "0",
         ],
-        &firmware,
+        firmware,
     );
     let address = server
         .stdout_line()
         .strip_prefix("tcp ")
         .unwrap()
         .to_owned();
-    let (mut client, _) = hello(&mut server);
+    let (mut client, hello_message) = hello(&mut server);
+    let mut grid = Grid::new(&stock_info(&hello_message));
     let mut sender = Sender::connect(&address);
-    let mut lines = Vec::new();
-    for line in program.lines() {
-        sender.write(&format!("{line}\n"));
-        loop {
-            let reply = sender.read_until("\r\n");
-            let reply = reply.trim().to_owned();
-            let done = reply.starts_with("ok") || reply.starts_with("error");
-            if reply.starts_with("[PRB:") || (reply.starts_with("ALARM") && !done) {
-                lines.push(reply);
-            }
-            if done {
-                break;
-            }
-        }
+    assert_eq!(sender.line("G21 G90 G49"), "ok");
+    assert_eq!(sender.line("T2 M6"), "ok");
+    for message in until(&mut client, is_hold) {
+        grid.apply(&message);
     }
-    assert!(!lines.is_empty(), "the plate probe gives [PRB:...] lines");
-    let probes_sender = until(&mut client, |m| {
-        matches!(
-            m,
-            ServerMessage::Probe {
-                triggered: true,
-                ..
-            }
-        )
-    });
+    client.send(&machsim_core::stream::ClientMessage::Mount { tool });
+    // The firmware is in `Tool`; the sender's cycle start ends the hold, and the cut that follows is the mounted tool's.
+    loop {
+        sender.write("?");
+        if sender.read_until(">\r\n").contains("<Tool") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    sender.write("~");
+    for line in [
+        "M3 S10000",
+        "G53 G0 X50 Y30",
+        "G53 G1 Z-30 F2000",
+        "G53 G1 X70",
+    ] {
+        assert_eq!(sender.line(line), "ok", "{line}");
+    }
+    loop {
+        sender.write("?");
+        if sender.read_until(">\r\n").contains("<Idle") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drain(&mut client, &mut grid, Duration::from_secs(2));
+    -grid.heights.iter().min().unwrap() - 60_000
+}
+
+#[test]
+#[ignore = "needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c10_the_cut_after_a_mount_is_that_of_the_mounted_tool() {
+    let firmware = locate(None).expect(REASON);
+    // The stock top is at machine Z -60; the same move to Z -30 puts the tip of tool 2 (gauge length 32.5) at -62.5 and that
+    // of tool 1 (gauge length 40) at -70: 2.5 mm and 10 mm deep.
+    let programmed = depth_after_mounting("s75-c10-t2", 2, &firmware);
+    let mounted = depth_after_mounting("s75-c10-t1", 1, &firmware);
     assert!(
-        probes_sender
-            .iter()
-            .any(|m| matches!(m, ServerMessage::Probe { .. }))
+        (programmed - 2_500).abs() <= 100,
+        "tool 2 cut {programmed} um deep"
+    );
+    assert!(
+        (mounted - 10_000).abs() <= 100,
+        "tool 1 cut {mounted} um deep"
+    );
+    assert!(
+        mounted - programmed >= 7_400,
+        "tool 1 cuts deeper than tool 2: {mounted} against {programmed} um"
     );
 }
 

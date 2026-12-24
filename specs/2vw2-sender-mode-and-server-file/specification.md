@@ -197,6 +197,7 @@ Part A: sender source in the server
 6. Given a TCP sender that connects, then `Sender { connected: { via: tcp, peer: "127.0.0.1:<its port>" } }` follows within
    200 ms; when it closes, `Sender { connected: null }`; a pty sender counts as connected from its first byte until it closes
    the device; a client that connects later gets the current value in `Hello.sender.connected`.
+    (2026-12-24, lead-proposal: the 200 ms bound is the worker's 10 ms poll plus one send; the test asserts the message order, the announcement before the sender's first line and the departure after its last, not wall time, which would measure the host.)
 7. Given a sender that sends `G21`, `$$`, `?`, `G0 X10`, `~`, `G1 X5` (no feed: `error:22`), then the client gets `SenderLine`
    1 `G21`, 2 `$$`, 3 `G0 X10`, 4 `~`, 5 `G1 X5` in this order and `SenderAnswer { n: 5, answer: "error:22" }`; nothing for
    `?` or the `$$` reply lines; after the sender reconnects the next line is 6; after a power cycle it is 1. A client that
@@ -214,6 +215,7 @@ Part A: sender source in the server
     rule file is rewritten within 100 ms, no byte reaches the stand-in, and after the sender's `~` the cuts are those of tool 3
     (hzak criterion 33); `Continue {}` answers `Error unsupported` "cycle start belongs to the sender"; `Mount` without a hold
     answers `Error not_held`; `Mount { tool: 7 }` with a library without T7 answers `Error bad_message` and the hold stays.
+    (2026-12-24, lead-proposal: "within 100 ms" is tested as: the rule file is already new when the client has the answer, as the server writes it before it answers; the cut of tool 1 against tool 2 is compared on the built firmware, nightly: the same move cuts 10 mm deep with tool 1 and 2.5 mm with tool 2, as their gauge lengths say.)
 11. Given a sender line with `M0` and the stand-in's `<Hold:0|...>`, then `Hold { reason: program_pause, line: <n> }`; given
     the sender's `!` and `<Hold:0|...>` without an `M0` line before it, then `Hold { reason: feed_hold, line: null }`; both end
     at the sender's `~`; `Mount { tool: 2 }` at the `M0` gives `Tool` 2, and with a changer of `change_time_s` above 0 a `ToolChange` to 2 with
@@ -221,9 +223,11 @@ Part A: sender source in the server
 12. Given probe-router, job probe-demo and a sender sending `tests/fixtures/plate-at-job.nc` (nightly, built grblHAL), then the
     sender receives the same `[PRB:...]` lines as `machsim-ctl run --gcode` with that job gives, and the client gets the same
     `Probe` messages as for `machsim-server --live --gcode` with it.
+    (2026-12-24, lead-proposal: `machsim-ctl run --gcode` prints no `[PRB:...]` line, so the test compares with a sender on `machsim-ctl run` with the same job and program; the `Probe` messages are equal in count and `triggered`, but not in `at_ns`: the server's own run counts the program sender's pauses in the firmware clock, 265 s against 43 s.)
 13. Given `setup` (no sender has written), when the client sends `SetJob` with another work zero, then within 5 s a new
     firmware process runs with the new start lines, `Hello` (same `sender.tcp`, same `pty`) and `LiveState setup` follow, and a
     sender that then sends `$#` gets the new `G54`; given `running`, then `SetJob` answers `Error running`.
+    (2026-12-24, lead-proposal: the test changes the work zero to the front left and compares the `[G54:x,y,z]` line with the one a server started on a job file with that anchor gives.)
 14. Given `running`, when the client sends `Stop`, then the stand-in receives 0x18, the firmware process is gone within 5 s,
     the TCP sender's connection is closed, `LiveState ended` follows, and a sender that connects while `ended` gets
     `[MSG:machsim: the controller is off; press Start in the app]` and is closed (a pty sender gets the same line on the

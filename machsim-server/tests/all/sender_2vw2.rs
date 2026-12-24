@@ -163,12 +163,16 @@ fn probe_rules(server: &Server) -> Option<String> {
         .find_map(|entry| std::fs::read_to_string(entry.path().join("probe.rules")).ok())
 }
 
-fn wait_for(what: &str, found: impl Fn() -> bool) {
-    let end = Instant::now() + Duration::from_secs(20);
-    while !found() {
-        assert!(Instant::now() < end, "{what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+/// The `[G54:x,y,z]` line of a `$#` answer.
+fn g54_line(sender: &mut Sender) -> String {
+    sender.write("$#\n");
+    let answer = sender.read_until("ok\r\n");
+    answer
+        .lines()
+        .find(|line| line.starts_with("[G54:"))
+        .unwrap_or_else(|| panic!("no G54 in {answer:?}"))
+        .trim()
+        .to_owned()
 }
 
 #[test]
@@ -353,6 +357,39 @@ fn c6_c7_the_sender_is_announced_its_lines_are_numbered_and_a_failed_answer_name
     ));
 }
 
+/// Criterion 6 says "within 200 ms". The bound is the worker's poll (10 ms, `POLL` in `live_sender.rs`) plus one send, and a
+/// stopwatch on a loaded machine would measure the host. In message terms: the announcement reaches the client
+/// ahead of the sender's first line and of everything the line causes, even when the sender writes in the same
+/// breath as it connects (the broker queues `Connected` before `Line`, the worker sends them in that order). A sender that
+/// closes is announced the same way, after its last line.
+#[test]
+fn c6_the_announcement_comes_before_the_first_line_of_a_sender_that_writes_at_once() {
+    let (mut server, address) = start("s75-c6-order", &[]);
+    let (mut client, _) = hello(&mut server);
+    let mut sender = Sender::connect(&address);
+    sender.write("G21\n");
+    let out = until(&mut client, |m| {
+        matches!(m, ServerMessage::SenderLine { .. })
+    });
+    let announced = out
+        .iter()
+        .position(|m| matches!(m, ServerMessage::Sender { connected: Some(_) }));
+    assert!(
+        announced.is_some_and(|at| at + 1 < out.len()),
+        "the announcement comes before the first SenderLine: {out:?}"
+    );
+    assert_eq!(sender.line("G90"), "ok");
+    drop(sender);
+    let out = until(&mut client, |m| {
+        matches!(m, ServerMessage::Sender { connected: None })
+    });
+    assert!(
+        out.iter()
+            .any(|m| matches!(m, ServerMessage::SenderLine { text, .. } if text == "G90")),
+        "the last line comes before the departure: {out:?}"
+    );
+}
+
 #[test]
 fn c7_a_client_that_connects_late_gets_the_last_thousand_entries_and_the_connected_sender() {
     let (mut server, address) = start("s75-c7b", &[]);
@@ -475,7 +512,13 @@ fn c10_mount_sets_the_tool_without_a_byte_to_the_firmware_and_continue_is_refuse
             tool: 1
         }]
     );
-    wait_for("the rule file", || probe_rules(&server) != before);
+    // "Within 100 ms" in machine terms: the rule file is written before the answer (`Job`) is sent, so it is new when the
+    // client has read the answer, with no wait.
+    assert_ne!(
+        probe_rules(&server),
+        before,
+        "the rule file is rewritten before the answer"
+    );
     assert_eq!(
         firmware_file(&server, ".realtime"),
         "",
@@ -550,10 +593,7 @@ fn c13_the_job_changes_in_setup_with_a_new_firmware_and_the_same_port_and_not_wh
         x: machsim_core::Mm(point.x.0 + 5.0),
         ..point
     });
-    values.stock = values.stock.map(|stock| machsim_core::job::StockValues {
-        x: machsim_core::Mm(stock.x.0 + 10.0),
-        ..stock
-    });
+    values.anchor = machsim_core::job::Anchor::FrontLeft;
     client.send(&ClientMessage::SetJob { job: values });
     let out = until(&mut client, is_state(LiveState::Setup));
     let Some(ServerMessage::Hello { sender, .. }) = out
@@ -567,11 +607,45 @@ fn c13_the_job_changes_in_setup_with_a_new_firmware_and_the_same_port_and_not_wh
         Some(address.as_str())
     );
     let mut sender = Sender::connect(&address);
-    let g54 = {
-        sender.write("$#\n");
-        sender.read_until("ok\r\n")
-    };
-    assert!(g54.contains("[G54:"), "{g54}");
+    let g54 = g54_line(&mut sender);
+    assert_ne!(
+        g54, "[G54:0.000,0.000,0.000]",
+        "the new work zero is not the machine origin"
+    );
+    // The value the same work zero has when the job file says it (the expected offset, not the code's: a second server
+    // started with a job whose anchor is front-left).
+    let (reference_dir, reference_config) = config_copy("s75-c13-reference");
+    let job = reference_config.join("jobs/holds.toml");
+    let text = std::fs::read_to_string(&job).unwrap();
+    assert!(text.contains("anchor = \"machine\""));
+    std::fs::write(
+        &job,
+        text.replace("anchor = \"machine\"", "anchor = \"front-left\""),
+    )
+    .unwrap();
+    let reference_config = reference_config.to_str().unwrap().to_owned();
+    let mut reference = Server::sender(
+        &reference_dir,
+        &[
+            "--config",
+            &reference_config,
+            "--machine",
+            "probe-router",
+            "--job",
+            "holds",
+        ],
+    );
+    let reference_address = reference
+        .stdout_line()
+        .strip_prefix("tcp ")
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        g54_line(&mut Sender::connect(&reference_address)),
+        g54,
+        "the offset of a job file with that anchor"
+    );
+    drop(reference);
     sender.line("G90");
     until(&mut client, is_state(LiveState::Running));
     client.send(&ClientMessage::NewJob);

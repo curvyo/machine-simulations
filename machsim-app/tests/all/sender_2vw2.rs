@@ -330,6 +330,45 @@ fn c22_a_picked_tool_or_enter_is_one_mount_and_continue_and_space_send_nothing()
     assert!(messages(h.sim(), Intent::Mount(3)).is_empty());
 }
 
+/// A key press and release over two frames.
+fn tap(h: &mut Harness, key: bevy::input::keyboard::KeyCode) {
+    use bevy::prelude::ButtonInput;
+    h.app
+        .world_mut()
+        .resource_mut::<ButtonInput<bevy::input::keyboard::KeyCode>>()
+        .press(key);
+    h.app.update();
+    let mut keys = h
+        .app
+        .world_mut()
+        .resource_mut::<ButtonInput<bevy::input::keyboard::KeyCode>>();
+    keys.release(key);
+    keys.clear();
+    h.app.update();
+}
+
+#[test]
+fn c22_enter_at_a_sender_hold_sends_one_mount_with_the_pickers_tool_and_never_a_continue() {
+    use bevy::input::keyboard::KeyCode;
+    let mut h = harness(LiveState::Running, false, false);
+    h.feed(hold(HoldReason::ToolChange, Some(2), Some(41)));
+    h.app.update();
+    h.sent();
+    // The picker is preset to `suggested` (T2): Enter mounts it.
+    tap(&mut h, KeyCode::Enter);
+    assert_eq!(h.sent(), [ClientMessage::Mount { tool: 2 }]);
+    // Up chooses the tool before it; Enter then mounts that one, again as one `Mount`.
+    tap(&mut h, KeyCode::ArrowUp);
+    assert!(h.sent().is_empty(), "choosing sends nothing");
+    tap(&mut h, KeyCode::Enter);
+    assert_eq!(h.sent(), [ClientMessage::Mount { tool: 1 }]);
+    // The keypad's Enter is the same key; Space still does nothing.
+    tap(&mut h, KeyCode::NumpadEnter);
+    assert_eq!(h.sent(), [ClientMessage::Mount { tool: 1 }]);
+    tap(&mut h, KeyCode::Space);
+    assert!(h.sent().is_empty(), "Space sends nothing");
+}
+
 // ---- criterion 23: the bar and the chip ------------------------------------------------------------------------------------
 
 #[test]
@@ -347,6 +386,41 @@ fn c23_stop_is_on_while_the_controller_is_on_and_start_only_when_it_is_off() {
             "{state:?}"
         );
     }
+}
+
+/// The tooltips the bar shows (the pointer rests on its centre line, step by step).
+fn bar_tips(h: &Harness) -> Vec<String> {
+    let mut window = Window::new(1280.0, 800.0);
+    let mut seen: Vec<String> = Vec::new();
+    let mut x = 8.0;
+    while x < 1272.0 {
+        for text in window.hover(h.sim(), egui::Pos2::new(x, 781.0)) {
+            if !seen.contains(&text) {
+                seen.push(text);
+            }
+        }
+        x += 12.0;
+    }
+    seen
+}
+
+#[test]
+fn c23_the_bars_stop_says_it_turns_the_controller_off_and_start_says_it_turns_it_on() {
+    const STOP: &str = "Turns the controller off; the sender is disconnected";
+    for state in [LiveState::Setup, LiveState::Running, LiveState::Held] {
+        let tips = bar_tips(&harness(state, false, false));
+        assert!(tips.iter().any(|t| t == STOP), "{state:?}: {tips:?}");
+        assert!(
+            !tips.iter().any(|t| t == "Turns the controller on"),
+            "{state:?}: {tips:?}"
+        );
+    }
+    let tips = bar_tips(&harness(LiveState::Ended, false, false));
+    assert!(
+        tips.iter().any(|t| t == "Turns the controller on"),
+        "{tips:?}"
+    );
+    assert!(!tips.iter().any(|t| t == STOP), "{tips:?}");
 }
 
 #[test]
@@ -375,6 +449,41 @@ fn c23_the_chip_reads_waiting_connected_held_or_off_with_the_machine_and_the_add
         state: LiveState::Ended,
     });
     assert!(readout::status(h.sim()).starts_with("Live \u{b7} Off \u{b7} "));
+}
+
+#[test]
+fn c23_the_chip_names_the_controller_after_the_machine_when_the_server_says_it() {
+    use machsim_core::stream::{ControllerId, Pace, RunInfo, SenderRequest};
+    let mut h = Harness::new();
+    h.event(NetEvent::Connected);
+    let mut message = sender_hello(LiveState::Setup, false, false);
+    if let ServerMessage::Hello { run, .. } = &mut message {
+        *run = Some(RunInfo {
+            source: Source::Live,
+            controller: Some(ControllerId::Grblhal),
+            program: None,
+            recording: None,
+            pace: Pace::RealTime,
+            sender: Some(SenderRequest::default()),
+        });
+    }
+    h.feed(message);
+    let machine = "generic-3axis";
+    let chip = |state: &str| {
+        format!("Live \u{b7} {state} \u{b7} {machine} \u{b7} grblHAL \u{b7} {ADDRESS}")
+    };
+    assert_eq!(readout::status(h.sim()), chip("Waiting for a sender"));
+    h.feed(ServerMessage::Sender {
+        connected: Some(peer()),
+    });
+    assert_eq!(readout::status(h.sim()), chip("Sender connected"));
+    for (state, text) in [(LiveState::Held, "Held"), (LiveState::Ended, "Off")] {
+        h.feed(ServerMessage::LiveState {
+            at_ns: Ns(0),
+            state,
+        });
+        assert_eq!(readout::status(h.sim()), chip(text));
+    }
 }
 
 #[test]
