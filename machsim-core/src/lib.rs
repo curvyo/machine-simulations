@@ -37,7 +37,8 @@ pub use event::FirmwareEvent;
 pub use laser::{CurvePoint, LaserSpec, MachineKind, MaterialLaser};
 pub use machine::{AxisConfig, Machine, MachineError};
 pub use parse::{
-    EventFile, ParseError, ParseErrorKind, parse_event_file, parse_events, whole_lines,
+    EventFile, ParseError, ParseErrorKind, parse_event_file, parse_event_file_cut_short,
+    parse_events, whole_lines,
 };
 pub use program::Program;
 pub use run::{Run, RunError};

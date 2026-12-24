@@ -44,7 +44,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use machsim_core::stream::{ErrorCode, ServerMessage, encode_server};
-use machsim_core::{ClockRate, EventFile, parse_event_file};
+use machsim_core::{ClockRate, EventFile, parse_event_file_cut_short};
 
 use crate::args::{Args, Input};
 use crate::conn::Conn;
@@ -246,7 +246,7 @@ pub(crate) fn load(path: &Path) -> Result<EventFile> {
         std::io::BufReader::new(file).read_to_string(&mut text)
     }
     .with_context(|| format!("cannot read the event file {}", path.display()))?;
-    let file = parse_event_file(&text, ClockRate::GRBLHAL_SIM)
+    let file = parse_event_file_cut_short(&text, ClockRate::GRBLHAL_SIM)
         .with_context(|| format!("{}", path.display()))?;
     if let Some(line) = file.cut {
         eprintln!(
