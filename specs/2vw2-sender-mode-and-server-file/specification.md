@@ -305,7 +305,8 @@ Part C: the server's setup from a file
     ports); given `--gcode tests/fixtures/grblhal-3axis.nc`, then the source is that program and the file's `[sender]` is
     ignored; a `[[fault]]` table is refused by `machsim-server` with "faults are for machsim-ctl run".
     (2026-12-16, lead: the `[[fault]]` clause waits for spec kthx part B, issue #53; until then `[[fault]]` is an unknown
-    key for both binaries.)
+    key for both binaries.) (2026-12-25, lead proposal: the clause is built, `parse_server_scenario` refuses the table with
+    "faults are for machsim-ctl run" and `machsim-ctl run` reads it since kthx part B; the unknown-key sentence above is history.)
 36. Given `machsim-server <flags> --print-scenario`, then stdout is a valid scenario with every effective key (defaults
     `controller` and `speed` included, `config` and file paths absolute), no firmware starts and no socket is bound, exit 0;
     starting the server from that output gives the same `Hello` as the flags; printing from the printed file gives the same

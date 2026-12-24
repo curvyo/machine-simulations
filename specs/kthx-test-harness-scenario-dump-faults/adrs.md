@@ -105,3 +105,45 @@ Dated notes (2026-12-14, lead proposal, from the tester and review findings of p
   is now 10 ms (a segment is about 10 ms and the buffer holds several, so the stepper still cannot run dry): the same move takes
   0.1 to 0.5 s under the eight loops. The held line of issue 68 still keeps the stepper back from the first byte of a line until
   it is planned, so the machine time at which a line reaches the planner is unchanged.
+
+Dated notes (2026-12-25, lead proposal, building parts B and C against today's main; each reversible in one PR):
+
+- **The scenario format grew.** Spec 2vw2 part C added `machine`, `tools`, `material`, `controller`, `speed`, `config`, a source (`program`,
+  `recording` or `[sender]`) and `machsim-server --scenario`. The sentence "a `[[fault]]` table in a scenario is an unknown key until
+  part B" of part A's plan no longer holds: `machsim-ctl` reads the table (`Scenario.faults`), and `machsim-server` refuses it with
+  "faults are for machsim-ctl run" (that clause of 2vw2 criterion 35 was already built by `parse_server_scenario`; 2vw2's dated note is
+  updated). A key that belongs to part D (`time`, `position`, `delay`) or to spec anjs (`input`) is an error that names the spec that
+  adds it; any other unknown key in a fault table is `unknown key`.
+- **The broker was split** (`machsim-firmware-io/src/broker/{mod,state,wire}.rs`, sender ports in `ports.rs`); where the spec says "the
+  broker's fault actions" the fault stage is `broker/wire.rs`, and the pure parts (the fault, the schedule, the garble function, the
+  report) are `machsim-core::fault` as ADR 0nvx wants.
+- **The inputs file is `machsim-inputs 1`/`2` (spec anjs).** Part D adds `gap` and `at` lines to what anjs built and bumps the
+  header; nothing of it is in this build, and criterion 34's fixture starts with the number that is current when part D is built.
+- **The sender ports are the `Ports` value** (spec 2vw2): a `drop` on a pty makes `Ports` hold a new slave path
+  (`Ports::pty()` returns it by value, `Ports::on_pty_reopened` tells whoever listens, `machsim-ctl` prints `pty <path>` again
+  and the dump's `transport.pty` follows).
+- **A peer that writes without owning the port gets `[MSG:busy: another sender is connected]` and is disconnected** (issue 112). Criterion
+  16's "a new client connects, owns the machine" holds because the dropped connection is the owner's: it leaves, and the next
+  sender that writes owns the machine. A test that connects the new client before the drop must not write with it before.
+- **grblHAL repeats the last error until a `$` line** (docs/guides/testing-a-sender.md, issue 78). An injected `error` never reaches
+  the firmware, so the next line gets its normal answer; a repeated error is the firmware's. The dump tells them apart: an injected
+  one is a `faults` entry with `effect` `"injected"` and `detail.replied`, and `lines.forwarded` stays below `lines.started`; a
+  repeated one is in no fault and `forwarded` equals `started`. Frage j8t0 takes its default A: no alarm text is injected.
+- **The event file may be cut short** (`event_file_cut`, issue 112). A reset writes the ended run's dump while the old firmware still
+  runs and stops it afterwards, so that dump is read as a request is; only the end dump of a run that had to be killed carries the warning.
+- **`machsim-ctl` waits for a moving job** (`wait_idle_while_moving`). A reset does the same before its dump: a move that is still on
+  completes (criterion 28), and a firmware that is not idle after the stop timeout is killed.
+- **A sender polls with the bare `?`** and "after `ok` a move may not have started": the tests of this part send `?` alone, and wait
+  for the end position before they reset or compare positions.
+- **The stream `format_version` stays 18**: no stream message changes in parts B and C.
+- **The welcome line after a reset** is the firmware's own: the broker sends its own soft reset behind the setup lines and waits for
+  the line (`GrblHAL 1.1f ['$' or '$HELP' for help]` on the built firmware, verified 2026-12-25); the stand-in prints the same
+  line on every 0x18 now (it printed it after a critical alarm only).
+- **Criterion 20 and `ALARM:3` (verified 2026-12-25 on the built firmware).** The harness sends the soft reset; whether the firmware then
+  raises `ALARM:3` is the firmware's own and depended on the moment in the runs of this build: with the move stepping (`<Run|`,
+  `MPos` above 0) the built grblHAL printed the welcome line and went `Idle` (no `A 3`) in 9 of 10 runs, and raised `ALARM:3` in the
+  one that ran next to other tests. The criterion's "then the firmware raises `ALARM:3`" cannot be asserted from the harness, so the
+  built-simulator test asserts what is the harness's (the welcome line, line 5 forwarded after it and answered, the fault's `effect`
+  `"firmware"` and `line` 5, `lines.started` 5) and, when the dump has an alarm, that its code is 3. The stand-in test checks the order
+  of the bytes the firmware gets (the line before, `0x18`, line 5). Reading for the customer: the demo of a reset fault in motion shows
+  whichever the firmware did, as the dump records it.

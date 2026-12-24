@@ -156,6 +156,21 @@ A test of a sender (a connector) starts the same machine from a scenario file an
 [Testing a sender](docs/guides/testing-a-sender.md): `machsim-ctl run --scenario s.toml --dump end.json --control m.sock
 --tcp 0`, then `machsim-ctl dump --control m.sock` at any moment.
 
+**Test a sender with faults.** The same run can break the wire on purpose and start over between tests. Put `[[fault]]`
+tables in the scenario (a failing reply at a line, a dropped cable, a garbled `ok`, a buffer that stops answering, a soft
+reset before a line), read what fired in the dump, and run many tests in a row against one `machsim-ctl`:
+
+```bash
+machsim-ctl run --scenario tests/fixtures/scenarios/fault-all-kinds.toml --events run.events.txt \
+    --dump end.json --control m.sock --tcp 49714
+machsim-ctl dump  --control m.sock                      # the state, with every fault and whether it fired
+machsim-ctl reset --control m.sock                      # the next test: fresh firmware, same scenario, same connection
+```
+
+The faults change only what crosses the wire; the firmware is the real one and is never faked. Details and the cases to
+know (an injected error against the firmware's own repeated one, reconnecting after a drop):
+[Testing a sender](docs/guides/testing-a-sender.md#provoking-the-hard-cases-faults-at-a-line-spec-kthx-part-b).
+
 A real machine instead of a machine file: `--machine db:sienci-altmill-4x8` (any entry of the open machine database, see
 [Machine database](docs/config-formats.md#machine-database-spec-95sn)); `machsim-ctl machines` lists the 64 machines and placeholders (53 entries; a machine with interchangeable parts such as the Ortur Laser Master 3 is one entry with a choice per part, named `db:<entry>--<variant>--<variant>`). The
 simulator takes the machine's work area and speeds from the vendor's documents, marks every value it had to assume, and

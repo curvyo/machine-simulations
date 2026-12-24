@@ -2,8 +2,8 @@
 
 Spec [kthx](../../specs/kthx-test-harness-scenario-dump-faults/specification.md), issue 53. A connector test (Curvyo's
 or anyone's) starts the simulated grblHAL from one file, talks to it over TCP or a pty as to a machine, and reads its
-state as JSON. Nothing needs a sleep: every time in a dump is simulated time. Part A (scenario, dump, control socket) is
-built; faults at a line or a position (parts B and D) and `reset` (part C) are not.
+state as JSON. Nothing needs a sleep: every time in a dump is simulated time. Parts A (scenario, dump, control socket), B
+(wire faults at a line) and C (`reset`) are built; faults at a simulated time or position and `delay` (part D) are not.
 
 ```text
 machsim-ctl run --scenario tests/fixtures/scenarios/settings.toml --events /tmp/e.txt \
@@ -29,6 +29,60 @@ What to know: a request waits up to one second for the sender to have no line ou
 whole program at once (no `ok` handshake) gets `firmware.settings.stale: true` while the machine runs; `$$`, `$#` and `$G`
 are read only in `Idle` and `Alarm`. `time_ns` is the time of the last step. Scenarios, `--dump` and `--control` are for
 `--controller grblhal` only.
+
+## Provoking the hard cases: faults at a line (spec kthx part B)
+
+A scenario can break the wire on purpose, at a line number. The broker sits between your sender and the real firmware and
+changes only what crosses the wire; the firmware itself is never faked. Write `[[fault]]` tables in the scenario
+([format](../config-formats.md#faults-fault-spec-kthx-parts-b-and-c)):
+
+```text
+[[fault]]  kind = "error"   line = 3  code = 3          the third line gets error:3, the firmware never sees it
+[[fault]]  kind = "drop"    line = 5  bytes = 4         `$110` reaches the firmware, then the cable is cut
+[[fault]]  kind = "garble"  line = 2  mode = "flip" byte = 0 bit = 0    the reply `ok` arrives as `nk`
+[[fault]]  kind = "stuck"   line = 9                    no reply and no forwarding until your sender sends 0x18
+[[fault]]  kind = "reset"   line = 11                   the broker sends 0x18 first; the line follows the welcome line
+```
+
+- Every line your sender starts is counted, across reconnects (`?`, `!`, `~`, 0x18 and bytes from 0x80 up are not lines;
+  blank lines are not counted but a blank line is answered `ok` by the firmware, so poll with a bare `?`, never `?` and a
+  line end). A fault fires once.
+- Read the result in the dump: `faults` lists every fault in file order with `fired`, the line it fired at, its `effect`
+  (`injected`: the firmware never saw it; `firmware`: the firmware reacted as on a machine) and a `detail`.
+- **An injected `error` is not the firmware's own error.** grblHAL repeats its last error for every later G-code line until a
+  `$` line (see below); an injected `error:3` never reaches the firmware, so the line after it gets its normal answer. In
+  the dump an injected error is a `faults` entry (`detail.replied`) and `lines.forwarded` stays below `lines.started`; an
+  error the firmware repeated is in no entry.
+- A `drop` over TCP closes your connection; connect again (a connection that writes while the old owner's close is still
+  being handled is told `[MSG:busy: another sender is connected]`, so a reconnect that gets it tries again). The firmware
+  got the first `bytes` bytes and then `#` and a line end, and its `error` for that is swallowed, so the new owner's first
+  reply is its own. Over `--pty` the old path ends (reads fail) and `machsim-ctl` prints a second `pty <path>`.
+- A `reset` fault in motion is the firmware's own soft reset: what it does (`ALARM:3` when the steppers were stopped
+  mid-move, otherwise a plain reset; the built grblHAL does either, depending on the moment) is in the event file (`A 3`)
+  and the dump's `alarms`. Wait for the end position of a move before you trust it: after `ok` it may not have started.
+- No alarm text is made up: a test that "the connector shows Alarm" gets a real one from a probe without contact
+  (`ALARM:5`), a soft reset in motion, or (spec anjs) a hard limit.
+
+```text
+machsim-ctl run --scenario tests/fixtures/scenarios/fault-all-kinds.toml --events /tmp/e.txt --dump /tmp/end.json \
+    --control /tmp/m.sock --tcp 49714
+```
+
+## Many tests against one machine: `reset` (spec kthx part C)
+
+```text
+machsim-ctl reset --control /tmp/m.sock                      # the run's own scenario again
+machsim-ctl reset --control /tmp/m.sock --scenario other.toml
+{"reset":"ok"}
+```
+
+A reset ends the run (its dump goes to `--dump` with `reason` `"reset"`), starts a fresh firmware with the scenario's settings,
+arms the fault script again and restarts the line count; your connection stays open, owns the machine, and receives the
+welcome line `GrblHAL 1.1f ['$' or '$HELP' for help]` as after a real reset (a connector's reconnect logic sees what it
+would on a machine). Settings your test wrote, the position and the event file are gone; your sender's own 0x18 is not a
+reset in this sense (the firmware keeps its settings, fired faults stay fired, the line count goes on). A scenario that has an
+error is refused with its error line and nothing changes. One reset takes the time of a firmware start (about a second on
+the built simulator; `docs/` in the demo of the spec lists twenty).
 
 ## Watching the sender in the app
 
