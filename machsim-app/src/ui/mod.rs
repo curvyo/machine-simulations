@@ -2,6 +2,7 @@
 
 mod bar;
 mod chip;
+mod form_widgets;
 pub mod gcode;
 mod hold;
 mod icon_shapes;

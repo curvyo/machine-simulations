@@ -8,7 +8,8 @@ use bevy::prelude::*;
 
 use crate::controls::{Intent, Intents};
 use crate::model::Sim;
-use crate::screenshot::{IDLE_FRAMES, RenderIdle, SETTLE_FRAMES, picture};
+use crate::screenshot::{IDLE_FRAMES, RenderIdle, SETTLE_FRAMES};
+use crate::screenshot_file::picture;
 use crate::server_state;
 
 /// How long the run waits for a card before it gives up.

@@ -7,22 +7,18 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use bevy::render::render_resource::PipelineCache;
-use bevy::render::view::screenshot::{Screenshot, save_to_disk};
-use bevy::render::{Render, RenderApp, RenderSystems};
 use machsim_core::Ns;
 use machsim_core::stream::{ClientMessage, Control, LiveState, SpeedFactor};
 
-use crate::controls::{Intent, Intents, key_intent};
+use crate::controls::{Intent, Intents};
 use crate::job_edit::{JobIntent, JobUi};
 use crate::model::{Connection, Sim};
 use crate::pad_edit::PadEdit;
-use crate::pad_pick::{PadKind, drag_pad, pad_of, pads_of, with_pad};
+use crate::pad_pick::with_pad;
 use crate::scene::Outbox;
 use crate::screenshot_steps::Wait;
-pub use crate::screenshot_steps::{JobStep, job_step_named};
+pub use crate::screenshot_steps::{JobStep, job_step_named, key_named};
 use crate::stock_edit::{JobIntents, StockEdit};
-use crate::stock_pick::{DragKind, Limits, drag};
 use crate::tool_pick::ToolPicker;
 
 /// Frames to wait after the end so that the last positions are drawn. Few: the picture also waits for
@@ -36,54 +32,10 @@ pub(crate) const IDLE_FRAMES: u32 = 5;
 const KEY_FRAMES: u32 = 20;
 /// How long a screenshot run waits for a server to answer before it gives up.
 pub const NO_SERVER_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
-/// Frames to wait for the file after asking for the picture.
-const WRITE_FRAMES: u32 = 600;
 
-/// How many rendered frames in a row ended with no render pipeline waiting for the GPU; the render thread counts, the
-/// screenshot run reads.
-#[derive(Resource, Clone, Default)]
-pub struct RenderIdle(Option<std::sync::Arc<std::sync::atomic::AtomicU32>>);
-
-impl RenderIdle {
-    /// The renderer's idle frames; without a renderer (a headless app: `None`) there is no pipeline to wait for.
-    pub(crate) fn frames(&self) -> u32 {
-        self.0.as_ref().map_or(u32::MAX, |count| {
-            count.load(std::sync::atomic::Ordering::Relaxed)
-        })
-    }
-
-    pub(crate) fn restart(&self) {
-        if let Some(count) = &self.0 {
-            count.store(0, std::sync::atomic::Ordering::Relaxed);
-        }
-    }
-}
-
-/// Counts the idle frames of the renderer into [`RenderIdle`].
-pub struct RenderIdlePlugin;
-
-impl Plugin for RenderIdlePlugin {
-    fn build(&self, app: &mut App) {
-        let idle = RenderIdle(Some(std::sync::Arc::default()));
-        app.insert_resource(idle.clone());
-        if let Some(render) = app.get_sub_app_mut(RenderApp) {
-            render
-                .insert_resource(idle)
-                .add_systems(Render, count_idle.in_set(RenderSystems::Cleanup));
-        }
-    }
-}
-
-/// After the pipeline queue of this frame was processed: no waiting pipeline means every mesh and gizmo that was
-/// queued so far can be drawn.
-fn count_idle(cache: Option<Res<PipelineCache>>, idle: Res<RenderIdle>) {
-    let Some(cache) = cache else { return };
-    if cache.waiting_pipelines().next().is_some() {
-        idle.restart();
-    } else if let Some(count) = &idle.0 {
-        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }
-}
+pub use crate::render_idle::{RenderIdle, RenderIdlePlugin};
+use crate::screenshot_file::{picture, write_markers};
+use crate::screenshot_ghost::{ghost, ghost_pad};
 
 /// The state of the screenshot run.
 #[derive(Resource)]
@@ -113,7 +65,7 @@ pub struct ScreenshotJob {
     waiting: Option<(std::time::Instant, Wait)>,
     settled: u32,
     ready_since: Option<std::time::Instant>,
-    requested: Option<u32>,
+    pub(crate) requested: Option<u32>,
     waiting_since: Option<std::time::Instant>,
 }
 
@@ -383,28 +335,6 @@ fn in_thirty_seconds() -> std::time::Instant {
     std::time::Instant::now() + std::time::Duration::from_secs(30)
 }
 
-/// The ghost a drag of the pad to `(x, y)` would show, as the pointer would make it.
-fn ghost_pad(sim: &Sim, pads: &mut PadEdit, kind: PadKind, (x, y): (f64, f64)) {
-    let Some(info) = &sim.info else { return };
-    let (Some(travel_x), Some(travel_y)) = (info.travel.first(), info.travel.get(1)) else {
-        return;
-    };
-    let Some(pad) = pad_of(&pads_of(&info.probes), kind) else {
-        return;
-    };
-    let limits = Limits {
-        x: *travel_x,
-        y: *travel_y,
-        threshold: 4.7,
-        snap: true,
-    };
-    let delta = (x - pad.centre.0, y - pad.centre.1);
-    let (ghost, guides) = drag_pad(&pad, delta, sim.job.values.stock.as_ref(), &limits);
-    pads.selected = Some(kind);
-    pads.ghost = Some(ghost);
-    pads.guides = guides;
-}
-
 /// Settles and takes the picture of a live run once its script is done.
 fn live_picture(
     job: &mut ScreenshotJob,
@@ -478,28 +408,6 @@ fn run_steps(
     }
 }
 
-/// The ghost a drag of the selected block to `(x, y)` would show, as the pointer would make it.
-fn ghost(sim: &Sim, edit: &mut StockEdit, (x, y): (f64, f64)) {
-    let (Some(stock), Some(info)) = (sim.job.values.stock, &sim.info) else {
-        return;
-    };
-    let (Some(travel_x), Some(travel_y)) = (info.travel.first(), info.travel.get(1)) else {
-        return;
-    };
-    let limits = Limits {
-        x: *travel_x,
-        y: *travel_y,
-        threshold: 4.7,
-        snap: true,
-    };
-    let delta = (x - stock.x.0, y - stock.y.0);
-    let dragged = drag(&stock, DragKind::Move, delta, &limits);
-    edit.selected = true;
-    edit.ghost = Some(dragged.stock);
-    edit.guides = dragged.guides;
-    edit.label = Some(DragKind::Move);
-}
-
 /// Ends the job with an error when the server is gone (for good after the grace time); true when it did.
 fn server_gone(job: &mut ScreenshotJob, sim: &Sim, exit: &mut MessageWriter<AppExit>) -> bool {
     if sim.info.is_none() && !matches!(sim.connection, Connection::Connected) {
@@ -546,69 +454,4 @@ fn start_run(at: Option<Ns>, sim: &Sim, outbox: &Outbox) {
         }));
         drop(outbox.0.send(ClientMessage::Play));
     }
-}
-
-/// Writes the switch tags the latest frame drew to `<picture stem>.markers.txt`; nothing for a machine without switches.
-fn write_markers(ctx: &bevy_egui::egui::Context, picture: &std::path::Path) {
-    let shown = ctx.data(|data| {
-        data.get_temp::<crate::ui::switch_dump::Shown>(crate::ui::switch_dump::shown_id())
-    });
-    if let Some(shown) = shown {
-        let path = picture.with_extension("markers.txt");
-        if let Err(error) = std::fs::write(&path, shown.text()) {
-            eprintln!("machsim-app: {}: {error}", path.display());
-        }
-    }
-}
-
-/// Asks for the picture once, then ends the app with success when the file is written.
-pub(crate) fn picture(
-    job: &mut ScreenshotJob,
-    commands: &mut Commands,
-    exit: &mut MessageWriter<AppExit>,
-) {
-    match job.requested {
-        None => {
-            commands
-                .spawn(Screenshot::primary_window())
-                .observe(save_to_disk(job.path.clone()));
-            job.requested = Some(0);
-        }
-        Some(waited) => {
-            if job.path.metadata().is_ok_and(|meta| meta.len() > 0) {
-                exit.write(AppExit::Success);
-            } else if waited > WRITE_FRAMES {
-                eprintln!(
-                    "machsim-app: the screenshot {} was not written",
-                    job.path.display()
-                );
-                exit.write(AppExit::error());
-            } else {
-                job.requested = Some(waited + 1);
-            }
-        }
-    }
-}
-
-/// The request of a key named on the command line (`f`, `0`, `1`, `3`, `7`, ...: the letter or digit of the key).
-#[must_use]
-pub fn key_named(name: &str) -> Option<Intent> {
-    let key = match name.to_ascii_lowercase().as_str() {
-        "log" => return Some(Intent::ToggleLog),
-        "enter" => return Some(Intent::ServerPrimary),
-        "f" => KeyCode::KeyF,
-        "t" => KeyCode::KeyT,
-        "s" => KeyCode::KeyS,
-        "m" => KeyCode::KeyM,
-        "g" => KeyCode::KeyG,
-        "p" => KeyCode::KeyP,
-        "l" => KeyCode::KeyL,
-        "tab" => KeyCode::Tab,
-        "0" => KeyCode::Digit0,
-        "1" => KeyCode::Digit1,
-        "3" => KeyCode::Digit3,
-        "7" => KeyCode::Digit7,
-        _ => return None,
-    };
-    key_intent(key, false)
 }

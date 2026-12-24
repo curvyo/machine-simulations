@@ -9,7 +9,7 @@ use machsim_core::stream::{ControllerId, LiveState, Source};
 
 use crate::controls::{Intent, Intents};
 use crate::model::Sim;
-use crate::screenshot::picture;
+use crate::screenshot_file::picture;
 use crate::start_machines::KindFilter;
 use crate::start_screen::{Choice, StartScreen};
 
