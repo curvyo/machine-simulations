@@ -28,6 +28,7 @@ mod scenario_args;
 mod session;
 mod setup;
 mod setup_db;
+mod setup_files;
 mod setup_memory;
 mod setup_stock;
 mod socket;
