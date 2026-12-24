@@ -9,6 +9,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod markers;
 mod memory;
 mod shutoff;
 mod table;
@@ -813,7 +814,8 @@ fn anjs_c34_the_volksfraese_at_rest_shows_its_switches() {
         None,
         &["--screenshot-key", "g"],
     );
-    assert!(picture.metadata().unwrap().len() > 1000);
+    // Issue 90: three tags told apart at the tool tip, none covering it.
+    markers::assert_tags(&picture, &["X\u{2212}", "Y\u{2212}", "Z+"], &[]);
 }
 
 /// Criterion 34: Z is on its way up to its switch: the chip says `Homing Z · seek`.
@@ -835,6 +837,30 @@ fn anjs_c34_the_chip_names_the_seek_of_z_while_the_volksfraese_homes() {
         &["--screenshot-key", "g", "--screenshot-job", "wait:10"],
     );
     assert!(picture.metadata().unwrap().len() > 1000);
+}
+
+/// The three home switches of `limits-router`.
+const LIMITS_ROUTER_TAGS: [&str; 3] = ["X\u{2212}", "Y\u{2212}", "Z+"];
+
+/// Issue 90: X and Y seek together and X reaches its switch first; it stays on it, lit, while Y seeks on (`$25=300` and
+/// 600 mm to go make that two minutes, so the picture falls into it however long the app takes to start).
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn anjs_c34_homing_lights_the_x_switch_while_y_still_seeks() {
+    let script: SenderScript = Box::new(|address| {
+        drip(
+            &address,
+            &["$25=300", "$J=G91 X5 Y600 Z-5 F6000", WAIT_IDLE, "$H"],
+            &[],
+        );
+    });
+    let picture = shoot_sender(
+        "homing-vf1-pressed",
+        &VF1_SENDER,
+        Some(script),
+        &["--screenshot-key", "g", "--screenshot-job", "wait:25"],
+    );
+    markers::assert_tags(&picture, &LIMITS_ROUTER_TAGS, &["X\u{2212}"]);
 }
 
 /// Criterion 34: a move into the X switch with the hard limits on: `ALARM 1` under the chip, the switch lit.
@@ -864,7 +890,7 @@ fn anjs_c34_a_hard_limit_shows_the_alarm_and_the_pressed_switch() {
         Some(script),
         &["--screenshot-key", "g", "--screenshot-job", "wait:40"],
     );
-    assert!(picture.metadata().unwrap().len() > 1000);
+    markers::assert_tags(&picture, &LIMITS_ROUTER_TAGS, &["X\u{2212}"]);
 }
 
 /// Criterion 34 and Frage 8jfp: a machine without home switches has homing off; the firmware answers `$H` with `error:5`
