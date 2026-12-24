@@ -24,7 +24,8 @@ const BUSY: &[u8] = b"[MSG:busy: another sender is connected]\r\n";
 /// How long a write to a sender may take before the sender is disconnected: a peer that never reads must not hold the
 /// firmware's output (or the server) back.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
-/// How many TCP senders are kept at once; a new one beyond it takes the place of the oldest that has written nothing.
+/// How many TCP senders are kept at once; a new one beyond it takes the place of the oldest that has written nothing (one
+/// that wrote without owning the port was refused and disconnected at once).
 const MAX_TCP_SENDERS: usize = 32;
 
 /// What the broker writes to a sender. Each sink has its own lock, so that a slow sender holds back its own writes only,
@@ -312,7 +313,8 @@ impl Shared {
         }
     }
 
-    /// A sender wrote `bytes`: the first one to write owns the machine, the others are told it is busy.
+    /// A sender wrote `bytes`: the first one to write owns the machine, the others are told it is busy (a TCP sender is then
+    /// disconnected, so peers that do not own the port never pile up and a new sender can take it once the owner leaves).
     pub(crate) fn client_wrote(&self, id: u64, bytes: &[u8]) {
         let mut state = self.lock();
         state.written.insert(id);
@@ -336,8 +338,12 @@ impl Shared {
                 self.send_upstream(&now);
             }
         } else if let Some(sink) = state.clients.get(&id).cloned() {
+            let tcp = state.closers.contains_key(&id);
             drop(state);
             self.write_to(id, &sink, BUSY);
+            if tcp {
+                self.drop_client(id);
+            }
         }
     }
 
@@ -838,6 +844,56 @@ mod tests {
         assert!(
             free,
             "the state lock was held during a write to a sender that does not read"
+        );
+    }
+
+    #[test]
+    fn peers_that_write_without_owning_the_port_are_refused_and_closed_so_a_new_sender_gets_it_after_the_owner_leaves()
+     {
+        let (shared, _firmware) = pair();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let connect = |shared: &Arc<Shared>| {
+            let peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let (stream, address) = listener.accept().unwrap();
+            shared.attach_tcp(stream, address.to_string());
+            peer
+        };
+        let mut owner = connect(&shared);
+        owner.write_all(b"?").unwrap();
+        let wait = |condition: &dyn Fn() -> bool| {
+            let end = Instant::now() + Duration::from_secs(5);
+            while !condition() && Instant::now() < end {
+                thread::sleep(Duration::from_millis(5));
+            }
+            assert!(condition(), "not reached in 5 s");
+        };
+        wait(&|| shared.lock().owner.is_some());
+        // Far more peers than the limit each write once: every one is told it is busy, then disconnected.
+        for _ in 0..3 * MAX_TCP_SENDERS {
+            let mut peer = connect(&shared);
+            peer.write_all(b"G0 X1\n").unwrap();
+            let mut text = Vec::new();
+            peer.read_to_end(&mut text).unwrap();
+            assert_eq!(text, BUSY, "told it is busy and closed");
+        }
+        wait(&|| shared.lock().closers.len() == 1);
+        assert!(
+            shared.lock().written.len() == 1,
+            "only the owner has written"
+        );
+        // The owner leaves; the next sender that writes owns the port.
+        drop(owner);
+        wait(&|| shared.lock().owner.is_none());
+        let mut next = connect(&shared);
+        next.write_all(b"?").unwrap();
+        wait(&|| shared.lock().owner.is_some());
+        let mut byte = [0_u8; 1];
+        next.set_read_timeout(Some(Duration::from_millis(100)))
+            .unwrap();
+        assert!(
+            next.read(&mut byte).is_err(),
+            "the new owner is not told it is busy"
         );
     }
 
