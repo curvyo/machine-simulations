@@ -19,4 +19,5 @@ mod repeated_error;
 mod run;
 mod sender_8s5x;
 mod support;
+mod tap_latency;
 mod td2h_edges;

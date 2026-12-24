@@ -182,7 +182,8 @@ Part A: the real S in the stream
    filled the receive buffer did so once per wait; both end the hold now, and the held ticks are jumped over instead of
    ticked. Measured with CPU time, median of 9, on the 3-axis program: unpatched 0.225 s, patched without events 0.224 s,
    with `-E` 0.236 s; on a program ten times as long 1.12 s, 1.15 s and 1.22 s. Event lines other than steps are still flushed
-   one by one, steps go through a 64 KB buffer and are written without `printf`. The 5 percent bound holds without events and
+   one by one; steps are written without `printf` into a 64 KB buffer that is flushed every 20 ms of machine time (by a
+   step or a SysTick) when the run has a pace (`-t` not 0), so a viewer sees a slow move within 20 ms. The 5 percent bound holds without events and
    is 5 to 8 percent with them: the rest is the price of writing every step, and the clock ticks of 10 ms and a loaded host
    move one run by more than that. `c06` asserts the least of five runs: with events at most 1.25 times the patched
    simulator without them plus 0.02 s, and each of the two at most 1.25 times the unpatched build plus 0.02 s.)
