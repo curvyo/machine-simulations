@@ -177,6 +177,15 @@ Part A: the real S in the stream
    (2026-12-17, lead: the motion half holds and is tested, the planner blocks are byte-identical. The CPU half is not
    met and not asserted: the event tap that `main` already had costs 0.36 s against 0.23 s unpatched, the laser patch
    adds nothing measurable on top. The bound moves to issue #81.)
+   (2026-12-24, lead-proposal, issue #81: the tap was not the main cost. A last program line without its newline held the
+   stepper for the 200 ms of real time of the held-line rule with both threads spinning, and a flood of lines on stdin that
+   filled the receive buffer did so once per wait; both end the hold now, and the held ticks are jumped over instead of
+   ticked. Measured with CPU time, median of 9, on the 3-axis program: unpatched 0.225 s, patched without events 0.224 s,
+   with `-E` 0.236 s; on a program ten times as long 1.12 s, 1.15 s and 1.22 s. Event lines other than steps are still flushed
+   one by one, steps go through a 64 KB buffer and are written without `printf`. The 5 percent bound holds without events and
+   is 5 to 8 percent with them: the rest is the price of writing every step, and the clock ticks of 10 ms and a loaded host
+   move one run by more than that. `c06` asserts the least of five runs: with events at most 1.25 times the patched
+   simulator without them plus 0.02 s, and each of the two at most 1.25 times the unpatched build plus 0.02 s.)
 
 Part B: the laser machine
 7. Given `config/machines/diode-laser-10w.toml`, then it loads as a laser with travel X 0..400, Y 0..400, no Z, 10 W,

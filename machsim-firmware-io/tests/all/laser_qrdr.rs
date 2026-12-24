@@ -227,29 +227,58 @@ fn run_from_stdin(binary: &std::path::Path, tap: bool, name: &str) -> (Duration,
     )
 }
 
+/// The smallest CPU time of `RUNS` runs of the program (a loaded host only adds to it), and the block file of the last run.
+fn least_cpu(binary: &std::path::Path, tap: bool, name: &str) -> (Duration, Vec<u8>) {
+    const RUNS: usize = 5;
+    let mut times = Vec::new();
+    let mut blocks = Vec::new();
+    for _ in 0..RUNS {
+        let (cpu, run_blocks) = run_from_stdin(binary, tap, name);
+        times.push(cpu);
+        blocks = run_blocks;
+    }
+    times.sort();
+    (times[0], blocks)
+}
+
 #[test]
 #[ignore = "needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
 fn c06_the_patch_changes_no_motion() {
     let patched = locate(None).unwrap();
-    let (cpu_plain, blocks_plain) = run_from_stdin(&patched, false, "qrdr-c6a");
-    let (cpu_tap, blocks_tap) = run_from_stdin(&patched, true, "qrdr-c6b");
+    let (cpu_plain, blocks_plain) = least_cpu(&patched, false, "qrdr-c6a");
+    let (cpu_tap, blocks_tap) = least_cpu(&patched, true, "qrdr-c6b");
     assert!(
         blocks_plain.len() > 1000,
         "the planner's blocks were written"
     );
     assert!(blocks_plain == blocks_tap, "the tap changes no block");
     eprintln!("patched, no tap: {cpu_plain:?}; with the tap: {cpu_tap:?}");
+    // CPU time (issue 81, lead note at criterion 6): the tap, with events written, stays within 25 percent of the patched
+    // simulator without them. It measures 8 percent over unpatched, and the writes are the price of one line per step; the
+    // 10 ms granularity of the clock ticks and a loaded host are why the bound is not tighter.
+    assert!(
+        cpu_tap.as_secs_f64() <= cpu_plain.as_secs_f64() * 1.25 + 0.02,
+        "the tap costs too much: {cpu_tap:?} against {cpu_plain:?}"
+    );
     // An unpatched build (the pinned commit without the patch), when the machine has one: the same blocks, and its CPU time.
     // `MACHSIM_UNPATCHED_SIM` names it; else `firmware/grblhal-sim-unpatched/build/grblHAL_sim` (gitignored: a copy of the checkout
-    // reset to the pinned commit and built as scripts/build_grblhal.sh builds). The 5 percent CPU bound of criterion 6 is not
-    // asserted: the tap itself costs more than that (adrs.md, lead proposal 2026-12-16), so it waits for the customer's decision.
+    // reset to the pinned commit and built as scripts/build_grblhal.sh builds). The patch (the stepper pace, the held line
+    // and the tap off) costs about 3 percent over it, the tap on about 8 percent.
     let unpatched = unpatched_simulator();
     if let Some(unpatched) = unpatched {
-        let (cpu, blocks) = run_from_stdin(&unpatched, false, "qrdr-c6c");
+        let (cpu, blocks) = least_cpu(&unpatched, false, "qrdr-c6c");
         assert!(
             blocks_plain == blocks,
             "the patch changes the planner's blocks"
         );
         eprintln!("unpatched: {cpu:?}");
+        assert!(
+            cpu_plain.as_secs_f64() <= cpu.as_secs_f64() * 1.25 + 0.02,
+            "the patch without the tap costs too much: {cpu_plain:?} against {cpu:?}"
+        );
+        assert!(
+            cpu_tap.as_secs_f64() <= cpu.as_secs_f64() * 1.25 + 0.02,
+            "the tap costs too much: {cpu_tap:?} against {cpu:?}"
+        );
     }
 }
