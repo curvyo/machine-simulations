@@ -62,7 +62,12 @@ fn anjs2_c41_the_vf1_file_shows_its_home_and_shut_off_switches() {
         None,
         &["--screenshot-key", "g", "--screenshot-key", "f"],
     );
-    assert!(picture.metadata().unwrap().len() > 1000);
+    // Issue 90: six tags, each where the app says it drew it, none covering another.
+    super::markers::assert_tags(
+        &picture,
+        &["X\u{2212}", "X+", "Y\u{2212}", "Y+", "Z+", "Z\u{2212}"],
+        &[],
+    );
 }
 
 /// A run into the rear Y switch: the marker lit in the error colour, the chip's "Motors off", the line with the firmware's
