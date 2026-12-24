@@ -75,7 +75,7 @@ pub fn placement(position: Vec3) -> Placement {
     }
 }
 
-/// Events from the link, to be folded into [`Sim`].
+/// Events from the link, to be folded into [`crate::model::Sim`].
 #[derive(Resource)]
 pub struct Inbox(pub Mutex<Receiver<NetEvent>>);
 
