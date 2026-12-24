@@ -140,8 +140,9 @@ fn e07_a_soft_reset_from_the_sender_is_logged_and_does_not_end_the_run() {
         "a soft reset from the sender ended the run"
     );
     tx.send("$I");
+    // Like the firmware, the stand-in prints the welcome line after a soft reset (spec kthx part B), before the answer.
     assert!(
-        tx.reply()[0].starts_with("[VER:"),
+        tx.reply().iter().any(|line| line.starts_with("[VER:")),
         "no answer after the reset"
     );
     assert!(
