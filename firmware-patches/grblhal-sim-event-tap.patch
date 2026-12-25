@@ -1,8 +1,8 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..ba09a58 100644
+index 246471e..fed2588 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,633 @@
+@@ -32,6 +32,1052 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -13,6 +13,11 @@ index 246471e..ba09a58 100644
 +#include <stdarg.h>
 +#include <stdio_ext.h>
 +#include <time.h>
++#include <errno.h>
++#include <poll.h>
++#include <unistd.h>
++#include <sys/socket.h>
++#include <string.h>
 +#include "grbl/planner.h"
 +#include "grbl/state_machine.h"
 +
@@ -141,6 +146,59 @@ index 246471e..ba09a58 100644
 +    }
 +}
 +
++// Spec kthx part D (ADR kjrm): the run clock, the time base of the rebased event stream (machsim-firmware-io `rebase_idle`).
++// A fault point on a time fires at the first step whose run time is at or after it, and the rebased file puts that step at
++// exactly that time, so the clock here does the arithmetic of the rebase on the lines the tap writes, as they are written:
++// an idle group (from an `I 1`) ends at the next step, which lies `gap` ticks plus the time the core was busy inside the group
++// (a dwell) after the last step before it; outside a group a step keeps its distance to the step before it. The file starts
++// with "0 I 1", so a group is open at the start. All of it with event_lock held.
++static uint64_t run_gap;          // the idle gap of the run in ticks ("gap" line of the inputs file)
++static uint64_t rc_last_step;     // the run time of the last step
++static int64_t rc_shift;          // raw tick minus run time at the last step
++static bool rc_group = true;      // an idle group is open
++static uint64_t rc_busy;          // busy ticks inside it
++static uint64_t rc_busy_since;
++static bool rc_busy_open;
++
++static void rc_idle (uint64_t tick, unsigned value)
++{
++    if(value) {
++        if(!rc_group) {
++            rc_group = true;
++            rc_busy = 0;
++            rc_busy_open = false;
++        } else if(rc_busy_open) {
++            rc_busy += tick > rc_busy_since ? tick - rc_busy_since : 0;
++            rc_busy_open = false;
++        }
++    } else if(rc_group && !rc_busy_open) {
++        rc_busy_open = true;
++        rc_busy_since = tick;
++    }
++}
++
++// The run time of a step written at `tick`.
++static uint64_t rc_step (uint64_t tick)
++{
++    uint64_t run_tick;
++
++    if(rc_group) {
++        run_tick = rc_last_step + run_gap + rc_busy;
++        rc_group = false;
++    } else
++        run_tick = (uint64_t)((int64_t)tick - rc_shift);
++    rc_shift = (int64_t)tick - (int64_t)run_tick;
++    rc_last_step = run_tick;
++    return run_tick;
++}
++
++// An idle marker "I <0|1>" on the machine clock.
++#define EVENT_IDLE(value) do { if(args.event_out_file) { \
++    pthread_mutex_lock(&event_lock); \
++    EVENT_WRITE("I %u", (unsigned)(value)); \
++    rc_idle(event_last_tick, (unsigned)(value)); \
++    pthread_mutex_unlock(&event_lock); } } while(0)
++
 +// -P probe rules (spec n030, ADR neer): the probe input is driven by contact rules in steps, evaluated after every step
 +// pulse and every tool change on the simulator's own step counters, so the level is a function of the step count and
 +// the tool number only. Rule file: "machsim-probe 1", then "disc <tool> <xc> <yc> <rx> <ry> <z>" (an ellipse in steps)
@@ -194,6 +252,314 @@ index 246471e..ba09a58 100644
 +static uint32_t probe_tool;
 +static const char *probe_rules_name;
 +
++// Spec kthx part D (ADR kjrm): fault points. "machsim-inputs 3" is the inputs file of a run whose broker applies faults at an
++// exact moment of the simulated clock. It adds "gap <ticks>" (the run clock's idle gap, above) and the fault points
++//   at <n> time <ticks>                         the first step whose run time is at or after <ticks>
++//   at <n> box <x0> <y0> <z0> <x1> <y1> <z1>    the first step that leaves the step counters inside the box (inclusive)
++// and the command pipe: the simulator's stdin carries one command per line instead of keys. A fault point writes "<tick> F <n>"
++// (flushed) and the simulated clock stops there until the broker has applied the fault and says `continue`, so that the fault
++// is applied at the same tick in every run. The broker is told in the byte stream the firmware writes to it (one line,
++// "[MSG:machsim-tap fault <n>]", so that it comes after every reply the firmware wrote before and before every one after).
++//   reset                a soft reset (0x18) is handed to the UART at the tick the clock stands at, and the clock stays stopped
++//                        until the grbl thread has handled it, so that what the firmware does about it (the alarm, the spindle
++//                        and coolant off) is stamped with this tick in every run; with the next `continue`
++//   continue             go on
++//   sync                 the reply counter starts at 0 (the broker counts replies from there); answered "ack"
++//   arm <n> <seq>        a fault point after the <seq>th reply line (ok or error) the firmware writes; answered "ack"
++//   timer <n> <ticks>    a fault point <ticks> after the fault point just reached, on the firmware's own clock (it also runs
++//                        while the core is idle); the F line of it is stamped with exactly that tick
++// When the pipe closes the simulator ends (the broker is gone). Faults that fire after a step are evaluated under event_lock,
++// the stop itself happens between two ticks of the simulator loop (sim_tap_attend), never inside an interrupt.
++#define FAULT_POINTS_MAX 256
++#define FAULT_ARMS_MAX 16
++#define FAULT_TIMERS_MAX 16
++#define MARKER "[MSG:machsim-tap "
++
++typedef struct {
++    unsigned n;
++    bool box, fired;
++    uint64_t ticks;
++    int64_t lo[3], hi[3];
++} fault_point_t;
++
++typedef struct {
++    unsigned n;
++    uint64_t at; // seq of a reply, or the tick of a timer
++} fault_arm_t;
++
++bool sim_tap_pipe;                       // the inputs file has header 3: stdin is the command pipe
++volatile uint8_t sim_tap_attention;      // a fault point is pending or a timer runs: the simulator loop calls sim_tap_attend
++volatile bool sim_tap_frozen;            // the simulator thread waits for `continue` (the grbl thread sleeps meanwhile)
++uint32_t sim_tap_frozen_ns;              // real time spent frozen since the loop last asked (it is not the machine's)
++static fault_point_t fault_points[FAULT_POINTS_MAX];
++static unsigned fault_point_count;
++static bool inputs_loaded;               // the fault points are read once; a reload (tool change) keeps their state
++static unsigned fault_pending[FAULT_POINTS_MAX + 2 * FAULT_TIMERS_MAX];
++static unsigned fault_pending_count;
++static uint64_t fault_tick;              // the tick of the last F line (the command thread reads it for a timer: atomically)
++static pthread_mutex_t fault_lock = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t fault_cond = PTHREAD_COND_INITIALIZER;
++static bool cmd_go;
++static bool cmd_reset;
++static uint64_t reply_seq;               // reply lines written since `sync`
++static fault_arm_t fault_arms[FAULT_ARMS_MAX];
++static unsigned fault_arm_count;
++static fault_arm_t fault_timers[FAULT_TIMERS_MAX];
++static unsigned fault_timer_count;
++
++// A whole line on the connection to the broker (one write, so that it is never mixed into another line).
++static void tap_say (const char *text)
++{
++    if(sim.socket_fd > 0) {
++        ssize_t written = write(sim.socket_fd, text, strlen(text));
++        (void)written; // a full socket loses the line; the broker never lets it fill (it reads at once)
++    }
++}
++
++// With event_lock held: fault point `n` is reached. Its F line, and the clock stops when the tick is over.
++static void fault_reached (unsigned n)
++{
++    if(args.event_out_file) {
++        EVENT_WRITE("F %u", n);
++        __atomic_store_n(&fault_tick, event_last_tick, __ATOMIC_RELEASE);
++    }
++    if(fault_pending_count < sizeof(fault_pending) / sizeof(fault_pending[0]))
++        fault_pending[fault_pending_count++] = n;
++    sim_tap_attention = 1;
++}
++
++// With event_lock held, after the step counters changed and the S line of the step was written.
++static void fault_points_eval (uint64_t run_tick)
++{
++    for(unsigned i = 0; i < fault_point_count; i++) {
++        fault_point_t *point = &fault_points[i];
++        bool hit;
++
++        if(point->fired)
++            continue;
++        if(point->box) {
++            hit = true;
++            for(unsigned axis = 0; axis < 3; axis++)
++                hit = hit && probe_steps[axis] >= point->lo[axis] && probe_steps[axis] <= point->hi[axis];
++        } else
++            hit = run_tick >= point->ticks;
++        if(hit) {
++            point->fired = true;
++            fault_reached(point->n);
++        }
++    }
++}
++
++// Called by the sim thread for every line it writes to the sender: a reply (ok or error) is counted, and the clock stops
++// after the one a fault point waits for.
++void sim_tap_line_sent (const char *line, size_t length)
++{
++    bool hit = false;
++    unsigned n = 0;
++
++    if(!sim_tap_pipe || length < 2 || (strncmp(line, "ok", 2) != 0 && strncmp(line, "error", 5) != 0))
++        return;
++    pthread_mutex_lock(&fault_lock);
++    reply_seq++;
++    for(unsigned i = 0; i < fault_arm_count && !hit; i++) {
++        if(fault_arms[i].at == reply_seq) {
++            hit = true;
++            n = fault_arms[i].n;
++            fault_arms[i] = fault_arms[--fault_arm_count];
++        }
++    }
++    pthread_mutex_unlock(&fault_lock);
++    if(hit) {
++        pthread_mutex_lock(&event_lock);
++        fault_reached(n);
++        pthread_mutex_unlock(&event_lock);
++    }
++}
++
++// Ticks until the first fault timer is due (UINT64_MAX when none runs): the simulator loop never jumps over it.
++uint64_t sim_tap_timer_left (void)
++{
++    uint64_t now = sim.masterclock - sim.held_ticks, left = UINT64_MAX;
++
++    pthread_mutex_lock(&fault_lock);
++    for(unsigned i = 0; i < fault_timer_count; i++) {
++        uint64_t to_go = fault_timers[i].at > now ? fault_timers[i].at - now : 0;
++
++        if(to_go < left)
++            left = to_go;
++    }
++    pthread_mutex_unlock(&fault_lock);
++    return left;
++}
++
++// The grbl thread has handled what it was given: it ran on for `beats` passes of its main loop, nothing is left to execute
++// and the machine is not moving.
++static bool grbl_settled (uint32_t pulse, uint32_t beats)
++{
++    return sim.grbl_pulse - pulse >= beats && !sys.rt_exec_alarm && !sys.rt_exec_state &&
++           !(state_get() & (STATE_CYCLE|STATE_HOLD|STATE_JOG|STATE_HOMING|STATE_TOOL_CHANGE));
++}
++
++// The soft reset of a `reset` fault: delivered here, at this tick, and waited for with the clock stopped (at most 2 s of real
++// time).
++static void fault_reset (void)
++{
++    const struct timespec pause = { 0, 100000 };
++    uint32_t pulse;
++
++    for(unsigned attempt = 0; attempt < 20000 && !mcu_inject_byte(0x18); attempt++)
++        nanosleep(&pause, NULL);
++    pulse = sim.grbl_pulse;
++    for(unsigned attempt = 0; attempt < 20000 && !grbl_settled(pulse, 20); attempt++)
++        nanosleep(&pause, NULL);
++}
++
++// The clock stops: the broker is told in the byte stream and answers with `continue`.
++static void fault_freeze (unsigned n)
++{
++    char text[64];
++    uint32_t began = platform_ns();
++    bool reset;
++
++    snprintf(text, sizeof(text), MARKER "fault %u]\r\n", n);
++    pthread_mutex_lock(&fault_lock);
++    cmd_go = false;
++    sim_tap_frozen = true;
++    tap_say(text);
++    while(!cmd_go)
++        pthread_cond_wait(&fault_cond, &fault_lock);
++    reset = cmd_reset;
++    cmd_reset = false;
++    pthread_mutex_unlock(&fault_lock);
++    if(reset)
++        fault_reset();
++    sim_tap_frozen = false;
++    sim_tap_frozen_ns += platform_ns() - began;
++}
++
++// Between two ticks of the simulator loop: the timers that are due write their F line (exactly on their tick), then the clock
++// stops at every fault point reached, in the order they were.
++void sim_tap_attend (void)
++{
++    uint64_t now = sim.masterclock - sim.held_ticks;
++    fault_arm_t due[FAULT_TIMERS_MAX];
++    unsigned due_count = 0;
++
++    pthread_mutex_lock(&fault_lock);
++    for(unsigned i = 0; i < fault_timer_count;) {
++        if(fault_timers[i].at <= now) {
++            due[due_count++] = fault_timers[i];
++            fault_timers[i] = fault_timers[--fault_timer_count];
++        } else
++            i++;
++    }
++    pthread_mutex_unlock(&fault_lock);
++    for(unsigned i = 0; i < due_count; i++) {
++        pthread_mutex_lock(&event_lock);
++        if(args.event_out_file) {
++            uint64_t tick = due[i].at < event_last_tick ? event_last_tick : due[i].at;
++
++            event_last_tick = tick;
++            event_printf("%" PRIu64 " F %u\n", tick, due[i].n);
++            event_flushed_tick = tick;
++            fflush(args.event_out_file);
++            __atomic_store_n(&fault_tick, tick, __ATOMIC_RELEASE);
++        }
++        if(fault_pending_count < sizeof(fault_pending) / sizeof(fault_pending[0]))
++            fault_pending[fault_pending_count++] = due[i].n;
++        pthread_mutex_unlock(&event_lock);
++    }
++    while(fault_pending_count) {
++        unsigned n = fault_pending[0];
++
++        pthread_mutex_lock(&event_lock);
++        memmove(fault_pending, fault_pending + 1, --fault_pending_count * sizeof(fault_pending[0]));
++        pthread_mutex_unlock(&event_lock);
++        fault_freeze(n);
++    }
++    pthread_mutex_lock(&fault_lock);
++    sim_tap_attention = fault_timer_count != 0 || fault_pending_count != 0;
++    pthread_mutex_unlock(&fault_lock);
++}
++
++// One command of the pipe, on the command thread.
++static void command_run (char *line)
++{
++    unsigned n;
++    unsigned long long value;
++
++    if(strcmp(line, "reset") == 0) {
++        pthread_mutex_lock(&fault_lock);
++        cmd_reset = true;
++        pthread_mutex_unlock(&fault_lock);
++    } else if(strcmp(line, "continue") == 0) {
++        pthread_mutex_lock(&fault_lock);
++        cmd_go = true;
++        pthread_cond_broadcast(&fault_cond);
++        pthread_mutex_unlock(&fault_lock);
++    } else if(strcmp(line, "sync") == 0) {
++        pthread_mutex_lock(&fault_lock);
++        reply_seq = 0;
++        fault_arm_count = 0;
++        pthread_mutex_unlock(&fault_lock);
++        tap_say(MARKER "ack]\r\n");
++    } else if(sscanf(line, "arm %u %llu", &n, &value) == 2) {
++        pthread_mutex_lock(&fault_lock);
++        if(fault_arm_count < FAULT_ARMS_MAX)
++            fault_arms[fault_arm_count++] = (fault_arm_t){ .n = n, .at = value };
++        pthread_mutex_unlock(&fault_lock);
++        tap_say(MARKER "ack]\r\n");
++    } else if(sscanf(line, "timer %u %llu", &n, &value) == 2) {
++        pthread_mutex_lock(&fault_lock);
++        if(fault_timer_count < FAULT_TIMERS_MAX)
++            fault_timers[fault_timer_count++] = (fault_arm_t){ .n = n, .at = __atomic_load_n(&fault_tick, __ATOMIC_ACQUIRE) + value };
++        sim_tap_attention = 1;
++        pthread_mutex_unlock(&fault_lock);
++    }
++}
++
++static void *command_thread (void *unused)
++{
++    char buffer[256];
++    size_t fill = 0;
++
++    (void)unused;
++    for(;;) {
++        struct pollfd pfd = { .fd = STDIN_FILENO, .events = POLLIN, .revents = 0 };
++        ssize_t count;
++        char *start = buffer, *end;
++
++        if(poll(&pfd, 1, -1) < 0 && errno == EINTR)
++            continue;
++        count = read(STDIN_FILENO, buffer + fill, sizeof(buffer) - fill - 1);
++        if(count == 0 || (count < 0 && errno != EAGAIN && errno != EINTR))
++            break; // the broker is gone
++        if(count < 0)
++            continue;
++        fill += (size_t)count;
++        while((end = memchr(start, '\n', (size_t)(buffer + fill - start)))) {
++            *end = '\0';
++            command_run(start);
++            start = end + 1;
++        }
++        fill -= (size_t)(start - buffer);
++        memmove(buffer, start, fill);
++        if(fill >= sizeof(buffer) - 1)
++            fill = 0;
++    }
++    sim_tap_signal_flush();
++    _exit(0);
++    return NULL;
++}
++
++static void fault_commands_start (void)
++{
++    pthread_t thread;
++
++    if(sim_tap_pipe && pthread_create(&thread, NULL, command_thread, NULL) == 0)
++        pthread_detach(thread);
++}
++
 +static void probe_load (const char *name)
 +{
 +    FILE *file = fopen(name, "r");
@@ -204,10 +570,12 @@ index 246471e..ba09a58 100644
 +        exit(-1);
 +    }
 +    if(!fgets(line, sizeof(line), file) || (strcmp(line, "machsim-probe 1\n") != 0 && strcmp(line, "machsim-inputs 1\n") != 0 &&
-+                                              strcmp(line, "machsim-inputs 2\n") != 0)) {
-+        printf("Error: %s is not a machsim-probe 1, machsim-inputs 1 or machsim-inputs 2 file\n", name);
++                                              strcmp(line, "machsim-inputs 2\n") != 0 && strcmp(line, "machsim-inputs 3\n") != 0)) {
++        printf("Error: %s is not a machsim-probe 1 or machsim-inputs 1, 2 or 3 file\n", name);
 +        exit(-1);
 +    }
++    if(strcmp(line, "machsim-inputs 3\n") == 0)
++        sim_tap_pipe = true; // spec kthx part D: fault points, and stdin is the command pipe
 +    limit_rule_count = 0;
 +    stop_rule_count = 0;
 +    limit_nc = 0;
@@ -231,6 +599,48 @@ index 246471e..ba09a58 100644
 +            limit_rules[limit_rule_count++] = (limit_rule_t){ .axis = (uint8_t)(axis - 'x'), .max = end[1] == 'a', .steps = steps };
 +            if(contact[1] == 'c')
 +                limit_nc |= 1u << (axis - 'x');
++            continue;
++        }
++        if(strncmp(line, "gap ", 4) == 0) {
++            unsigned long long gap;
++
++            if(sscanf(line, "gap %llu", &gap) != 1 || gap > (1ULL << 62)) {
++                printf("Error: bad gap in %s: %s", name, line);
++                exit(-1);
++            }
++            if(!inputs_loaded)
++                run_gap = gap;
++            continue;
++        }
++        if(strncmp(line, "at ", 3) == 0) {
++            fault_point_t point = {0};
++            unsigned long long ticks;
++            long long box[6];
++            char kind[8];
++
++            if(sscanf(line, "at %u %7s", &point.n, kind) != 2 || fault_point_count == FAULT_POINTS_MAX) {
++                printf("Error: bad fault point in %s: %s", name, line);
++                exit(-1);
++            }
++            if(strcmp(kind, "time") == 0 && sscanf(line, "at %*u time %llu", &ticks) == 1 && ticks <= (1ULL << 62)) {
++                point.ticks = ticks;
++            } else if(strcmp(kind, "box") == 0 &&
++                      sscanf(line, "at %*u box %lld %lld %lld %lld %lld %lld", &box[0], &box[1], &box[2], &box[3], &box[4], &box[5]) == 6) {
++                point.box = true;
++                for(unsigned axis = 0; axis < 3; axis++) {
++                    point.lo[axis] = box[axis];
++                    point.hi[axis] = box[axis + 3];
++                    if(box[axis] < -PROBE_VALUE_MAX || box[axis] > PROBE_VALUE_MAX || box[axis + 3] < -PROBE_VALUE_MAX || box[axis + 3] > PROBE_VALUE_MAX) {
++                        printf("Error: value out of range in %s: %s", name, line);
++                        exit(-1);
++                    }
++                }
++            } else {
++                printf("Error: bad fault point in %s: %s", name, line);
++                exit(-1);
++            }
++            if(!inputs_loaded)
++                fault_points[fault_point_count++] = point;
 +            continue;
 +        }
 +        if(strncmp(line, "stop ", 5) == 0) {
@@ -267,6 +677,7 @@ index 246471e..ba09a58 100644
 +        probe_rules[probe_rule_count++] = rule;
 +    }
 +    fclose(file);
++    inputs_loaded = true;
 +}
 +
 +static bool probe_inside (const probe_rule_t *rule)
@@ -426,9 +837,13 @@ index 246471e..ba09a58 100644
 +// A step pulse: write its S line, count the step, evaluate, write a change.
 +static void probe_stepped (unsigned axes, unsigned dirs)
 +{
++    uint64_t run_tick = 0;
++
 +    pthread_mutex_lock(&event_lock);
-+    if(args.event_out_file)
++    if(args.event_out_file) {
 +        event_step_write(axes, dirs);
++        run_tick = rc_step(event_last_tick);
++    }
 +    for(unsigned axis = 0; axis < 3; axis++) {
 +        if(axes >> axis & 1)
 +            probe_steps[axis] += (dirs >> axis & 1) ? -1 : 1;
@@ -438,6 +853,8 @@ index 246471e..ba09a58 100644
 +    if(limit_rule_count || stop_rule_count)
 +        limit_update();
 +    stop_update();
++    if(fault_point_count && args.event_out_file)
++        fault_points_eval(run_tick); // spec kthx part D: the clock stops after this tick if a point was reached
 +    pthread_mutex_unlock(&event_lock);
 +}
 +
@@ -481,6 +898,7 @@ index 246471e..ba09a58 100644
 +    if(!idle) {
 +        idle = true;
 +        EVENT_WRITE("I %u", 1u);
++        rc_idle(event_last_tick, 1u);
 +    }
 +    pthread_mutex_unlock(&event_lock);
 +}
@@ -519,6 +937,7 @@ index 246471e..ba09a58 100644
 +        end = event_last_tick;
 +    event_last_tick = end;
 +    event_printf("%" PRIu64 " I 1\n", end);
++    rc_idle(end, 1u);
 +    fflush(args.event_out_file);
 +    tap_delay_open = false;
 +    tap_delay_ms = 0;
@@ -544,7 +963,7 @@ index 246471e..ba09a58 100644
 +    }
 +    if(wait != idle) {
 +        idle = wait;
-+        EVENT("I %u", (unsigned)idle);
++        EVENT_IDLE(idle);
 +        if(!wait && args.event_out_file && tap_delay_ms && !stepping && state_get() == STATE_HOMING) {
 +            pthread_mutex_lock(&event_lock);
 +            tap_delay_from = event_last_tick;
@@ -563,7 +982,7 @@ index 246471e..ba09a58 100644
 +{
 +    if(!idle) {
 +        idle = true;
-+        EVENT("I %u", 1u);
++        EVENT_IDLE(1u);
 +    }
 +    return on_probe_start ? on_probe_start(axes, target, pl_data) : true;
 +}
@@ -636,7 +1055,7 @@ index 246471e..ba09a58 100644
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -62,6 +689,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
+@@ -62,6 +1108,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
  
  static void driver_delay_ms (uint32_t ms, void (*callback)(void))
  {
@@ -644,7 +1063,7 @@ index 246471e..ba09a58 100644
      if((delay.ms = ms) > 0) {
          systick_timer.enable = 1;
          if(!(delay.callback = callback))
-@@ -131,6 +759,9 @@ static void stepperWakeUp (void)
+@@ -131,6 +1178,9 @@ static void stepperWakeUp (void)
  // Disables stepper driver interrupts
  static void stepperGoIdle (bool clear_signals)
  {
@@ -654,7 +1073,7 @@ index 246471e..ba09a58 100644
      timer[STEPPER_TIMER].value = 0;
      timer[STEPPER_TIMER].load = 0;
      mcu_timer_enable(STEPPER_TIMER, false);  // disable + keep timer_enabled_mask in sync
-@@ -159,6 +790,22 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +1209,22 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
@@ -663,7 +1082,7 @@ index 246471e..ba09a58 100644
 +        tap_delay_ms = 0;
 +        if(idle) {
 +            idle = false;
-+            EVENT("I %u", 0u);
++            EVENT_IDLE(0u);
 +        }
 +        // Spec 8s5x: the program line of the block, written when it differs from the last one written (0 = none), at
 +        // the tick of the step it precedes.
@@ -677,7 +1096,7 @@ index 246471e..ba09a58 100644
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -227,9 +874,21 @@ static limit_signals_t limitsGetHomeState()
+@@ -227,9 +1293,21 @@ static limit_signals_t limitsGetHomeState()
  
  #endif
  
@@ -700,7 +1119,7 @@ index 246471e..ba09a58 100644
      gpio[LIMITS_PORT0].irq_state.mask = 0;
  
    #if SQUARING_ENABLED
-@@ -267,34 +926,56 @@ probe_state_t probeGetState (void)
+@@ -267,34 +1345,56 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -759,7 +1178,7 @@ index 246471e..ba09a58 100644
  }
  
  // Returns spindle state in a spindle_state_t variable
-@@ -312,17 +993,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -312,17 +1412,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
      if(spindle == NULL)
          return false;
  
@@ -781,7 +1200,7 @@ index 246471e..ba09a58 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -354,6 +1035,8 @@ static uint_fast16_t valueSetAtomic (volatile uint_fast16_t *ptr, uint_fast16_t
+@@ -354,6 +1454,8 @@ static uint_fast16_t valueSetAtomic (volatile uint_fast16_t *ptr, uint_fast16_t
  
  void settings_changed (settings_t *settings, settings_changed_flags_t changed)
  {
@@ -790,7 +1209,21 @@ index 246471e..ba09a58 100644
      if(changed.spindle) {
          spindleConfig(spindle_get_hal(spindle_id, SpindleHAL_Configured));
          if(spindle_id == spindle_get_default())
-@@ -444,7 +1127,25 @@ __attribute__((weak)) void board_init (void)
+@@ -423,7 +1525,12 @@ void sim_process_realtime (uint_fast16_t state)
+ 
+     grbl_print_recent_block(); // on this (grbl) thread, which owns the planner
+ 
+-    sim_yield(); // yield to the simulator thread instead of spinning grbl's main loop at full host speed
++    // yield to the simulator thread instead of spinning grbl's main loop at full host speed; while the clock is stopped at a
++    // fault point (spec kthx part D) there is nothing to hand over to, so the thread sleeps a moment instead
++    if(sim_tap_frozen)
++        platform_sleep(100);
++    else
++        sim_yield();
+     on_execute_realtime(state);
+ }
+ 
+@@ -444,7 +1551,26 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
@@ -799,6 +1232,7 @@ index 246471e..ba09a58 100644
 +    if(args.probe_rules_file) {
 +        probe_rules_name = args.probe_rules_file;
 +        probe_load(probe_rules_name);
++        fault_commands_start();
 +    }
 +    if(args.event_out_file) {
 +        fputs("0 I 1\n", args.event_out_file);
@@ -816,7 +1250,7 @@ index 246471e..ba09a58 100644
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
  
-@@ -460,6 +1161,23 @@ bool driver_init ()
+@@ -460,6 +1586,23 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -840,7 +1274,7 @@ index 246471e..ba09a58 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -561,6 +1279,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +1704,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
@@ -848,20 +1282,35 @@ index 246471e..ba09a58 100644
      ticks++;
  
      if(delay.ms && --delay.ms == 0) {
+diff --git a/src/grbl_interface.c b/src/grbl_interface.c
+index 2497ba1..33a9143 100644
+--- a/src/grbl_interface.c
++++ b/src/grbl_interface.c
+@@ -70,7 +70,8 @@ void grbl_per_tick (void)
+ 
+ void grbl_per_byte (void)
+ {
+-    if(sim.socket_fd) {
++    // With a command pipe (spec kthx part D) stdin carries commands, never keys.
++    if(sim.socket_fd && !sim_tap_pipe) {
+         // In socket mode the console keyboard only toggles simulated pins, so
+         // polling it every byte slot (~11.5k conhost round-trips per simulated
+         // second on Windows) is wasted syscalls. Every 128 slots (~11 ms of
 diff --git a/src/main.c b/src/main.c
-index a992e7d..27543e4 100644
+index a992e7d..3ddbc7b 100644
 --- a/src/main.c
 +++ b/src/main.c
-@@ -73,6 +73,8 @@ void print_usage(const char* badarg)
+@@ -73,6 +73,9 @@ void print_usage(const char* badarg)
        "    -g <response file> : file to report responses from grbl.  default = stdout\n"
        "    -b <block file>    : file to report each block executed.  default = stdout\n"
        "    -s <step file>     : file to report each step executed.  default = stderr\n"
 +      "    -E <event file>    : file to report each step pulse, program line and spindle/coolant/tool event with its clock tick (appended to).\n"
 +      "    -P <rules file>    : drive the probe input from contact rules in steps (machsim-probe 1) and report changes as P events.\n"
++      "                         A machsim-inputs 3 file adds fault points (the clock stops there) and makes stdin a command pipe.\n"
        "    -e <EEPROM file>   : file containing grblHAL settings.  default = EEPROM.DAT\n"
        "    -p <port>          : port to open raw telnet communication.\n"
  	  "    -d <directory>     : directory to mount as local filing system.\n"
-@@ -215,8 +217,11 @@ uint8_t sim_socket_in()
+@@ -215,8 +218,11 @@ uint8_t sim_socket_in()
  
  #endif
  
@@ -873,7 +1322,7 @@ index a992e7d..27543e4 100644
      eeprom_close();
  	// returning from the handler left the process running (and spinning a core) after SIGTERM/SIGINT
  	_exit(128 + signum);
-@@ -285,6 +290,21 @@ int main(int argc, char *argv[])
+@@ -285,6 +291,21 @@ int main(int argc, char *argv[])
                      }
                      break;
  
@@ -895,7 +1344,7 @@ index a992e7d..27543e4 100644
                  case 'e': //EEPROM file
                      argv++; argc--;
                      set_eeprom_name(*argv);
-@@ -440,7 +460,7 @@ int main(int argc, char *argv[])
+@@ -440,7 +461,7 @@ int main(int argc, char *argv[])
          }
  
          server_addr.sin_family = AF_INET;
@@ -904,7 +1353,7 @@ index a992e7d..27543e4 100644
          server_addr.sin_port = htons(args.port);
  
          if (bind(socket_fd, (struct sockaddr *) &server_addr, addrlen) < 0) {
-@@ -488,18 +508,22 @@ int main(int argc, char *argv[])
+@@ -488,18 +509,22 @@ int main(int argc, char *argv[])
      // Do not leave EEPROM file in an inconsistent state on ^C.
      atexit(eeprom_close);
      signal(SIGTERM, exithandler);
@@ -928,7 +1377,7 @@ index a992e7d..27543e4 100644
  		fclose(args.step_out_file);
  	if (args.serial_out_file != stdout && args.serial_out_file != args.block_out_file)
 diff --git a/src/mcu.c b/src/mcu.c
-index f45a809..d548d74 100644
+index f45a809..c764b86 100644
 --- a/src/mcu.c
 +++ b/src/mcu.c
 @@ -24,11 +24,13 @@
@@ -1101,7 +1550,32 @@ index f45a809..d548d74 100644
      for(i = 0; i < MCU_N_TIMERS; i++) {
          if(timer[i].enable) {
              if(timer[i].prescaler) {
-@@ -367,11 +477,13 @@ void simulate_serial (void)
+@@ -332,6 +442,24 @@ void mcu_gpio_in (gpio_port_t *port, uint16_t pins, uint16_t mask)
+     port->state.value = (port->state.value & ~mask) | pins;
+ }
+ 
++// Spec kthx part D: a byte (a soft reset) is handed to the UART interrupt at this very tick, between two ticks of the simulator
++// loop, instead of waiting for a byte slot and a heartbeat of the grbl thread, which depend on the host.
++bool mcu_inject_byte (uint8_t c)
++{
++    bool delivered = false;
++
++    if(booted && uart.rx_irq_enable && !uart.rx_irq && isr_enter()) {
++        if(hal.stream.get_rx_buffer_free() > 0) {
++            uart.rx_data = c;
++            uart.rx_irq = 1;
++            isr[UART_IRQ]();
++            delivered = true;
++        }
++        isr_exit();
++    }
++    return delivered;
++}
++
+ // TODO: move to mcu_master_clock() above
+ void simulate_serial (void)
+ {
+@@ -367,11 +495,13 @@ void simulate_serial (void)
              }
              if(char_in) {
                  pulse_seen = sim.grbl_pulse;
@@ -1117,21 +1591,22 @@ index f45a809..d548d74 100644
      }
  }
 diff --git a/src/mcu.h b/src/mcu.h
-index 922ad1e..90a1e82 100644
+index 922ad1e..f6d9c84 100644
 --- a/src/mcu.h
 +++ b/src/mcu.h
-@@ -125,6 +125,9 @@ void mcu_reset (void);
+@@ -125,6 +125,10 @@ void mcu_reset (void);
  void mcu_enable_interrupts (void);
  void mcu_disable_interrupts (void);
  void mcu_master_clock (void);
 +void mcu_rx_expect (void);
 +void mcu_input_changed (void);
++bool mcu_inject_byte (uint8_t c);
 +bool mcu_rx_realtime (uint8_t c);
  uint32_t mcu_ticks_to_event (uint32_t max);
  void mcu_skip_ticks (uint32_t ticks);
  void mcu_timer_enable (uint_fast8_t timer_id, bool on);
 diff --git a/src/simulator.c b/src/simulator.c
-index 1a2bd3a..3c05416 100644
+index 1a2bd3a..0ce3fbc 100644
 --- a/src/simulator.c
 +++ b/src/simulator.c
 @@ -60,6 +60,41 @@ void shutdown_simulator (void)
@@ -1176,10 +1651,14 @@ index 1a2bd3a..3c05416 100644
  void simulate_hardware (bool do_serial)
  {
      //do one tick
-@@ -127,6 +162,11 @@ void sim_loop (void)
+@@ -127,6 +162,15 @@ void sim_loop (void)
  
          while (sim.masterclock < target_ticks) {
  
++            // Spec kthx part D: a fault timer that is due writes its F line, and the clock stops at a fault point just reached
++            if (sim_tap_attention)
++                sim_tap_attend();
++
 +            if (sim.await_input) {
 +                sim.await_input = false;
 +                sim_wait_for_input();
@@ -1188,17 +1667,41 @@ index 1a2bd3a..3c05416 100644
              // Jump over ticks where provably nothing happens: no timer expiry or
              // reload, no pending GPIO interrupt, no serial byte due. ISRs still
              // fire at exactly the tick they would in tick-by-tick simulation.
-@@ -260,6 +300,8 @@ void sim_socket_out (uint8_t data)
+@@ -139,6 +183,12 @@ void sim_loop (void)
+                     limit = remaining;
+                 if (limit > MCU_MAX_SKIP)
+                     limit = MCU_MAX_SKIP;
++                if (sim_tap_attention) { // never jump over a fault timer
++                    uint64_t left = sim_tap_timer_left();
++
++                    if (left < limit)
++                        limit = left;
++                }
+                 uint32_t skip = mcu_ticks_to_event((uint32_t)limit);
+                 if (skip) {
+                     mcu_skip_ticks(skip);
+@@ -183,6 +233,9 @@ void sim_loop (void)
+         // is that divided by N in real time: sleep whatever of it the simulating did not use.
+         uint32_t ns_now = platform_ns();
+         uint32_t ns_busy = ns_now - ns_frame_start;
++        // The time the clock stood at a fault point is not the host's slowness (spec kthx part D).
++        ns_busy = sim_tap_frozen_ns < ns_busy ? ns_busy - sim_tap_frozen_ns : 0;
++        sim_tap_frozen_ns = 0;
+         if (ns_busy == 0)
+             ns_busy = 1;
+         uint64_t ticks_done = sim.masterclock - frame_start_ticks;
+@@ -260,6 +313,9 @@ void sim_socket_out (uint8_t data)
                  exit(-10);
          }
  #endif
 +        if(args.speedup == 0.0 && (strncmp((char *)buf, "ok", 2) == 0 || strncmp((char *)buf, "error", 5) == 0))
 +            sim.await_input = true; // see sim_wait_for_input
++        sim_tap_line_sent((char *)buf, len); // spec kthx part D: replies are counted, a fault point may wait for this one
          // don't print comment on next line if we are just printing to avoid buffer overflow
          continuation = (len >= 128); 
          len = 0;
 diff --git a/src/simulator.h b/src/simulator.h
-index 6f9f3e6..5bc96fd 100644
+index 6f9f3e6..b53e287 100644
 --- a/src/simulator.h
 +++ b/src/simulator.h
 @@ -31,6 +31,9 @@
@@ -1229,10 +1732,20 @@ index 6f9f3e6..5bc96fd 100644
      float speedup;          // desired factor how much faster/slower sim time is compared to real time. 0 means "a fast at possible"
      double step_time;       // Minimum time step for printing stepper values, in sim time. Given by user via command line
      uint8_t comment_char;   // Char to prefix comments; default  '#' 
-@@ -82,6 +89,10 @@ void shutdown_simulator (void);
+@@ -82,6 +89,20 @@ void shutdown_simulator (void);
  // Simulates the hardware until sim.exit is set.
  void sim_loop (void);
  
++// Spec kthx part D (driver.c): fault points. The simulator loop calls sim_tap_attend between two ticks while sim_tap_attention
++// is set, and never jumps over a fault timer.
++extern bool sim_tap_pipe;
++extern volatile uint8_t sim_tap_attention;
++extern volatile bool sim_tap_frozen;
++extern uint32_t sim_tap_frozen_ns;
++void sim_tap_attend (void);
++uint64_t sim_tap_timer_left (void);
++void sim_tap_line_sent (const char *line, size_t length);
++
 +// The event tap (driver.c, issue 112): flush the buffered lines from a signal handler; flush and hold the lock at the orderly end.
 +void sim_tap_signal_flush (void);
 +void sim_tap_end (void);
