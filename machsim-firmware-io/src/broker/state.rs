@@ -182,6 +182,8 @@ impl State {
                         if let Some(wait) = self.wire.welcome_wait.as_mut().filter(|w| w.for_ack) {
                             wait.welcomed = true;
                         }
+                        // The line goes on and may meet the next input fault at once: this one is kept apart.
+                        self.points.pressed = self.points.press.take();
                         self.points.markers.push(Marker::Pressed);
                     }
                 }

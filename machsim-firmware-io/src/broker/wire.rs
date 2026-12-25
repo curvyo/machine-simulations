@@ -200,6 +200,10 @@ impl State {
                 self.after_cr = false;
                 self.wire.cr_withheld = false;
                 if is_realtime(byte) {
+                    if byte == b'~' {
+                        // The cycle start ends the wait behind a door: the lines held there are answered now.
+                        self.points.door_blocks = false;
+                    }
                     self.activity.realtime(byte);
                     self.status_wanted += u32::from(byte == b'?');
                     fed.send.push(byte);
@@ -222,6 +226,7 @@ impl State {
         self.activity.reset();
         self.wire.reset();
         self.points.press = None;
+        self.points.door_blocks = false;
     }
 
     /// One byte of a line's text; false when the rest of the stretch is not to be read (the connection closes, or the

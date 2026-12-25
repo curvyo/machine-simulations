@@ -1,8 +1,8 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..f721597 100644
+index 246471e..eb30307 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,1195 @@
+@@ -32,6 +32,1258 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -440,8 +440,11 @@ index 246471e..f721597 100644
 +    mcu_gpio_service();
 +    pulse = sim.grbl_pulse;
 +    for(unsigned attempt = 0; attempt < 20000; attempt++) {
-+        if(sim.grbl_pulse - pulse >= 20 && !sys.rt_exec_state && !sys.rt_exec_alarm &&
-+           (!critical || !(state_get() & (STATE_CYCLE|STATE_HOLD|STATE_JOG|STATE_HOMING|STATE_TOOL_CHANGE))))
++        // A reset or an e-stop leaves nothing moving (the critical alarm's loop keeps its flags set, so only the state is looked at);
++        // a door or a hold is taken when the grbl thread has cleared what the interrupt raised.
++        if(sim.grbl_pulse - pulse >= 20 &&
++           (critical ? !(state_get() & (STATE_CYCLE|STATE_HOLD|STATE_JOG|STATE_HOMING|STATE_TOOL_CHANGE))
++                     : !(sys.rt_exec_state & ~EXEC_STATUS_REPORT) && !sys.rt_exec_alarm))
 +            break;
 +        nanosleep(&pause, NULL);
 +    }
@@ -474,6 +477,38 @@ index 246471e..f721597 100644
 +    sim_tap_frozen_ns += platform_ns() - began;
 +}
 +
++// Spec anjs part B: an input pressed at a line of the sender is set by the simulator thread, between two ticks, with the clock
++// held until the grbl thread has taken it, exactly as at a fault point; the press thread waits for the machine to be at rest
++// first and for the simulator thread after.
++static volatile bool press_wanted;
++static bool press_done, press_on;
++static unsigned press_pin, press_n;
++static pthread_cond_t press_cond = PTHREAD_COND_INITIALIZER;
++static bool input_set (unsigned pin, bool on);
++
++static void press_apply (void)
++{
++    uint32_t began = platform_ns();
++    bool changed;
++
++    pthread_mutex_lock(&fault_lock);
++    press_wanted = false;
++    pthread_mutex_unlock(&fault_lock);
++    sim_tap_frozen = true;
++    pthread_mutex_lock(&event_lock);
++    fault_stamp(press_n);
++    changed = input_set(press_pin, press_on);
++    pthread_mutex_unlock(&event_lock);
++    if(changed && press_on)
++        fault_input_settle(press_pin == 0 || press_pin == 4);
++    sim_tap_frozen = false;
++    sim_tap_frozen_ns += platform_ns() - began;
++    pthread_mutex_lock(&fault_lock);
++    press_done = true;
++    pthread_cond_broadcast(&press_cond);
++    pthread_mutex_unlock(&fault_lock);
++}
++
 +// Between two ticks of the simulator loop: the timers that are due write their F line (exactly on their tick), then the clock
 +// stops at every fault point reached, in the order they were.
 +void sim_tap_attend (void)
@@ -482,6 +517,8 @@ index 246471e..f721597 100644
 +    fault_arm_t due[FAULT_TIMERS_MAX];
 +    unsigned due_count = 0;
 +
++    if(press_wanted)
++        press_apply();
 +    pthread_mutex_lock(&fault_lock);
 +    for(unsigned i = 0; i < fault_timer_count;) {
 +        if(fault_timers[i].at <= now) {
@@ -515,7 +552,7 @@ index 246471e..f721597 100644
 +        fault_freeze(n);
 +    }
 +    pthread_mutex_lock(&fault_lock);
-+    sim_tap_attention = fault_timer_count != 0 || fault_pending_count != 0;
++    sim_tap_attention = fault_timer_count != 0 || fault_pending_count != 0 || press_wanted;
 +    pthread_mutex_unlock(&fault_lock);
 +}
 +
@@ -1068,12 +1105,45 @@ index 246471e..f721597 100644
 +// The firmware does nothing of its own: the last `I 1` is written and nothing has begun since.
 +static bool input_rest (void)
 +{
-+    return idle && !busy() && !sys.rt_exec_state && !sys.rt_exec_alarm;
++    if(!idle || busy())
++        return false;
++    if(state_get() & (STATE_ALARM|STATE_ESTOP))
++        return true; // the critical alarm's loop keeps its flags set until the reset
++    return !(sys.rt_exec_state & ~EXEC_STATUS_REPORT) && !sys.rt_exec_alarm;
++}
++
++// A press at a line waits for the machine to be at rest on a thread of its own: the command thread must go on reading, since the
++// move that the wait is for may stop at a fault point that only a later command (or `continue`) lets go on.
++typedef struct {
++    unsigned pin, n;
++    bool on;
++} press_t;
++
++static void *press_thread (void *arg)
++{
++    const struct timespec pause = { 0, 200000 };
++    press_t press = *(press_t *)arg;
++
++    free(arg);
++    // The wait is bounded (a firmware that never rests is let go after 120 s of host time), not timed by the machine.
++    for(unsigned attempt = 0; attempt < 600000 && !input_rest(); attempt++)
++        nanosleep(&pause, NULL);
++    pthread_mutex_lock(&fault_lock);
++    press_pin = press.pin;
++    press_n = press.n;
++    press_on = press.on;
++    press_done = false;
++    press_wanted = true;
++    sim_tap_attention = 1;
++    while(!press_done)
++        pthread_cond_wait(&press_cond, &fault_lock);
++    pthread_mutex_unlock(&fault_lock);
++    tap_say(MARKER "ack\r\n");
++    return NULL;
 +}
 +
 +static void input_command (char *text)
 +{
-+    const struct timespec pause = { 0, 200000 };
 +    char pin_name[8], level[4];
 +    unsigned n = 0, pin;
 +    int fields = sscanf(text, "%7s %3s %u", pin_name, level, &n);
@@ -1086,23 +1156,16 @@ index 246471e..f721597 100644
 +    if(pin == INPUT_PINS)
 +        return;
 +    if(fields == 3) {
-+        uint32_t seen = control_irqs, pulse;
++        press_t *press = malloc(sizeof(press_t));
++        pthread_t thread;
 +
-+        // The wait is bounded (a firmware that never rests is let go after 120 s of host time), not timed by the machine.
-+        for(unsigned attempt = 0; attempt < 600000 && !input_rest(); attempt++)
-+            nanosleep(&pause, NULL);
-+        pthread_mutex_lock(&event_lock);
-+        fault_stamp(n);
-+        changed = input_set(pin, on);
-+        pthread_mutex_unlock(&event_lock);
-+        if(changed) {
-+            for(unsigned attempt = 0; attempt < 10000 && control_irqs == seen; attempt++)
-+                nanosleep(&pause, NULL);
-+            pulse = sim.grbl_pulse;
-+            for(unsigned attempt = 0; attempt < 10000 && sim.grbl_pulse - pulse < 6; attempt++)
-+                nanosleep(&pause, NULL);
++        if(press) {
++            *press = (press_t){ .pin = pin, .n = n, .on = on };
++            if(pthread_create(&thread, NULL, press_thread, press) == 0)
++                pthread_detach(thread);
++            else
++                free(press);
 +        }
-+        tap_say(MARKER "ack\r\n");
 +        return;
 +    }
 +    pthread_mutex_lock(&event_lock);
@@ -1198,7 +1261,7 @@ index 246471e..f721597 100644
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -62,6 +1251,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
+@@ -62,6 +1314,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
  
  static void driver_delay_ms (uint32_t ms, void (*callback)(void))
  {
@@ -1206,17 +1269,19 @@ index 246471e..f721597 100644
      if((delay.ms = ms) > 0) {
          systick_timer.enable = 1;
          if(!(delay.callback = callback))
-@@ -131,6 +1321,9 @@ static void stepperWakeUp (void)
+@@ -131,6 +1384,11 @@ static void stepperWakeUp (void)
  // Disables stepper driver interrupts
  static void stepperGoIdle (bool clear_signals)
  {
 +    stepping = false;
-+    if(state_get() == STATE_HOMING)
++    // Spec anjs part B: the steppers stop at the end of the deceleration of a hold or a door too; the spindle and coolant the core
++    // switches off then are written inside an open idle group, whenever the grbl thread gets to them.
++    if(state_get() == STATE_HOMING || (sim_tap_scripted && (state_get() & (STATE_HOLD|STATE_SAFETY_DOOR))))
 +        sim_tap_homing_idle();
      timer[STEPPER_TIMER].value = 0;
      timer[STEPPER_TIMER].load = 0;
      mcu_timer_enable(STEPPER_TIMER, false);  // disable + keep timer_enabled_mask in sync
-@@ -159,6 +1352,22 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +1417,22 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
@@ -1239,7 +1304,7 @@ index 246471e..f721597 100644
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -227,9 +1436,21 @@ static limit_signals_t limitsGetHomeState()
+@@ -227,9 +1501,21 @@ static limit_signals_t limitsGetHomeState()
  
  #endif
  
@@ -1262,7 +1327,7 @@ index 246471e..f721597 100644
      gpio[LIMITS_PORT0].irq_state.mask = 0;
  
    #if SQUARING_ENABLED
-@@ -244,7 +1465,11 @@ static control_signals_t systemGetState (void)
+@@ -244,7 +1530,11 @@ static control_signals_t systemGetState (void)
  {
      control_signals_t signals;
  
@@ -1275,7 +1340,7 @@ index 246471e..f721597 100644
  	signals.limits_override = settings.control_invert.limits_override;
  
      if(settings.control_invert.mask)
-@@ -267,34 +1492,56 @@ probe_state_t probeGetState (void)
+@@ -267,34 +1557,56 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -1334,7 +1399,7 @@ index 246471e..f721597 100644
  }
  
  // Returns spindle state in a spindle_state_t variable
-@@ -312,17 +1559,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -312,17 +1624,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
      if(spindle == NULL)
          return false;
  
@@ -1356,7 +1421,7 @@ index 246471e..f721597 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -354,6 +1601,8 @@ static uint_fast16_t valueSetAtomic (volatile uint_fast16_t *ptr, uint_fast16_t
+@@ -354,6 +1666,8 @@ static uint_fast16_t valueSetAtomic (volatile uint_fast16_t *ptr, uint_fast16_t
  
  void settings_changed (settings_t *settings, settings_changed_flags_t changed)
  {
@@ -1365,7 +1430,7 @@ index 246471e..f721597 100644
      if(changed.spindle) {
          spindleConfig(spindle_get_hal(spindle_id, SpindleHAL_Configured));
          if(spindle_id == spindle_get_default())
-@@ -423,7 +1672,12 @@ void sim_process_realtime (uint_fast16_t state)
+@@ -423,7 +1737,12 @@ void sim_process_realtime (uint_fast16_t state)
  
      grbl_print_recent_block(); // on this (grbl) thread, which owns the planner
  
@@ -1379,7 +1444,7 @@ index 246471e..f721597 100644
      on_execute_realtime(state);
  }
  
-@@ -444,7 +1698,26 @@ __attribute__((weak)) void board_init (void)
+@@ -444,7 +1763,26 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
@@ -1406,7 +1471,7 @@ index 246471e..f721597 100644
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
  
-@@ -460,6 +1733,23 @@ bool driver_init ()
+@@ -460,6 +1798,23 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -1430,7 +1495,7 @@ index 246471e..f721597 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -520,6 +1810,7 @@ bool driver_init ()
+@@ -520,6 +1875,7 @@ bool driver_init ()
      hal.driver_cap.step_pulse_delay = On;
  
      hal.signals_cap.safety_door_ajar = On;
@@ -1438,7 +1503,7 @@ index 246471e..f721597 100644
      hal.driver_cap.control_pull_up = On;
      hal.driver_cap.limits_pull_up = On;
      hal.driver_cap.probe_pull_up = On;
-@@ -540,6 +1831,7 @@ void Control_IRQHandler (void)
+@@ -540,6 +1896,7 @@ void Control_IRQHandler (void)
  {
      gpio[CONTROL_PORT].irq_state.value = ~CONTROL_MASK;
      hal.control.interrupt_callback(hal.control.get_state());
@@ -1446,7 +1511,7 @@ index 246471e..f721597 100644
  }
  
  void Limits0_IRQHandler (void)
-@@ -561,6 +1853,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +1918,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
