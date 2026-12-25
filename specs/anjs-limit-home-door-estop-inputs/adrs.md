@@ -186,6 +186,8 @@ Dated notes (2026-12-25, lead-proposal, part B built; each reversible in one PR)
   or a door's deceleration (like in a homing cycle), so the spindle and coolant lines the core writes then lie in an idle stretch and the rebase puts them
   on the tick of the last step. Every state change is an `R` line in such a run (`run`, `hold`, `door`, `alarm`, `idle`): the firmware's own sequence, in which
   a resume after a door is `idle`, `run`, `idle`, `run` in one tick. Other runs keep the stretch from a homing cycle or an alarm to idle.
+- **`$484`.** The e-stop capability makes the core register its setting `$484` (unlock required after e-stop, default 1): the built firmware's `$$`
+  lists one more line, and the dump fixture of kthx criterion 8 (`tests/fixtures/dump-3axis.json`) has it. The stand-in does not list it.
 - **The e-stop mapping** is f8dh 4 as written: the simulator's pin bit 4 (it was `block_delete` in the core's signal word) is `control_signals_t.e_stop`, the
   pin is in `CONTROL_MASK`, `hal.signals_cap.e_stop` is set. The firmware's option list gains `ES`; no recorded transcript of the firmware contains it.
 - **A `duration` is on the firmware's own clock**, not the run clock: a held machine makes no step and the run clock does not advance. The tap's timer of kthx

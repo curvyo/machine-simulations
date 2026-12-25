@@ -384,6 +384,9 @@ Proposal, vetoable at the demo. Details: [adrs.md](adrs.md), dated notes of 2026
   third and fifth line. The `N D` line lies in the idle stretch (the last idle marker before it is `I 1`), no step stands between the door
   opening and closing, and line 3 is answered `ok` and queued behind the open door.
 - **Criterion 22.** The firmware prints the limit axes first (`X`, `Y`, `Z`), then the control letters in the order `R H S D E`: `Pn:XD`.
+- **The e-stop capability adds a setting.** With `hal.signals_cap.e_stop` set the firmware registers `$484` ("unlock required after e-stop",
+  default 1), so `$$` and the dump's `firmware.settings` of every run on the built simulator list `"484": "1"`: `tests/fixtures/dump-3axis.json`
+  (kthx criterion 8) gained that one line. Nothing else of any recorded transcript or event file changed.
 - **Criteria 17, 20 and 21: what is the same in every run.** On the built firmware the `S`, `N` and `R` lines are the same in two runs
   (one under load) from the start through the fault point, the deceleration and the input going back (the door's closing, the hold's pulse,
   the start input). The first steps of the acceleration after the cycle start differ by a fraction of a millisecond between runs (the
