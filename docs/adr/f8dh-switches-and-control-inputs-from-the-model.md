@@ -117,3 +117,10 @@ Motion samples them in the servo thread, so there a switch is late by up to one 
   `settings_changed`, as real drivers do, not only in `limitsEnable` (the core calls that on `$21`, a reset and a homing cycle),
   so a `$5` written after `$21` without a reset reaches it. The tap also checks the shut-off rules at power-on, after the
   limit levels: a machine that stands on a shut-off switch has no motor power from the start (`O` at tick 0, no step moves it).
+- 2026-12-25 (lead-proposal, spec anjs part B; Proposal): decision 3's `input` action on `at` lines and decision 6's pipe command are built as kthx part D
+  made the machinery: the inputs file of a run that presses inputs is `machsim-inputs 4` (part D's lines, no `input` line), the broker applies an `input`
+  fault at a fault point (`input <pin> <on|off>`, the clock standing, `timer <n> <ticks>` for a `duration`) and at a line of the sender (`input <pin>
+  <on|off> <n>`: the tap waits for the machine to be at rest, stamps `F <n>`, presses, and answers `ack` in the byte stream). The e-stop mapping of decision 4 is
+  built as written. At a fault point the clock stays stopped until the grbl thread has taken the input, and the control interrupt arms the barrier of decision 1.
+  `N` lists the limit axes then `R H S D E` (the order of `Pn:`). In a scripted run (header 4) the tap writes every state change and treats a machine that stands in
+  a hold, behind its door or in an alarm as waiting. Door states are `Door:1` (open) and `Door:0` (closed, waiting for `~`); `Door:2` and `Door:3` need parking.

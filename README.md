@@ -348,6 +348,32 @@ Part A2 of the same spec adds three things:
 - **Lasers.** A catalog laser with `homing = true` gets X and Y home switches and the cycle lines `$44=3`, `$45=0`, `$46=0`:
   `$H` homes X and Y and never moves Z.
 
+### 6a-2. Door, e-stop, reset, feed hold and cycle start from a script
+
+Part B of the same spec ([anjs](specs/anjs-limit-home-door-estop-inputs/specification.md)) lets a scenario press the firmware's own control
+inputs at an exact place, so that your connector can show `Door`, `Hold` and `Alarm`. A `[[fault]]` of `kind = "input"` has
+`pin` (`door`, `estop`, `reset`, `hold`, `start`), `level` (`on`, `off`), an optional `duration` in seconds and one trigger: `position`, `time`
+or `line` ([`docs/config-formats.md`](docs/config-formats.md), "Control inputs"). The firmware is the real grblHAL and reacts as on a machine; every run
+puts the change on the same step, also on a busy host.
+
+```text
+machsim-ctl run --scenario tests/fixtures/scenarios/door.toml --events /tmp/e.txt --rebased /tmp/r.txt \
+    --dump /tmp/end.json --control /tmp/m.sock --tcp 49715 --speed 1
+```
+
+1. The door scenario opens the door at X 50 for 2 s. Connect to `127.0.0.1:49715` and send `G1 X100 F600`: the machine slows down
+   in about a millimetre and stops, `?` shows `Door:1` and `Pn:D` for 2 s of the firmware's clock, then `Door:0` (the door closed, the
+   machine waits for the cycle start). `~` finishes the move at X 100.000.
+2. `tests/fixtures/scenarios/estop.toml` presses the emergency stop at X 30: the move ends on that step with the firmware's own
+   `ALARM:10` and `[MSG:Emergency stop - clear, then reset to continue]`, `?` shows `Pn:E`. Neither `$X` nor a soft reset unlocks it while the input is
+   on; with `estop-release.toml` the input goes off before your fourth line and `0x18`, then `$X` (after `[MSG:'$H'|'$X' to unlock]`), bring the firmware back to `Idle`.
+3. A reset input in motion is the firmware's `ALARM:3` as after `0x18`; a feed hold input stops the machine in `Hold:0` and a cycle start input
+   (a `line` trigger: the line your sender sends next waits until the machine stands) resumes it.
+
+What a sender sees for each, and how it recovers: [`docs/guides/testing-a-sender.md`](docs/guides/testing-a-sender.md), "Door, e-stop and the other
+inputs". The state dump has the pressed inputs (`inputs`), the firmware's states (`states`) and each fault's time and position (`faults`);
+the app shows the firmware's state in the chip (`Door`, `Hold`, `Alarm 10`) when it plays a recording of such a run.
+
 ### 6b. Test a laser cutter
 
 A laser machine is a machine file with `kind = "laser"` and a `[laser]` table (power, `S` of full power, an optional power curve,
