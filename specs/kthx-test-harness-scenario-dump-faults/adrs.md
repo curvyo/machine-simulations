@@ -147,3 +147,11 @@ Dated notes (2026-12-25, lead proposal, building parts B and C against today's m
   `"firmware"` and `line` 5, `lines.started` 5) and, when the dump has an alarm, that its code is 3. The stand-in test checks the order
   of the bytes the firmware gets (the line before, `0x18`, line 5). Reading for the customer: the demo of a reset fault in motion shows
   whichever the firmware did, as the dump records it.
+- **The refusal line keeps the tool prefix (lead proposal, 2026-12-24).** Criteria 2 and 21 write the line as
+  `<file>:<line>:<column>: <message>`; the line `machsim-ctl` prints is `machsim-ctl: <file>:<line>:<column>: <message>`, as for every
+  other error of the command (plan.md; the Part A tests and `acceptance_kthx_bc` read it so). The spec means the line after the
+  prefix; the tester's `c21_the_refusal_line_starts_with_the_file_as_the_spec_writes_it` strips the prefix. The answer of
+  `reset` (`{"error": ...}`) carries the bare `<file>:<line>:<column>: <message>`, and the client of `machsim-ctl reset` adds the prefix.
+- **A scenario file name on the control socket (lead proposal, 2026-12-24).** The control protocol is one command per line, so
+  `machsim-ctl reset --scenario <file>` refuses a name with a line break, a name with a blank at either end and a name that is not text
+  (it would be another file after the trip) before it connects.
