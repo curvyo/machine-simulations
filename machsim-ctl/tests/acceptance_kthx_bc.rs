@@ -980,6 +980,42 @@ fn c26_another_scenario_applies_and_an_invalid_one_is_refused_with_everything_as
     assert!(dump["scenario"].as_str().unwrap().ends_with("other.toml"));
 }
 
+/// Issue 116: a hand-written client (same user, socket 0600) can send a name with a control character; the run refuses it
+/// with one error line and goes on as it was.
+#[test]
+fn c26_a_hand_written_reset_with_a_control_character_in_the_name_is_refused() {
+    use std::os::unix::net::UnixStream;
+    let (ctl, mut sender, dir) = run_with("c26-ctl", "");
+    assert_eq!(sender.answer("$110=7000"), "ok");
+    let other = dir.join("other.toml");
+    std::fs::write(&other, "format_version = 1\nsettings = [\"$110=6000\"]\n").unwrap();
+    let events_before = std::fs::read(&ctl.events).unwrap();
+    // (A line end at the very end is a client's CRLF, which the run strips like any blank.)
+    for name in [
+        format!("{}\rx", other.display()),
+        format!("{}\x1b[2J", other.display()),
+    ] {
+        let mut stream = UnixStream::connect(ctl.control()).unwrap();
+        stream
+            .write_all(format!("reset {name}\n").as_bytes())
+            .unwrap();
+        let mut answer = String::new();
+        BufReader::new(stream).read_line(&mut answer).unwrap();
+        let answer: Value =
+            serde_json::from_str(&answer).unwrap_or_else(|e| panic!("{e}: {answer}"));
+        let error = answer["error"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{answer}"));
+        assert!(error.contains("control character"), "{error}");
+    }
+    assert_eq!(std::fs::read(&ctl.events).unwrap(), events_before);
+    assert_eq!(
+        sender.settings()[&110],
+        "7000.000",
+        "the run was not touched"
+    );
+}
+
 // ---------------------------------------------------------------- criterion 27
 
 #[test]

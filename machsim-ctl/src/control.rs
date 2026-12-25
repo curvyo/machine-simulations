@@ -186,4 +186,22 @@ mod tests {
         let error = reset_of(socket, Some(Path::new("/a b.toml"))).unwrap_err();
         assert!(format!("{error:#}").contains("cannot reach"), "{error:#}");
     }
+
+    /// A name that is not text would be another file after the lossy conversion the line needs.
+    #[test]
+    fn a_scenario_name_that_is_not_utf8_is_refused_before_anything_is_sent() {
+        use std::os::unix::ffi::OsStrExt;
+        let socket = Path::new("/nonexistent/c.sock");
+        let name = Path::new(std::ffi::OsStr::from_bytes(b"/a\xff.toml"));
+        let error = reset_of(socket, Some(name)).unwrap_err();
+        let text = format!("{error:#}");
+        assert!(
+            text.contains("is not text") && text.contains("scenario name"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("cannot reach"),
+            "checked before the socket: {text}"
+        );
+    }
 }
