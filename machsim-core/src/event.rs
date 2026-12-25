@@ -1,7 +1,7 @@
 //! The events a tapped firmware emits, as the core sees them.
 
-use crate::fault::PinMask;
 use crate::homing::FirmwareState;
+use crate::pin::PinMask;
 use crate::switch::End;
 use crate::{Axis, AxisMask, Ns, SpindleS, ToolNumber};
 

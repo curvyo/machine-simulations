@@ -187,7 +187,8 @@ fn box_steps(machine: &Machine, region: Region) -> [i64; 6] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fault::{FaultKind, Pin, ticks_of};
+    use crate::fault::{FaultKind, ticks_of};
+    use crate::pin::Pin;
 
     fn fault(kind: FaultKind, trigger: Trigger) -> Fault {
         Fault {

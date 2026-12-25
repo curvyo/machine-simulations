@@ -1,8 +1,11 @@
 //! Spec anjs part B in the core: the fault kind `input` of a scenario (criteria 22 and 23), the letters of the `N` event
 //! (criterion 22) and the inputs file with header 4.
 
+use std::fmt::Write as _;
+
 use machsim_core::config::{ConfigError, Scenario, parse_scenario};
-use machsim_core::fault::{FaultKind, Pin, PinMask, Trigger, faults_toml, ticks_of};
+use machsim_core::fault::{FaultKind, Trigger, faults_toml, ticks_of};
+use machsim_core::pin::{Pin, PinMask};
 use machsim_core::{AxisMask, Mm};
 use machsim_core::{ClockRate, FirmwareEvent, ParseError, parse_events};
 
@@ -163,4 +166,22 @@ fn c22_letters_out_of_order_or_unknown_are_not_an_inputs_event() {
             "{bad}"
         );
     }
+}
+
+#[test]
+fn c35_more_input_faults_at_a_line_than_the_tap_has_room_for_are_refused_and_the_message_names_the_kind()
+ {
+    let mut text = String::from("format_version = 1\n");
+    for line in 1..=257 {
+        let _ = writeln!(
+            text,
+            "[[fault]]\nkind = \"input\"\npin = \"door\"\nlevel = \"on\"\nline = {line}"
+        );
+    }
+    let error = parse_scenario("many.toml", &text).unwrap_err().to_string();
+    assert!(
+        error.contains("at most 256 faults may stop the simulated clock")
+            && error.contains("\"input\""),
+        "{error}"
+    );
 }
