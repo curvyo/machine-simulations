@@ -1,8 +1,8 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..eb30307 100644
+index 246471e..c644346 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,1258 @@
+@@ -32,6 +32,1270 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -483,6 +483,7 @@ index 246471e..eb30307 100644
 +static volatile bool press_wanted;
 +static bool press_done, press_on;
 +static unsigned press_pin, press_n;
++static uint64_t press_ticks; // the `duration` of the press (0: none): its timer starts at the tick of the press, with the clock stopped
 +static pthread_cond_t press_cond = PTHREAD_COND_INITIALIZER;
 +static bool input_set (unsigned pin, bool on);
 +
@@ -499,6 +500,12 @@ index 246471e..eb30307 100644
 +    fault_stamp(press_n);
 +    changed = input_set(press_pin, press_on);
 +    pthread_mutex_unlock(&event_lock);
++    if(press_ticks) {
++        pthread_mutex_lock(&fault_lock);
++        if(fault_timer_count < FAULT_TIMERS_MAX)
++            fault_timers[fault_timer_count++] = (fault_arm_t){ .n = press_n, .at = __atomic_load_n(&fault_tick, __ATOMIC_ACQUIRE) + press_ticks };
++        pthread_mutex_unlock(&fault_lock);
++    }
 +    if(changed && press_on)
 +        fault_input_settle(press_pin == 0 || press_pin == 4);
 +    sim_tap_frozen = false;
@@ -1081,7 +1088,9 @@ index 246471e..eb30307 100644
 +// sets the level now, which is what a fault point wants (the clock is stopped there) and what the switch back after a
 +// `duration` wants. `input <pin> <on|off> <n>` is for a fault at a line of the sender (fault `n`): it waits until the firmware
 +// is at rest (nothing planned, no step, the grbl thread has taken what the lines before it did), stamps `F <n>`, sets the level,
-+// waits until the interrupt has run and the grbl thread has passed its main loop a few times, and answers `ack`.
++// waits until the interrupt has run and the grbl thread has passed its main loop a few times, and answers `pressed` (not `ack`: the
++// other commands are answered at once, this one late). `input <pin> <on|off> <n> <ticks>` also sets the timer of fault `n` <ticks> after
++// the press, while the clock is stopped, so that the input goes back exactly that many ticks later, whatever the host does meanwhile.
 +static volatile uint32_t control_irqs; // how many times the control port's interrupt ran
 +
 +void sim_tap_control_irq (void)
@@ -1117,6 +1126,7 @@ index 246471e..eb30307 100644
 +typedef struct {
 +    unsigned pin, n;
 +    bool on;
++    uint64_t ticks;
 +} press_t;
 +
 +static void *press_thread (void *arg)
@@ -1132,13 +1142,14 @@ index 246471e..eb30307 100644
 +    press_pin = press.pin;
 +    press_n = press.n;
 +    press_on = press.on;
++    press_ticks = press.ticks;
 +    press_done = false;
 +    press_wanted = true;
 +    sim_tap_attention = 1;
 +    while(!press_done)
 +        pthread_cond_wait(&press_cond, &fault_lock);
 +    pthread_mutex_unlock(&fault_lock);
-+    tap_say(MARKER "ack\r\n");
++    tap_say(MARKER "pressed\r\n"); // not "ack": the command thread answers its own commands at once, this one only when the machine rests
 +    return NULL;
 +}
 +
@@ -1146,7 +1157,8 @@ index 246471e..eb30307 100644
 +{
 +    char pin_name[8], level[4];
 +    unsigned n = 0, pin;
-+    int fields = sscanf(text, "%7s %3s %u", pin_name, level, &n);
++    unsigned long long ticks = 0;
++    int fields = sscanf(text, "%7s %3s %u %llu", pin_name, level, &n, &ticks);
 +    bool on, changed;
 +
 +    if(fields < 2 || (strcmp(level, "on") != 0 && strcmp(level, "off") != 0))
@@ -1155,12 +1167,12 @@ index 246471e..eb30307 100644
 +    for(pin = 0; pin < INPUT_PINS && strcmp(pin_name, input_names[pin]) != 0; pin++);
 +    if(pin == INPUT_PINS)
 +        return;
-+    if(fields == 3) {
++    if(fields >= 3) {
 +        press_t *press = malloc(sizeof(press_t));
 +        pthread_t thread;
 +
 +        if(press) {
-+            *press = (press_t){ .pin = pin, .n = n, .on = on };
++            *press = (press_t){ .pin = pin, .n = n, .on = on, .ticks = fields == 4 ? ticks : 0 };
 +            if(pthread_create(&thread, NULL, press_thread, press) == 0)
 +                pthread_detach(thread);
 +            else
@@ -1261,7 +1273,7 @@ index 246471e..eb30307 100644
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -62,6 +1314,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
+@@ -62,6 +1326,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
  
  static void driver_delay_ms (uint32_t ms, void (*callback)(void))
  {
@@ -1269,7 +1281,7 @@ index 246471e..eb30307 100644
      if((delay.ms = ms) > 0) {
          systick_timer.enable = 1;
          if(!(delay.callback = callback))
-@@ -131,6 +1384,11 @@ static void stepperWakeUp (void)
+@@ -131,6 +1396,11 @@ static void stepperWakeUp (void)
  // Disables stepper driver interrupts
  static void stepperGoIdle (bool clear_signals)
  {
@@ -1281,7 +1293,7 @@ index 246471e..eb30307 100644
      timer[STEPPER_TIMER].value = 0;
      timer[STEPPER_TIMER].load = 0;
      mcu_timer_enable(STEPPER_TIMER, false);  // disable + keep timer_enabled_mask in sync
-@@ -159,6 +1417,22 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +1429,22 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
@@ -1304,7 +1316,7 @@ index 246471e..eb30307 100644
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -227,9 +1501,21 @@ static limit_signals_t limitsGetHomeState()
+@@ -227,9 +1513,21 @@ static limit_signals_t limitsGetHomeState()
  
  #endif
  
@@ -1327,7 +1339,7 @@ index 246471e..eb30307 100644
      gpio[LIMITS_PORT0].irq_state.mask = 0;
  
    #if SQUARING_ENABLED
-@@ -244,7 +1530,11 @@ static control_signals_t systemGetState (void)
+@@ -244,7 +1542,11 @@ static control_signals_t systemGetState (void)
  {
      control_signals_t signals;
  
@@ -1340,7 +1352,7 @@ index 246471e..eb30307 100644
  	signals.limits_override = settings.control_invert.limits_override;
  
      if(settings.control_invert.mask)
-@@ -267,34 +1557,56 @@ probe_state_t probeGetState (void)
+@@ -267,34 +1569,56 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -1399,7 +1411,7 @@ index 246471e..eb30307 100644
  }
  
  // Returns spindle state in a spindle_state_t variable
-@@ -312,17 +1624,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -312,17 +1636,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
      if(spindle == NULL)
          return false;
  
@@ -1421,7 +1433,7 @@ index 246471e..eb30307 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -354,6 +1666,8 @@ static uint_fast16_t valueSetAtomic (volatile uint_fast16_t *ptr, uint_fast16_t
+@@ -354,6 +1678,8 @@ static uint_fast16_t valueSetAtomic (volatile uint_fast16_t *ptr, uint_fast16_t
  
  void settings_changed (settings_t *settings, settings_changed_flags_t changed)
  {
@@ -1430,7 +1442,7 @@ index 246471e..eb30307 100644
      if(changed.spindle) {
          spindleConfig(spindle_get_hal(spindle_id, SpindleHAL_Configured));
          if(spindle_id == spindle_get_default())
-@@ -423,7 +1737,12 @@ void sim_process_realtime (uint_fast16_t state)
+@@ -423,7 +1749,12 @@ void sim_process_realtime (uint_fast16_t state)
  
      grbl_print_recent_block(); // on this (grbl) thread, which owns the planner
  
@@ -1444,7 +1456,7 @@ index 246471e..eb30307 100644
      on_execute_realtime(state);
  }
  
-@@ -444,7 +1763,26 @@ __attribute__((weak)) void board_init (void)
+@@ -444,7 +1775,26 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
@@ -1471,7 +1483,7 @@ index 246471e..eb30307 100644
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
  
-@@ -460,6 +1798,23 @@ bool driver_init ()
+@@ -460,6 +1810,23 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -1495,7 +1507,7 @@ index 246471e..eb30307 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -520,6 +1875,7 @@ bool driver_init ()
+@@ -520,6 +1887,7 @@ bool driver_init ()
      hal.driver_cap.step_pulse_delay = On;
  
      hal.signals_cap.safety_door_ajar = On;
@@ -1503,7 +1515,7 @@ index 246471e..eb30307 100644
      hal.driver_cap.control_pull_up = On;
      hal.driver_cap.limits_pull_up = On;
      hal.driver_cap.probe_pull_up = On;
-@@ -540,6 +1896,7 @@ void Control_IRQHandler (void)
+@@ -540,6 +1908,7 @@ void Control_IRQHandler (void)
  {
      gpio[CONTROL_PORT].irq_state.value = ~CONTROL_MASK;
      hal.control.interrupt_callback(hal.control.get_state());
@@ -1511,7 +1523,7 @@ index 246471e..eb30307 100644
  }
  
  void Limits0_IRQHandler (void)
-@@ -561,6 +1918,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +1930,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
@@ -1629,7 +1641,7 @@ index a992e7d..3ddbc7b 100644
  		fclose(args.step_out_file);
  	if (args.serial_out_file != stdout && args.serial_out_file != args.block_out_file)
 diff --git a/src/mcu.c b/src/mcu.c
-index f45a809..c1f7f83 100644
+index f45a809..9e526ed 100644
 --- a/src/mcu.c
 +++ b/src/mcu.c
 @@ -24,11 +24,13 @@
@@ -1646,7 +1658,7 @@ index f45a809..c1f7f83 100644
  
  static volatile bool irq_enable = false;
  static volatile bool booted = false;
-@@ -129,7 +131,93 @@ void mcu_enable_interrupts (void)
+@@ -129,7 +131,97 @@ void mcu_enable_interrupts (void)
  // The stepper interrupt fires only while the grbl thread has run within the last STEPPER_PACE_TICKS of simulated
  // time; otherwise it is held - the timer stays due and the frame ends so the host can run grbl (st_prep_buffer).
  // Only the stepper waits: serial, SysTick and dwell keep their simulated time.
@@ -1693,6 +1705,10 @@ index f45a809..c1f7f83 100644
 +// A byte was delivered to the grbl thread.
 +static void rx_delivered (uint8_t c)
 +{
++    // A cycle start is taken on the grbl thread like an input level (anjs part B, the resume behind a door): the stepper must not
++    // run on the segments of a block that the grbl thread is still preparing, or the first steps of two runs differ.
++    if(c == '~')
++        mcu_input_changed();
 +    if(mcu_rx_realtime(c))
 +        return;
 +    mcu_rx_expect();
@@ -1741,7 +1757,7 @@ index f45a809..c1f7f83 100644
  
  static bool stepper_may_fire (void)
  {
-@@ -138,6 +226,9 @@ static bool stepper_may_fire (void)
+@@ -138,6 +230,9 @@ static bool stepper_may_fire (void)
  
      uint32_t pulse = sim.grbl_pulse;
  
@@ -1751,7 +1767,7 @@ index f45a809..c1f7f83 100644
      if(pulse != pulse_seen) {
          pulse_seen = pulse;
          pulse_clock = sim.masterclock;
-@@ -156,6 +247,19 @@ void mcu_disable_interrupts (void)
+@@ -156,6 +251,19 @@ void mcu_disable_interrupts (void)
      }
  }
  
@@ -1771,7 +1787,7 @@ index f45a809..c1f7f83 100644
  void mcu_master_clock (void)
  {
      uint_fast8_t i;
-@@ -187,7 +291,13 @@ void mcu_master_clock (void)
+@@ -187,7 +295,13 @@ void mcu_master_clock (void)
                  else if(--timer[i].value == 0) {
                      if(i == STEPPER_TIMER && timer[i].irq_enable && atomic_load(&irq_on) && !stepper_may_fire()) {
                          timer[i].value = 1;      // still due, fires once grbl has run
@@ -1786,7 +1802,7 @@ index f45a809..c1f7f83 100644
                          continue;
                      }
                      if(timer[i].irq_enable && isr_enter()) {
-@@ -203,13 +313,7 @@ void mcu_master_clock (void)
+@@ -203,13 +317,7 @@ void mcu_master_clock (void)
      // GPIO pin-change IRQs - skipped unless mcu_gpio_in flagged a pending change.
      // Cleared before servicing so a change raised while servicing is kept for the
      // next tick. Handlers clear their own irq_state, so each change fires once.
@@ -1801,7 +1817,7 @@ index f45a809..c1f7f83 100644
  
      if(systick_timer.enable) {
          if(systick_timer.value == 0)
-@@ -229,6 +333,8 @@ void mcu_master_clock (void)
+@@ -229,6 +337,8 @@ void mcu_master_clock (void)
  // mcu_skip_ticks() leaves every peripheral in the exact state `n` calls to
  // mcu_master_clock() would have produced, so the following tick-by-tick step
  // fires ISRs at exactly the same masterclock value as an unskipped simulation.
@@ -1810,7 +1826,7 @@ index f45a809..c1f7f83 100644
  uint32_t mcu_ticks_to_event (uint32_t max)
  {
      uint_fast8_t i;
-@@ -242,8 +348,16 @@ uint32_t mcu_ticks_to_event (uint32_t max)
+@@ -242,8 +352,16 @@ uint32_t mcu_ticks_to_event (uint32_t max)
              return 0; // pending pin change interrupt fires every tick until serviced
      }
  
@@ -1827,7 +1843,7 @@ index f45a809..c1f7f83 100644
              if(timer[i].prescaler)
                  t = timer[i].prescale ? timer[i].prescale - 1 : 0; // counter logic runs when the prescaler wraps
              else if(timer[i].value)
-@@ -275,6 +389,9 @@ void mcu_skip_ticks (uint32_t ticks)
+@@ -275,6 +393,9 @@ void mcu_skip_ticks (uint32_t ticks)
      if(!booted || ticks == 0)
          return;
  
@@ -1837,7 +1853,7 @@ index f45a809..c1f7f83 100644
      for(i = 0; i < MCU_N_TIMERS; i++) {
          if(timer[i].enable) {
              if(timer[i].prescaler) {
-@@ -332,6 +449,24 @@ void mcu_gpio_in (gpio_port_t *port, uint16_t pins, uint16_t mask)
+@@ -332,6 +453,24 @@ void mcu_gpio_in (gpio_port_t *port, uint16_t pins, uint16_t mask)
      port->state.value = (port->state.value & ~mask) | pins;
  }
  
@@ -1862,7 +1878,7 @@ index f45a809..c1f7f83 100644
  // TODO: move to mcu_master_clock() above
  void simulate_serial (void)
  {
-@@ -367,11 +502,13 @@ void simulate_serial (void)
+@@ -367,11 +506,13 @@ void simulate_serial (void)
              }
              if(char_in) {
                  pulse_seen = sim.grbl_pulse;

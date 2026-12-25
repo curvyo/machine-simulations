@@ -632,6 +632,36 @@ fn c20_the_built_simulator_holds_at_x_30_and_resumes_after_the_start_input_in_tw
     );
 }
 
+#[test]
+#[ignore = "anjs criterion 20: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c20_the_start_input_of_a_line_is_released_exactly_its_duration_after_the_press_in_two_runs() {
+    // Review finding: the `timer` for the `duration` used to reach the tap after the clock had run on, so the release came at a
+    // host-dependent tick (and the `N` line of it carried that tick, while the `F` line claimed the nominal one).
+    let tick_of = |line: &String| line.split(' ').next().unwrap().parse::<u64>().unwrap();
+    for name in ["c20-timer-a", "c20-timer-b"] {
+        let ended = hold_run(name, true);
+        let start = 1; // `start-presses` is the second fault of the scenario
+        let ticks: Vec<u64> = ended
+            .raw
+            .iter()
+            .filter(|line| line.ends_with(&format!(" F {start}")))
+            .map(tick_of)
+            .collect();
+        assert_eq!(ticks.len(), 2, "the press and its timer: {ticks:?}");
+        assert_eq!(
+            ticks[1] - ticks[0],
+            160_000,
+            "0.01 s on the firmware's clock after the press"
+        );
+        // The input goes back on the tick after its timer's `F` line, as at a fault point.
+        let release = ended.raw.iter().find(|line| tick_of(line) == ticks[1] + 1);
+        assert!(
+            release.is_some_and(|line| line.ends_with(" N -")),
+            "{release:?}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------- criterion 21
 
 /// One run of criterion 21: a five-line program of moves; the door opens before the third line and closes before the fifth. The
