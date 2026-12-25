@@ -22,6 +22,7 @@ pub mod mount;
 pub mod open;
 mod parse;
 pub mod playback;
+pub mod points;
 pub mod probe;
 mod program;
 pub mod recent;

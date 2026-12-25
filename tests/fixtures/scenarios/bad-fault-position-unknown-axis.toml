@@ -1,0 +1,5 @@
+format_version = 1
+
+[[fault]]
+kind = "reset"
+position = { w = [1, 2] }
