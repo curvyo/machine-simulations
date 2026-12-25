@@ -1,6 +1,6 @@
 # Test harness: scenario file, state dump, fault script and reset
 
-Status: In progress (parts B and C; part A Done, PR #66; part D open); Frage j8t0 open with default A
+Status: Part C Done (part A: PR #66; parts B and C: PR #117); part D open; Frage j8t0 built with default A
 Priority: Must
 Origin: Customer (issue #53, filed by the Curvyo lead session for the connector tests, 2026-12-13); the scenario referencing
 a job, the fault kinds' exact semantics, the control socket and the dump schema are Proposals
@@ -153,6 +153,8 @@ Part A: scenario file and state dump
    setting number, a job that is not in `config/jobs/`, and `job = 5`, then each run exits non-zero with exactly one line
    `<file>:<line>:<column>: <message>` naming the key or element, and no simulator process was started; one fixture per case,
    line and column written by hand.
+   (2026-12-25, lead: the line on stderr starts with the program's name, `machsim-ctl: <file>:<line>:<column>: <message>`,
+   as every error line of the binaries does; criterion 21 reads the same.)
 3. Given a scenario with `"$9999=1"`, then the run exits non-zero with one line naming the scenario's line and column, the
    setting and the firmware's reply (`error:53` on the built grblHAL: the number is out of range), and no simulator process remains.
 4. Given the scenario of criterion 1 and `--setup '$110=4000'`, then `$$` lists `$110=4000.000`; given `--machine
