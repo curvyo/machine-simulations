@@ -101,8 +101,8 @@ machsim-ctl run --scenario tests/fixtures/scenarios/fault-points-all.toml --even
 - **Read it in the dump.** A fault on the clock has `time_ns` (its `F` event's time in the rebased file) and `position` (where the
   machine was), `effect` as before. In the raw event file the fault is a line `<tick> F <n>`, `n` the fault's index in the file; a
   `delay` has two of them, exactly the delay apart in ticks (1.5 s is 24 000 000 ticks at 16 MHz).
-- **`delay` costs no wall time at `--speed 0`:** the simulated clock runs on without waiting (the firmware is idle, so it skips the
-  time), and your sender sees the reply and everything behind it (a `?` right after the line too, in order) after the delay.
+- **`delay` costs little wall time at `--speed 0`:** the simulated clock runs on without waiting (the firmware is idle, so it skips the
+  time; the demo's 1.5 s took 330 ms of wall time), and your sender sees the reply and everything behind it (a `?` right after the line too, in order) after the delay.
   At `--speed 1` the delay is real time. The firmware never knows about the delay.
 - A time that the program never reaches never fires (`fired` false); a `position` range outside the machine's travel, or with `lo`
   above `hi`, is refused when the scenario is loaded with its place in the file.
