@@ -251,3 +251,9 @@ Dated notes (2026-12-25, lead proposal, from the tester and review findings of p
   behind that reply (the injected reply of an `error` fault goes after the replies of the lines the firmware still owes, part B); the edge test checks that the fault fired
   and when, not the reply.
 
+- **Lead-proposal note, 2026-12-25 (criterion 35 on the stand-in).** The stand-in's CPU for a run of three 10 mm round trips is 0.04 to 0.06 s,
+  mostly the interpreter's start; ten delay faults add a nearly constant 10 to 15 ms (twenty waits for the broker, 0.1 ms of Python each plus the
+  wake-ups). That is 9 to 40 percent of such a run, so the criterion's 5 percent cannot be resolved on it; batching the stand-in's event flushes
+  did not change it. The test (`machsim-ctl/tests/tester_kthx_d.rs`) now uses 200 mm moves (0.25 s of CPU) with the bound unchanged; the cost of a
+  fault point is not changed. The built simulator's measurement (`acceptance_kthx_d.rs`, ignored) is load-sensitive (5.2 percent once beside the
+  parallel screenshot tests, 4 of 4 alone green): run it alone, as `docs`/`.config/nextest.toml` say (`--profile nightly`).
