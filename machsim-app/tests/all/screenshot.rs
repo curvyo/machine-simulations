@@ -681,11 +681,10 @@ fn shoot_sender(
             .expect("build machsim-server first: cargo build -p machsim-server"),
     );
     let mut line = String::new();
-    std::io::BufRead::read_line(
-        &mut std::io::BufReader::new(server.0.stdout.take().unwrap()),
-        &mut line,
-    )
-    .unwrap();
+    // The reader lives to the end of the function: a server that prints another line (`pty <path>`) after the first one
+    // must find its stdout open, not a pipe whose reader the test had dropped.
+    let mut server_out = std::io::BufReader::new(server.0.stdout.take().unwrap());
+    std::io::BufRead::read_line(&mut server_out, &mut line).unwrap();
     let address = line.trim().strip_prefix("tcp ").expect(&line).to_owned();
     // The server prints its sender port before it listens on its socket; an app started in between finds no server
     // (seen on the CI runner with three tests at a time).
@@ -721,7 +720,7 @@ fn shoot_sender(
         std::thread::sleep(Duration::from_millis(200));
     };
     crate::reap::kill_tree(&mut server.0);
-    drop(sender);
+    drop((sender, server_out));
     assert!(status.success(), "{status}");
     keep(&picture, name);
     picture

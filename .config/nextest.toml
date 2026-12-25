@@ -41,3 +41,11 @@ slow-timeout = { period = "120s", terminate-after = 3 }
 [[profile.screenshots.overrides]]
 filter = "package(machsim-app)"
 test-group = "screenshots"
+
+# The job above runs `-p machsim-app` only. Run over the whole workspace (`--run-ignored only` for every ignored test), the
+# live tests would otherwise start side by side, which is what broke the timing comparisons (`live_c15` of spec n030 failed
+# in such a run and passed alone, issue 115): they take turns here as in the other profiles. The pictures still run three
+# at a time beside them, so for a run of everything with a quiet host use `--profile nightly --run-ignored only`.
+[[profile.screenshots.overrides]]
+filter = "package(machsim-ctl) | package(machsim-server) | package(machsim-firmware-io) | test(live) | test(linuxcnc) | test(c14_core_builds)"
+test-group = "firmware-live"
