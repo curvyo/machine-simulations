@@ -219,3 +219,10 @@ Dated notes (2026-12-25, lead-proposal, part B built; each reversible in one PR)
   - **Module sizes (CLAUDE.md section 5).** `Pin` and `PinMask` moved from `fault.rs` to their own module `pin.rs` (the `N` event no longer depends on the fault
     script); the `input` fault at a line is `broker/press.rs`; the faults applied at a line's first byte are `broker/line_fault.rs`. `points.rs`, `wire.rs` and
     `fault.rs` are under 500 lines before their tests again and no function is over 60 lines.
+- **Criterion 17 at `--speed 1` after the resume (2026-12-25, lead-proposal, second review round of part B; Proposal, vetoable at the demo).** Two heartbeats were
+  not enough for `~`: under four busy loops the second step after the cycle start moved by about 27 ms in 3 of 5 runs, because the stepper took a second segment
+  before the grbl thread had re-planned the held block and filled the segment buffer. The tap's barrier for `~` (`mcu_cycle_start_taken`) now waits for 20 passes
+  of the grbl thread and until the cycle start is executed (`sys.rt_exec_state` empty), and is let go after the same 200 ms of real time. With it
+  `c17_whole_run_is_the_same_at_real_speed` passed 10 of 10 runs under four busy loops. The note of the spec's "Criteria 17, 20 and 21: what is the same in every
+  run" (the first steps after a cycle start may differ by a fraction of a millisecond) stays true for a sender's own `!` and `~` at other moments; it is no longer
+  needed for the built simulator's door resume at the tested speeds, and the built-simulator tests keep comparing the way they do.
