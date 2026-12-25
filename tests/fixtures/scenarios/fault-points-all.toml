@@ -1,0 +1,45 @@
+format_version = 1
+
+# One fault of each kind on the simulated clock, and a delay on a line (spec kthx part D, criteria 29 to 33).
+settings = ["$110=5000", "$111=4000", "$112=3000"]
+
+[[fault]]
+id = "reset-at-x50"
+kind = "reset"
+position = { x = [50, 300] }
+
+[[fault]]
+id = "garble-at-2s"
+kind = "garble"
+mode = "truncate"
+byte = 1
+time = 2.0
+
+[[fault]]
+id = "error-at-3s"
+kind = "error"
+code = 3
+time = 3
+
+[[fault]]
+id = "drop-in-the-box"
+kind = "drop"
+bytes = 2
+position = { y = [10.5, 20], z = [-5, 5] }
+
+[[fault]]
+id = "stuck-at-4s"
+kind = "stuck"
+time = 4.25
+
+[[fault]]
+id = "late-ok"
+kind = "delay"
+line = 3
+delay = 1.5
+
+[[fault]]
+id = "late-ok-at-5s"
+kind = "delay"
+time = 5.0
+delay = 0.5

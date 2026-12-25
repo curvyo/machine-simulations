@@ -277,6 +277,7 @@ impl State {
                 self.faults.fire(index, line, json!({}));
                 self.wire.garble_here = Some((index, garble));
             }
+            FaultKind::Delay { .. } => {}
             FaultKind::Reset => {
                 // This byte is read again when the firmware has reset: its number is then the same.
                 self.wire.seq -= 1;

@@ -4,12 +4,38 @@
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::{ClockRate, Mm, Ns};
+
 /// The highest line number a `line` trigger may name.
 pub const LINE_MAX: u64 = 1_000_000;
 /// The highest byte index a `garble` may name (a reply line is a few bytes long).
 pub const GARBLE_BYTE_MAX: u64 = 255;
 /// The longest `id`.
 pub const ID_MAX: usize = 32;
+/// The latest simulated time a `time` trigger may name, in seconds (spec kthx part D).
+pub const TIME_MAX_S: f64 = 1_000_000.0;
+/// The longest `delay`, in seconds.
+pub const DELAY_MAX_S: f64 = 600.0;
+/// How many faults may stop the simulated clock in one run: the tap's table of fault points holds this many.
+pub const POINTS_MAX: usize = 256;
+
+/// Ticks of the firmware's own clock in `seconds`, rounded to the nearest tick.
+#[must_use]
+pub fn ticks_of(seconds: f64) -> u64 {
+    // A checked, non-negative number of seconds below `TIME_MAX_S` times 16 million stays far inside the u64 range.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let ticks = (seconds * f64::from(ClockRate::GRBLHAL_SIM.hz())).round() as u64;
+    ticks
+}
+
+/// Seconds of the firmware's clock in `ticks`.
+#[must_use]
+pub fn seconds_of(ticks: u64) -> f64 {
+    // Below 2^53 ticks (a month of simulated time) the conversion is exact.
+    #[allow(clippy::cast_precision_loss)]
+    let ticks = ticks as f64;
+    ticks / f64::from(ClockRate::GRBLHAL_SIM.hz())
+}
 
 /// What a fault does to the reply of its line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +109,12 @@ pub enum FaultKind {
     Stuck,
     /// The broker sends a soft reset to the firmware before the line.
     Reset,
+    /// The reply to the line, and every byte behind it, reaches the sender `ticks` of the firmware's own clock late
+    /// (spec kthx part D).
+    Delay {
+        /// The delay in ticks of the 16 MHz clock (above 0).
+        ticks: u64,
+    },
 }
 
 /// Whether the firmware ever sees the fault.
@@ -105,11 +137,12 @@ impl FaultKind {
             FaultKind::Garble(_) => "garble",
             FaultKind::Stuck => "stuck",
             FaultKind::Reset => "reset",
+            FaultKind::Delay { .. } => "delay",
         }
     }
 
     /// The kinds a scenario may name, in the order messages list them.
-    pub const NAMES: [&'static str; 5] = ["error", "drop", "garble", "stuck", "reset"];
+    pub const NAMES: [&'static str; 6] = ["error", "drop", "garble", "stuck", "delay", "reset"];
 
     /// Whether the firmware sees it.
     #[must_use]
@@ -121,15 +154,52 @@ impl FaultKind {
     }
 }
 
+/// A box in machine mm, each axis optional (an omitted axis is unbounded), bounds inclusive (spec kthx part D).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Region {
+    /// The range of X, Y and Z, `(lo, hi)`.
+    pub axes: [Option<(Mm, Mm)>; 3],
+}
+
 /// What makes a fault fire.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Trigger {
     /// The Nth line the sender starts since the run's start or the last reset (1 to [`LINE_MAX`]).
     Line(u64),
+    /// The first step at or after this many ticks of the run clock, the time base of the rebased event stream (part D).
+    Time(u64),
+    /// The first step at which the machine's position lies inside the box (part D).
+    Position(Region),
+}
+
+impl Trigger {
+    /// Whether the tap's fault point fires it: the simulated clock stops at the moment (part D).
+    #[must_use]
+    pub fn is_point(self) -> bool {
+        !matches!(self, Trigger::Line(_))
+    }
+
+    /// The trigger as the dump's `trigger` writes it, as the scenario file wrote it.
+    #[must_use]
+    pub fn json(self) -> Value {
+        match self {
+            Trigger::Line(line) => json!({ "line": line }),
+            Trigger::Time(ticks) => json!({ "time": seconds_of(ticks) }),
+            Trigger::Position(region) => {
+                let mut axes = serde_json::Map::new();
+                for (letter, range) in ["x", "y", "z"].into_iter().zip(region.axes) {
+                    if let Some((lo, hi)) = range {
+                        axes.insert(letter.to_owned(), json!([lo.0, hi.0]));
+                    }
+                }
+                json!({ "position": axes })
+            }
+        }
+    }
 }
 
 /// One checked `[[fault]]` table.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Fault {
     /// `[a-z0-9-]{1,32}`, unique in the file; `fault-<index>` when the file gives none.
     pub id: String,
@@ -137,6 +207,15 @@ pub struct Fault {
     pub kind: FaultKind,
     /// When.
     pub trigger: Trigger,
+}
+
+impl Fault {
+    /// Whether the tap takes part in it: a trigger on the simulated clock or a delay (spec kthx part D). Such a run has
+    /// the command pipe and the `machsim-inputs 3` file.
+    #[must_use]
+    pub fn needs_tap(&self) -> bool {
+        self.trigger.is_point() || matches!(self.kind, FaultKind::Delay { .. })
+    }
 }
 
 /// Whether `id` is a fault id.
@@ -157,8 +236,25 @@ pub fn faults_toml(faults: &[Fault]) -> String {
     for fault in faults {
         let _ = writeln!(out, "\n[[fault]]\nid = \"{}\"", fault.id);
         let _ = writeln!(out, "kind = \"{}\"", fault.kind.name());
-        let Trigger::Line(line) = fault.trigger;
-        let _ = writeln!(out, "line = {line}");
+        match fault.trigger {
+            Trigger::Line(line) => {
+                let _ = writeln!(out, "line = {line}");
+            }
+            Trigger::Time(ticks) => {
+                let _ = writeln!(out, "time = {}", float(seconds_of(ticks)));
+            }
+            Trigger::Position(region) => {
+                let parts: Vec<String> = ["x", "y", "z"]
+                    .into_iter()
+                    .zip(region.axes)
+                    .filter_map(|(letter, range)| {
+                        let (lo, hi) = range?;
+                        Some(format!("{letter} = [{}, {}]", float(lo.0), float(hi.0)))
+                    })
+                    .collect();
+                let _ = writeln!(out, "position = {{ {} }}", parts.join(", "));
+            }
+        }
         match fault.kind {
             FaultKind::Error { code } => {
                 let _ = writeln!(out, "code = {code}");
@@ -172,10 +268,23 @@ pub fn faults_toml(faults: &[Fault]) -> String {
             FaultKind::Garble(Garble::Truncate { byte }) => {
                 let _ = writeln!(out, "mode = \"truncate\"\nbyte = {byte}");
             }
+            FaultKind::Delay { ticks } => {
+                let _ = writeln!(out, "delay = {}", float(seconds_of(ticks)));
+            }
             FaultKind::Stuck | FaultKind::Reset => {}
         }
     }
     out
+}
+
+/// A number as TOML reads it back to the same value: a whole one keeps a `.0`.
+fn float(value: f64) -> String {
+    let text = format!("{value}");
+    if text.contains('.') {
+        text
+    } else {
+        format!("{text}.0")
+    }
 }
 
 /// A fault that fired.
@@ -195,8 +304,31 @@ pub struct FaultReport {
     fired: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<u64>,
+    /// The run time of the fault's `F` event (fault points only, part D).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_ns: Option<u64>,
+    /// The machine's position at that event, mm rounded to 0.001 (part D).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    position: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     detail: Option<Value>,
+}
+
+impl FaultReport {
+    /// The report with the moment the fault point was reached (the rebased time of its first `F` event) and the machine's
+    /// position then.
+    #[must_use]
+    pub fn reached(mut self, at: Ns, position: [f64; 3]) -> FaultReport {
+        self.time_ns = Some(at.0);
+        self.position = Some(json!({ "x": position[0], "y": position[1], "z": position[2] }));
+        self
+    }
+
+    /// Whether it fired.
+    #[must_use]
+    pub fn fired(&self) -> bool {
+        self.fired
+    }
 }
 
 /// The fault script of a run: each fault fires at most once, until the schedule is made again (a reset).
@@ -224,6 +356,19 @@ impl Schedule {
             .map(|(index, (fault, _))| (index, fault.kind))
     }
 
+    /// Fault `index` of the file and whether it has fired.
+    #[must_use]
+    pub fn get(&self, index: usize) -> Option<(&Fault, bool)> {
+        self.entries
+            .get(index)
+            .map(|(fault, fired)| (fault, fired.is_some()))
+    }
+
+    /// The faults in file order.
+    pub fn faults(&self) -> impl Iterator<Item = &Fault> {
+        self.entries.iter().map(|(fault, _)| fault)
+    }
+
     /// Marks fault `index` as fired at line `line`.
     pub fn fire(&mut self, index: usize, line: u64, detail: Value) {
         if let Some((_, fired)) = self.entries.get_mut(index) {
@@ -243,17 +388,16 @@ impl Schedule {
     pub fn report(&self) -> Vec<FaultReport> {
         self.entries
             .iter()
-            .map(|(fault, fired)| {
-                let Trigger::Line(line) = fault.trigger;
-                FaultReport {
-                    id: fault.id.clone(),
-                    kind: fault.kind.name(),
-                    effect: fault.kind.effect(),
-                    trigger: json!({ "line": line }),
-                    fired: fired.is_some(),
-                    line: fired.as_ref().map(|fired| fired.line),
-                    detail: fired.as_ref().map(|fired| fired.detail.clone()),
-                }
+            .map(|(fault, fired)| FaultReport {
+                id: fault.id.clone(),
+                kind: fault.kind.name(),
+                effect: fault.kind.effect(),
+                trigger: fault.trigger.json(),
+                fired: fired.is_some(),
+                line: fired.as_ref().map(|fired| fired.line),
+                time_ns: None,
+                position: None,
+                detail: fired.as_ref().map(|fired| fired.detail.clone()),
             })
             .collect()
     }

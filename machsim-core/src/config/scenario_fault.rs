@@ -3,10 +3,17 @@
 use serde::Deserialize;
 use toml::{Spanned, Value};
 
+use super::scenario::At;
 use super::{ConfigError, Source};
+use crate::Mm;
 use crate::fault::{
-    Fault, FaultKind, GARBLE_BYTE_MAX, Garble, ID_MAX, LINE_MAX, Trigger, valid_id,
+    DELAY_MAX_S, Fault, FaultKind, GARBLE_BYTE_MAX, Garble, ID_MAX, LINE_MAX, POINTS_MAX, Region,
+    TIME_MAX_S, Trigger, ticks_of, valid_id,
 };
+
+/// Where the range of each axis of a `position` trigger stands in the file, for the check against the machine's travel
+/// that comes when the machine is known.
+pub type RangePlaces = [Option<At>; 3];
 
 /// One `[[fault]]` table with every key a kind may have; which keys fit which kind is checked after the read, so that
 /// the message can name the kind.
@@ -17,7 +24,7 @@ pub(super) struct RawFault {
     kind: Option<Spanned<Value>>,
     line: Option<Spanned<Value>>,
     time: Option<Spanned<Value>>,
-    position: Option<Spanned<Value>>,
+    position: Option<Spanned<RawPosition>>,
     code: Option<Spanned<Value>>,
     bytes: Option<Spanned<Value>>,
     mode: Option<Spanned<Value>>,
@@ -26,24 +33,36 @@ pub(super) struct RawFault {
     delay: Option<Spanned<Value>>,
 }
 
+/// The `position` table: a range per axis.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawPosition {
+    x: Option<Spanned<Value>>,
+    y: Option<Spanned<Value>>,
+    z: Option<Spanned<Value>>,
+}
+
 /// The keys each kind owns besides `id`, `kind` and the trigger.
 fn own_keys(kind: &str) -> &'static [&'static str] {
     match kind {
         "error" => &["code"],
         "drop" => &["bytes"],
         "garble" => &["mode", "byte", "bit"],
+        "delay" => &["delay"],
         _ => &[],
     }
 }
 
-/// Reads and checks every `[[fault]]` table: kinds, triggers, ranges, unique ids and lines.
+/// Reads and checks every `[[fault]]` table: kinds, triggers, ranges, unique ids and lines. The places of the ranges of
+/// `position` triggers come with the faults, one entry per fault.
 pub(super) fn faults_of(
     source: &Source<'_>,
     tables: &[Spanned<RawFault>],
-) -> Result<Vec<Fault>, ConfigError> {
+) -> Result<(Vec<Fault>, Vec<RangePlaces>), ConfigError> {
     let mut faults: Vec<Fault> = Vec::with_capacity(tables.len());
+    let mut places: Vec<RangePlaces> = Vec::with_capacity(tables.len());
     for (index, table) in tables.iter().enumerate() {
-        let fault = fault_of(source, index, table)?;
+        let (fault, here) = fault_of(source, index, table)?;
         let id_at = table
             .get_ref()
             .id
@@ -58,10 +77,10 @@ pub(super) fn faults_of(
                 ),
             ));
         }
-        let Trigger::Line(line) = fault.trigger;
-        if let Some(twin) = faults
-            .iter()
-            .find(|other| other.trigger == Trigger::Line(line))
+        if let Trigger::Line(line) = fault.trigger
+            && let Some(twin) = faults
+                .iter()
+                .find(|other| other.trigger == Trigger::Line(line))
         {
             let line_at = table
                 .get_ref()
@@ -76,16 +95,24 @@ pub(super) fn faults_of(
                 ),
             ));
         }
+        if fault.needs_tap() && faults.iter().filter(|other| other.needs_tap()).count() == POINTS_MAX
+        {
+            return Err(source.error(
+                &table.span(),
+                format!("at most {POINTS_MAX} faults may stop the simulated clock (a `time` or `position` trigger, or kind \"delay\")"),
+            ));
+        }
         faults.push(fault);
+        places.push(here);
     }
-    Ok(faults)
+    Ok((faults, places))
 }
 
 fn fault_of(
     source: &Source<'_>,
     index: usize,
     table: &Spanned<RawFault>,
-) -> Result<Fault, ConfigError> {
+) -> Result<(Fault, RangePlaces), ConfigError> {
     let raw = table.get_ref();
     let kinds = FaultKind::NAMES.join(", ");
     let Some(kind_value) = &raw.kind else {
@@ -100,26 +127,20 @@ fn fault_of(
             format!("`kind` must be a string, one of {kinds}"),
         ));
     };
-    if kind == "delay" {
-        return Err(source.error(
-            &kind_value.span(),
-            "`kind` \"delay\" needs the simulated clock of spec kthx part D, which is not built",
-        ));
-    }
     if !FaultKind::NAMES.contains(&kind) {
         return Err(source.error(
             &kind_value.span(),
             format!("`kind` \"{}\" is not one of {kinds}", kind.escape_debug()),
         ));
     }
-    let trigger = trigger_of(source, table)?;
+    let (trigger, places) = trigger_of(source, table)?;
     let id = match &raw.id {
         None => format!("fault-{index}"),
         Some(value) => id_of(source, value)?,
     };
     foreign_keys(source, raw, kind)?;
     let kind = kind_of(source, table, kind)?;
-    Ok(Fault { id, kind, trigger })
+    Ok((Fault { id, kind, trigger }, places))
 }
 
 fn id_of(source: &Source<'_>, value: &Spanned<Value>) -> Result<String, ConfigError> {
@@ -132,42 +153,113 @@ fn id_of(source: &Source<'_>, value: &Spanned<Value>) -> Result<String, ConfigEr
     }
 }
 
-/// Exactly one trigger; `time` and `position` belong to part D.
-fn trigger_of(source: &Source<'_>, table: &Spanned<RawFault>) -> Result<Trigger, ConfigError> {
+/// Exactly one trigger, and where the ranges of a `position` trigger stand.
+fn trigger_of(
+    source: &Source<'_>,
+    table: &Spanned<RawFault>,
+) -> Result<(Trigger, RangePlaces), ConfigError> {
     let raw = table.get_ref();
-    let given: Vec<(&str, &Spanned<Value>)> = [
-        ("line", raw.line.as_ref()),
-        ("time", raw.time.as_ref()),
-        ("position", raw.position.as_ref()),
+    let mut given: Vec<(&str, std::ops::Range<usize>)> = [
+        ("line", raw.line.as_ref().map(Spanned::span)),
+        ("time", raw.time.as_ref().map(Spanned::span)),
+        ("position", raw.position.as_ref().map(Spanned::span)),
     ]
     .into_iter()
-    .filter_map(|(name, value)| Some((name, value?)))
+    .filter_map(|(name, span)| Some((name, span?)))
     .collect();
-    let mut given = given;
-    given.sort_by_key(|(_, value)| value.span().start);
-    let (name, value) = match given.as_slice() {
-        [] => {
-            return Err(source.error(
-                &table.span(),
-                format!("a `[[fault]]` needs one trigger: `line` (1 to {LINE_MAX})"),
-            ));
+    given.sort_by_key(|(_, span)| span.start);
+    match given.as_slice() {
+        [] => Err(source.error(
+            &table.span(),
+            format!("a `[[fault]]` needs one trigger: `line` (1 to {LINE_MAX}), `time` (seconds) or `position`"),
+        )),
+        [(first, _), (second, later), ..] => Err(source.error(
+            later,
+            format!("`{second}` and `{first}` are two triggers; a fault has exactly one"),
+        )),
+        [("line", _)] => {
+            let value = raw.line.as_ref().map(|value| whole(source, "line", value, (1, LINE_MAX)));
+            Ok((Trigger::Line(value.transpose()?.unwrap_or(1)), [None; 3]))
         }
-        [(first, _), (second, later), ..] => {
-            return Err(source.error(
-                &later.span(),
-                format!("`{second}` and `{first}` are two triggers; a fault has exactly one"),
-            ));
+        [("time", _)] => {
+            let value = raw.time.as_ref().map(|value| {
+                number(source, "time", value, (0.0, TIME_MAX_S), false).map(ticks_of)
+            });
+            Ok((Trigger::Time(value.transpose()?.unwrap_or(0)), [None; 3]))
         }
-        [one] => *one,
-    };
-    if name != "line" {
+        _ => {
+            let Some(position) = &raw.position else {
+                return Err(source.error(&table.span(), "a `[[fault]]` needs one trigger"));
+            };
+            let (region, places) = position_of(source, position)?;
+            Ok((Trigger::Position(region), places))
+        }
+    }
+}
+
+/// `position = { x = [lo, hi], ... }`: at least one axis, each a pair of numbers with `lo` not above `hi`.
+fn position_of(
+    source: &Source<'_>,
+    table: &Spanned<RawPosition>,
+) -> Result<(Region, RangePlaces), ConfigError> {
+    let raw = table.get_ref();
+    let mut region = Region::default();
+    let mut places: RangePlaces = [None; 3];
+    for (index, (letter, value)) in [("x", &raw.x), ("y", &raw.y), ("z", &raw.z)]
+        .into_iter()
+        .enumerate()
+    {
+        let Some(value) = value else { continue };
+        let range = range_of(source, letter, value)?;
+        region.axes[index] = Some(range);
+        let place = source.error(&value.span(), "");
+        places[index] = Some((place.line, place.column));
+    }
+    if region.axes.iter().all(Option::is_none) {
         return Err(source.error(
-            &value.span(),
-            format!("the trigger `{name}` needs the simulated clock of spec kthx part D, which is not built; use `line`"),
+            &table.span(),
+            "`position` needs a range for at least one of `x`, `y`, `z`",
         ));
     }
-    let line = whole(source, "line", value, (1, LINE_MAX))?;
-    Ok(Trigger::Line(line))
+    Ok((region, places))
+}
+
+fn range_of(
+    source: &Source<'_>,
+    letter: &str,
+    value: &Spanned<Value>,
+) -> Result<(Mm, Mm), ConfigError> {
+    let shape = || {
+        source.error(
+            &value.span(),
+            format!("`position.{letter}` must be `[lo, hi]`, two numbers in machine mm"),
+        )
+    };
+    let Some([lo, hi]) = value.get_ref().as_array().map(Vec::as_slice).and_then(|pair| {
+        <&[Value; 2]>::try_from(pair).ok()
+    }) else {
+        return Err(shape());
+    };
+    let number = |value: &Value| {
+        value
+            .as_float()
+            .or_else(|| {
+                // Whole numbers are written without a point; far inside the range f64 holds exactly.
+                #[allow(clippy::cast_precision_loss)]
+                value.as_integer().map(|whole| whole as f64)
+            })
+            .filter(|number| number.is_finite())
+    };
+    let (Some(lo), Some(hi)) = (number(lo), number(hi)) else {
+        return Err(shape());
+    };
+    if lo > hi {
+        return Err(source.error(
+            &value.span(),
+            format!("`position.{letter}` is [{lo}, {hi}]: `lo` must not be above `hi`"),
+        ));
+    }
+    Ok((Mm(lo), Mm(hi)))
 }
 
 /// A key that belongs to another kind (or to part D) is an error at the key.
@@ -183,14 +275,14 @@ fn foreign_keys(source: &Source<'_>, raw: &RawFault, kind: &str) -> Result<(), C
     for (key, value) in keys {
         let Some(value) = value else { continue };
         if !own_keys(kind).contains(&key) {
-            let owner = ["error", "drop", "garble"]
+            let owner = ["error", "drop", "garble", "delay"]
                 .into_iter()
                 .find(|owner| own_keys(owner).contains(&key));
             let message = match owner {
                 Some(owner) => {
                     format!("`{key}` is a key of kind \"{owner}\", not of kind \"{kind}\"")
                 }
-                None => format!("`{key}` needs spec kthx part D, which is not built"),
+                None => format!("`{key}` is not a key of kind \"{kind}\""),
             };
             return Err(source.error(&value.span(), message));
         }
@@ -227,6 +319,18 @@ fn kind_of<'a>(
         },
         "garble" => FaultKind::Garble(garble_of(source, table)?),
         "stuck" => FaultKind::Stuck,
+        "delay" => {
+            let seconds = number(
+                source,
+                "delay",
+                need(raw.delay.as_ref(), "delay")?,
+                (0.0, DELAY_MAX_S),
+                true,
+            )?;
+            FaultKind::Delay {
+                ticks: ticks_of(seconds).max(1),
+            }
+        }
         _ => FaultKind::Reset,
     })
 }
@@ -272,6 +376,37 @@ fn garble_of(source: &Source<'_>, table: &Spanned<RawFault>) -> Result<Garble, C
             })
         }
         _ => Err(source.error(&mode.span(), "`mode` must be \"flip\" or \"truncate\"")),
+    }
+}
+
+/// A TOML integer or float in `min ..= max` (`min` itself is refused when `above_min`), as seconds.
+fn number(
+    source: &Source<'_>,
+    key: &str,
+    value: &Spanned<Value>,
+    (min, max): (f64, f64),
+    above_min: bool,
+) -> Result<f64, ConfigError> {
+    let parsed = value.get_ref().as_float().or_else(|| {
+        // Whole numbers are written without a point; far inside the range f64 holds exactly.
+        #[allow(clippy::cast_precision_loss)]
+        value.get_ref().as_integer().map(|whole| whole as f64)
+    });
+    match parsed {
+        Some(number) if number.is_finite() && number <= max && (number > min || (!above_min && number >= min)) => {
+            Ok(number)
+        }
+        Some(number) => Err(source.error(
+            &value.span(),
+            format!(
+                "`{key}` is {number}; allowed: {} {min} to {max} seconds",
+                if above_min { "above" } else { "from" }
+            ),
+        )),
+        None => Err(source.error(
+            &value.span(),
+            format!("`{key}` must be a number of seconds"),
+        )),
     }
 }
 

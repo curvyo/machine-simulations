@@ -84,7 +84,9 @@ fn c21_no_trigger_is_named_at_the_table() {
     let line = error_of("bad-fault-no-trigger.toml");
     assert!(
         line.starts_with("bad-fault-no-trigger.toml:3:")
-            && line.ends_with("a `[[fault]]` needs one trigger: `line` (1 to 1000000)"),
+            && line.ends_with(
+                "a `[[fault]]` needs one trigger: `line` (1 to 1000000), `time` (seconds) or `position`"
+            ),
         "{line}"
     );
 }
@@ -93,7 +95,7 @@ fn c21_no_trigger_is_named_at_the_table() {
 fn c21_an_unknown_kind_lists_the_known_ones() {
     assert_eq!(
         error_of("bad-fault-unknown-kind.toml"),
-        "bad-fault-unknown-kind.toml:4:8: `kind` \"explode\" is not one of error, drop, garble, stuck, reset"
+        "bad-fault-unknown-kind.toml:4:8: `kind` \"explode\" is not one of error, drop, garble, stuck, delay, reset"
     );
 }
 
@@ -104,20 +106,6 @@ fn c21_a_garble_without_mode_is_named() {
         line.starts_with("bad-fault-garble-no-mode.toml:3:")
             && line.ends_with("kind \"garble\" needs the key `mode`, \"flip\" or \"truncate\""),
         "{line}"
-    );
-}
-
-#[test]
-fn c21_the_clock_triggers_and_delay_wait_for_part_d() {
-    let delay = error_of("bad-fault-delay-is-part-d.toml");
-    assert!(
-        delay.starts_with("bad-fault-delay-is-part-d.toml:4:8: `kind` \"delay\" needs"),
-        "{delay}"
-    );
-    let time = error_of("bad-fault-time-is-part-d.toml");
-    assert!(
-        time.starts_with("bad-fault-time-is-part-d.toml:5:8: the trigger `time` needs"),
-        "{time}"
     );
 }
 

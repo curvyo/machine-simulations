@@ -1,0 +1,24 @@
+format_version = 1
+
+# The fixture of criterion 34: the probe router's job with a soft reset at X 50 and a garbled reply at 2 s (the inputs file
+# is tests/fixtures/inputs/points.txt), and a delay that needs no `at` line.
+job = "probe-demo"
+settings = ["$110=5000", "$111=4000", "$112=3000"]
+
+[[fault]]
+id = "reset-at-x50"
+kind = "reset"
+position = { x = [50, 300] }
+
+[[fault]]
+id = "garble-at-2s"
+kind = "garble"
+mode = "truncate"
+byte = 1
+time = 2.0
+
+[[fault]]
+id = "late-ok"
+kind = "delay"
+line = 3
+delay = 1.5

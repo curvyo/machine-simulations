@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use toml::{Spanned, Value};
 
-use super::scenario_fault::{RawFault, faults_of};
+use super::scenario_fault::{RangePlaces, RawFault, faults_of};
 use super::{ConfigError, Source};
 use crate::fault::Fault;
 use crate::job::{NAME_RULE, valid_name};
@@ -64,6 +64,8 @@ pub struct Scenario {
     pub source: Option<(ScenarioSource, At)>,
     /// The fault script, in file order (spec kthx part B).
     pub faults: Vec<Fault>,
+    /// Where the ranges of each fault's `position` trigger stand, one entry per fault (spec kthx part D).
+    pub fault_places: Vec<RangePlaces>,
 }
 
 #[derive(Deserialize)]
@@ -152,7 +154,7 @@ pub fn parse_scenario(file: &str, text: &str) -> Result<Scenario, ConfigError> {
         raw.recording.as_ref(),
         raw.sender,
     )?;
-    let faults = faults_of(&source, raw.fault.as_deref().unwrap_or_default())?;
+    let (faults, fault_places) = faults_of(&source, raw.fault.as_deref().unwrap_or_default())?;
     Ok(Scenario {
         config,
         machine,
@@ -164,6 +166,7 @@ pub fn parse_scenario(file: &str, text: &str) -> Result<Scenario, ConfigError> {
         settings,
         source: source_key,
         faults,
+        fault_places,
     })
 }
 

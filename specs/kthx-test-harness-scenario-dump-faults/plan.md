@@ -168,3 +168,49 @@ None. The demos are terminal transcripts, kept as text files and read back with 
   `sender_2vw2_nightly::c10_the_cut_after_a_mount_is_that_of_the_mounted_tool` is flaky under load on `main` as well (the
   client's `Mount` races the sender's `~`: 8 failures in 20 runs next to another test on `main`, 5 in 20 on this branch, 0 in 3
   alone). The six ignored tests of `acceptance_kthx_bc` (criteria 15, 16, 19, 20, 24, 28) passed in every run.
+
+## Part D: fault points on the simulated clock (branch `issue-53d-fault-points`, 2026-12-25)
+
+Criteria 29 to 35 and the criteria they touch (21 for the new keys, 14 for `F`). Parts A to C stay as built; the dated notes of
+2026-12-25 in `adrs.md` say where the spec's text of 2026-12-13 no longer fits (the tap's inputs file is anjs's, the broker has no
+event tail, the command pipe is also the tap's way to tell the broker). Frage j8t0 stays default A (no alarm text is injected).
+Stream `format_version` stays 18: no stream message changes.
+
+### Affected crates
+
+- `machsim-core`: `fault` (the triggers `Time`, `Position`, the kind `Delay`, the report's `time_ns` and `position`), `config`
+  (scenario reader: the new keys, their errors, the places of the ranges), new `points` (the inputs file's `gap` and `at` lines,
+  the check of a range against the travel, where a point was reached).
+- `machsim-firmware-io`: the command pipe (the simulator's stdin), the tap's in-band `[MSG:machsim ...]` lines, the fault-point
+  engine in the broker (`broker/points.rs`), the held reply of a `delay`.
+- `machsim-ctl`: the inputs file with the fault points, the range-against-travel check at the plan, the dump's fault records.
+- `firmware-patches/grblhal-sim-event-tap.patch`: header 3, `gap` and `at`, the run clock, the fault point and its freeze, the
+  command thread, the output point and the timer.
+- `tests/stand-in/grblhal_stand_in.py`: the same, the minimum, agreeing with the tap.
+- Docs: README, `docs/guides/testing-a-sender.md`, `docs/config-formats.md`; fixtures `tests/fixtures/scenarios/*.toml`,
+  `tests/fixtures/inputs/points.txt`.
+
+### Tasks
+
+- [x] D1 Core: `time`, `position`, `delay` in the fault tables and their error fixtures (21, 33).
+- [x] D2 Core: the inputs file `machsim-inputs 3` with `gap` and `at` lines; the check of ranges against the travel (34, 33).
+- [x] D3 Core: where a fault point was reached, for the dump's fault records (29, 30, 31).
+- [ ] D4 Tap: header 3, `gap`/`at`, the run clock mirroring `rebase_idle` (test vectors on both), fault points evaluated after
+  every step, the freeze, the command thread (`continue`, `arm`, `timer`), the output point, the timer, exit at the pipe's end
+  (29, 30, 31, 32, 35).
+- [ ] D5 Stand-in: the same as the tap, the minimum (29 to 32, 35 in the gate).
+- [ ] D6 Firmware-io: launch with the pipe when the file has header 3; the markers in the firmware's output; the engine that
+  applies `error`, `drop`, `garble`, `stuck`, `reset`, `delay` at a point and at a line (29 to 32).
+- [ ] D7 Ctl: the inputs file from the plan, `--print-scenario` of the new keys, the travel check as `<file>:<line>:<column>`,
+  the dump's `time_ns` and `position` of a fault (31, 33, 34).
+- [ ] D8 Acceptance tests of 29 to 35 on the stand-in (gate) and on the built simulator (`#[ignore]`d); the determinism claims by
+  two runs, one under load; the CPU bound (35); `c06` and `tap_latency` again.
+- [ ] D9 Docs, the demo transcripts (`screens53d/`), the gate with and without `firmware/`, the ignored suite once.
+
+### Deviations (Proposals, vetoable at the demo)
+
+Filled in as they are made; the architectural ones are dated notes in `adrs.md` (2026-12-25).
+
+### Results
+
+Filled in at the end.
