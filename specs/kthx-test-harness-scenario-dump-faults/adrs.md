@@ -155,3 +155,60 @@ Dated notes (2026-12-25, lead proposal, building parts B and C against today's m
 - **A scenario file name on the control socket (lead proposal, 2026-12-24).** The control protocol is one command per line, so
   `machsim-ctl reset --scenario <file>` refuses a name with a line break, a name with a blank at either end and a name that is not text
   (it would be another file after the trip) before it connects.
+
+Dated notes (2026-12-25, lead proposal, building part D against today's main; each reversible in one PR). They record where the text of
+2026-12-13 (the spec, ADR kjrm decisions 3 to 5) no longer fits what is built; the older text is not followed where they differ:
+
+- **The inputs file is anjs's, and part D gives it header 3.** `machsim-inputs 1` (probe and `limit` lines) and `2` (`stop` lines) exist since spec
+  anjs, written by `machsim_core::probe::Rules::text`; part D keeps every line of them and adds `gap <ticks>` and `at <n> time <ticks>` /
+  `at <n> box <x0> <y0> <z0> <x1> <y1> <z1>`, written by `machsim_core::points::inputs_text`, which is the only writer of the new header
+  `machsim-inputs 3`. A run without a fault that needs the tap (a `time` or `position` trigger, or kind `delay`) gets the file it got before, byte for
+  byte, and an event file without `F`. The tap reads headers 1, 2 and 3 and `machsim-probe 1`; a reload of the file (a tool change) keeps the state
+  of the fault points. Criterion 34's fixture is `tests/fixtures/inputs/points.txt` (header 3, the probe lines, `gap`, the `at` lines).
+- **No event tail in the broker; the tap tells it in the byte stream.** ADR kjrm 4 has the broker read the event file for `F` and for the acknowledgement
+  of every command. The event file is read late (the file is written in 20 ms batches in a paced run, and any reader polls), and a fault
+  point must be ordered against the replies the firmware wrote before and after it ("the next `ok`" must be the same reply in every run). So the tap
+  writes `F <n>` to the event file as before (the dump reads time and position from it) and then one line into the byte stream it writes to
+  the broker, `[MSG:machsim-tap fault <n>]`, which the broker never forwards; replies written before it come before it. The two commands that
+  need an answer (`sync`, `arm`) are answered `[MSG:machsim-tap ack]` in the same stream. The other commands have no answer: the tap is stopped
+  when they come, and the pipe is in order.
+- **The command pipe is the simulator's stdin** (ADR kjrm 4), only with header 3: the keyboard keys of the console are off then. Commands:
+  `continue`; `reset` (a soft reset, below); `sync` (the reply counter starts at 0); `arm <n> <seq>` (a fault point after the `seq`th reply line the firmware
+  writes); `timer <n> <ticks>` (a fault point that many ticks after the one just reached). When the pipe closes the simulator ends (criterion 35,
+  also for `SIGKILL` of `machsim-ctl`). `machsim-firmware-io` opens the pipe when the inputs file text starts with `machsim-inputs 3`; `Config` has no new field.
+- **A `time` trigger fires at the first step at or after T** (spec: "the first tick at or after T at which the firmware is not idle"). The run
+  clock has no value between two steps: the rebased stream puts every event in an idle group on the tick of the event before it, and a dwell's
+  length is added to the next step. So the fault point is evaluated after every step, with the run time that step has in the rebased file; `F`
+  stands on that step's tick, after its `S` line. A `position` trigger is evaluated after the same step. The run clock (`rc_idle`, `rc_step`
+  in the patch) does the arithmetic of `rebase_idle` on the lines as they are written; `machsim-firmware-io/src/rebase.rs` has the test
+  vectors that run both on the same marker sequences, and criterion 30's test checks the C code on the built simulator.
+- **The stop is between two ticks of the simulator loop, never inside an interrupt** (`sim_tap_attend`): a fault point in the stepper
+  interrupt is only recorded (F line, pending list). The grbl thread sleeps instead of yielding while the clock is stopped (CPU, criterion 35),
+  and the time spent stopped is left out of the loop's pace.
+- **`reset` at a fault point is delivered by the tap, not sent over the socket.** The broker sends `reset` and `continue`; the tap hands 0x18 to the UART
+  interrupt at the tick the clock stands at and keeps the clock stopped until the grbl thread has handled it (twenty heartbeats, nothing left to execute,
+  not moving), so that `M`, `C`, `R alarm` and `A 3` that the reset makes the firmware write all stand on the tick of the stop. With the byte
+  sent over the socket (tried first) the byte slot and the grbl thread's heartbeat decided where the clock was when the firmware handled it, and the
+  tick of `A 3` differed by up to 0.3 s of machine time between two runs. The firmware's own reaction is still the firmware's: its welcome line
+  and `ALARM:3` reach the sender as on a machine, and what the firmware does when a soft reset finds it not moving is as in part B.
+- **A `delay` counts replies, not lines.** The tap counts the reply lines (`ok`, `error`) it writes since `sync`; the broker counts the same
+  from the firmware's output. A delay on a line arms the tap, before the line end goes upstream, for reply number `replies read + replies owed + 1`
+  (`arm <n> <seq>`, answered `ack`); a delay at a time or position arms for the next reply. The tap stops after that reply (F `n`), the broker holds
+  the reply and everything behind it, sends `timer <n> <ticks>` and `continue`; the timer's F is stamped exactly `ticks` after the first (a timer
+  is due on the firmware's own clock, which runs while the core is idle, and the simulator loop never jumps over it), the broker releases the held
+  bytes and sends `continue`. Several delays at once are held in order. Both `F` lines of a delay carry the fault's index `n`.
+- **`F <n>`: `n` is the fault's index in the file** (the default `id` is `fault-<n>`), also for a delay's second line. The scenario reader allows at
+  most 256 faults that stop the clock (the tap's table).
+- **The dump's fault entries** (`format_version` stays 1): `time_ns` is the rebased run time of the first `F <n>` of the fault, and the new key
+  `position` is the machine's position then (mm, three decimals); both only for a fault point that fired. `trigger` is `{ "time": s }` or
+  `{ "position": { "x": [lo, hi], ... } }` as written, `detail` of a delay is `{ "delay": s }`.
+- **A range outside the travel is checked when the machine is known** (criterion 33): `machsim-ctl`'s plan, with the scenario's place of the
+  range (`<file>:<line>:<column>: ...`); `lo` above `hi`, a non-number and a missing range are the scenario reader's. A `position` on an axis
+  the machine does not have is outside its travel.
+- **The stand-in** (`tests/stand-in/grblhal_stand_in.py`) keeps the same rules for the gate: the run clock, the stop at a fault point, the pipe. It
+  answers a move before its steps when the run has fault points (as the firmware does), runs a delay's timer out at once, and ends when the pipe
+  closes. What it cannot show (the grbl thread, the paced clock) is in the `#[ignore]`d tests on the built simulator.
+- **Tests of part B that part D changes:** the two tests that expected "needs part D" for a `time` trigger and for kind `delay` are gone (the
+  fixtures are `fault-reset-time.toml` and `fault-delay-line.toml` now); the message of "no trigger" names all three triggers; the list of kinds
+  in "is not one of" has `delay`.
+- **`docs/playbooks/atlas.md` does not exist** (CLAUDE.md names it for ProjectAtlas); the code was read with the shell.

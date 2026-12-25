@@ -3,7 +3,7 @@
 Spec [kthx](../../specs/kthx-test-harness-scenario-dump-faults/specification.md), issue 53. A connector test (Curvyo's
 or anyone's) starts the simulated grblHAL from one file, talks to it over TCP or a pty as to a machine, and reads its
 state as JSON. Nothing needs a sleep: every time in a dump is simulated time. Parts A (scenario, dump, control socket), B
-(wire faults at a line) and C (`reset`) are built; faults at a simulated time or position and `delay` (part D) are not.
+(wire faults at a line), C (`reset`) and D (faults at a simulated time or position, and `delay`) are built.
 
 ```text
 machsim-ctl run --scenario tests/fixtures/scenarios/settings.toml --events /tmp/e.txt \
@@ -69,6 +69,44 @@ changes only what crosses the wire; the firmware itself is never faked. Write `[
 machsim-ctl run --scenario tests/fixtures/scenarios/fault-all-kinds.toml --events /tmp/e.txt --dump /tmp/end.json \
     --control /tmp/m.sock --tcp 49714
 ```
+
+## Faults at a simulated time or position, and a late reply (spec kthx part D)
+
+A fault can also fire at an exact moment of the machine instead of at a line: the simulated clock of the real firmware stops
+there, the fault is applied, and the clock goes on, so that the fault is at the same tick, step and position in every run
+(also on a busy host). Triggers `time = <seconds>` and `position = { x = [50, 300] }` (machine mm), and the new kind `delay`:
+
+```text
+[[fault]]  kind = "reset"   position = { x = [50, 300] }    a soft reset at X 50 in motion: ALARM:3 at step 12 500, always
+[[fault]]  kind = "garble"  time = 2.0  mode = "flip" byte = 0 bit = 0     the first ok after 2 simulated seconds arrives as nk
+[[fault]]  kind = "delay"   line = 3    delay = 1.5         the reply to line 3 comes 1.5 simulated seconds late
+```
+
+```text
+machsim-ctl run --scenario tests/fixtures/scenarios/fault-points-all.toml --events /tmp/e.txt --rebased /tmp/r.txt \
+    --dump /tmp/end.json --control /tmp/m.sock --tcp 49715
+```
+
+- **What "at a time" means.** The clock is the one of the rebased event file (`--rebased`): the first step of a run lies `--idle-gap`
+  (1 s) after 0 and every pause for the sender is one gap, so a time is the same in every run. A `time` fault fires at the first
+  step at or after it (a dwell has no time of its own, it is added to the next step). A `position` fault fires at the first step
+  after which the machine stands inside the box, bounds included.
+- **What happens at the fault point.** `error` and `stuck` apply to the next line your sender starts after it, `drop` closes the
+  connection there, `garble` and `delay` take the next `ok` or `error` the firmware writes, and `reset` is a soft reset the firmware
+  gets at that tick (the broker never sends a byte for it): the firmware's own `ALARM:3`, spindle off and welcome line follow, and
+  the event file has `F <n> M C R A` on one tick. "Next line your sender starts" is a line that starts after the fault point
+  has been reached, in simulated time: a sender that streams ahead of the machine has lines behind it already. To test a
+  point, send the line you expect it to hit after the dump says the fault `fired` (`machsim-ctl dump` until `faults[].fired`), as the
+  tests of this repository do.
+- **Read it in the dump.** A fault on the clock has `time_ns` (its `F` event's time in the rebased file) and `position` (where the
+  machine was), `effect` as before. In the raw event file the fault is a line `<tick> F <n>`, `n` the fault's index in the file; a
+  `delay` has two of them, exactly the delay apart in ticks (1.5 s is 24 000 000 ticks at 16 MHz).
+- **`delay` costs no wall time at `--speed 0`:** the simulated clock runs on without waiting (the firmware is idle, so it skips the
+  time), and your sender sees the reply and everything behind it (a `?` right after the line too, in order) after the delay.
+  At `--speed 1` the delay is real time. The firmware never knows about the delay.
+- A time that the program never reaches never fires (`fired` false); a `position` range outside the machine's travel, or with `lo`
+  above `hi`, is refused when the scenario is loaded with its place in the file.
+- The simulator waits for the broker at every fault point: if `machsim-ctl` dies, the simulator ends with it.
 
 ## Many tests against one machine: `reset` (spec kthx part C)
 
