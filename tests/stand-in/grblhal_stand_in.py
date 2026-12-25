@@ -60,7 +60,7 @@ Spec anjs part B: an inputs file with the header `machsim-inputs 4` is kthx's he
 machine must be at rest first; it writes `F <n>`, then answers `ack`). The input is written as `N <letters>` (limit axes X Y Z, then
 R H S D E, as `Pn:` prints them) and shows in `Pn:`. A door or a hold pressed in a move stops it after DECEL_STEPS more steps
 (`R door`, `R hold`; `Door:1` while the door is open and `Door:0` once it is closed, `Hold:0`); the machine waits for `~` or a start
-input (with the door closed) and goes on to the end of the move; lines that arrive meanwhile are answered `ok` and wait. A reset
+input (with the door closed) and goes on to the end of the move; a motion line that arrives meanwhile waits (behind a door, where the firmware answers no motion line and no `$` line, it is answered when the machine goes on; in a hold it is answered `ok` at once). A reset
 input in a move is `ALARM:3`, an e-stop `ALARM:10` with its message (`Pn:E`; `$X` is refused while the input is active, and until a
 soft reset). The timer of a fault with a `duration` runs out when the machine waits (the stand-in has no clock of its own). With this
 header every state change is written as `R` (run, door, hold, alarm, idle) and a machine that waits in a hold or behind its door is
@@ -973,7 +973,11 @@ def resume_idle():
 def drain_queue():
     """The motion lines that were answered `ok` while the machine was held run now (in order, until a hold stops them again)."""
     while queue and held is None and not moving:
-        run_line(queue.pop(0), log=False, quiet=True)
+        line, answered = queue.pop(0)
+        if answered:
+            run_line(line, log=False, quiet=True)
+        else:
+            reply(run_line(line, log=False))
 
 
 MOTION_LINE = re.compile(r"\s*(N\d+\s*)?G0?[01]\b")
@@ -983,7 +987,11 @@ def feed(data):
     """The bytes the sender sent: realtime commands act at once, a line ends at its line end."""
     global inbuf, critical, spindle_on, run_until, state, m0_pending, tool, held, resume_flag, queue, tick
     for byte in data:
-        if byte == 0x18:
+        if byte == 0x18 and pins & PIN_BITS["estop"]:
+            # With the e-stop input on the firmware stays in its alarm loop: the reset shows nothing and unlocks nothing.
+            received.write("0x18\n")
+            received.flush()
+        elif byte == 0x18:
             # Every soft reset prints the welcome line, as the firmware does (spec kthx part B: the broker's own reset waits for it).
             client.sendall(b"\r\nGrblHAL 1.1f ['$' or '$HELP' for help]\r\n")
             if critical or unlock_message:
@@ -1024,12 +1032,14 @@ def feed(data):
                 state = "Idle"
         elif byte in (ord("\n"), ord("\r")):
             line, inbuf = inbuf.decode(), b""
-            if held is not None and MOTION_LINE.match(line.upper()):
-                # The planner takes the line (`ok`); it runs when the machine goes on.
+            if held is not None and (MOTION_LINE.match(line.upper()) or (held == "door" and line.startswith("$"))):
+                # Behind an open door the firmware takes the line in and answers it when the cycle goes on; in a hold the
+                # planner takes it (`ok`) and it runs when the machine goes on.
                 received.write(line + "\n")
                 received.flush()
-                reply("ok\r\n")
-                queue.append(line)
+                if held == "hold":
+                    reply("ok\r\n")
+                queue.append((line, held == "hold"))
             else:
                 # An empty line is answered with ok, "for syncing purposes", like the firmware does.
                 reply(run_line(line))
