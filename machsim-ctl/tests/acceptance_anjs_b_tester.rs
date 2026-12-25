@@ -735,3 +735,79 @@ fn c24_a_door_that_never_fires_costs_no_more_than_5_percent_cpu() {
         "CPU ticks without {without:?} with {with:?}: more than 5 percent apart"
     );
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Round 2 (tester, after the fixes of the review): the broker's wait for a line-triggered press and the door wait.
+// ---------------------------------------------------------------------------------------------------------------------
+
+#[test]
+#[ignore = "needs the built grblHAL simulator (round 2: a cycle start with the door still open keeps the lines behind it; the door off at line 5 closes it)"]
+fn r2_a_cycle_start_with_the_door_still_open_keeps_the_lines_behind_it() {
+    let (dir, _, rebased) = setup("r2-door-cycle-start", "");
+    let scenario = fixture("input-lines.toml");
+    let mut ctl = start_run(&dir, &scenario, &rebased, true, "0");
+    let mut s = Sender::connect(ctl.tcp());
+    assert_eq!(s.command("G1 X10 F600").last().unwrap(), "ok");
+    assert_eq!(s.command("G1 X20 F600").last().unwrap(), "ok");
+    s.send("G1 X30 F600\n");
+    wait_for(&mut s, "door open", |st| head(st).starts_with("Door:1"));
+    // The firmware ignores a cycle start while the door is ajar; the lines behind it wait for the door to close.
+    s.raw(b"~");
+    s.send("G1 X40 F600\nG1 X50 F600\n");
+    wait_for(&mut s, "door closed by the input before line 5", |st| {
+        head(st) == "Door:0"
+    });
+    s.raw(b"~");
+    let oks: Vec<String> = (0..3).map(|_| s.until_reply().pop().unwrap()).collect();
+    assert_eq!(oks, ["ok", "ok", "ok"]);
+    wait_for(&mut s, "idle at X 50", |st| {
+        head(st) == "Idle" && (mpos_x(st) - 50.0).abs() < 0.0005
+    });
+    ctl.stop();
+    let events = events_of(&ctl, &rebased);
+    let n = n_lines(&events);
+    assert_eq!(n.len(), 2, "one press and one release: {n:?}");
+    let (on, off) = (n[0].0, n[1].0);
+    assert!(
+        x_steps(&events).iter().all(|(t, _)| *t <= on || *t >= off),
+        "a step behind the open door"
+    );
+}
+
+#[test]
+#[ignore = "needs the built grblHAL simulator (round 2: a door press at line 2 behind a delay fault at X 20 waits until the machine is at rest at X 100)"]
+fn r2_a_press_at_line_two_waits_for_rest_after_a_delay_fault_at_x20() {
+    let body = "format_version = 1\n\
+        [[fault]]\nid = \"slow-at-20\"\nkind = \"delay\"\ndelay = 0.5\nposition = { x = [20, 300] }\n\
+        [[fault]]\nid = \"door-at-line-2\"\nkind = \"input\"\npin = \"door\"\nlevel = \"on\"\nduration = 1.0\nline = 2\n";
+    let (dir, scenario, rebased) = setup("r2-delay-press", body);
+    let mut ctl = start_run(&dir, &scenario, &rebased, true, "0");
+    let mut s = Sender::connect(ctl.tcp());
+    assert_eq!(s.command("G1 X100 F600").last().unwrap(), "ok");
+    s.send("G1 X0 F600\n");
+    wait_for(&mut s, "door closed after its duration", |st| {
+        head(st) == "Door:0"
+    });
+    s.raw(b"~");
+    assert_eq!(s.until_reply().pop().unwrap(), "ok");
+    wait_for(&mut s, "idle at X 0", |st| {
+        head(st) == "Idle" && mpos_x(st).abs() < 0.0005
+    });
+    ctl.stop();
+    // The raw events: the rebased file leaves out the idle time, so the press and the last step share a tick there.
+    let events = read_lines(&ctl.events);
+    let press = n_lines(&events)
+        .into_iter()
+        .find(|(_, l)| l.contains('D'))
+        .expect("no door press")
+        .0;
+    let before: Vec<(u64, i64)> = x_steps(&events)
+        .into_iter()
+        .filter(|(t, _)| *t < press)
+        .collect();
+    assert_eq!(
+        before.last().map(|(_, x)| *x),
+        Some(100 * PER_MM),
+        "the press came before the move to X 100 was done (press at tick {press})"
+    );
+}
