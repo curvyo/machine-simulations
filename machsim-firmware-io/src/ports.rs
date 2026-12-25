@@ -388,6 +388,21 @@ pub(crate) fn spawn_pty(target: &Target, stop: &Arc<AtomicBool>) -> Result<Arc<P
         let mut bound: Option<(Arc<Shared>, u64)> = None;
         let mut told_off = false;
         while !stop.load(Ordering::Relaxed) {
+            // A fault met while lines were released closes the sender on another thread: the bridge looks for it
+            // between reads, so a master that has nothing to read is waited for in slices.
+            if bound
+                .as_ref()
+                .is_some_and(|(shared, id)| shared.fault_closed(*id))
+            {
+                if !reopen(&mut bound, &mut master, &own) {
+                    break;
+                }
+                told_off = false;
+                continue;
+            }
+            if !readable(&master) {
+                continue;
+            }
             match master.read(&mut buffer) {
                 Ok(n) if n > 0 => {
                     // A firmware that is starting gets what the sender wrote once it is there.
@@ -430,12 +445,9 @@ pub(crate) fn spawn_pty(target: &Target, stop: &Arc<AtomicBool>) -> Result<Arc<P
                         .is_some_and(|(shared, id)| shared.client_wrote(*id, &buffer[..n]));
                     if closed {
                         // A fault closed the sender's end: the sender's reads end, and the next sender gets a new pty.
-                        if let Some((shared, id)) = bound.take() {
-                            shared.client_left(id);
+                        if !reopen(&mut bound, &mut master, &own) {
+                            break;
                         }
-                        let Ok(next) = pty::open() else { break };
-                        master = next.master;
-                        own.reopened(&next.slave);
                         told_off = false;
                     }
                 }
@@ -451,6 +463,36 @@ pub(crate) fn spawn_pty(target: &Target, stop: &Arc<AtomicBool>) -> Result<Arc<P
         }
     });
     Ok(path)
+}
+
+/// A fault closed the sender's end of the pty: the sender's reads end (the master is replaced and closed), and the next
+/// sender gets a new pty. False when no pty can be opened.
+fn reopen(
+    bound: &mut Option<(Arc<Shared>, u64)>,
+    master: &mut std::fs::File,
+    own: &PtyPath,
+) -> bool {
+    if let Some((shared, id)) = bound.take() {
+        shared.client_left(id);
+    }
+    let Ok(next) = pty::open() else {
+        return false;
+    };
+    *master = next.master;
+    own.reopened(&next.slave);
+    true
+}
+
+/// Whether the master has something to read (or has hung up) within a slice of time.
+fn readable(master: &std::fs::File) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let slice = Timespec {
+        tv_sec: 0,
+        tv_nsec: 50_000_000,
+    };
+    let mut fds = [PollFd::new(master, PollFlags::IN)];
+    // An interrupted or failed wait is read as readable: the read that follows tells the truth.
+    poll(&mut fds, Some(&slice)).map_or(true, |ready| ready > 0)
 }
 
 #[cfg(test)]

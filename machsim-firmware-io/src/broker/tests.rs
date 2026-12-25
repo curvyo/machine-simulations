@@ -466,3 +466,78 @@ fn what_the_sender_wrote_during_a_hold_goes_to_the_firmware_before_what_it_write
     shared.client_wrote(id, b"G1 X2\n");
     assert_eq!(read_exactly(&mut firmware, 12), b"G1 X1\nG1 X2\n");
 }
+
+fn faults_at(kind: machsim_core::fault::FaultKind, line: u64) -> machsim_core::fault::Schedule {
+    use machsim_core::fault::{Fault, Schedule, Trigger};
+    Schedule::new(vec![Fault {
+        id: "fault-0".to_owned(),
+        kind,
+        trigger: Trigger::Line(line),
+    }])
+}
+
+/// Review finding: bytes of a sender that were already queued on its socket when a `drop` fault closed it are read after
+/// the close, and must not reach the firmware or be counted.
+#[test]
+fn what_a_sender_writes_after_a_drop_fault_closed_it_is_ignored() {
+    use machsim_core::fault::FaultKind;
+    let (shared, mut firmware) = pair();
+    shared.lock().faults = faults_at(FaultKind::Drop { bytes: 0 }, 2);
+    let id = shared.register(Box::new(Received::default()), who());
+    assert!(shared.client_wrote(id, b"G0 X1\nG0 X2\n"));
+    assert!(!shared.client_wrote(id, b"G0 X3\n"));
+    assert_eq!(
+        shared.lock().counts.started,
+        2,
+        "the late line is not counted"
+    );
+    // The marker comes after anything the late line would have sent.
+    shared.send_upstream(b"#");
+    assert_eq!(read_exactly(&mut firmware, 7), b"G0 X1\n#");
+}
+
+/// Review finding: a `drop` fault met while lines are released (a dump's hold, the wait for a welcome line) closes the
+/// sender as well, and the pty bridge, which cannot see the return value, must be told.
+#[test]
+fn a_drop_fault_met_on_release_marks_the_sender_closed_for_its_bridge() {
+    use machsim_core::fault::FaultKind;
+    let (shared, _firmware) = pair();
+    shared.lock().faults = faults_at(FaultKind::Drop { bytes: 0 }, 1);
+    let id = shared.register(Box::new(Received::default()), who());
+    shared.lock().hold = Hold::Held;
+    shared.client_wrote(id, b"G0 X1\n");
+    assert!(!shared.fault_closed(id));
+    shared.release_hold();
+    assert!(shared.fault_closed(id));
+    shared.client_left(id);
+    assert!(!shared.fault_closed(id), "a sender that left is forgotten");
+}
+
+/// Review finding: the replies of the broker's own `?` (the wait for the end of a run or a reset) are the sender's to
+/// see only when it asked for a report itself.
+#[test]
+fn the_report_for_the_brokers_own_question_does_not_reach_the_sender() {
+    let (shared, _firmware) = pair();
+    let received = Received::default();
+    let id = shared.register(Box::new(received.clone()), who());
+    shared.client_wrote(id, b"$$\n");
+    shared.ask_status_silently();
+    let (mut line, mut sent) = (Vec::new(), 0);
+    shared.firmware_wrote(b"<Idle|MPos:0.0", &mut line, &mut sent);
+    shared.firmware_wrote(b"00>\r\n", &mut line, &mut sent);
+    assert!(received.0.lock().unwrap().is_empty());
+    assert!(shared.lock().at_rest(), "the state word is remembered");
+    // A report the sender asked for goes to it.
+    shared.client_wrote(id, b"?");
+    shared.firmware_wrote(b"<Idle|MPos:0.000>\r\n", &mut line, &mut sent);
+    assert_eq!(*received.0.lock().unwrap(), b"<Idle|MPos:0.000>\r\n");
+}
+
+/// Review finding: a restart is under way until `rearm` has finished, so `start_over` must keep the guard.
+#[test]
+fn a_new_run_keeps_the_restart_guard_until_the_restart_ends() {
+    let mut state = State::default();
+    state.wire.restarting = true;
+    state.start_over(machsim_core::fault::Schedule::default());
+    assert!(state.wire.restarting);
+}
