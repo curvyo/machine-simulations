@@ -4,15 +4,16 @@
 use std::collections::VecDeque;
 use std::time::Instant;
 
-use machsim_core::fault::{FaultKind, Garble};
+use machsim_core::fault::Garble;
 use serde_json::json;
 
 use super::fed::{Arm, Fed};
+use super::line_fault::Begin;
 use super::state::{SOFT_RESET, State, is_realtime};
 
 /// What happens to the bytes of the line in progress.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Mode {
+pub(super) enum Mode {
     /// To the firmware.
     #[default]
     Forward,
@@ -46,7 +47,7 @@ pub(super) struct Wait {
     pub(super) since: Instant,
     /// The welcome line came (or, for a held `input` line, the tap answered): the sender's bytes may go on.
     pub(super) welcomed: bool,
-    /// The wait is for the tap's `ack` of a pressed input (spec anjs part B), not for a welcome line.
+    /// The wait is for the tap's `pressed` of an input (spec anjs part B), not for a welcome line.
     pub(super) for_ack: bool,
     /// How long the wait may take before the sender's bytes go on anyway.
     pub(super) limit: std::time::Duration,
@@ -80,19 +81,19 @@ impl Wait {
 pub(crate) struct Wire {
     /// The number of the line in progress or the last one started: counted at its first byte, across reconnects.
     pub(super) seq: u64,
-    mode: Mode,
+    pub(super) mode: Mode,
     /// The reply an `error` fault gives for the line in progress.
-    error_reply: Option<Vec<u8>>,
+    pub(super) error_reply: Option<Vec<u8>>,
     /// A `garble` fault belongs to the line in progress.
-    garble_here: Option<(usize, Garble)>,
+    pub(super) garble_here: Option<(usize, Garble)>,
     /// The line in progress was counted as started and forwarded when it began (a `drop`).
-    counted_early: bool,
+    pub(super) counted_early: bool,
     /// A `delay` fault belongs to the line in progress: the fault and the delay.
-    delay_here: Option<usize>,
+    pub(super) delay_here: Option<usize>,
     /// The carriage return that ended the last line was withheld: the line feed right behind it is too.
     cr_withheld: bool,
     /// A `stuck` fault swallows every line: the fault in the schedule and the lines swallowed so far.
-    stuck: Option<(usize, u64)>,
+    pub(super) stuck: Option<(usize, u64)>,
     injections: VecDeque<Injection>,
     armed: VecDeque<Armed>,
     /// Our soft reset is on its way: the sender's lines wait for the firmware's welcome line.
@@ -174,16 +175,6 @@ impl Wire {
     }
 }
 
-/// What a line's first byte starts.
-enum Begin {
-    /// The line goes on as its mode says.
-    On,
-    /// The connection is closed before any byte of the line (a `drop` of 0 bytes).
-    Close,
-    /// Our soft reset is sent; this byte and the rest wait for the welcome line.
-    Wait,
-}
-
 impl State {
     /// Counts the owner's lines in `bytes`, applies the fault script, and says what goes where. Nothing is held back.
     pub(super) fn count(&mut self, bytes: &[u8]) -> Fed {
@@ -202,7 +193,8 @@ impl State {
                 if is_realtime(byte) {
                     if byte == b'~' {
                         // The cycle start ends the wait behind a door: the lines held there are answered now.
-                        self.points.door_blocks = false;
+                        // With the door still open the firmware ignores it.
+                        self.points.door_blocks = self.points.door_open;
                     }
                     self.activity.realtime(byte);
                     self.status_wanted += u32::from(byte == b'?');
@@ -226,24 +218,27 @@ impl State {
         self.activity.reset();
         self.wire.reset();
         self.points.press = None;
-        self.points.door_blocks = false;
+        // After a reset with the door open the firmware is behind the door again.
+        self.points.door_blocks = self.points.door_open;
     }
 
     /// One byte of a line's text; false when the rest of the stretch is not to be read (the connection closes, or the
     /// bytes wait behind our reset).
     fn text_byte(&mut self, byte: u8, rest: &[u8], fed: &mut Fed) -> bool {
-        self.activity.text_byte(byte);
         let counted = byte > b' ' && byte < 0x80;
         if counted && self.partial == 0 {
             match self.begin_line(rest, fed) {
                 Begin::On => {}
                 Begin::Close => {
+                    self.activity.text_byte(byte);
                     fed.close = true;
                     return false;
                 }
+                // The byte is read again when the bytes go on: it is logged then, not twice.
                 Begin::Wait => return false,
             }
         }
+        self.activity.text_byte(byte);
         if counted {
             self.partial += 1;
         }
@@ -261,111 +256,6 @@ impl State {
             }
         }
         true
-    }
-
-    /// The first byte of a line that is not blank: its number, and the fault that waits for it. A fault of a fault point
-    /// that waits for "the next line" (spec kthx part D) is that line's fault; it has fired already.
-    fn begin_line(&mut self, rest: &[u8], fed: &mut Fed) -> Begin {
-        self.wire.seq += 1;
-        let line = self.wire.seq;
-        self.wire.mode = if self.wire.stuck.is_some() {
-            Mode::Withhold
-        } else {
-            Mode::Forward
-        };
-        if self.wire.stuck.is_some() {
-            return Begin::On;
-        }
-        let (index, kind, fired) = if let Some(index) = self.points.next_line.pop_front() {
-            match self.faults.get(index) {
-                Some((fault, _)) => (index, fault.kind, true),
-                None => return Begin::On,
-            }
-        } else if let Some((index, kind)) = self.faults.due_at_line(line) {
-            (index, kind, false)
-        } else {
-            return Begin::On;
-        };
-        self.apply_at_line((index, kind, fired), line, rest, fed)
-    }
-
-    /// Marks the fault as fired at `line`, or only sets its detail when it fired at its fault point already.
-    fn mark(&mut self, (index, fired): (usize, bool), line: u64, detail: serde_json::Value) {
-        if fired {
-            self.faults.set_detail(index, detail);
-        } else {
-            self.faults.fire(index, line, detail);
-        }
-    }
-
-    fn apply_at_line(
-        &mut self,
-        (index, kind, fired): (usize, FaultKind, bool),
-        line: u64,
-        rest: &[u8],
-        fed: &mut Fed,
-    ) -> Begin {
-        match kind {
-            FaultKind::Error { code } => {
-                let reply = format!("error:{code}");
-                self.mark((index, fired), line, json!({ "replied": reply }));
-                self.wire.error_reply = Some(format!("{reply}\r\n").into_bytes());
-                self.wire.mode = Mode::Withhold;
-            }
-            FaultKind::Stuck => {
-                self.mark((index, fired), line, json!({ "swallowed": 0 }));
-                self.wire.stuck = Some((index, 0));
-                self.wire.mode = Mode::Withhold;
-            }
-            FaultKind::Drop { bytes } => {
-                self.mark((index, fired), line, json!({ "bytes": bytes }));
-                self.counts.started += 1;
-                self.counts.forwarded += u64::from(bytes > 0);
-                self.wire.counted_early = true;
-                if bytes == 0 {
-                    return Begin::Close;
-                }
-                self.wire.mode = Mode::Drop { left: bytes };
-            }
-            FaultKind::Garble(garble) => {
-                // The detail comes when the reply has been changed.
-                self.mark((index, fired), line, json!({}));
-                self.wire.garble_here = Some((index, garble));
-            }
-            FaultKind::Delay { ticks } => {
-                self.mark(
-                    (index, fired),
-                    line,
-                    json!({ "delay": machsim_core::fault::seconds_of(ticks) }),
-                );
-                self.wire.delay_here = Some(index);
-            }
-            FaultKind::Reset => {
-                // This byte is read again when the firmware has reset: its number is then the same.
-                self.wire.seq -= 1;
-                self.mark((index, fired), line, json!({}));
-                self.soft_reset();
-                fed.send.push(SOFT_RESET);
-                self.wire.welcome_wait = Some(Wait::for_welcome());
-                self.wire.behind_reset = rest.to_vec();
-                return Begin::Wait;
-            }
-            FaultKind::Input { pin, on, duration } => {
-                self.mark(
-                    (index, fired),
-                    line,
-                    crate::broker::points::input_detail(pin, on, duration),
-                );
-                // This byte is read again when the tap has pressed the input: its number is then the same. The line waits
-                // for the replies of the lines before it, then for the machine to be at rest and the tap's answer.
-                self.wire.seq -= 1;
-                self.wire.welcome_wait = Some(Wait::for_input());
-                self.wire.behind_reset = rest.to_vec();
-                self.points.press = Some(super::points::Press::new(index, pin, on, duration));
-                return Begin::Wait;
-            }
-        }
-        Begin::On
     }
 
     /// A carriage return or line feed; false when the connection closes behind it.

@@ -350,3 +350,29 @@ fn a_garble_of_a_fault_point_is_for_the_next_reply_even_when_a_line_garble_waits
         "the line's garble: the third"
     );
 }
+
+#[test]
+fn the_text_of_a_line_that_waits_for_an_input_is_logged_once() {
+    use machsim_core::pin::Pin;
+    let mut state = state_with(vec![(
+        FaultKind::Input {
+            pin: Pin::Door,
+            on: true,
+            duration: None,
+        },
+        1,
+    )]);
+    let fed = state.count(b"G1 X30\n");
+    assert!(fed.send.is_empty(), "the line waits for the tap");
+    // The tap pressed the input: the held bytes are read again, through the stage.
+    state.wire.welcome_wait = None;
+    let behind = std::mem::take(&mut state.wire.behind_reset);
+    state.owner_bytes(&behind);
+    let (items, _) = state.activity.since(0);
+    assert!(
+        items.iter().any(
+            |item| matches!(item, crate::activity::Item::Line { text, .. } if text == "G1 X30")
+        ),
+        "{items:?}"
+    );
+}

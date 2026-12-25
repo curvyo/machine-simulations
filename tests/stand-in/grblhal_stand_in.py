@@ -57,7 +57,7 @@ fault point and its line in the byte stream, so that a test can stop the broker 
 simulator waiting for a `continue` that does not come (criterion 35, SIGKILL).
 Spec anjs part B: an inputs file with the header `machsim-inputs 4` is kthx's header 3 and the pipe command `input <pin> <on|off>`
 (pins door, estop, reset, hold, start; at a fault point, the clock stands) or `input <pin> <on|off> <n>` (a fault at a line: the
-machine must be at rest first; it writes `F <n>`, then answers `ack`). The input is written as `N <letters>` (limit axes X Y Z, then
+machine must be at rest first; it writes `F <n>`, then answers `pressed`). The input is written as `N <letters>` (limit axes X Y Z, then
 R H S D E, as `Pn:` prints them) and shows in `Pn:`. A door or a hold pressed in a move stops it after DECEL_STEPS more steps
 (`R door`, `R hold`; `Door:1` while the door is open and `Door:0` once it is closed, `Hold:0`); the machine waits for `~` or a start
 input (with the door closed) and goes on to the end of the move; a motion line that arrives meanwhile waits (behind a door, where the firmware answers no motion line and no `$` line, it is answered when the machine goes on; in a hold it is answered `ok` at once). A reset
@@ -467,7 +467,7 @@ def handle(command):
         return True
     if words[0] == "input":
         last_input = True
-        press(words[1], words[2] == "on", int(words[3]) if len(words) > 3 else None)
+        press(words[1], words[2] == "on", int(words[3]) if len(words) > 3 else None, int(words[4]) if len(words) > 4 else None)
         return False
     if words[0] == "reset":
         soft_reset_asked = True
@@ -484,19 +484,22 @@ def handle(command):
     return False
 
 
-def press(pin, on, n):
-    """`input <pin> <on|off> [<n>]`: sets the pin. With `n` (a fault at a line) the machine must be at rest first."""
+def press(pin, on, n, ticks=None):
+    """`input <pin> <on|off> [<n> [<ticks>]]`: sets the pin. With `n` (a fault at a line) the machine must be at rest first; the
+    answer is `pressed` (not `ack`: the other commands are answered at once), and `ticks` is the timer of the fault, set at the press."""
     global fault_tick
     if n is not None:
         input_faults.add(n)
         if moving and held is None:
-            deferred.append((pin, on, n))
+            deferred.append((pin, on, n, ticks))
             return
         emit(f"F {n}")
         fault_tick = tick
+        if ticks is not None:
+            input_timers.append((n, ticks))
     apply_input(pin, on)
     if n is not None:
-        say("\x01machsim-tap ack\r\n")
+        say("\x01machsim-tap pressed\r\n")
 
 
 def apply_input(pin, on):
