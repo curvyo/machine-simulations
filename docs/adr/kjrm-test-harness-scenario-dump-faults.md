@@ -108,5 +108,5 @@ The dump:
 
 - 2026-12-25 (lead-proposal, spec anjs part B; Proposal): the fault kind `input` (door, e-stop, reset, feed hold, cycle start; effect `firmware`) is one more kind
   the broker applies at a fault point (the pipe command `input <pin> <on|off>`, then `timer <n> <ticks>` for a `duration`, answered at the timer's own fault point
-  by the opposite level) and at a line (`input <pin> <on|off> <n>`, answered `ack`, with the sender's line held until then). The inputs file for a run with such a
+  by the opposite level) and at a line (`input <pin> <on|off> <n> [<ticks>]`, answered `pressed`, with the sender's line held until then; a `duration` is the optional ticks, timed by the tap at the press). The inputs file for a run with such a
   fault has the header `machsim-inputs 4`. Details: ADR f8dh's note of the same day.
