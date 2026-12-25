@@ -380,6 +380,15 @@ fn depth_after_mounting(name: &str, tool: u32, firmware: &std::path::Path) -> i6
         grid.apply(&message);
     }
     client.send(&machsim_core::stream::ClientMessage::Mount { tool });
+    // The firmware is in `Tool` from the `M6` on, long before the server has read the `Mount` (its own connection), so the
+    // status says nothing about it. The answer, `Job` with the new mount, comes after the rule file is written (spec 2vw2
+    // criterion 10); a sender's `~` before it ends the hold with the job's own mount (T2), which is by design. `T2` is the
+    // job's mount, so mounting it changes nothing and has no answer to wait for.
+    if tool != 2 {
+        for message in until(&mut client, |m| matches!(m, ServerMessage::Job { .. })) {
+            grid.apply(&message);
+        }
+    }
     // The firmware is in `Tool`; the sender's cycle start ends the hold, and the cut that follows is the mounted tool's.
     loop {
         sender.write("?");
