@@ -314,7 +314,7 @@ impl Shared {
                 let fed = state.count(&held[counted..]);
                 // These bytes wait for the end of the hold: a delay armed in them is not carried out.
                 for arm in &fed.arms {
-                    state.points.forget_delay(arm.seq);
+                    state.points.forget_delay(arm.seq, arm.index);
                 }
                 state.held.truncate(counted);
                 state.held.extend_from_slice(&fed.send);

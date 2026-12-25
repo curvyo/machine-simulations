@@ -15,7 +15,12 @@ use crate::query::Hold;
 impl Shared {
     /// Firmware output goes to the owner only, unchanged; the status word is remembered on the way. While a query of the
     /// broker waits for replies, the lines it asked for are kept back from the owner (module `query`).
-    pub(super) fn firmware_wrote(&self, bytes: &[u8], line: &mut Vec<u8>, sent: &mut usize) {
+    pub(super) fn firmware_wrote(
+        self: &Arc<Self>,
+        bytes: &[u8],
+        line: &mut Vec<u8>,
+        sent: &mut usize,
+    ) {
         let mut state = self.lock();
         let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
         let was_holding = state.points.holding();
