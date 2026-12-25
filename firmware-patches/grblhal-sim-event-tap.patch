@@ -1641,7 +1641,7 @@ index a992e7d..3ddbc7b 100644
  		fclose(args.step_out_file);
  	if (args.serial_out_file != stdout && args.serial_out_file != args.block_out_file)
 diff --git a/src/mcu.c b/src/mcu.c
-index f45a809..9e526ed 100644
+index f45a809..3d25ca8 100644
 --- a/src/mcu.c
 +++ b/src/mcu.c
 @@ -24,11 +24,13 @@
@@ -1658,7 +1658,7 @@ index f45a809..9e526ed 100644
  
  static volatile bool irq_enable = false;
  static volatile bool booted = false;
-@@ -129,7 +131,97 @@ void mcu_enable_interrupts (void)
+@@ -129,7 +131,111 @@ void mcu_enable_interrupts (void)
  // The stepper interrupt fires only while the grbl thread has run within the last STEPPER_PACE_TICKS of simulated
  // time; otherwise it is held - the timer stays due and the frame ends so the host can run grbl (st_prep_buffer).
  // Only the stepper waits: serial, SysTick and dwell keep their simulated time.
@@ -1708,7 +1708,7 @@ index f45a809..9e526ed 100644
 +    // A cycle start is taken on the grbl thread like an input level (anjs part B, the resume behind a door): the stepper must not
 +    // run on the segments of a block that the grbl thread is still preparing, or the first steps of two runs differ.
 +    if(c == '~')
-+        mcu_input_changed();
++        mcu_cycle_start_taken();
 +    if(mcu_rx_realtime(c))
 +        return;
 +    mcu_rx_expect();
@@ -1738,11 +1738,24 @@ index f45a809..9e526ed 100644
 +static volatile bool input_barrier;
 +static volatile uint32_t input_barrier_pulse;
 +static volatile uint64_t input_barrier_ns;
++static volatile bool input_barrier_cycle; // the barrier of a cycle start: it waits longer (see mcu_cycle_start_taken)
 +
 +void mcu_input_changed (void)
 +{
 +    input_barrier_pulse = sim.grbl_pulse + 2;
 +    input_barrier_ns = host_ns();
++    input_barrier_cycle = false;
++    input_barrier = true;
++}
++
++// A cycle start (`~`) restarts the held block: the grbl thread re-plans it and fills the segment buffer on its next passes, and
++// the stepper must not take a second segment before that is done, or the second step of two runs differs under load
++// (criterion 17 at --speed 1). It waits for 20 passes and for the cycle start to be executed.
++void mcu_cycle_start_taken (void)
++{
++    input_barrier_pulse = sim.grbl_pulse + 20;
++    input_barrier_ns = host_ns();
++    input_barrier_cycle = true;
 +    input_barrier = true;
 +}
 +
@@ -1750,14 +1763,15 @@ index f45a809..9e526ed 100644
 +{
 +    if(!input_barrier)
 +        return false;
-+    if((int32_t)(sim.grbl_pulse - input_barrier_pulse) >= 0 || host_ns() - input_barrier_ns > INPUT_BARRIER_NS)
++    if(((int32_t)(sim.grbl_pulse - input_barrier_pulse) >= 0 && !(input_barrier_cycle && sys.rt_exec_state)) ||
++       host_ns() - input_barrier_ns > INPUT_BARRIER_NS)
 +        input_barrier = false;
 +    return input_barrier;
 +}
  
  static bool stepper_may_fire (void)
  {
-@@ -138,6 +230,9 @@ static bool stepper_may_fire (void)
+@@ -138,6 +244,9 @@ static bool stepper_may_fire (void)
  
      uint32_t pulse = sim.grbl_pulse;
  
@@ -1767,7 +1781,7 @@ index f45a809..9e526ed 100644
      if(pulse != pulse_seen) {
          pulse_seen = pulse;
          pulse_clock = sim.masterclock;
-@@ -156,6 +251,19 @@ void mcu_disable_interrupts (void)
+@@ -156,6 +265,19 @@ void mcu_disable_interrupts (void)
      }
  }
  
@@ -1787,7 +1801,7 @@ index f45a809..9e526ed 100644
  void mcu_master_clock (void)
  {
      uint_fast8_t i;
-@@ -187,7 +295,13 @@ void mcu_master_clock (void)
+@@ -187,7 +309,13 @@ void mcu_master_clock (void)
                  else if(--timer[i].value == 0) {
                      if(i == STEPPER_TIMER && timer[i].irq_enable && atomic_load(&irq_on) && !stepper_may_fire()) {
                          timer[i].value = 1;      // still due, fires once grbl has run
@@ -1802,7 +1816,7 @@ index f45a809..9e526ed 100644
                          continue;
                      }
                      if(timer[i].irq_enable && isr_enter()) {
-@@ -203,13 +317,7 @@ void mcu_master_clock (void)
+@@ -203,13 +331,7 @@ void mcu_master_clock (void)
      // GPIO pin-change IRQs - skipped unless mcu_gpio_in flagged a pending change.
      // Cleared before servicing so a change raised while servicing is kept for the
      // next tick. Handlers clear their own irq_state, so each change fires once.
@@ -1817,7 +1831,7 @@ index f45a809..9e526ed 100644
  
      if(systick_timer.enable) {
          if(systick_timer.value == 0)
-@@ -229,6 +337,8 @@ void mcu_master_clock (void)
+@@ -229,6 +351,8 @@ void mcu_master_clock (void)
  // mcu_skip_ticks() leaves every peripheral in the exact state `n` calls to
  // mcu_master_clock() would have produced, so the following tick-by-tick step
  // fires ISRs at exactly the same masterclock value as an unskipped simulation.
@@ -1826,7 +1840,7 @@ index f45a809..9e526ed 100644
  uint32_t mcu_ticks_to_event (uint32_t max)
  {
      uint_fast8_t i;
-@@ -242,8 +352,16 @@ uint32_t mcu_ticks_to_event (uint32_t max)
+@@ -242,8 +366,16 @@ uint32_t mcu_ticks_to_event (uint32_t max)
              return 0; // pending pin change interrupt fires every tick until serviced
      }
  
@@ -1843,7 +1857,7 @@ index f45a809..9e526ed 100644
              if(timer[i].prescaler)
                  t = timer[i].prescale ? timer[i].prescale - 1 : 0; // counter logic runs when the prescaler wraps
              else if(timer[i].value)
-@@ -275,6 +393,9 @@ void mcu_skip_ticks (uint32_t ticks)
+@@ -275,6 +407,9 @@ void mcu_skip_ticks (uint32_t ticks)
      if(!booted || ticks == 0)
          return;
  
@@ -1853,7 +1867,7 @@ index f45a809..9e526ed 100644
      for(i = 0; i < MCU_N_TIMERS; i++) {
          if(timer[i].enable) {
              if(timer[i].prescaler) {
-@@ -332,6 +453,24 @@ void mcu_gpio_in (gpio_port_t *port, uint16_t pins, uint16_t mask)
+@@ -332,6 +467,24 @@ void mcu_gpio_in (gpio_port_t *port, uint16_t pins, uint16_t mask)
      port->state.value = (port->state.value & ~mask) | pins;
  }
  
@@ -1878,7 +1892,7 @@ index f45a809..9e526ed 100644
  // TODO: move to mcu_master_clock() above
  void simulate_serial (void)
  {
-@@ -367,11 +506,13 @@ void simulate_serial (void)
+@@ -367,11 +520,13 @@ void simulate_serial (void)
              }
              if(char_in) {
                  pulse_seen = sim.grbl_pulse;
@@ -1894,15 +1908,16 @@ index f45a809..9e526ed 100644
      }
  }
 diff --git a/src/mcu.h b/src/mcu.h
-index 922ad1e..877bccc 100644
+index 922ad1e..f457afc 100644
 --- a/src/mcu.h
 +++ b/src/mcu.h
-@@ -125,6 +125,11 @@ void mcu_reset (void);
+@@ -125,6 +125,12 @@ void mcu_reset (void);
  void mcu_enable_interrupts (void);
  void mcu_disable_interrupts (void);
  void mcu_master_clock (void);
 +void mcu_rx_expect (void);
 +void mcu_input_changed (void);
++void mcu_cycle_start_taken (void);
 +void mcu_gpio_service (void);
 +bool mcu_inject_byte (uint8_t c);
 +bool mcu_rx_realtime (uint8_t c);
