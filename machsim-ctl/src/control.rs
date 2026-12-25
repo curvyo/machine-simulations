@@ -110,10 +110,30 @@ pub fn dump_of(path: &Path) -> Result<String> {
 /// `machsim-ctl reset`: asks the run at `path` to start again (from `scenario` when given) and returns its answer line.
 pub fn reset_of(path: &Path, scenario: Option<&Path>) -> Result<String> {
     let command = match scenario {
-        Some(scenario) => format!("reset {}", scenario.display()),
+        Some(scenario) => format!("reset {}", wire_name(scenario)?),
         None => "reset".to_owned(),
     };
     ask(path, &command, Duration::from_secs(150))
+}
+
+/// The scenario's path as one line of the control protocol: a name the line cannot carry as it is (a line break would
+/// start another command, blanks at its ends are stripped by the run, a name that is not text is not the same file after
+/// it) is refused, so the run opens the file that was named or none.
+fn wire_name(scenario: &Path) -> Result<&str> {
+    let shown = scenario.to_string_lossy();
+    let shown = shown.escape_debug();
+    let text = scenario
+        .to_str()
+        .with_context(|| format!("the scenario name `{shown}` is not text"))?;
+    if text.contains(['\n', '\r']) {
+        bail!("the scenario name `{shown}` has a line break; the control socket takes one line");
+    }
+    if text.trim() != text {
+        bail!(
+            "the scenario name `{shown}` starts or ends with a blank; the control socket cannot carry it"
+        );
+    }
+    Ok(text)
 }
 
 /// Sends one command line to the control socket and returns the one line it answers; an `{"error": ...}` answer is an error.
@@ -141,4 +161,29 @@ fn ask(path: &Path, command: &str, wait: Duration) -> Result<String> {
         bail!("{message}");
     }
     Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scenario_name_the_line_cannot_carry_is_refused_before_anything_is_sent() {
+        // A path that cannot be reached is not the error: the name is checked first.
+        let socket = Path::new("/nonexistent/c.sock");
+        for name in [
+            "/a.toml\nreset /b.toml",
+            "/a.toml\r",
+            " /a.toml",
+            "/a.toml ",
+        ] {
+            let error = reset_of(socket, Some(Path::new(name))).unwrap_err();
+            assert!(
+                format!("{error:#}").contains("scenario name"),
+                "{name:?}: {error:#}"
+            );
+        }
+        let error = reset_of(socket, Some(Path::new("/a b.toml"))).unwrap_err();
+        assert!(format!("{error:#}").contains("cannot reach"), "{error:#}");
+    }
 }
