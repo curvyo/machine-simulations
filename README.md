@@ -169,7 +169,7 @@ machsim-ctl reset --control m.sock                      # the next test: fresh f
 
 A fault can also fire at an exact simulated time (`time = 2.0`) or machine position (`position = { x = [50, 300] }`), or hold a
 reply back (kind `delay`): the real firmware's clock stops at the fault point, so a soft reset at X 50 gives `ALARM:3` on the same
-step in every run, also under load, and an `ok` that is 1.5 simulated seconds late costs no wall time at `--speed 0`.
+step in every run, also under load, and an `ok` that is 1.5 simulated seconds late costs a fraction of a second of wall time at `--speed 0`.
 
 The faults change only what crosses the wire; the firmware is the real one and is never faked. Details and the cases to
 know (an injected error against the firmware's own repeated one, reconnecting after a drop, faults on the simulated clock):
