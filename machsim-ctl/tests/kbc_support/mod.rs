@@ -129,6 +129,17 @@ pub struct Ctl {
 
 impl Ctl {
     pub fn start(dir: &Path, scenario: &Path, real: bool, extra: &[&str]) -> Ctl {
+        Ctl::start_with_env(dir, scenario, real, extra, &[])
+    }
+
+    /// [`Ctl::start`] with environment variables for `machsim-ctl` and the firmware behind it.
+    pub fn start_with_env(
+        dir: &Path,
+        scenario: &Path,
+        real: bool,
+        extra: &[&str],
+        env: &[(&str, &str)],
+    ) -> Ctl {
         let events = dir.join("events.txt");
         let control = dir.join("c.sock");
         let dump = dir.join("dump.json");
@@ -150,6 +161,7 @@ impl Ctl {
         args.extend(extra.iter().map(|a| (*a).to_owned()));
         let mut child = Command::new(env!("CARGO_BIN_EXE_machsim-ctl"))
             .args(&args)
+            .envs(env.iter().copied())
             .current_dir(root())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
