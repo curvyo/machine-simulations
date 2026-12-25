@@ -1,5 +1,6 @@
 //! The events a tapped firmware emits, as the core sees them.
 
+use crate::fault::PinMask;
 use crate::homing::FirmwareState;
 use crate::switch::End;
 use crate::{Axis, AxisMask, Ns, SpindleS, ToolNumber};
@@ -77,13 +78,16 @@ pub enum FirmwareEvent {
         /// The alarm code (`ALARM:<code>`).
         code: u32,
     },
-    /// The limit inputs the firmware sees changed (spec anjs part A1, the tap's `N` event): the axes whose input is active.
-    /// It moves nothing; the machine's own switch levels come from the thresholds and the steps.
+    /// The inputs the firmware sees changed (spec anjs, the tap's `N` event): the axes whose limit input is active and, from
+    /// part B, the control inputs (door, e-stop, reset, hold, start) that are. It moves nothing; the machine's own switch
+    /// levels come from the thresholds and the steps.
     Inputs {
-        /// When the level changed (the step that crossed a threshold).
+        /// When the level changed (the step that crossed a threshold, or the moment a scenario pressed an input).
         at: Ns,
         /// The axes whose limit input is active now.
         limits: AxisMask,
+        /// The control inputs that are active now.
+        controls: PinMask,
     },
     /// The firmware changed its state (spec anjs part A1, the tap's `R` event).
     State {

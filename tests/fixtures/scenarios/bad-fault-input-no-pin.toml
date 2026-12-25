@@ -1,0 +1,6 @@
+format_version = 1
+
+[[fault]]
+kind = "input"
+level = "on"
+line = 3

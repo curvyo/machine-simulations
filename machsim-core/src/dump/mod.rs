@@ -256,9 +256,17 @@ fn homing_of(
     let mut power_cut = None;
     for event in events {
         match *event {
-            FirmwareEvent::Inputs { at, limits } => inputs.push(InputOut {
+            FirmwareEvent::Inputs {
+                at,
+                limits,
+                controls,
+            } => inputs.push(InputOut {
                 time_ns: at.0,
-                active: limits.axes().map(crate::switch::axis_letter).collect(),
+                active: limits
+                    .axes()
+                    .map(crate::switch::axis_letter)
+                    .chain(controls.pins().map(|pin| pin.name().to_owned()))
+                    .collect(),
             }),
             FirmwareEvent::State { at, state } => states.push(StateOut {
                 time_ns: at.0,

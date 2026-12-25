@@ -1,0 +1,8 @@
+format_version = 1
+
+[[fault]]
+kind = "input"
+pin = "door"
+level = "on"
+duration = 0
+line = 3

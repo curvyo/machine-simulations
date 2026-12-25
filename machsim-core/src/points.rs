@@ -2,7 +2,8 @@
 //! fires on the simulated clock (spec kthx part D, ADR kjrm decision 3).
 //!
 //! The file is the one of spec anjs (`machsim-inputs 1` and `2`, the probe and switch lines): part D keeps every line of it
-//! and gives the whole file the next header, `machsim-inputs 3`, which also tells the tap to read commands on its stdin.
+//! and gives the whole file the next header, `machsim-inputs 3`, which also tells the tap to read commands on its stdin. A run
+//! with an `input` fault (spec anjs part B) has header 4: the same lines, and the tap presses control inputs on command.
 
 use std::fmt::Write;
 
@@ -11,6 +12,15 @@ use crate::{Axis, FirmwareEvent, Machine, MachineState, Mm, Ns};
 
 /// The first line of an inputs file with fault points and a command pipe (spec kthx part D).
 pub const INPUTS_HEADER_POINTS: &str = "machsim-inputs 3";
+/// The first line of an inputs file of a run whose scenario presses control inputs (spec anjs part B): header 3 and the
+/// `input` command, and the tap writes the firmware's every state change and treats a machine that stands in a hold, behind its
+/// door or in an alarm as waiting.
+pub const INPUTS_HEADER_INPUTS: &str = "machsim-inputs 4";
+/// Whether `text` is the inputs file of a run that has fault points and a command pipe (header 3 or 4).
+#[must_use]
+pub fn has_command_pipe(text: &str) -> bool {
+    text.starts_with(INPUTS_HEADER_POINTS) || text.starts_with(INPUTS_HEADER_INPUTS)
+}
 /// A box edge of an axis the fault leaves out: further out than any step count a run reaches (the tap's own bound).
 pub const UNBOUNDED_STEPS: i64 = 1 << 40;
 /// Slack (in steps) of the rounding of a range to whole steps: `50 mm` at 250 steps per mm must not become step 12 501 by
@@ -60,7 +70,8 @@ pub fn outside_travel(machine: &Machine, faults: &[Fault]) -> Option<OutsideTrav
 }
 
 /// The inputs file of a run: `rules` (the text of `probe::Rules::text`, or none) unchanged but for its header, then
-/// `gap <ticks>` and one `at` line per fault with a `time` or `position` trigger. Without a fault that needs the tap the
+/// `gap <ticks>` and one `at` line per fault with a `time` or `position` trigger. An `input` fault at a line needs no line of
+/// its own, only the header 4 and the pipe. Without a fault that needs the tap the
 /// text is `rules` as it is, byte for byte, so that runs without fault points keep their file.
 ///
 /// `at <n> time <ticks>` fires at the first step whose run time is at or above `ticks`; `at <n> box <x0> <y0> <z0> <x1> <y1> <z1>`
@@ -76,7 +87,12 @@ pub fn inputs_text(
     if !faults.iter().any(Fault::needs_tap) {
         return rules.map(str::to_owned);
     }
-    let mut out = format!("{INPUTS_HEADER_POINTS}\n");
+    let header = if faults.iter().any(Fault::presses_input) {
+        INPUTS_HEADER_INPUTS
+    } else {
+        INPUTS_HEADER_POINTS
+    };
+    let mut out = format!("{header}\n");
     for line in rules.unwrap_or_default().lines().skip(1) {
         out.push_str(line);
         out.push('\n');
@@ -171,7 +187,7 @@ fn box_steps(machine: &Machine, region: Region) -> [i64; 6] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fault::{FaultKind, ticks_of};
+    use crate::fault::{FaultKind, Pin, ticks_of};
 
     fn fault(kind: FaultKind, trigger: Trigger) -> Fault {
         Fault {
@@ -230,6 +246,62 @@ mod tests {
             inputs_text(None, &machine, &faults, 16_000_000).as_deref(),
             Some("machsim-inputs 3\ngap 16000000\n")
         );
+    }
+
+    fn press(pin: Pin, trigger: Trigger) -> Fault {
+        fault(
+            FaultKind::Input {
+                pin,
+                on: true,
+                duration: Some(32_000_000),
+            },
+            trigger,
+        )
+    }
+
+    #[test]
+    fn an_input_fault_takes_header_4_and_its_at_line_is_that_of_any_point() {
+        let machine = Machine::generic_3axis();
+        let faults = [press(Pin::Door, x_range(50.0, 300.0))];
+        let text = inputs_text(None, &machine, &faults, 16_000_000).unwrap();
+        let unbounded = 1_i64 << 40;
+        assert_eq!(
+            text,
+            format!(
+                "machsim-inputs 4\ngap 16000000\nat 0 box 12500 -{unbounded} -{unbounded} 75000 {unbounded} {unbounded}\n"
+            )
+        );
+        assert!(has_command_pipe(&text));
+    }
+
+    #[test]
+    fn an_input_fault_at_a_line_needs_the_file_and_no_at_line() {
+        let machine = Machine::generic_3axis();
+        let faults = [press(Pin::Estop, Trigger::Line(3))];
+        assert_eq!(
+            inputs_text(Some(ROUTER), &machine, &faults, 16_000_000).as_deref(),
+            Some("machsim-inputs 4\nbox 1 16250 6250 23750 13750 -2500\ngap 16000000\n")
+        );
+    }
+
+    #[test]
+    fn only_a_run_that_presses_inputs_has_header_4() {
+        let machine = Machine::generic_3axis();
+        let faults = [
+            fault(FaultKind::Reset, x_range(50.0, 300.0)),
+            press(Pin::Hold, Trigger::Line(2)),
+        ];
+        assert!(
+            inputs_text(None, &machine, &faults, 1)
+                .unwrap()
+                .starts_with("machsim-inputs 4\n")
+        );
+        assert!(
+            inputs_text(None, &machine, &faults[..1], 1)
+                .unwrap()
+                .starts_with("machsim-inputs 3\n")
+        );
+        assert!(!has_command_pipe("machsim-inputs 2\nstop x max 1\n"));
     }
 
     #[test]

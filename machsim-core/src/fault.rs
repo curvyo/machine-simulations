@@ -37,6 +37,104 @@ pub fn seconds_of(ticks: u64) -> f64 {
     ticks / f64::from(ClockRate::GRBLHAL_SIM.hz())
 }
 
+/// The longest `duration` of an `input` fault, in seconds (spec anjs part B).
+pub const DURATION_MAX_S: f64 = 600.0;
+
+/// A control input of the firmware that a scenario presses (spec anjs part B, ADR f8dh).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pin {
+    /// The safety door (`D` in `Pn:`).
+    Door,
+    /// The emergency stop (`E`).
+    Estop,
+    /// The reset input (`R`).
+    Reset,
+    /// The feed hold input (`H`).
+    Hold,
+    /// The cycle start input (`S`).
+    Start,
+}
+
+impl Pin {
+    /// The words a scenario may use, and the order messages list them in.
+    pub const NAMES: [&'static str; 5] = ["door", "estop", "reset", "hold", "start"];
+
+    /// The pins in the order of [`Pin::NAMES`].
+    pub const ALL: [Pin; 5] = [Pin::Door, Pin::Estop, Pin::Reset, Pin::Hold, Pin::Start];
+
+    /// The word of the pin, as the scenario and the tap's `input` command write it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        Pin::NAMES[Pin::ALL.iter().position(|pin| *pin == self).unwrap_or(0)]
+    }
+
+    /// The pin of a word.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Pin> {
+        Pin::ALL.into_iter().find(|pin| pin.name() == name)
+    }
+
+    /// The letter grblHAL prints for the input in `Pn:`.
+    #[must_use]
+    pub fn letter(self) -> char {
+        match self {
+            Pin::Door => 'D',
+            Pin::Estop => 'E',
+            Pin::Reset => 'R',
+            Pin::Hold => 'H',
+            Pin::Start => 'S',
+        }
+    }
+
+    /// Whether the firmware handles the input at once, in the tick it changes (a reset and an e-stop stop the machine).
+    #[must_use]
+    pub fn is_critical(self) -> bool {
+        matches!(self, Pin::Reset | Pin::Estop)
+    }
+
+    /// The bit of the pin in a [`PinMask`]: the order of grblHAL's control signals, which is the order of `Pn:` (R H S D E).
+    #[must_use]
+    pub fn bit(self) -> u8 {
+        match self {
+            Pin::Reset => 0,
+            Pin::Hold => 1,
+            Pin::Start => 2,
+            Pin::Door => 3,
+            Pin::Estop => 4,
+        }
+    }
+}
+
+/// A set of control inputs, one bit per pin in the order `Pn:` prints them (R H S D E).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct PinMask(pub u8);
+
+impl PinMask {
+    /// The mask of the pins whose letters are `letters` (R H S D E, in that order), or none when something else is there.
+    #[must_use]
+    pub fn from_letters(letters: &str) -> Option<PinMask> {
+        let order = "RHSDE";
+        let mut mask = 0_u8;
+        let mut last = None;
+        for letter in letters.chars() {
+            let bit = u8::try_from(order.find(letter)?).ok()?;
+            if last.is_some_and(|last| last >= bit) {
+                return None;
+            }
+            last = Some(bit);
+            mask |= 1 << bit;
+        }
+        Some(PinMask(mask))
+    }
+
+    /// The pins in the set, in the order of [`Pin::ALL`].
+    pub fn pins(self) -> impl Iterator<Item = Pin> {
+        Pin::ALL
+            .into_iter()
+            .filter(move |pin| self.0 >> pin.bit() & 1 == 1)
+    }
+}
+
 /// What a fault does to the reply of its line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Garble {
@@ -115,6 +213,16 @@ pub enum FaultKind {
         /// The delay in ticks of the 16 MHz clock (above 0).
         ticks: u64,
     },
+    /// A control input of the firmware is set (spec anjs part B); with a `duration` it goes back after that long on the
+    /// firmware's own clock, the clock of a `delay`.
+    Input {
+        /// Which input.
+        pin: Pin,
+        /// Active (`level = "on"`) or not.
+        on: bool,
+        /// The time the input keeps the level, in ticks of the 16 MHz clock (above 0), or none.
+        duration: Option<u64>,
+    },
 }
 
 /// Whether the firmware ever sees the fault.
@@ -138,17 +246,20 @@ impl FaultKind {
             FaultKind::Stuck => "stuck",
             FaultKind::Reset => "reset",
             FaultKind::Delay { .. } => "delay",
+            FaultKind::Input { .. } => "input",
         }
     }
 
     /// The kinds a scenario may name, in the order messages list them.
-    pub const NAMES: [&'static str; 6] = ["error", "drop", "garble", "stuck", "delay", "reset"];
+    pub const NAMES: [&'static str; 7] = [
+        "error", "drop", "garble", "stuck", "delay", "reset", "input",
+    ];
 
     /// Whether the firmware sees it.
     #[must_use]
     pub fn effect(self) -> Effect {
         match self {
-            FaultKind::Reset => Effect::Firmware,
+            FaultKind::Reset | FaultKind::Input { .. } => Effect::Firmware,
             _ => Effect::Injected,
         }
     }
@@ -210,11 +321,18 @@ pub struct Fault {
 }
 
 impl Fault {
-    /// Whether the tap takes part in it: a trigger on the simulated clock or a delay (spec kthx part D). Such a run has
-    /// the command pipe and the `machsim-inputs 3` file.
+    /// Whether the tap takes part in it: a trigger on the simulated clock, a delay (spec kthx part D) or an input (spec anjs
+    /// part B). Such a run has the command pipe and the `machsim-inputs 3` or `4` file.
     #[must_use]
     pub fn needs_tap(&self) -> bool {
-        self.trigger.is_point() || matches!(self.kind, FaultKind::Delay { .. })
+        self.trigger.is_point()
+            || matches!(self.kind, FaultKind::Delay { .. } | FaultKind::Input { .. })
+    }
+
+    /// Whether the run needs the inputs file with the header of spec anjs part B (`machsim-inputs 4`): the tap presses inputs.
+    #[must_use]
+    pub fn presses_input(&self) -> bool {
+        matches!(self.kind, FaultKind::Input { .. })
     }
 }
 
@@ -270,6 +388,17 @@ pub fn faults_toml(faults: &[Fault]) -> String {
             }
             FaultKind::Delay { ticks } => {
                 let _ = writeln!(out, "delay = {}", float(seconds_of(ticks)));
+            }
+            FaultKind::Input { pin, on, duration } => {
+                let _ = writeln!(
+                    out,
+                    "pin = \"{}\"\nlevel = \"{}\"",
+                    pin.name(),
+                    if on { "on" } else { "off" }
+                );
+                if let Some(ticks) = duration {
+                    let _ = writeln!(out, "duration = {}", float(seconds_of(ticks)));
+                }
             }
             FaultKind::Stuck | FaultKind::Reset => {}
         }
