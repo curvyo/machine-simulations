@@ -55,6 +55,16 @@ in a move raises `ALARM:3`, prints the welcome line and ends the move.
 With the environment variable STAND_IN_FREEZE_PAUSE (seconds) the stand-in waits that long, wall time, between the `F` line of a
 fault point and its line in the byte stream, so that a test can stop the broker before it hears of the point and then find the
 simulator waiting for a `continue` that does not come (criterion 35, SIGKILL).
+Spec anjs part B: an inputs file with the header `machsim-inputs 4` is kthx's header 3 and the pipe command `input <pin> <on|off>`
+(pins door, estop, reset, hold, start; at a fault point, the clock stands) or `input <pin> <on|off> <n>` (a fault at a line: the
+machine must be at rest first; it writes `F <n>`, then answers `ack`). The input is written as `N <letters>` (limit axes X Y Z, then
+R H S D E, as `Pn:` prints them) and shows in `Pn:`. A door or a hold pressed in a move stops it after DECEL_STEPS more steps
+(`R door`, `R hold`; `Door:1` while the door is open and `Door:0` once it is closed, `Hold:0`); the machine waits for `~` or a start
+input (with the door closed) and goes on to the end of the move; lines that arrive meanwhile are answered `ok` and wait. A reset
+input in a move is `ALARM:3`, an e-stop `ALARM:10` with its message (`Pn:E`; `$X` is refused while the input is active, and until a
+soft reset). The timer of a fault with a `duration` runs out when the machine waits (the stand-in has no clock of its own). With this
+header every state change is written as `R` (run, door, hold, alarm, idle) and a machine that waits in a hold or behind its door is
+idle (`I 1`), as the tap does.
 A line with the comment `(run <seconds>)` leaves the firmware in `Run` for that many wall seconds after its `ok` (a planner
 buffer that is still executing; a soft reset ends it), and one with `(die)` makes it exit with status 1 before it answers.
 """
@@ -101,12 +111,14 @@ if "-P" in args:
             elif words[4] == "nc":
                 limit_nc |= 1 << "xyz".index(words[1])
 
+scripted = False  # the header is `machsim-inputs 4`: control inputs are pressed from the pipe (spec anjs part B)
 points = []  # (n, ("time", ticks) | ("box", lo, hi)) from the inputs file (spec kthx part D)
 pipe = False  # the inputs file has the header `machsim-inputs 3`: stdin is the command pipe
 gap_ticks = 0  # the idle gap of the run clock
 if "-P" in args:
     lines = open(args[args.index("-P") + 1]).read().splitlines()
-    pipe = lines[0] == "machsim-inputs 3"
+    pipe = lines[0] in ("machsim-inputs 3", "machsim-inputs 4")
+    scripted = lines[0] == "machsim-inputs 4"
     for text in lines[1:]:
         words = text.split()
         if words and words[0] == "gap":
@@ -124,6 +136,19 @@ reply_seq = 0  # replies (ok, error) written since `sync`
 arms = []  # (n, seq) fault points after a reply
 timers = []  # (n, ticks): a delay's timer, run out at once after the first stop
 fault_tick = 0
+PIN_BITS = {"reset": 1, "hold": 2, "start": 4, "door": 8, "estop": 16}  # the order of `Pn:`: R H S D E
+PIN_LETTERS = "RHSDE"
+DECEL_STEPS = 50  # steps a move takes to stop after a door or a hold (the firmware's depend on its planner)
+pins = 0  # the control inputs that are active
+held = None  # "door" or "hold": the machine waits for the input that ends it and a cycle start
+resume_flag = False  # a `~` or a start input came while the door was closed
+moving = False  # a move is stepping (a hold or a door in it stops it)
+stop_request = None  # a pin pressed in a move at a fault point, acted on after that step
+queue = []  # motion lines answered `ok` while the machine was held: they run when it goes on
+deferred = []  # `input ... <n>` commands that came while a move was stepping: they wait for the machine to be at rest
+input_faults = set()  # the faults that pressed an input (their timers run out when the machine waits)
+input_timers = []  # (n, ticks) of faults with a `duration`: they run out when the machine waits
+last_input = False  # the command before was `input`: a `timer` right after it belongs to that fault
 rc_last_step = 0  # the run clock of the rebase: the run time of the last step
 rc_shift = 0
 rc_group = True  # the file starts with "0 I 1"
@@ -259,8 +284,15 @@ def update_limits():
         return 0
     risen = seen_axes(level) & ~seen_axes()
     limit_level = level
-    emit("N " + ("".join("XYZ"[a] for a in range(3) if level >> a & 1) or "-"))
+    emit("N " + n_letters(level))
     return risen
+
+
+def n_letters(level):
+    """The active inputs as `Pn:` prints them: the limit axes X Y Z, then the control inputs R H S D E; `-` for none."""
+    letters = "".join("XYZ"[a] for a in range(3) if level >> a & 1)
+    letters += "".join(PIN_LETTERS[bit] for bit in range(5) if pins >> bit & 1)
+    return letters or "-"
 
 
 def cut_motors(axis):
@@ -287,7 +319,7 @@ def alarm(code):
     """The firmware's alarm: state, `R alarm`, `A <code>`."""
     global state, critical
     state = "Alarm"
-    critical = code == 1
+    critical = code in (1, 10)
     emit_state("alarm")
     emit(f"A {code}")
 
@@ -426,12 +458,17 @@ def say(text):
 
 def handle(command):
     """One command of the pipe; True for `continue`."""
-    global reply_seq, soft_reset_asked
+    global reply_seq, soft_reset_asked, last_input
     words = command.split()
     if not words:
         return False
+    after_input, last_input = last_input, False
     if words[0] == "continue":
         return True
+    if words[0] == "input":
+        last_input = True
+        press(words[1], words[2] == "on", int(words[3]) if len(words) > 3 else None)
+        return False
     if words[0] == "reset":
         soft_reset_asked = True
     elif words[0] == "sync":
@@ -442,8 +479,105 @@ def handle(command):
         arms.append((int(words[1]), int(words[2])))
         say("\x01machsim-tap ack\r\n")
     elif words[0] == "timer":
-        timers.append((int(words[1]), int(words[2])))
+        # The timer of an input fault runs out when the machine waits; a delay's runs out at once.
+        (input_timers if after_input or int(words[1]) in input_faults else timers).append((int(words[1]), int(words[2])))
     return False
+
+
+def press(pin, on, n):
+    """`input <pin> <on|off> [<n>]`: sets the pin. With `n` (a fault at a line) the machine must be at rest first."""
+    global fault_tick
+    if n is not None:
+        input_faults.add(n)
+        if moving and held is None:
+            deferred.append((pin, on, n))
+            return
+        emit(f"F {n}")
+        fault_tick = tick
+    apply_input(pin, on)
+    if n is not None:
+        say("\x01machsim-tap ack\r\n")
+
+
+def apply_input(pin, on):
+    """The pin changes: `N`, and a rising edge makes the firmware react."""
+    global pins
+    bit = PIN_BITS[pin]
+    if bool(pins & bit) == on:
+        return
+    pins = pins | bit if on else pins & ~bit
+    emit("N " + n_letters(limit_level))
+    if on:
+        rising(pin)
+
+
+def rising(pin):
+    """What the firmware does about an input that became active."""
+    global stop_request, resume_flag
+    if pin == "start":
+        resume_flag = held is not None
+    elif moving:
+        stop_request = pin
+    elif pin == "door":
+        enter_hold("door")
+    elif pin == "estop":
+        raise_estop()
+
+
+def enter_hold(kind):
+    """The machine stands in a hold or behind its door: it waits, as the tap's idle mark says."""
+    global held, idle
+    held = kind
+    emit(f"R {kind}" if scripted else "R idle")
+    if scripted and not idle:
+        idle = True
+        emit("I 1")
+
+
+unlock_message = False  # an e-stop alarm: every soft reset prints the unlock message until `$X` clears it
+ESTOP_TEXT = "ALARM:10\r\n[MSG:Emergency stop - clear, then reset to continue]\r\n"
+
+
+def estop_alarm():
+    """The e-stop input: the spindle goes off and the firmware raises ALARM:10, which only a soft reset after the input is off
+    (and `$X`) clears. Returns what it prints."""
+    global spindle_on, unlock_message
+    if spindle_on:
+        spindle_on = False
+        emit("M 0 0 0.000")
+    alarm(10)
+    unlock_message = True
+    return ESTOP_TEXT
+
+
+def raise_estop():
+    """The e-stop pressed while the machine stands: what the firmware prints comes without a line to answer."""
+    say(estop_alarm())
+
+
+def input_stop_reply(kind):
+    """What the firmware prints when a reset or an e-stop input stops the move (the `ok` went out before the steps)."""
+    text = estop_alarm() if kind == "estop" else soft_reset_in_motion()
+    run_input_timers()  # the firmware's clock runs on: a `duration` runs out
+    return text
+
+
+def run_deferred():
+    """The commands that waited for the machine to be at rest."""
+    while deferred and not moving:
+        press(*deferred.pop(0))
+
+
+def run_input_timers():
+    """The firmware's own clock runs while the machine waits: the timers of faults with a `duration` run out, one after the other."""
+    global tick
+    while input_timers:
+        n, ticks = input_timers.pop(0)
+        tick = max(tick, fault_tick + ticks)
+        emit(f"F {n}")
+        events.flush()
+        say(f"\x01machsim-tap fault {n}\r\n")
+        pump(True)
 
 
 def pump(wait):
@@ -525,44 +659,114 @@ def busy():
         emit("I 0")
 
 
+class InputStop(Exception):
+    """A reset or an e-stop input stopped the move in progress."""
+
+    def __init__(self, kind):
+        super().__init__(kind)
+        self.kind = kind
+
+
+def decelerate(axis, negative, remaining):
+    """The step that stood at the fault point was the last at full speed: a door or a hold needs DECEL_STEPS more steps (fewer
+    when the move ends first), a reset or an e-stop none. Returns the steps made."""
+    global stop_request, tick
+    kind, stop_request = stop_request, None
+    if kind in ("reset", "estop"):
+        raise InputStop(kind)
+    steps = min(DECEL_STEPS, remaining)
+    for _ in range(steps):
+        tick += STEP_TICKS
+        emit(f"S {1 << axis} {(1 << axis) if negative else 0}")
+        pos[axis] += -1 if negative else 1
+        update_limits()
+    enter_hold(kind)
+    wait_held()
+    return steps
+
+
 def move(target, lit):
     """Steps to `target`. In laser mode a lit move (G1 with the spindle on) starts at its S with a `Q` line before the first
     step and ends at 0 after the last one in M4 (M3 keeps its power until the next block or M5); with M4 the power rises with the speed, imitated by a quarter of S at the start
     and half of it from the middle of the move on (the real firmware ramps it with the acceleration); other moves (G0)
-    run at 0."""
-    global tick, line_written
+    run at 0. A door or a hold pressed in the move stops it (spec anjs part B); it goes on when they end."""
+    global tick, line_written, moving
     deltas = [round(target[axis] * PER_MM) - pos[axis] - lost[axis] for axis in range(3)]
     total, done = sum(abs(delta) for delta in deltas), 0
     power = applied_s(programmed_s) if lit and spindle_on and laser_mode() else 0
-    for axis in range(3):
-        for _ in range(abs(deltas[axis])):
-            if motors_off:  # the firmware believes it steps; the machine stands (no event, no time)
-                lost[axis] += 1 if deltas[axis] > 0 else -1
+    if total and held:  # a move that comes while the door is open or a hold stands waits
+        wait_held()
+    started = False
+    moving = True
+    try:
+        for axis in range(3):
+            remaining = abs(deltas[axis])
+            while remaining > 0:
+                remaining -= 1
+                if motors_off:  # the firmware believes it steps; the machine stands (no event, no time)
+                    lost[axis] += 1 if deltas[axis] > 0 else -1
+                    done += 1
+                    continue
+                busy()
+                if scripted and not started:
+                    started = True
+                    emit("R run")
+                tick += STEP_TICKS
+                if laser_mode() and done == 0:
+                    emit_q(raised(power // 4) if spindle_ccw else power)
+                elif laser_mode() and spindle_ccw and done == total // 2:
+                    emit_q(raised(power // 2))
+                if line_number != line_written:
+                    line_written = line_number
+                    emit(f"L {line_number}")
+                emit(f"S {1 << axis} {(1 << axis) if deltas[axis] < 0 else 0}")
+                pos[axis] += 1 if deltas[axis] > 0 else -1
                 done += 1
-                continue
-            busy()
-            tick += STEP_TICKS
-            if laser_mode() and done == 0:
-                emit_q(raised(power // 4) if spindle_ccw else power)
-            elif laser_mode() and spindle_ccw and done == total // 2:
-                emit_q(raised(power // 2))
-            if line_number != line_written:
-                line_written = line_number
-                emit(f"L {line_number}")
-            emit(f"S {1 << axis} {(1 << axis) if deltas[axis] < 0 else 0}")
-            pos[axis] += 1 if deltas[axis] > 0 else -1
-            done += 1
-            risen = update_limits()
-            cut_motors(axis)
-            if risen and hard_limit_hit():
-                raise HardLimit()
-            if boxes or run_tick >= next_time:  # a fault point is due (the check is inline: it runs once per step)
-                points_after_step()
+                risen = update_limits()
+                cut_motors(axis)
+                if risen and hard_limit_hit():
+                    raise HardLimit()
+                if boxes or run_tick >= next_time:  # a fault point is due (the check is inline: it runs once per step)
+                    points_after_step()
+                if stop_request:
+                    stopped = decelerate(axis, deltas[axis] < 0, remaining)
+                    remaining -= stopped
+                    done += stopped
+    finally:
+        moving = False
+    if started:
+        emit("R idle")
     if laser_mode() and total and spindle_ccw:  # only rate-adjusted (M4) blocks end with the PWM off; M3 keeps its power
         emit_q(0)
 
 
-def run_line(line, log=True):
+def wait_held():
+    """The machine stands in a hold or behind its door and waits for the input that ends it and a cycle start (`~` or the start
+    input). The firmware's own clock runs meanwhile: the timers of faults with a `duration` run out."""
+    global resume_flag, held, moving, tick
+    was_moving, moving = moving, False
+    run_input_timers()
+    while True:
+        run_deferred()
+        run_input_timers()
+        if resume_flag and not pins & PIN_BITS["door"]:
+            break
+        ready, _, _ = select.select([client, 0] if pipe else [client], [], [], 0.05)
+        if pipe and 0 in ready:
+            pump(False)
+        if client in ready:
+            data = client.recv(4096)
+            if not data:
+                break
+            feed(data)
+    resume_flag = False
+    held = None
+    moving = was_moving
+    if scripted:
+        emit("R run")
+
+
+def run_line(line, log=True, quiet=False):
     """Executes one G-code line and returns the reply text; `log`: the sender sent it (not a jog's own move)."""
     global tick, state, tool_wanted, line_number, run_until, relative, tool, probe_result, spindle_on
     global feed_given, m0_pending, spindle_ccw, programmed_s, motion_g1, last_q
@@ -617,7 +821,7 @@ def run_line(line, log=True):
             if axis in words:
                 target[i] = (target[i] if relative else 0.0) + words[axis][0]
         early = pipe and 38 not in gs
-        if early:  # the firmware answers a move when it has planned it, before the first step (a fault point may fall inside it)
+        if early and not quiet:  # the firmware answers a move when it has planned it, before the first step (a fault point may fall inside it)
             reply("ok\r\n")
         try:
             move([target[i] + mpos_origin[i] / PER_MM for i in range(3)], 1 in gs)
@@ -626,6 +830,8 @@ def run_line(line, log=True):
             return "ok\r\nALARM:1\r\n[MSG:Reset to continue]\r\n"
         except AbortMove:
             return soft_reset_in_motion()
+        except InputStop as stop:
+            return input_stop_reply(stop.kind)
         if 38 in gs:
             # No contact: the move ends where it ends, the probe fails and the firmware raises ALARM:5.
             probe_result = ([p / PER_MM for p in pos], 0)
@@ -675,7 +881,7 @@ def soft_reset_in_motion():
 
 def run_system_line(line):
     """`$I`, `$$`, `$#`, `$G`, `$H`, `$X` and `$n=v`."""
-    global state, relative, motion_g1, feed_given
+    global state, relative, motion_g1, feed_given, unlock_message
     if line == "$H":
         return home()
     if line.startswith("$J="):
@@ -685,11 +891,12 @@ def run_system_line(line):
         relative, motion_g1, feed_given = kept
         return reply
     if line == "$X":
-        if critical:
+        if critical or pins & PIN_BITS["estop"]:
             return "error:79\r\n"
         if state == "Alarm":
             state = "Idle"
             emit_state("idle")
+        unlock_message = False
         return "[MSG:Caution: Unlocked]\r\nok\r\n"
     if line == "$I":
         return "[VER:1.1f.stand-in:]\r\n[OPT:V,15,128]\r\nok\r\n"
@@ -723,10 +930,16 @@ def run_system_line(line):
 def status(full=False):
     mpos = ",".join(f"{(p + extra - o) / PER_MM:.3f}" for p, extra, o in zip(pos, lost, mpos_origin))
     shown = "Run" if state == "Idle" and time.monotonic() < run_until else state
+    if held == "door":
+        shown = f"Door:{1 if pins & PIN_BITS['door'] else 0}"
+    elif held == "hold":
+        shown = "Hold:0"
     # The real one adds Ln:, Ov:, WCO: and more now and then, and all of it, ending in the firmware's name, for 0x87.
     more = "|WCO:0.000,0.000,0.000|WCS:G54|Ov:100,100,100|FW:stand-in" if full else ""
-    pins = f"|Pn:{''.join('XYZ'[a] for a in range(3) if seen_axes() >> a & 1)}" if seen_axes() else ""
-    return f"<{shown}|MPos:{mpos}|Bf:100,1023|FS:0,0{pins}{more}>\r\n"
+    letters = "".join("XYZ"[a] for a in range(3) if seen_axes() >> a & 1)
+    letters += "".join(PIN_LETTERS[bit] for bit in range(5) if pins >> bit & 1)
+    shown_pins = f"|Pn:{letters}" if letters else ""
+    return f"<{shown}|MPos:{mpos}|Bf:100,1023|FS:0,0{shown_pins}{more}>\r\n"
 
 
 def go_idle():
@@ -747,7 +960,91 @@ server.bind(("127.0.0.1", port))
 server.listen(1)
 client = None
 
+def resume_idle():
+    """The machine stood in a hold or behind its door with nothing moving: the cycle start ends it, and what was queued runs."""
+    global resume_flag, held
+    resume_flag = False
+    held = None
+    if scripted:
+        emit("R idle")
+    drain_queue()
+
+
+def drain_queue():
+    """The motion lines that were answered `ok` while the machine was held run now (in order, until a hold stops them again)."""
+    while queue and held is None and not moving:
+        run_line(queue.pop(0), log=False, quiet=True)
+
+
+MOTION_LINE = re.compile(r"\s*(N\d+\s*)?G0?[01]\b")
+
+
+def feed(data):
+    """The bytes the sender sent: realtime commands act at once, a line ends at its line end."""
+    global inbuf, critical, spindle_on, run_until, state, m0_pending, tool, held, resume_flag, queue, tick
+    for byte in data:
+        if byte == 0x18:
+            # Every soft reset prints the welcome line, as the firmware does (spec kthx part B: the broker's own reset waits for it).
+            client.sendall(b"\r\nGrblHAL 1.1f ['$' or '$HELP' for help]\r\n")
+            if critical or unlock_message:
+                # As the firmware after a reset out of a critical alarm (protocol.c: the lock message once the input is flushed):
+                # a sender waits for this line before it sends anything, as bytes sent earlier are thrown away (issue 91).
+                client.sendall(b"[MSG:'$H'|'$X' to unlock]\r\n")
+            critical = False
+            received.write("0x18\n")
+            received.flush()
+            if spindle_on:  # like grblHAL: a soft reset switches the spindle off
+                spindle_on = False
+                emit("M 0 0 0.000")
+            run_until = 0.0
+            inbuf = b""
+            held, resume_flag, queue = None, False, []
+        elif byte == 0x06:
+            events.close()
+            sys.exit(0)
+        elif byte in (ord("?"), 0x80, 0x87):  # grblHAL's own status request is 0x80; 0x87 asks for every field
+            client.sendall(status(byte == 0x87).encode())
+        elif byte == ord("!"):
+            if state == "Idle":
+                state = "Hold:0"
+        elif byte == ord("~"):
+            realtime.write("~\n")
+            realtime.flush()
+            if held is not None:
+                resume_flag = not pins & PIN_BITS["door"]  # with the door open a cycle start does nothing
+            elif state == "Hold:0":
+                state = "Idle"
+                if m0_pending:
+                    m0_pending = False
+                    reply("[MSG:]\r\nok\r\n")
+            elif state == "Tool":
+                tick += 20_000
+                emit(f"T {tool_wanted}")
+                tool = tool_wanted
+                state = "Idle"
+        elif byte in (ord("\n"), ord("\r")):
+            line, inbuf = inbuf.decode(), b""
+            if held is not None and MOTION_LINE.match(line.upper()):
+                # The planner takes the line (`ok`); it runs when the machine goes on.
+                received.write(line + "\n")
+                received.flush()
+                reply("ok\r\n")
+                queue.append(line)
+            else:
+                # An empty line is answered with ok, "for syncing purposes", like the firmware does.
+                reply(run_line(line))
+                drain_queue()
+        else:
+            inbuf += bytes([byte])
+    go_idle()
+
+
 while True:
+    if pipe:
+        run_deferred()
+        run_input_timers()
+        if held is not None and resume_flag and not moving and not pins & PIN_BITS["door"]:
+            resume_idle()
     readable = [server] + ([client] if client else []) + ([0] if pipe else [])
     ready, _, _ = select.select(readable, [], [], 0 if pending else 0.005)
     if not ready and not pending:
@@ -775,47 +1072,4 @@ while True:
         # The simulator's clock ran ahead while it waited for this line.
         tick += int((time.monotonic() - idle_since) * HZ * RUN_AHEAD)
         idle_since = time.monotonic()
-    for byte in data:
-        if byte == 0x18:
-            # Every soft reset prints the welcome line, as the firmware does (spec kthx part B: the broker's own reset waits for it).
-            client.sendall(b"\r\nGrblHAL 1.1f ['$' or '$HELP' for help]\r\n")
-            if critical:
-                # As the firmware after a reset out of a critical alarm (protocol.c: the lock message once the input is flushed):
-                # a sender waits for this line before it sends anything, as bytes sent earlier are thrown away (issue 91).
-                client.sendall(b"[MSG:'$H'|'$X' to unlock]\r\n")
-            critical = False
-            received.write("0x18\n")
-            received.flush()
-            if spindle_on:  # like grblHAL: a soft reset switches the spindle off
-                spindle_on = False
-                emit("M 0 0 0.000")
-            run_until = 0.0
-            inbuf = b""
-        elif byte == 0x06:
-            events.close()
-            sys.exit(0)
-        elif byte in (ord("?"), 0x80, 0x87):  # grblHAL's own status request is 0x80; 0x87 asks for every field
-            client.sendall(status(byte == 0x87).encode())
-        elif byte == ord("!"):
-            if state == "Idle":
-                state = "Hold:0"
-        elif byte == ord("~"):
-            realtime.write("~\n")
-            realtime.flush()
-            if state == "Hold:0":
-                state = "Idle"
-                if m0_pending:
-                    m0_pending = False
-                    reply("[MSG:]\r\nok\r\n")
-            elif state == "Tool":
-                tick += 20_000
-                emit(f"T {tool_wanted}")
-                tool = tool_wanted
-                state = "Idle"
-        elif byte in (ord("\n"), ord("\r")):
-            line, inbuf = inbuf.decode(), b""
-            # An empty line is answered with ok, "for syncing purposes", like the firmware does.
-            reply(run_line(line))
-        else:
-            inbuf += bytes([byte])
-    go_idle()
+    feed(data)

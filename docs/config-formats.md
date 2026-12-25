@@ -600,7 +600,7 @@ bytes = 4
   not above `hi` and the range inside the travel of its axis on the machine the run uses): fires at the first step after which the
   machine stands inside the box, again with the clock stopped there. `[50, 300]` for X at 250 steps per mm is the step at X 50.000
   (step 12 500). The ranges are rounded inwards to whole steps with a tolerance of a millionth of a step.
-- At most 256 faults may stop the clock (a `time` or `position` trigger, or kind `delay`).
+- At most 256 faults may stop the clock (a `time` or `position` trigger, or kind `delay` or `input`).
 - Kinds (effect `injected`: only the wire changes; `firmware`: the firmware reacts as on a machine):
 
 | Kind | Keys | What happens at line N | Effect |
@@ -611,6 +611,7 @@ bytes = 4
 | kind `stuck` | none | The line and every later one (blank ones too) are neither forwarded nor answered until the sender sends 0x18; `?`, `!`, `~` and the other realtime bytes still pass, and after the 0x18 the firmware's welcome line reaches the sender. Faults on later lines do not fire meanwhile. | injected |
 | kind `delay` | `delay` above 0, at most 600 (seconds, part D) | The reply to the line, and every byte the firmware writes behind it, reaches the sender `delay` of the firmware's own simulated clock late (which also runs while the firmware is idle; at `--speed 1` that is real time, at `--speed 0` the idle time is skipped and the delay costs a fraction of a second of wall time). The firmware never knows. | injected |
 | kind `reset` | none | The broker sends a soft reset (0x18) to the firmware before the line, holds the line until the firmware's welcome line has come (at most 5 s), then forwards it. A reset in motion is the firmware's own business (`ALARM:3` when it stops the steppers). | firmware |
+| kind `input` | `pin` (`"door"`, `"estop"`, `"reset"`, `"hold"`, `"start"`), `level` (`"on"`, `"off"`), optional `duration` (seconds, above 0, at most 600; spec anjs part B) | The firmware's control input is set (see "Control inputs" below). At a line the line waits until the machine is at rest. | firmware |
 
 At a `time` or `position` trigger (part D) the same kinds act at the fault point instead of at a line: `error` and `stuck` on the
 next line the sender starts after it, `drop` closes the connection there, `garble` and `delay` take the next `ok` or `error`
@@ -650,6 +651,57 @@ the switches, unchanged), then `gap <ticks>` (the idle gap of the run clock) and
 trigger; `tests/fixtures/inputs/points.txt` is the one of `points.toml`. The simulator then takes commands on its standard input
 (`continue`, `reset`, `sync`, `arm <n> <seq>`, `timer <n> <ticks>`) and ends when the pipe closes; a run without such a fault gets the
 file and the event file it had before. The file is internal: it is written by `machsim-core` and read by the patched simulator only.
+A run with an `input` fault has the header `machsim-inputs 4`: the same lines, and the simulator accepts the pipe command `input`
+(below).
+
+#### Control inputs (kind `input`, spec anjs part B)
+
+An `input` fault sets one of the firmware's control inputs, as a switch on a real machine would: the machine model drives the
+firmware's own input pins through the tap, so every reaction (the door's hold and its `Door:` states, the e-stop's `ALARM:10`, a reset's
+`ALARM:3` in motion, a feed hold's `Hold:0`, a cycle start) is the firmware's, and `?` shows the input in `Pn:` as the firmware prints
+it. `pin` names the input and `Pn:` letter (`door` D, `estop` E, `reset` R, `hold` H, `start` S; with limit switches pressed the
+axes come first: `Pn:XD`); `level = "on"` makes it active, `"off"` releases it; `duration` (a seconds value on the firmware's own clock, the
+one of `delay`) sets it back to the other level after that long, so a pulse is `level = "on"` with a `duration`. Two faults can press and
+release the same pin (`level = "on"` at a position, `level = "off"` at a line).
+
+```toml
+[[fault]]                      # the door opens at X 50 during a cut and closes 2 s later
+kind = "input"
+pin = "door"
+level = "on"
+duration = 2.0
+position = { x = [50, 300] }
+
+[[fault]]                      # an emergency stop at X 30: the firmware's own ALARM:10
+kind = "input"
+pin = "estop"
+level = "on"
+position = { x = [30, 300] }
+```
+
+- **At a `time` or `position` trigger** the simulated clock stops at the step (a fault point, as above), the pin is set, and the
+  clock stays stopped until the firmware has taken the input (a reset or an e-stop stops the machine in the same tick; a door or a
+  feed hold decelerates it by the firmware's own steps), so that the `N` line, the state lines, the spindle and coolant off and the alarm all stand on
+  the tick of the stop and every later step is at the same tick in every run, also under load. A `time` trigger fires at a step, so
+  a machine that stands (in a hold, behind its door) never reaches one: press the next input with a `line` trigger.
+- **At a `line` trigger** the broker holds the line until the firmware has answered every line before it and the machine is at rest
+  (nothing planned or stepping; a machine in a hold, behind its door or in an alarm is at rest), the pin is set (the dump's fault has
+  `time_ns` and `position` of that moment), the firmware has taken it, and then the line goes on. The change lands in an idle
+  stretch of the event stream, so it is at the same place in the rebased stream in every run.
+- **Event file.** `N <letters>` after every change of an input the firmware sees: the limit axes `X Y Z`, then `R H S D E`, or `-` for none;
+  in a run with this header every state change of the firmware is an `R` line (`run`, `hold`, `door`, `alarm`, `idle`), and a machine
+  that waits in a hold, behind its door or in an alarm is idle (`I 1`), so the pause is not part of the rebased time. The dump's
+  `inputs` lists the active inputs after each change (`["x"]`, `["door"]`, `[]`) and `states` the firmware's states.
+- **The firmware's behaviour** (grblHAL `ed377fe`, built simulator): the door in motion stops the machine in a few hundred steps
+  (`Door:1` while it is open, `Door:0` once it is closed; `Door:2` and `Door:3` only with parking), then waits for `~`; the e-stop is
+  `ALARM:10` with `[MSG:Emergency stop - clear, then reset to continue]`, `Pn:E`, and neither `$X` (`error:79`) nor a soft reset unlock
+  while it is on; after it is off, 0x18 and then `$X` (after the message `[MSG:'$H'|'$X' to unlock]`) bring the firmware back to `Idle`;
+  a reset input in motion is the firmware's `ALARM:3` as after 0x18; a feed hold is `Hold:0` once stopped and a cycle start resumes it.
+  `?` words that last only as long as the input (`Door:1` for the `duration`) are seen only when the clock goes slowly (`--speed 1`) or by luck at
+  `--speed 0`; read them from the dump's `states` instead.
+- Errors: an unknown `pin`, a `level` other than `"on"` and `"off"`, a `duration` of 0 or above 600, a missing `pin` or `level`, and a `pin`, `level` or
+  `duration` on another kind. Fixtures: `tests/fixtures/scenarios/door.toml`, `estop.toml`, `estop-release.toml`, `input-*.toml` and
+  `bad-fault-input-*.toml`; the inputs file of a door at a position is `tests/fixtures/inputs/inputs-door.txt`.
 
 ### Reset (spec kthx part C)
 
@@ -698,10 +750,10 @@ meaning bumps it. The keys:
 - `firmware.settings`: `{ read_at_ns, stale, values }`: the last `$$` reply, `values` maps the number to the value as the firmware printed it (`"110": "5000.000"`); `stale` is true when the machine was not idle and the values are from an earlier read (or never read: `read_at_ns` is `null`)
 - `firmware.offsets`: the last `$#` reply by name (`"G54": [x, y, z]`, `"TLO": [...]`, `"PRB": { "position": [...], "ok": true }`) and `raw`, the lines as printed; `null` when never read
 - `firmware.parser`: `{ raw, tool }`: the last `$G` line and its `T` word, or `null`
-- `inputs`, `states`, `homed` (spec anjs part A1; left out when empty, so older dumps are unchanged): `inputs` is `{ time_ns, active }` per change of the limit inputs the firmware sees (`active`: the axes as `"x"`, `"y"`, `"z"`), `states` is `{ time_ns, state }` per change of the firmware's state (`idle`, `run`, `hold`, `jog`, `home`, `alarm`, `door`, `check`, `tool`, `sleep`), `homed` the axes of the last successful homing cycle
+- `inputs`, `states`, `homed` (spec anjs part A1; left out when empty, so older dumps are unchanged): `inputs` is `{ time_ns, active }` per change of the inputs the firmware sees (`active`: the pressed limit axes as `"x"`, `"y"`, `"z"`, then from spec anjs part B the control inputs as `"reset"`, `"hold"`, `"start"`, `"door"`, `"estop"`), `states` is `{ time_ns, state }` per change of the firmware's state (`idle`, `run`, `hold`, `jog`, `home`, `alarm`, `door`, `check`, `tool`, `sleep`), `homed` the axes of the last successful homing cycle
 - `power_cut` (spec anjs part A2; left out of the dump, not `null`, when no shut-off switch took the power from the motors, so older dumps are unchanged): `{ time_ns, axis, end }`, the run time of the tap's `O` event, the axis (`"x"`, `"y"` or `"z"`) and the end of the switch (`"min"` or `"max"`); only the first cut is kept. A machine whose `start` lies on a shut-off switch has it at time 0 (the motors have no power at power-on)
 - `alarms`: `{ code, time_ns }` per alarm the firmware raised (the tap's `A <code>` event), in order; never an alarm the firmware did not raise
-- `faults` (spec kthx part B): one entry per `[[fault]]` in file order: `id`, `kind`, `effect` (`"injected"` or `"firmware"`), `trigger` (`{ "line": N }`, `{ "time": seconds }` or `{ "position": { "x": [lo, hi], ... } }`), `fired`, and when it fired `line` (the line count then), for a fault on the simulated clock (part D) `time_ns` (the rebased run time of its first `F` event) and `position` (`{ x, y, z }`, the machine's position then, mm to three decimals), and `detail`: for `error` `{ replied: "error:3" }`, for `drop` `{ bytes }`, for `garble` `{ mode, before, after }` (the reply as it was and as the sender got it; `{}` until the reply came), for `stuck` `{ swallowed }` (the lines it swallowed so far), for `delay` `{ delay: seconds }`, for `reset` `{}`. A fault the firmware itself caused (grblHAL repeats the last error until a `$` line) is in no entry: an injected `error` is a fault that fired, with `lines.forwarded` below `lines.started`
+- `faults` (spec kthx part B): one entry per `[[fault]]` in file order: `id`, `kind`, `effect` (`"injected"` or `"firmware"`), `trigger` (`{ "line": N }`, `{ "time": seconds }` or `{ "position": { "x": [lo, hi], ... } }`), `fired`, and when it fired `line` (the line count then), for a fault on the simulated clock (part D) `time_ns` (the rebased run time of its first `F` event) and `position` (`{ x, y, z }`, the machine's position then, mm to three decimals), and `detail`: for `error` `{ replied: "error:3" }`, for `drop` `{ bytes }`, for `garble` `{ mode, before, after }` (the reply as it was and as the sender got it; `{}` until the reply came), for `stuck` `{ swallowed }` (the lines it swallowed so far), for `delay` `{ delay: seconds }`, for `reset` `{}`, for `input` `{ pin, level, duration }` (the seconds only when the fault has one). A fault the firmware itself caused (grblHAL repeats the last error until a `$` line) is in no entry: an injected `error` is a fault that fired, with `lines.forwarded` below `lines.started`
 - `lines`: `{ started, forwarded, answered }`: the sender's lines (blank ones left out; one a fault withheld counts as started only, a dropped one as started and, with bytes, forwarded) and the `ok` and `error` answers (an injected `error` counts), counted by the broker since the start or the last reset
 - `transport`: `{ tcp: "127.0.0.1:<port>" or null, pty: "<path>" or null }`
 
