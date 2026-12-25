@@ -77,6 +77,13 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
     let faults = scenario
         .as_ref()
         .map_or_else(Vec::new, |scenario| scenario.faults.clone());
+    let machine = files
+        .config
+        .as_ref()
+        .map_or_else(Machine::generic_3axis, |(_, config)| config.machine.clone());
+    if let Some(scenario) = &scenario {
+        crate::points::check_ranges(run, scenario, &machine)?;
+    }
     let sheet = sheet_of(
         files.config.as_ref().map(|(_, config)| &config.machine),
         files.material.as_ref(),
@@ -112,15 +119,14 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         let (probes, _warnings) = probes_of(file, config, Some(stock.top_z));
         ContactModel::new(&config.machine, probes, &files.tools).map(|model| model.rules().text())
     });
+    let rules = crate::points::inputs(run, &machine, &faults, rules.as_deref());
     Ok(Plan {
         rules,
         setup,
         settings: scenario
             .as_ref()
             .map_or_else(Vec::new, |scenario| scenario.settings.clone()),
-        machine: files
-            .config
-            .map_or_else(Machine::generic_3axis, |(_, config)| config.machine),
+        machine,
         scenario: run.scenario.as_ref().map(|path| path.display().to_string()),
         job: scenario.and_then(|scenario| scenario.job.map(|(name, _)| name)),
         db: db.map(|(name, _, lines)| DbMachine { name, lines }),

@@ -94,6 +94,8 @@ impl Dumper {
         let transport = lock(&self.transport).clone();
         let faults = self.prober.faults();
         let parts = lock(&self.parts);
+        // A fault point has the run time of its `F` event and the position then (spec kthx part D).
+        let faults = machsim_core::points::placed(faults, &parts.machine, &events);
         let dump = dump::build(&Input {
             reason,
             scenario: parts.scenario.as_deref(),

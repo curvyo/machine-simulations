@@ -16,7 +16,11 @@ fn c29_the_first_f_event_of_a_fault_gives_its_time_and_the_position_after_the_st
     let text = "16 S 1 0\n32 S 1 0\n48 S 1 0\n48 F 1\n64 S 1 0\n80 F 1\n80 F 0\n";
     let found = reached(&Machine::generic_3axis(), &events(text));
     assert_eq!(found.len(), 2);
-    assert_eq!(found[1], Some((Ns(3000), [0.012, 0.0, 0.0])), "the first F 1, not the second");
+    assert_eq!(
+        found[1],
+        Some((Ns(3000), [0.012, 0.0, 0.0])),
+        "the first F 1, not the second"
+    );
     assert_eq!(found[0], Some((Ns(5000), [0.016, 0.0, 0.0])));
 }
 
@@ -43,7 +47,10 @@ fn c29_a_fault_that_has_not_fired_has_no_time_even_when_the_file_has_its_number(
     );
     let reports = serde_json::to_value(reports).unwrap();
     assert_eq!(reports[0]["time_ns"], 1000);
-    assert_eq!(reports[0]["position"], json!({"x": 0.004, "y": 0.0, "z": 0.0}));
+    assert_eq!(
+        reports[0]["position"],
+        json!({"x": 0.004, "y": 0.0, "z": 0.0})
+    );
     assert_eq!(reports[0]["trigger"], json!({"time": 0.000_001}));
     assert!(reports[1].get("time_ns").is_none(), "{reports}");
 }
