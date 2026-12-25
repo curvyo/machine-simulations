@@ -163,3 +163,16 @@ fn an_input_fault_survives_the_round_trip_through_faults_toml() {
     assert_eq!(again.faults[0].kind, faults[0].kind);
     assert_eq!(again.faults[0].trigger, Trigger::Line(4));
 }
+
+#[test]
+fn r2_the_pins_of_a_mask_follow_pn_order_for_all_five_letters_and_for_hold_with_door() {
+    // Round 2 (tester): the dump's `inputs[].active` is written from `pins()`; a feed hold and the door together must list
+    // hold first, as the `N` event and `Pn:` do.
+    let all: Vec<Pin> = PinMask::from_letters("RHSDE").unwrap().pins().collect();
+    assert_eq!(
+        all,
+        [Pin::Reset, Pin::Hold, Pin::Start, Pin::Door, Pin::Estop]
+    );
+    let hold_door: Vec<Pin> = PinMask::from_letters("HD").unwrap().pins().collect();
+    assert_eq!(hold_door, [Pin::Hold, Pin::Door]);
+}
