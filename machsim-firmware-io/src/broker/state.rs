@@ -171,8 +171,23 @@ impl State {
         // A line of the tap (spec kthx part D) is for the broker only.
         if let Some(marker) = marker_of(text) {
             match marker {
-                Marker::Ack => self.points.acks += 1,
+                Marker::Ack => {
+                    self.points.acks += 1;
+                    // The answer to the `input` command of the line that waits: the line may go on (spec anjs part B).
+                    let answered = self
+                        .points
+                        .press
+                        .is_some_and(|press| press.answered(self.points.acks));
+                    if answered {
+                        if let Some(wait) = self.wire.welcome_wait.as_mut().filter(|w| w.for_ack) {
+                            wait.welcomed = true;
+                        }
+                        self.points.markers.push(Marker::Pressed);
+                    }
+                }
                 Marker::Fault(_) => self.points.markers.push(marker),
+                // Made here, never read from the firmware.
+                Marker::Pressed => {}
             }
             return;
         }

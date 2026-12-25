@@ -44,8 +44,35 @@ pub(super) struct Armed {
 #[derive(Debug)]
 pub(super) struct Wait {
     pub(super) since: Instant,
-    /// The welcome line came: the sender's bytes may go on.
+    /// The welcome line came (or, for a held `input` line, the tap answered): the sender's bytes may go on.
     pub(super) welcomed: bool,
+    /// The wait is for the tap's `ack` of a pressed input (spec anjs part B), not for a welcome line.
+    pub(super) for_ack: bool,
+    /// How long the wait may take before the sender's bytes go on anyway.
+    pub(super) limit: std::time::Duration,
+}
+
+impl Wait {
+    /// Our soft reset is on its way: the welcome line ends the wait.
+    pub(super) fn for_welcome() -> Wait {
+        Wait {
+            since: Instant::now(),
+            welcomed: false,
+            for_ack: false,
+            limit: super::WELCOME_WAIT,
+        }
+    }
+
+    /// An input is to be pressed before the line goes on: the tap's answer ends the wait. The tap waits for the machine to be
+    /// at rest, so the limit is long (a move can take minutes of host time at a real-time speed).
+    pub(super) fn for_input() -> Wait {
+        Wait {
+            since: Instant::now(),
+            welcomed: false,
+            for_ack: true,
+            limit: super::INPUT_WAIT,
+        }
+    }
 }
 
 /// What the fault stage remembers between two stretches of bytes.
@@ -194,6 +221,7 @@ impl State {
         self.activity.realtime(SOFT_RESET);
         self.activity.reset();
         self.wire.reset();
+        self.points.press = None;
     }
 
     /// One byte of a line's text; false when the rest of the stretch is not to be read (the connection closes, or the
@@ -313,11 +341,22 @@ impl State {
                 self.mark((index, fired), line, json!({}));
                 self.soft_reset();
                 fed.send.push(SOFT_RESET);
-                self.wire.welcome_wait = Some(Wait {
-                    since: Instant::now(),
-                    welcomed: false,
-                });
+                self.wire.welcome_wait = Some(Wait::for_welcome());
                 self.wire.behind_reset = rest.to_vec();
+                return Begin::Wait;
+            }
+            FaultKind::Input { pin, on, duration } => {
+                self.mark(
+                    (index, fired),
+                    line,
+                    crate::broker::points::input_detail(pin, on, duration),
+                );
+                // This byte is read again when the tap has pressed the input: its number is then the same. The line waits
+                // for the replies of the lines before it, then for the machine to be at rest and the tap's answer.
+                self.wire.seq -= 1;
+                self.wire.welcome_wait = Some(Wait::for_input());
+                self.wire.behind_reset = rest.to_vec();
+                self.points.press = Some(super::points::Press::new(index, pin, on, duration));
                 return Begin::Wait;
             }
         }
@@ -472,7 +511,7 @@ impl State {
     /// A welcome line came from the firmware.
     pub(super) fn welcome_came(&mut self) {
         self.wire.welcomes += 1;
-        if let Some(wait) = &mut self.wire.welcome_wait {
+        if let Some(wait) = self.wire.welcome_wait.as_mut().filter(|wait| !wait.for_ack) {
             wait.welcomed = true;
         }
     }

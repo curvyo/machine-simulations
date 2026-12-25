@@ -11,7 +11,7 @@ use machsim_core::fault::Schedule;
 
 use super::fed::Fed;
 use super::state::SOFT_RESET;
-use super::{Broker, Shared, WELCOME_WAIT, spawn_reader};
+use super::{Broker, Shared, spawn_reader};
 use crate::Error;
 
 impl Shared {
@@ -43,6 +43,7 @@ impl Shared {
         if let Some(owner) = owner {
             self.effects(owner, fed);
         }
+        self.send_press_when_ready();
     }
 
     /// Called every 100 ms while the firmware is quiet: a welcome line that never comes must not hold the sender back.
@@ -53,7 +54,7 @@ impl Shared {
             .wire
             .welcome_wait
             .as_ref()
-            .is_some_and(|wait| wait.since.elapsed() > WELCOME_WAIT);
+            .is_some_and(|wait| wait.since.elapsed() > wait.limit);
         if overdue {
             self.release_welcome();
         }
