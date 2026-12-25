@@ -154,6 +154,8 @@ fn shifted(tick: u64, shift: i128) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write;
+
     use super::rebase_idle;
 
     /// Spec kthx part A, criterion 14: an alarm `A` and a fault point `F` move like `M` and `C` (spindle, coolant).
@@ -175,5 +177,136 @@ mod tests {
             rebase_idle(text, 16).unwrap(),
             "16 S 4 0\n16 R home\n32 S 4 0\n32 N Z\n48 S 4 4\n48 N -\n132 H XYZ 1\n132 R idle\n"
         );
+    }
+
+    /// The run clock of the tap (spec kthx part D, `rc_idle` and `rc_step` in the patch) written here as it is written in C:
+    /// a fault point on a time fires at the first step whose run time is at or after it, so this must give the tick that
+    /// `rebase_idle` gives every step. The same marker sequences run through both.
+    struct RunClock {
+        gap: u64,
+        last_step: u64,
+        shift: i64,
+        group: bool,
+        busy: u64,
+        busy_since: Option<u64>,
+    }
+
+    impl RunClock {
+        fn new(gap: u64) -> RunClock {
+            RunClock {
+                gap,
+                last_step: 0,
+                shift: 0,
+                group: true,
+                busy: 0,
+                busy_since: None,
+            }
+        }
+
+        fn idle(&mut self, tick: u64, value: u64) {
+            if value == 1 {
+                if !self.group {
+                    self.group = true;
+                    self.busy = 0;
+                    self.busy_since = None;
+                } else if let Some(since) = self.busy_since.take() {
+                    self.busy += tick.saturating_sub(since);
+                }
+            } else if self.group && self.busy_since.is_none() {
+                self.busy_since = Some(tick);
+            }
+        }
+
+        fn step(&mut self, tick: u64) -> u64 {
+            let run = if self.group {
+                self.group = false;
+                self.last_step + self.gap + self.busy
+            } else {
+                u64::try_from(i64::try_from(tick).unwrap() - self.shift).unwrap()
+            };
+            self.shift = i64::try_from(tick).unwrap() - i64::try_from(run).unwrap();
+            self.last_step = run;
+            run
+        }
+    }
+
+    /// The step ticks of `text` after `rebase_idle`, and the ticks the mirror gives the same lines in file order.
+    fn both(text: &str, gap: u64) -> (Vec<u64>, Vec<u64>) {
+        let rebased: Vec<u64> = rebase_idle(text, gap)
+            .unwrap()
+            .lines()
+            .filter(|line| line.split(' ').nth(1) == Some("S"))
+            .map(|line| line.split(' ').next().unwrap().parse().unwrap())
+            .collect();
+        let mut clock = RunClock::new(gap);
+        let mut mirrored = Vec::new();
+        for line in text.lines() {
+            let mut words = line.split(' ');
+            let tick: u64 = words.next().unwrap().parse().unwrap();
+            match words.next().unwrap() {
+                "I" => clock.idle(tick, words.next().unwrap().parse().unwrap()),
+                "S" => mirrored.push(clock.step(tick)),
+                _ => {}
+            }
+        }
+        (rebased, mirrored)
+    }
+
+    #[test]
+    fn the_tap_s_run_clock_gives_the_tick_rebase_idle_gives_every_step() {
+        let sequences = [
+            // The first step comes `gap` after the start, steps keep their distance, a group closes at its first step.
+            "0 I 1\n900 I 0\n900 S 1 0\n1700 S 1 0\n1800 I 1\n99000 I 0\n99000 S 1 0\n99800 S 1 0\n",
+            // A dwell inside a group keeps its length; a second busy stretch that never closes is dropped at the step.
+            "0 I 1\n100 I 0\n100 S 1 0\n200 I 1\n300 I 0\n700 I 1\n5000 I 0\n5000 S 2 0\n6000 I 1\n6100 I 0\n9000 S 2 0\n",
+            // Events that are not markers or steps do not matter.
+            "0 I 1\n10 M 1 0 1000\n500 I 0\n500 S 1 0\n510 L 3\n520 F 0\n1500 S 1 0\n1600 I 1\n77777 S 4 0\n",
+        ];
+        for text in sequences {
+            for gap in [0, 16, 16_000_000] {
+                let (rebased, mirrored) = both(text, gap);
+                assert_eq!(mirrored, rebased, "gap {gap}: {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_tap_s_run_clock_agrees_with_rebase_idle_on_many_marker_sequences() {
+        // A fixed pseudo-random walk over marker sequences: the same seed gives the same lines on every host.
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = move |bound: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % bound
+        };
+        for _ in 0..200 {
+            let mut text = String::from("0 I 1\n");
+            let (mut tick, mut idle) = (0_u64, true);
+            for _ in 0..40 {
+                tick += 1 + next(5000);
+                match next(4) {
+                    0 if !idle => {
+                        idle = true;
+                        let _ = writeln!(text, "{tick} I 1");
+                    }
+                    1 if idle => {
+                        let _ = writeln!(text, "{tick} I 0");
+                        idle = next(3) == 0;
+                        if !idle {
+                            let _ = writeln!(text, "{tick} S 1 0");
+                        }
+                    }
+                    _ if !idle => {
+                        let _ = writeln!(text, "{tick} S 1 0");
+                    }
+                    _ => {}
+                }
+            }
+            for gap in [0, 1_000, 16_000_000] {
+                let (rebased, mirrored) = both(&text, gap);
+                assert_eq!(mirrored, rebased, "gap {gap}: {text}");
+            }
+        }
     }
 }

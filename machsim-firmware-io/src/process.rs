@@ -107,8 +107,8 @@ impl Simulator {
     /// # Errors
     /// The binary is missing, the process exits early or never listens, or a setup line is rejected.
     pub fn start(config: &Config) -> Result<Simulator, Error> {
-        let (process, upstream) = launch(config)?;
-        Simulator::new(process, upstream, None)
+        let (process, upstream, commands) = launch(config)?;
+        Simulator::new(process, upstream, None, commands)
     }
 
     /// Replaces the firmware by a new process behind the same broker (spec kthx part C): the old one is shut down (Ctrl-F,
@@ -127,9 +127,10 @@ impl Simulator {
 
     fn replace(&mut self, config: &Config, faults: Vec<Fault>) -> Result<(), Error> {
         self.stop(STOP_TIMEOUT)?;
-        let (process, upstream) = launch(config)?;
+        let (process, upstream, commands) = launch(config)?;
         // The old process and its directory go with the value that is replaced.
         self.process = process;
+        self.broker.shared().set_commands(commands);
         self.broker.rearm(upstream, Schedule::new(faults))
     }
 
@@ -143,10 +144,14 @@ impl Simulator {
         process: Process,
         upstream: TcpStream,
         pump: Option<Pump>,
+        commands: Option<std::process::ChildStdin>,
     ) -> Result<Simulator, Error> {
+        let broker = Broker::start(upstream)?;
+        broker.shared().set_commands(commands);
+        broker.shared().sync_commands();
         Ok(Simulator {
             process,
-            broker: Broker::start(upstream)?,
+            broker,
             pump,
         })
     }

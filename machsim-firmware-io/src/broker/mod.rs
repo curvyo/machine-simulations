@@ -7,6 +7,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod fed;
+mod output;
+mod points;
 mod restart;
 mod state;
 mod wire;
@@ -15,8 +18,9 @@ use crate::Error;
 use crate::activity::{Connected, Via};
 use crate::ports::{self, Target};
 use crate::query::Hold;
+use fed::Fed;
+use output::spawn_reader;
 use state::{SHUTDOWN, State};
-use wire::Fed;
 
 const BUSY: &[u8] = b"[MSG:busy: another sender is connected]\r\n";
 
@@ -43,6 +47,8 @@ pub(crate) struct Shared {
     closing: Arc<AtomicBool>,
     /// Counts the firmware processes behind the broker: the reader of an earlier one reads no more.
     epoch: AtomicU64,
+    /// The command pipe of the simulator, when its inputs file has fault points (spec kthx part D).
+    commands: Mutex<Option<std::process::ChildStdin>>,
 }
 
 impl Shared {
@@ -74,6 +80,14 @@ impl Shared {
         let owner = state.owner;
         self.changed.notify_all();
         let mut send = held.get(..counted).unwrap_or_default().to_vec();
+        let arms: Vec<_> = fed
+            .arms
+            .iter()
+            .map(|arm| fed::Arm {
+                offset: arm.offset + send.len(),
+                ..*arm
+            })
+            .collect();
         send.extend_from_slice(&fed.send);
         if send.is_empty() && fed.reply.is_empty() && !fed.close {
             return;
@@ -83,7 +97,7 @@ impl Shared {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         drop(state);
-        drop(stream.write_all(&send));
+        self.forward_through(&mut stream, &send, &arms);
         drop(stream);
         if let Some(owner) = owner {
             self.effects(owner, &fed);
@@ -246,7 +260,7 @@ impl Shared {
             let fed = state.owner_bytes(bytes);
             drop(state);
             if !fed.send.is_empty() {
-                self.send_upstream(&fed.send);
+                self.forward(&fed.send, &fed.arms);
             }
             self.effects(id, &fed)
         } else if let Some(sink) = state.clients.get(&id).cloned() {
@@ -298,6 +312,10 @@ impl Shared {
                 let held = state.held.clone();
                 let counted = state.held_counted;
                 let fed = state.count(&held[counted..]);
+                // These bytes wait for the end of the hold: a delay armed in them is not carried out.
+                for arm in &fed.arms {
+                    state.points.forget_delay(arm.seq);
+                }
                 state.held.truncate(counted);
                 state.held.extend_from_slice(&fed.send);
                 let ends_line = state.partial > 0 && state.wire.line_reached_firmware();
@@ -334,57 +352,6 @@ impl Shared {
         }
         self.changed.notify_all();
     }
-
-    /// Firmware output goes to the owner only, unchanged; the status word is remembered on the way. While a query of the
-    /// broker waits for replies, the lines it asked for are kept back from the owner (module `query`).
-    fn firmware_wrote(&self, bytes: &[u8], line: &mut Vec<u8>, sent: &mut usize) {
-        let mut state = self.lock();
-        let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
-        for &byte in bytes {
-            let kept = line.len() < 4096;
-            if kept {
-                line.push(byte);
-            }
-            if state.capture.is_none()
-                && state.swallow == 0
-                && state.silent_status.is_none()
-                && !state.wire.holds_for_garble()
-            {
-                // Everything of the line that was held back while a capture was set or an answer is dropped goes now.
-                if kept {
-                    out.extend_from_slice(line.get(*sent..).unwrap_or_default());
-                    *sent = line.len();
-                } else {
-                    out.push(byte);
-                }
-            }
-            if byte == b'\n' {
-                state.line_done(line, *sent, &mut out);
-                line.clear();
-                *sent = 0;
-            }
-        }
-        if state.hold == Hold::Wanted && state.is_quiet() {
-            state.hold = Hold::Held;
-        }
-        self.changed.notify_all();
-        let release = state
-            .wire
-            .welcome_wait
-            .as_ref()
-            .is_some_and(|wait| wait.welcomed);
-        let target = state
-            .owner
-            .filter(|_| !out.is_empty())
-            .and_then(|owner| Some((owner, state.clients.get(&owner)?.clone())));
-        drop(state);
-        if let Some((owner, sink)) = target {
-            self.write_to(owner, &sink, &out);
-        }
-        if release {
-            self.release_welcome();
-        }
-    }
 }
 
 /// The front ends of one simulator run.
@@ -405,6 +372,7 @@ impl Broker {
             probing: Mutex::new(()),
             closing: Arc::new(AtomicBool::new(false)),
             epoch: AtomicU64::new(0),
+            commands: Mutex::new(None),
         });
         spawn_reader(&shared, reader, 0)?;
         Ok(Broker { shared })
@@ -478,35 +446,6 @@ impl Broker {
     pub(crate) fn close(&self) {
         self.shared.closing.store(true, Ordering::Relaxed);
     }
-}
-
-/// Reads what the firmware of `epoch` writes until it closes, the broker closes, or a later firmware replaces it.
-fn spawn_reader(shared: &Arc<Shared>, mut reader: TcpStream, epoch: u64) -> Result<(), Error> {
-    reader
-        .set_read_timeout(Some(Duration::from_millis(100)))
-        .map_err(Error::io("set read timeout"))?;
-    let shared = Arc::clone(shared);
-    thread::spawn(move || {
-        let (mut buffer, mut line, mut sent) = ([0_u8; 4096], Vec::new(), 0);
-        while !shared.closing.load(Ordering::Relaxed)
-            && shared.epoch.load(Ordering::SeqCst) == epoch
-        {
-            match reader.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(n) => shared.firmware_wrote(&buffer[..n], &mut line, &mut sent),
-                Err(e) if is_timeout(&e) => shared.tick(),
-                Err(_) => break,
-            }
-        }
-    });
-    Ok(())
-}
-
-fn is_timeout(error: &std::io::Error) -> bool {
-    matches!(
-        error.kind(),
-        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-    )
 }
 
 impl Drop for Broker {

@@ -3,7 +3,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{ChildStdin, Command, Stdio};
 use std::time::Duration;
 
 use crate::Error;
@@ -20,9 +20,17 @@ fn block_overwritten(events: &Path, block: &str) -> bool {
     read.is_err() || start != block.as_bytes()
 }
 
+/// Whether the inputs file of `config` has fault points: its simulator takes commands on stdin (spec kthx part D).
+fn has_command_pipe(config: &Config) -> bool {
+    config
+        .probe_rules
+        .as_deref()
+        .is_some_and(|rules| rules.starts_with(machsim_core::points::INPUTS_HEADER_POINTS))
+}
+
 /// Starts the simulator process of `config` in a fresh directory, with its event file started, connects to it and sends
-/// the setup lines.
-pub(crate) fn launch(config: &Config) -> Result<(Process, TcpStream), Error> {
+/// the setup lines. The command pipe is returned when the inputs file has fault points.
+pub(crate) fn launch(config: &Config) -> Result<(Process, TcpStream, Option<ChildStdin>), Error> {
     if !config.executable.is_file() {
         return Err(Error::FirmwareMissing(config.executable.clone()));
     }
@@ -54,13 +62,14 @@ pub(crate) fn launch(config: &Config) -> Result<(Process, TcpStream), Error> {
         }
         command.arg("-P").arg(file);
     }
+    let piped = has_command_pipe(config);
     let child = command
         .current_dir(&workdir)
-        .stdin(Stdio::null())
+        .stdin(if piped { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();
-    let child = match child {
+    let mut child = match child {
         Ok(child) => child,
         Err(source) => {
             drop(std::fs::remove_dir_all(&workdir));
@@ -70,6 +79,7 @@ pub(crate) fn launch(config: &Config) -> Result<(Process, TcpStream), Error> {
             });
         }
     };
+    let commands = child.stdin.take();
     let mut process = Process {
         child,
         workdir,
@@ -81,7 +91,7 @@ pub(crate) fn launch(config: &Config) -> Result<(Process, TcpStream), Error> {
         return Err(Error::StaleFirmware(config.executable.clone()));
     }
     send_setup(&mut upstream, &config.setup)?;
-    Ok((process, upstream))
+    Ok((process, upstream, commands))
 }
 
 /// Synchronises with the firmware, then sends each setup line and reads until it answers `ok`.

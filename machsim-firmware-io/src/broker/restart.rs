@@ -25,7 +25,7 @@ impl Shared {
         self.changed.notify_all();
         drop(state);
         if !fed.send.is_empty() {
-            self.send_upstream(&fed.send);
+            self.forward(&fed.send, &fed.arms);
         }
         if let Some(owner) = owner {
             self.effects(owner, &fed);
@@ -34,6 +34,7 @@ impl Shared {
 
     /// Called every 100 ms while the firmware is quiet: a welcome line that never comes must not hold the sender back.
     pub(super) fn tick(&self) {
+        self.release_overdue_delays();
         let overdue = self
             .lock()
             .wire
@@ -67,6 +68,7 @@ impl Broker {
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = upstream;
         }
         spawn_reader(&self.shared, reader, epoch)?;
+        self.shared.sync_commands();
         let before = self.shared.lock().wire.welcomes;
         self.shared.send_upstream(&[SOFT_RESET]);
         self.wait_welcome(before)

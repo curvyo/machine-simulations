@@ -98,5 +98,5 @@ fn start_in(config: &FluidNcConfig, workdir: &Path) -> Result<Simulator, Error> 
     let mut upstream = process.connect(port)?;
     send_setup(&mut upstream, &config.setup)?;
     let pump = Pump::start(tap, config.events.clone());
-    Simulator::new(process, upstream, Some(pump))
+    Simulator::new(process, upstream, Some(pump), None)
 }
