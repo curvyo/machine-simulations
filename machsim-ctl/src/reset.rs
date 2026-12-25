@@ -1,7 +1,7 @@
 //! `machsim-ctl reset`: the run behind the control socket starts again from its scenario while the senders stay connected
 //! (spec kthx part C, ADR kjrm decision 8).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
 use anyhow::{Context, Result, bail};
@@ -42,31 +42,28 @@ pub fn parse(command: &str) -> Option<Command> {
 }
 
 /// The run and the plan a reset starts from, read and checked before anything is stopped: the scenario of the request (or
-/// the run's own, read again) laid under the run's flags. An error leaves the running firmware as it is.
+/// the run's own, read again) laid under the flags as they were typed (`base`: the values of an earlier scenario are no
+/// flags), the sender ports of `running`. An error leaves the running firmware as it is.
 ///
 /// # Errors
 /// The scenario cannot be read or has an error (`<file>:<line>:<column>: <message>`), names another controller or a
 /// program, or its settings cannot be planned.
-pub fn prepare(run: &Run, scenario: Option<&Path>) -> Result<(Run, Plan)> {
-    let mut next = run.clone();
-    if let Some(path) = scenario {
-        next.scenario = Some(std::path::absolute(path)?);
-    }
-    let applied = scenario_apply::apply(&next)?;
+pub fn prepare(base: &Run, running: &Run) -> Result<(Run, Plan)> {
+    let applied = scenario_apply::apply(base)?;
     if applied.controller != Controller::Grblhal {
         bail!(
             "reset keeps the controller grblhal; the scenario names {}",
             applied.controller.name()
         );
     }
-    if applied.gcode.is_some() && run.gcode.is_none() {
+    if applied.gcode.is_some() && base.gcode.is_none() {
         bail!("reset starts a run that waits for senders; the scenario names a program");
     }
-    // The sender ports stay as they are: a scenario cannot move them.
+    // The sender ports stay as they are (`running` is the run as it started): a scenario cannot move them.
     let mut kept = applied;
-    kept.tcp = run.tcp;
-    kept.pty = run.pty;
-    kept.open_to_network = run.open_to_network;
+    kept.tcp = running.tcp;
+    kept.pty = running.pty;
+    kept.open_to_network = running.open_to_network;
     let plan = plan_of(&kept)?;
     Ok((kept, plan))
 }
@@ -74,14 +71,25 @@ pub fn prepare(run: &Run, scenario: Option<&Path>) -> Result<(Run, Plan)> {
 /// Carries out a `reset` of the control socket and answers it. A scenario that cannot be used is refused before anything
 /// is stopped; a firmware that does not come up again ends the run with that error (the old one is gone by then).
 pub fn serve(
-    current: &mut Run,
+    (current, running): (&mut Run, &Run),
     (simulator, dumper): (&mut Simulator, &Dumper),
     events: &std::path::Path,
     request: &Request,
 ) -> Result<()> {
     let say = |text: String| drop(request.answer.send(text));
     let failure = |message: String| serde_json::json!({ "error": message }).to_string();
-    let (next, plan) = match prepare(current, request.scenario.as_deref()) {
+    // `current` is the flags as typed, with the scenario of the run; a scenario of the request replaces it.
+    let mut base = current.clone();
+    if let Some(path) = &request.scenario {
+        match std::path::absolute(path) {
+            Ok(path) => base.scenario = Some(path),
+            Err(error) => {
+                say(failure(format!("{}: {error}", path.display())));
+                return Ok(());
+            }
+        }
+    }
+    let (next, plan) = match prepare(&base, running) {
         Ok(prepared) => prepared,
         Err(error) => {
             say(failure(format!("{error:#}")));
@@ -90,7 +98,7 @@ pub fn serve(
     };
     match restart(current, (simulator, dumper), (&next, &plan), events) {
         Ok(()) => {
-            *current = next;
+            *current = base;
             say(serde_json::json!({ "reset": "ok" }).to_string());
             Ok(())
         }
@@ -141,5 +149,53 @@ mod tests {
         assert_eq!(parse("reset "), bare);
         assert_eq!(parse("dump"), None);
         assert_eq!(parse("resetx"), None);
+    }
+
+    /// Review finding: the values of the first scenario were laid under the second one as if they were flags.
+    #[test]
+    fn the_other_scenarios_machine_and_speed_replace_the_first_ones() {
+        let dir = std::env::temp_dir().join(format!("machsim-reset-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.toml"), dir.join("b.toml"));
+        std::fs::write(
+            &a,
+            "format_version = 1\nmachine = \"hobby-router\"\nspeed = 1\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &b,
+            "format_version = 1\nmachine = \"volksfraese-vf1\"\nspeed = 4\n",
+        )
+        .unwrap();
+        let config = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../config");
+        let typed = |scenario: &std::path::Path| {
+            let args = [
+                "run",
+                "--config",
+                config.to_str().unwrap(),
+                "--events",
+                "e.txt",
+                "--scenario",
+                scenario.to_str().unwrap(),
+            ];
+            match crate::args::parse(args.iter().map(ToString::to_string)) {
+                Ok(crate::args::Command::Run(run)) => *run,
+                _ => panic!("not a run"),
+            }
+        };
+        let first = typed(&a);
+        let (running, _) = prepare(&first, &first).unwrap();
+        assert_eq!(running.machine.as_deref(), Some("hobby-router"));
+        // The run keeps the flags as typed; the request names the other file.
+        let mut base = first.clone();
+        base.scenario = Some(b.clone());
+        let (next, _) = prepare(&base, &running).unwrap();
+        assert_eq!(next.machine.as_deref(), Some("volksfraese-vf1"));
+        assert!((next.speed - 4.0).abs() < 1e-9, "speed {}", next.speed);
+        assert!(
+            first.machine.is_none(),
+            "the flags as typed stay without a machine"
+        );
+        drop(std::fs::remove_dir_all(&dir));
     }
 }

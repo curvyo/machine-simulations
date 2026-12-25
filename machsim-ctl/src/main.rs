@@ -71,9 +71,10 @@ fn run_command(run: &Run) -> Result<()> {
         print!("{}", scenario_apply::printed(run)?);
         return Ok(());
     }
+    let base = run;
     let run = scenario_apply::apply(run)?;
     args::recheck(&run).map_err(anyhow::Error::msg)?;
-    execute(&run)
+    execute(&run, base)
 }
 
 /// Prints the machine database's machines: `db:<id>`, kind, controller, work area, and the snapshot.
@@ -84,7 +85,9 @@ fn machines() -> Result<()> {
     Ok(())
 }
 
-fn execute(run: &Run) -> Result<()> {
+/// Runs `run`, the flags with the scenario's values laid in; `base` is the flags as they were typed, which a `reset` lays
+/// its scenario under again (the values of the first scenario must not count as flags then).
+fn execute(run: &Run, base: &Run) -> Result<()> {
     let signalled = Arc::new(AtomicBool::new(false));
     for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
         signal_hook::flag::register(signal, Arc::clone(&signalled))
@@ -151,7 +154,10 @@ fn execute(run: &Run) -> Result<()> {
             &signalled,
         );
     }
-    let mut current = run.clone();
+    let mut current = base.clone();
+    let serve = |current: &mut Run, simulator: &mut Simulator, request: &reset::Request| {
+        reset::serve((current, run), (simulator, &dumper), &events, request)
+    };
     loop {
         if let Some(status) = simulator.exited()? {
             if simulator.shutdown_requested() {
@@ -160,7 +166,7 @@ fn execute(run: &Run) -> Result<()> {
             bail!("firmware exited early ({status})");
         }
         if let Ok(request) = requests.try_recv() {
-            reset::serve(&mut current, (&mut simulator, &dumper), &events, &request)?;
+            serve(&mut current, &mut simulator, &request)?;
             continue;
         }
         let finished =
@@ -176,7 +182,7 @@ fn execute(run: &Run) -> Result<()> {
         }
         // A request wakes the wait at once; with none it is the 50 ms of the polling before.
         if let Ok(request) = requests.recv_timeout(Duration::from_millis(50)) {
-            reset::serve(&mut current, (&mut simulator, &dumper), &events, &request)?;
+            serve(&mut current, &mut simulator, &request)?;
         }
     }
 
