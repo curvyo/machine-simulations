@@ -181,14 +181,19 @@ fn c03_private_folder_and_two_apps_at_once() {
         .join("server.sock");
     let mut one = connect(&first_socket, 30);
     let mut two = connect(&second_socket, 30);
-    assert!(
-        one.line(Duration::from_secs(20))
-            .is_some_and(|l| l.contains("\"format_version\""))
-    );
-    assert!(
-        two.line(Duration::from_secs(20))
-            .is_some_and(|l| l.contains("\"format_version\""))
-    );
+    // A server serves one client and the app is that client: whoever connects first gets the `Hello`, the other one
+    // the `busy` error. Which one is first depends on how fast the window opens (slow under load), so both answers
+    // say that this server is alive and has exactly this one client.
+    for (name, line) in [
+        ("first", one.line(Duration::from_secs(20))),
+        ("second", two.line(Duration::from_secs(20))),
+    ] {
+        let line = line.unwrap_or_default();
+        assert!(
+            line.contains("\"format_version\"") || line.contains("\"code\":\"busy\""),
+            "the {name} app's server answers a client with Hello or busy, not {line:?}"
+        );
+    }
 
     assert_eq!(
         fs::read(&default_socket).unwrap(),
