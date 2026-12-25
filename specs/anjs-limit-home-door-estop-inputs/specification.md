@@ -367,11 +367,12 @@ Proposal, vetoable at the demo. Details: [adrs.md](adrs.md), dated notes of 2026
   it are in and the machine is at rest, and the tap presses the input in that idle stretch (the "fault points with `at` lines" of the
   Scope are the ones of kthx part D; the inputs file `machsim-inputs 4` has no `input` line of its own). `duration` counts on the
   firmware's own clock, as `delay` does (a held machine makes no steps, and the run clock does not advance).
-- **Criterion 16: sub-states.** On the built firmware (parking off) a door in motion stops the machine after 249 steps (about 1 mm at
-  F600) and `?` shows `Door:1` while the input is on and `Door:0` once it is off again, then waits for `~`; `Door:2` and `Door:3` come
-  only with parking (`$41`). At `--speed 0` the 2 s of the firmware's clock pass in a few milliseconds of host time, so a sender polling
-  `?` may never see `Door:1`: the test waits for `Door:0`, which stays until `~`, and reads the rest from the dump (`inputs`, `states`,
-  `faults[].position`). `Q` in "`N`, `Q` lines" reads `R`, the state event of the Amendment 2026-12-21.
+- **Criterion 16: sub-states.** On the built firmware (no parking) a door in motion stops the machine with the firmware's own deceleration (249 steps, 1 mm,
+  with `$120` at 500 mm/s²; 4 mm with the default settings): `?` shows `Door:2` while it decelerates, `Door:1` once it stands with the door still open (`Pn:D`), `Door:0` after the input is off
+  (the door closed, the machine waits for `~`); `Door:3` belongs to the parking resume. The spec's "`Door:2` then `Door:1`" holds, and
+  the tests at `--speed 0` cannot count on seeing them: the 2 s of the firmware's clock pass in a few milliseconds of host time, so
+  they wait for `Door:0`, which stays until `~`, and read the rest from the dump (`inputs`, `states`, `faults[].position`). At `--speed 1`
+  the demo shows all three. `Q` in "`N`, `Q` lines" reads `R`, the state event of the Amendment 2026-12-21.
 - **Criterion 18.** `ALARM:10` with `[MSG:Emergency stop - clear, then reset to continue]`, the letter is `E`; `$X` is `error:79` while
   the input is on, and a soft reset shows nothing at all (the firmware stays in its alarm loop: no welcome line, no unlock). After the input is off, 0x18
   (welcome line, then `[MSG:'$H'|'$X' to unlock]`) and `$X` bring it back to `Idle`. "At a later time" is a `line` trigger (`estop-release.toml`: the input goes off before the fourth line).

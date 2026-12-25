@@ -224,7 +224,7 @@ machsim-ctl run --scenario tests/fixtures/scenarios/door.toml --events /tmp/e.tx
 
 | Input | What the sender sees | What it does to recover |
 |---|---|---|
-| door `on` in a move | the machine slows down and stops after about a millimetre; `?` shows `<Door:1|...|Pn:D>` (door open), after the input goes off `<Door:0|...>` (closed, waiting); `[MSG:Check Door]`; the spindle and coolant go off | `~` (cycle start) once the door is closed: `Door:0` is left and the move goes on to its end. A line sent meanwhile is answered `ok` and queued. |
+| door `on` in a move | the machine slows down with the firmware's own deceleration (`$120`) and stops (4 mm at F600 and the default settings); `?` shows `<Door:2|...|Pn:D>` while it decelerates, `<Door:1|...|Pn:D>` (door open), after the input goes off `<Door:0|...>` (closed, waiting); `[MSG:Check Door]`; the spindle and coolant go off | `~` (cycle start) once the door is closed: `Door:0` is left and the move goes on to its end. A line sent meanwhile is answered `ok` and queued. |
 | feed hold `on` | `<Hold:0|...|Pn:H>` when the machine has stopped (a few hundred steps later) | `~`, or the cycle start input |
 | e-stop `on` | in motion the last step is the one that pressed it; `ALARM:10`, `[MSG:Emergency stop - clear, then reset to continue]`, `<Alarm|...|Pn:E>`; every G-code line is refused | neither `$X` (`error:79`) nor a soft reset unlock while the input is on (the reset byte shows nothing then: no welcome line). Release it, then `0x18`, wait for `[MSG:'$H'|'$X' to unlock]`, then `$X` (`[MSG:Caution: Unlocked]`, `ok`): the state is `Idle` |
 | reset `on` in a move | as after `0x18`: the steppers stop on that step, `ALARM:3` (position lost), the welcome line | `$X`, home again |

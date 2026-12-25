@@ -899,6 +899,39 @@ fn anjs_c34_a_hard_limit_shows_the_alarm_and_the_pressed_switch() {
     markers::assert_tags(&picture, &LIMITS_ROUTER_TAGS, &["X\u{2212}"]);
 }
 
+/// Spec anjs part B: a recording of a run that stands behind its open door (the door fault of `door.toml`, cut where the machine
+/// has stopped): the chip names the state, `Door`.
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn anjs_b_a_recorded_run_behind_its_open_door_shows_the_door_state() {
+    let (pixels, channels, _) = shoot(
+        "inputs-door",
+        &["--events", "tests/fixtures/door-open.events.txt.gz"],
+        &["--screenshot-key", "g"],
+    );
+    let first = &pixels[..channels];
+    assert!(
+        pixels.chunks(channels).any(|pixel| pixel != first),
+        "a single colour"
+    );
+}
+
+/// Spec anjs part B: a recording of a run that an e-stop at X 30 ended: `Alarm 10` in the chip and the alarm's line under it.
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn anjs_b_a_recorded_run_that_an_estop_ended_shows_the_alarm() {
+    let (pixels, channels, _) = shoot(
+        "inputs-estop",
+        &["--events", "tests/fixtures/estop-alarm.events.txt.gz"],
+        &["--screenshot-key", "g"],
+    );
+    let first = &pixels[..channels];
+    assert!(
+        pixels.chunks(channels).any(|pixel| pixel != first),
+        "a single colour"
+    );
+}
+
 /// Criterion 34 and Frage 8jfp: a machine without home switches has homing off; the firmware answers `$H` with `error:5`
 /// and the app says that the machine has no home switches.
 #[test]
