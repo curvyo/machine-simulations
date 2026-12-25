@@ -19,7 +19,7 @@ use super::Shared;
 use super::fed::Arm;
 use super::state::State;
 use super::wire::Wait;
-use machsim_core::fault::{FaultKind, seconds_of};
+use machsim_core::fault::{FaultKind, Pin, seconds_of};
 
 /// What starts a line of the tap's own in the firmware's output: a control byte no line of the firmware starts with, and
 /// none a sender can make it print (the firmware throws away control characters of what it is sent, also inside comments).
@@ -36,6 +36,55 @@ pub(super) enum Marker {
     Fault(usize),
     /// A command that is answered was carried out.
     Ack,
+    /// The tap answered the `input` command of the line that waits (spec anjs part B): the input is pressed.
+    Pressed,
+}
+
+/// The dump's `detail` of an `input` fault.
+pub(super) fn input_detail(pin: Pin, on: bool, duration: Option<u64>) -> serde_json::Value {
+    let mut detail = json!({ "pin": pin.name(), "level": if on { "on" } else { "off" } });
+    if let Some(ticks) = duration {
+        detail["duration"] = json!(seconds_of(ticks));
+    }
+    detail
+}
+
+/// An `input` fault at a line of the sender (spec anjs part B): the line is held until the lines before it are answered, the
+/// tap has found the machine at rest and pressed the input.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Press {
+    index: usize,
+    pin: Pin,
+    on: bool,
+    duration: Option<u64>,
+    /// The number of the tap's answer to wait for, once the command is sent.
+    ack: Option<u64>,
+}
+
+impl Press {
+    pub(super) fn new(index: usize, pin: Pin, on: bool, duration: Option<u64>) -> Press {
+        Press {
+            index,
+            pin,
+            on,
+            duration,
+            ack: None,
+        }
+    }
+
+    /// Whether the `ack` with this number is the answer to the command (it was sent, and every answer before it came).
+    pub(super) fn answered(self, acks: u64) -> bool {
+        self.ack.is_some_and(|want| acks >= want)
+    }
+
+    fn command(self) -> String {
+        format!(
+            "input {} {} {}",
+            self.pin.name(),
+            if self.on { "on" } else { "off" },
+            self.index
+        )
+    }
 }
 
 /// Whether `line` (the bytes of a firmware line so far) is, or may become, a line of the tap: it is kept back until it is known.
@@ -100,6 +149,10 @@ pub(super) struct Points {
     pub(super) markers: Vec<Marker>,
     delays: Vec<DelayArm>,
     delaying: VecDeque<Delaying>,
+    /// The `input` fault at a line that holds the sender's line (spec anjs part B).
+    pub(super) press: Option<Press>,
+    /// Input faults whose level goes back at the fault point of their timer: the fault, its pin and the level it goes back to.
+    switch_back: Vec<(usize, Pin, bool)>,
     /// The bytes behind the first delayed reply, held back.
     held: Vec<u8>,
     /// Where in the bytes of the read in progress the held ones begin.
@@ -321,21 +374,73 @@ impl Shared {
     /// The tap's lines read from the firmware, acted upon without the state lock held.
     pub(super) fn act_on(&self, markers: Vec<Marker>) {
         for marker in markers {
-            if let Marker::Fault(n) = marker {
-                self.point_reached(n);
+            match marker {
+                Marker::Fault(n) => self.point_reached(n),
+                Marker::Pressed => self.pressed(),
+                Marker::Ack => {}
             }
         }
+        self.send_press_when_ready();
     }
 
     /// The clock stands at fault point `n`: applies what it is for and lets the tap go on.
     fn point_reached(&self, n: usize) {
-        let state = self.lock();
-        if state.points.delaying.iter().any(|d| d.index == n) {
+        let mut state = self.lock();
+        let back = state
+            .points
+            .switch_back
+            .iter()
+            .position(|(index, _, _)| *index == n)
+            .map(|at| state.points.switch_back.remove(at));
+        if let Some((_, pin, on)) = back {
+            // The timer of an input fault with a `duration` ran out: the input goes back (the clock stands still).
+            drop(state);
+            self.command(&format!(
+                "input {} {}",
+                pin.name(),
+                if on { "on" } else { "off" }
+            ));
+        } else if state.points.delaying.iter().any(|d| d.index == n) {
             self.delay_reached(state, n);
         } else {
             self.fault_reached(state, n);
         }
         self.command("continue");
+    }
+
+    /// The line that waits for an `input` fault goes to the tap once every line before it is answered: the tap then waits for
+    /// the machine to be at rest, presses the input and says `ack` (spec anjs part B).
+    pub(super) fn send_press_when_ready(&self) {
+        let mut state = self.lock();
+        let ready = state.outstanding == 0 && state.swallow == 0 && state.capture.is_none();
+        let Some(press) = state
+            .points
+            .press
+            .filter(|press| ready && press.ack.is_none())
+        else {
+            return;
+        };
+        let want = self.command_counted(&mut state, &press.command());
+        if let Some(sent) = state.points.press.as_mut() {
+            sent.ack = Some(want);
+        }
+    }
+
+    /// The tap pressed the input of the line that waited: a `duration` is set running, the line goes on (the caller releases it).
+    fn pressed(&self) {
+        let mut state = self.lock();
+        let Some(press) = state.points.press.take() else {
+            return;
+        };
+        let Some(ticks) = press.duration else {
+            return;
+        };
+        state
+            .points
+            .switch_back
+            .push((press.index, press.pin, !press.on));
+        drop(state);
+        self.command(&format!("timer {} {ticks}", press.index));
     }
 
     /// The tap stopped for a delay: after its reply the timer is set, when the timer is over the held bytes are released.
@@ -375,11 +480,21 @@ impl Shared {
             FaultKind::Reset => {
                 state.faults.fire(n, line, json!({}));
                 state.soft_reset();
-                state.wire.welcome_wait = Some(Wait {
-                    since: Instant::now(),
-                    welcomed: false,
-                });
+                state.wire.welcome_wait = Some(Wait::for_welcome());
                 commands.push("reset".to_owned());
+            }
+            FaultKind::Input { pin, on, duration } => {
+                state.faults.fire(n, line, input_detail(pin, on, duration));
+                commands.push(format!(
+                    "input {} {}",
+                    pin.name(),
+                    if on { "on" } else { "off" }
+                ));
+                if let Some(ticks) = duration {
+                    // The tap stops again `ticks` after this point, on its own clock: the input goes back there.
+                    state.points.switch_back.push((n, pin, !on));
+                    commands.push(format!("timer {n} {ticks}"));
+                }
             }
             FaultKind::Error { .. } | FaultKind::Stuck => {
                 state.faults.fire(n, line, json!({}));

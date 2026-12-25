@@ -575,8 +575,8 @@ fn the_reader_thread_does_not_wait_for_an_ack_when_bytes_behind_a_reset_carry_a_
             trigger: Trigger::Line(1),
         }]);
         state.wire.welcome_wait = Some(wire::Wait {
-            since: Instant::now(),
             welcomed: true,
+            ..wire::Wait::for_welcome()
         });
         state.wire.behind_reset = b"G1 X1\n".to_vec();
     }

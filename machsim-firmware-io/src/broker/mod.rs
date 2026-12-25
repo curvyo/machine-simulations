@@ -32,6 +32,9 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_TCP_SENDERS: usize = 32;
 /// How long a sender's lines wait behind the broker's own soft reset for the firmware's welcome line.
 const WELCOME_WAIT: Duration = Duration::from_secs(5);
+/// How long a sender's line waits for the tap to press an input before it (spec anjs part B): the machine must come to rest
+/// first, which at a real-time speed can take minutes of host time.
+const INPUT_WAIT: Duration = Duration::from_secs(300);
 
 /// What the broker writes to a sender. Each sink has its own lock, so that a slow sender holds back its own writes only,
 /// never the state of the broker.
@@ -90,6 +93,8 @@ impl Shared {
             .collect();
         send.extend_from_slice(&fed.send);
         if send.is_empty() && fed.reply.is_empty() && !fed.close {
+            drop(state);
+            self.send_press_when_ready();
             return;
         }
         let mut stream = self
@@ -102,6 +107,7 @@ impl Shared {
         if let Some(owner) = owner {
             self.effects(owner, &fed);
         }
+        self.send_press_when_ready();
     }
 
     /// What the fault stage wants done to the sender itself: the replies it gives, and closing its connection. Returns
@@ -262,7 +268,9 @@ impl Shared {
             if !fed.send.is_empty() {
                 self.forward(&fed.send, &fed.arms);
             }
-            self.effects(id, &fed)
+            let closed = self.effects(id, &fed);
+            self.send_press_when_ready();
+            closed
         } else if let Some(sink) = state.clients.get(&id).cloned() {
             let tcp = state.closers.contains_key(&id);
             drop(state);

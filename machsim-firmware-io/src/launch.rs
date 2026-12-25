@@ -25,7 +25,7 @@ fn has_command_pipe(config: &Config) -> bool {
     config
         .probe_rules
         .as_deref()
-        .is_some_and(|rules| rules.starts_with(machsim_core::points::INPUTS_HEADER_POINTS))
+        .is_some_and(machsim_core::points::has_command_pipe)
 }
 
 /// Starts the simulator process of `config` in a fresh directory, with its event file started, connects to it and sends
