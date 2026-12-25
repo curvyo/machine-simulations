@@ -263,7 +263,11 @@ fn answer(
     command: &str,
 ) -> String {
     let failure = |message: String| serde_json::json!({ "error": message }).to_string();
-    if let Some(reset::Command { scenario }) = reset::parse(command) {
+    if let Some(parsed) = reset::parse(command) {
+        let reset::Command { scenario } = match parsed {
+            Ok(command) => command,
+            Err(reason) => return failure(reason),
+        };
         let Some(resets) = resets else {
             return failure(
                 "reset needs a run that waits for senders, not one with --gcode".to_owned(),

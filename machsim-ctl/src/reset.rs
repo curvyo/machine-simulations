@@ -30,15 +30,24 @@ pub struct Command {
     pub scenario: Option<PathBuf>,
 }
 
-/// The reset the command line asks for; `None` when it is another command.
-pub fn parse(command: &str) -> Option<Command> {
+/// The reset the command line asks for; `None` when it is another command, the reason when the command is a reset the run
+/// refuses: a scenario name with a control character (a line break would be the start of another command on the wire, and no
+/// file name is meant to hold one) is not opened. `machsim-ctl` never sends one; a hand-written client can.
+pub fn parse(command: &str) -> Option<Result<Command, String>> {
     if command == "reset" {
-        return Some(Command { scenario: None });
+        return Some(Ok(Command { scenario: None }));
     }
     let path = command.strip_prefix("reset ")?.trim();
-    Some(Command {
+    if let Some(bad) = path.chars().find(|c| c.is_control()) {
+        return Some(Err(format!(
+            "the scenario name `{}` has a control character ({}); the control socket takes plain names",
+            path.escape_debug(),
+            bad.escape_debug()
+        )));
+    }
+    Some(Ok(Command {
         scenario: (!path.is_empty()).then(|| PathBuf::from(path)),
-    })
+    }))
 }
 
 /// The run and the plan a reset starts from, read and checked before anything is stopped: the scenario of the request (or
@@ -138,17 +147,41 @@ mod tests {
 
     #[test]
     fn the_command_is_reset_with_an_optional_path() {
-        let bare = Some(Command { scenario: None });
+        let bare = Some(Ok(Command { scenario: None }));
         assert_eq!(parse("reset"), bare);
         assert_eq!(
             parse("reset /tmp/a b.toml"),
-            Some(Command {
+            Some(Ok(Command {
                 scenario: Some(PathBuf::from("/tmp/a b.toml"))
-            })
+            }))
         );
         assert_eq!(parse("reset "), bare);
         assert_eq!(parse("dump"), None);
         assert_eq!(parse("resetx"), None);
+    }
+
+    /// A hand-written client (same user, socket 0600) can send what `machsim-ctl` refuses: the run refuses it as well.
+    #[test]
+    fn a_name_with_a_control_character_is_refused_not_opened() {
+        for name in [
+            "/a\r/b.toml",
+            "/a\u{0}b.toml",
+            "/a\tb.toml",
+            "/a\u{1b}[2J.toml",
+            "/a\nreset /b.toml",
+            "/a\u{85}b.toml",
+        ] {
+            let Some(Err(reason)) = parse(&format!("reset {name}")) else {
+                panic!("{name:?} was not refused");
+            };
+            assert!(reason.contains("control character"), "{reason}");
+            assert!(
+                !reason.contains('\r') && !reason.contains('\n'),
+                "one line: {reason:?}"
+            );
+        }
+        // Blanks inside a name and other text are names.
+        assert!(matches!(parse("reset /a b/ü.toml"), Some(Ok(_))));
     }
 
     /// Review finding: the values of the first scenario were laid under the second one as if they were flags.
