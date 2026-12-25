@@ -556,10 +556,13 @@ fn edge_an_input_whose_position_is_never_reached_is_listed_as_not_fired() {
     let dump = ctl.dump_file();
     let fault = &dump["faults"][0];
     assert_eq!(fault["fired"], Value::Bool(false), "{fault}");
+    // Lead's correction (review finding): the dump schema leaves `inputs` out when no input changed (spec anjs part A1,
+    // docs/config-formats.md "inputs, states, homed ... left out when empty, so older dumps are unchanged"); `alarms` is
+    // the only one of these keys that is always there. An empty `inputs` list would change every older dump.
     assert_eq!(
         dump.get("inputs"),
-        Some(&Value::Array(Vec::new())),
-        "the dump has no empty `inputs` list"
+        None,
+        "the dump leaves `inputs` out when no input changed"
     );
     assert_eq!(
         n_lines(&events_of(&ctl, &rebased)),

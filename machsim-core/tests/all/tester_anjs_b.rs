@@ -2,7 +2,8 @@
 //! `level`, the triggers of an `input` fault, the letters of `Pn:` as a set, and the round trip of `faults_toml`.
 
 use machsim_core::config::parse_scenario;
-use machsim_core::fault::{FaultKind, Pin, PinMask, Trigger, faults_toml, ticks_of};
+use machsim_core::fault::{FaultKind, Trigger, faults_toml, ticks_of};
+use machsim_core::pin::{Pin, PinMask};
 
 /// A scenario with one fault table of the given keys and no trigger unless `trigger` is given.
 fn one(keys: &str, trigger: &str) -> String {
@@ -127,8 +128,10 @@ fn the_letters_of_pn_are_a_set_in_the_order_r_h_s_d_e() {
     let pins: Vec<Pin> = PinMask::from_letters("RDE").unwrap().pins().collect();
     assert_eq!(
         pins,
-        [Pin::Door, Pin::Estop, Pin::Reset],
-        "pins() lists them in Pin::ALL order"
+        [Pin::Reset, Pin::Door, Pin::Estop],
+        // Lead's correction (finding of the review): the dump's `inputs[].active` is written from `pins()`, and the spec and
+        // `docs/config-formats.md` list the control inputs in the order `Pn:` prints them (R H S D E), not in Pin::ALL order.
+        "pins() lists them in the order of Pn:"
     );
 }
 

@@ -14,8 +14,8 @@
 
 use std::str::{FromStr, SplitWhitespace};
 
-use crate::fault::PinMask;
 use crate::homing::FirmwareState;
+use crate::pin::PinMask;
 use crate::switch::End;
 use crate::{Axis, AxisMask, ClockRate, FirmwareEvent, Ns, Program, SpindleS, Ticks, ToolNumber};
 

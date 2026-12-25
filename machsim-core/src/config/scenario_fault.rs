@@ -8,8 +8,9 @@ use super::{ConfigError, Source};
 use crate::Mm;
 use crate::fault::{
     DELAY_MAX_S, DURATION_MAX_S, Fault, FaultKind, GARBLE_BYTE_MAX, Garble, ID_MAX, LINE_MAX,
-    POINTS_MAX, Pin, Region, TIME_MAX_S, Trigger, ticks_of, valid_id,
+    POINTS_MAX, Region, TIME_MAX_S, Trigger, ticks_of, valid_id,
 };
+use crate::pin::Pin;
 
 /// Where the range of each axis of a `position` trigger stands in the file, for the check against the machine's travel
 /// that comes when the machine is known.
@@ -104,7 +105,7 @@ pub(super) fn faults_of(
         {
             return Err(source.error(
                 &table.span(),
-                format!("at most {POINTS_MAX} faults may stop the simulated clock (a `time` or `position` trigger, or kind \"delay\")"),
+                format!("at most {POINTS_MAX} faults may stop the simulated clock (a `time` or `position` trigger, or kind \"delay\" or \"input\")"),
             ));
         }
         faults.push(fault);

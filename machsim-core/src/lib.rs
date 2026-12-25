@@ -21,6 +21,7 @@ mod machine;
 pub mod mount;
 pub mod open;
 mod parse;
+pub mod pin;
 pub mod playback;
 pub mod points;
 pub mod probe;
