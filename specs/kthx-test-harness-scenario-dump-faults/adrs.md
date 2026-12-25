@@ -257,3 +257,13 @@ Dated notes (2026-12-25, lead proposal, from the tester and review findings of p
   did not change it. The test (`machsim-ctl/tests/tester_kthx_d.rs`) now uses 200 mm moves (0.25 s of CPU) with the bound unchanged; the cost of a
   fault point is not changed. The built simulator's measurement (`acceptance_kthx_d.rs`, ignored) is load-sensitive (5.2 percent once beside the
   parallel screenshot tests, 4 of 4 alone green): run it alone, as `docs`/`.config/nextest.toml` say (`--profile nightly`).
+
+## Note 2026-12-25: lead decisions at the end of part D
+
+- A `delay` on a `time` or `position` trigger writes three `F` lines (the fault point, the start of the
+  hold and its end). Intended: the two outer lines are what criterion 31 measures.
+- Criterion 35 on the stand-in uses 200 mm moves so that 5 percent is above the measurement's noise.
+  The bound is unchanged; the test on the built simulator is the one that decides.
+- A failed `$H` gets no `ok`; the removed `$$` assertion after it was wrong, not weakened.
+- Not covered by a black-box test and left for a later issue if a sender needs it: two delays on one
+  reply, a delay meeting a dropped reply, garble with delay on the same reply.

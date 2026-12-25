@@ -1,6 +1,6 @@
 # Test harness: scenario file, state dump, fault script and reset
 
-Status: In progress (part D); parts A to C Done (part A: PR #66; parts B and C: PR #117); Frage j8t0 built with default A
+Status: Done (part A: PR #66; parts B and C: PR #117; part D: PR #120); Frage j8t0 built with default A
 Priority: Must
 Origin: Customer (issue #53, filed by the Curvyo lead session for the connector tests, 2026-12-13); the scenario referencing
 a job, the fault kinds' exact semantics, the control socket and the dump schema are Proposals
