@@ -169,8 +169,8 @@ Dated notes (2026-12-25, lead proposal, building part D against today's main; ea
   of every command. The event file is read late (the file is written in 20 ms batches in a paced run, and any reader polls), and a fault
   point must be ordered against the replies the firmware wrote before and after it ("the next `ok`" must be the same reply in every run). So the tap
   writes `F <n>` to the event file as before (the dump reads time and position from it) and then one line into the byte stream it writes to
-  the broker, `[MSG:machsim-tap fault <n>]`, which the broker never forwards; replies written before it come before it. The two commands that
-  need an answer (`sync`, `arm`) are answered `[MSG:machsim-tap ack]` in the same stream. The other commands have no answer: the tap is stopped
+  the broker, `<SOH>machsim-tap fault <n>` (a line that starts with the control byte 0x01), which the broker never forwards; replies written before it come before it. The two commands that
+  need an answer (`sync`, `arm`) are answered `<SOH>machsim-tap ack` in the same stream. The other commands have no answer: the tap is stopped
   when they come, and the pipe is in order.
 - **The command pipe is the simulator's stdin** (ADR kjrm 4), only with header 3: the keyboard keys of the console are off then. Commands:
   `continue`; `reset` (a soft reset, below); `sync` (the reply counter starts at 0); `arm <n> <seq>` (a fault point after the `seq`th reply line the firmware
@@ -212,3 +212,42 @@ Dated notes (2026-12-25, lead proposal, building part D against today's main; ea
   fixtures are `fault-reset-time.toml` and `fault-delay-line.toml` now); the message of "no trigger" names all three triggers; the list of kinds
   in "is not one of" has `delay`.
 - **`docs/playbooks/atlas.md` does not exist** (CLAUDE.md names it for ProjectAtlas); the code was read with the shell.
+
+Dated notes (2026-12-25, lead proposal, from the tester and review findings of part D; each reversible in one PR):
+
+- **The tap's lines start with the control byte 0x01.** The first build wrote `[MSG:machsim-tap fault <n>]`, which a sender can make the
+  firmware print itself: grblHAL echoes a G-code comment `(MSG,<text>)` as `[MSG:<text>]`, so a program could forge a fault point or an
+  `ack`. grblHAL throws away control characters of what it is sent (also inside comments), so no sender can print a line that begins with
+  one, and no line of the firmware begins with one. Lines are `<SOH>machsim-tap fault <n>` and `<SOH>machsim-tap ack`; the stand-in and the
+  broker's tests use the same bytes.
+- **The `F` lines of a delay at a fault point are three, not two.** A `delay` with a `time` or `position` trigger writes the trigger's `F <n>`
+  (criterion 30's "the `F` event"), then the pair of the delay: the stop after the next `ok` or `error` and the timer's, exactly the delay
+  apart in the raw event file (criterion 31's pair is the same two lines of a delay at a `line`). The rebased file puts both lines of a delay
+  that runs while the firmware is idle on one tick (the rebase puts every event of an idle group on the tick before it), so a test of the
+  length reads the raw file. The tester's `edge_trigger_during_a_tool_change_hold_...` and `edge_position_passed_twice_...` expected one
+  `F`; they now expect the trigger and the pair, and the pair's length in the raw file.
+- **The next reply is the next reply of anyone.** A delay at a time or position arms for `replies read + 1`. When that reply is one of the
+  broker's own queries (a dump's `ok`) or one to drop (`swallow`), the clock still stops after it and the timer runs, but the sender is given
+  nothing: the reply is not held for it, so no stray `ok` reaches the sender later and the sender's own next reply is not delayed. A reply a
+  garble waits for is held already garbled (the fault's detail is written when it is). Two delays armed for the same reply are both taken
+  (the tap writes a stop for each, in the order they were armed, and the broker holds the reply until both timers are over).
+- **A garble of a fault point is for the very next reply,** also when a garble of a line waits behind other replies of earlier lines
+  (`ahead` above 0): it is applied at the first reply, the line's garble at its own.
+- **The tap's tables are as large as the points.** The arms and the timers hold 256 entries (`FAULT_ARMS_MAX`, `FAULT_TIMERS_MAX`), the most
+  faults the scenario reader allows to stop the clock (a fault arms once and sets one timer), so no `arm` or `timer` is dropped. The bound of
+  256 `at` lines is checked on the first load of the inputs file only: a reload (tool change, feed hold) keeps the points.
+- **The `ack` of an `arm` sent at a fault point is counted.** The broker sends that `arm` from the thread that reads the firmware's output
+  and cannot wait for its `ack` there (the tap is stopped, the pipe is in order, so the `arm` is carried out before the `continue`); it counts
+  the `ack` as one to come, so that the next wait (`arm` of a line, `sync`) waits for its own. Bytes that waited behind a reset's welcome line
+  are forwarded on a thread of their own for the same reason when one of them carries a delay.
+- **Criterion 35 on the stand-in measures the simulator process.** The tester's test summed `machsim-ctl` and its children with the 10 ms
+  clock of `utime`, which is more than 5 percent of the 0.09 s a run of the stand-in costs; it reads the simulator's own
+  `/proc/<pid>/schedstat` (nanoseconds) now, which is what the criterion says ("the simulator's CPU time"). The stand-in checks fault points once
+  per step in the loop instead of calling a function that visits every point. The SIGKILL test makes the stand-in wait at a fault point for
+  real (`STAND_IN_FREEZE_PAUSE`: it pauses between its `F` line and its line in the byte stream, the test stops `machsim-ctl` with SIGSTOP
+  in that gap, so no `continue` comes) and checks that the simulator is alive and still before it kills `machsim-ctl`.
+- **A time trigger fires in a homing cycle** on the stand-in as on the firmware (every step is a fault point's step). The `error` of such a
+  fault is for the next line; the failed cycle's `$H` got no `ok` or `error:` (only `ALARM:9`), so a reply injected for the next line waits
+  behind that reply (the injected reply of an `error` fault goes after the replies of the lines the firmware still owes, part B); the edge test checks that the fault fired
+  and when, not the reply.
+
