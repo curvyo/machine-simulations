@@ -195,17 +195,17 @@ Stream `format_version` stays 18: no stream message changes.
 - [x] D1 Core: `time`, `position`, `delay` in the fault tables and their error fixtures (21, 33).
 - [x] D2 Core: the inputs file `machsim-inputs 3` with `gap` and `at` lines; the check of ranges against the travel (34, 33).
 - [x] D3 Core: where a fault point was reached, for the dump's fault records (29, 30, 31).
-- [ ] D4 Tap: header 3, `gap`/`at`, the run clock mirroring `rebase_idle` (test vectors on both), fault points evaluated after
+- [x] D4 Tap: header 3, `gap`/`at`, the run clock mirroring `rebase_idle` (test vectors on both), fault points evaluated after
   every step, the freeze, the command thread (`continue`, `arm`, `timer`), the output point, the timer, exit at the pipe's end
   (29, 30, 31, 32, 35).
-- [ ] D5 Stand-in: the same as the tap, the minimum (29 to 32, 35 in the gate).
-- [ ] D6 Firmware-io: launch with the pipe when the file has header 3; the markers in the firmware's output; the engine that
+- [x] D5 Stand-in: the same as the tap, the minimum (29 to 32, 35 in the gate).
+- [x] D6 Firmware-io: launch with the pipe when the file has header 3; the markers in the firmware's output; the engine that
   applies `error`, `drop`, `garble`, `stuck`, `reset`, `delay` at a point and at a line (29 to 32).
-- [ ] D7 Ctl: the inputs file from the plan, `--print-scenario` of the new keys, the travel check as `<file>:<line>:<column>`,
+- [x] D7 Ctl: the inputs file from the plan, `--print-scenario` of the new keys, the travel check as `<file>:<line>:<column>`,
   the dump's `time_ns` and `position` of a fault (31, 33, 34).
-- [ ] D8 Acceptance tests of 29 to 35 on the stand-in (gate) and on the built simulator (`#[ignore]`d); the determinism claims by
+- [x] D8 Acceptance tests of 29 to 35 on the stand-in (gate) and on the built simulator (`#[ignore]`d); the determinism claims by
   two runs, one under load; the CPU bound (35); `c06` and `tap_latency` again.
-- [ ] D9 Docs, the demo transcripts (`screens53d/`), the gate with and without `firmware/`, the ignored suite once.
+- [x] D9 Docs, the demo transcripts (`screens53d/`), the gate with and without `firmware/`, the ignored suite once.
 
 ### Deviations (Proposals, vetoable at the demo)
 
@@ -228,6 +228,25 @@ The architectural ones are dated notes in `adrs.md` (2026-12-25, lead proposal);
 - Spec anjs part B (door, e-stop, hold as scripted inputs) is not built and is not blocked: its kind `input` is one more `FaultKind`, its
   command one more line of the pipe (`input <name> <0|1>`), its `at` lines the same fault points.
 
-### Results
+### Screens
 
-Filled in at the end.
+None (no UI). The demo is a terminal transcript, kept as text files and read back with the Read tool: `screens53d/part-d-demo.txt` (one run with a
+delay on line 1, a garble at 2 s and a reset at X 150, the sender's lines and the dump's fault records naming tick and position),
+`screens53d/part-d-demo-under-load.txt` (the same run under seven busy loops) and `screens53d/part-d-same-ticks-under-load.txt` (the two
+compared: no difference in the `F` and `A` ticks of the rebased file or in the dump's fault table).
+
+### Results (2026-12-25)
+
+- Gate of CLAUDE.md section 6: fmt, clippy `-D warnings`, `cargo nextest run --workspace` (2442 passed, 330 ignored), doc with `-D warnings`
+  and `scripts/check_docs.py`: green; the same nextest run once more with `firmware/` renamed away inside the repository (and moved back):
+  2442 passed. One run of the whole suite once failed `acceptance_b9zd::edge_client_disconnects_mid_stream_server_survives` (it passes alone
+  and in the two full runs that followed).
+- Ignored suite (`xvfb-run -a cargo nextest run --workspace --profile screenshots --run-ignored only --no-fail-fast`): 327 of 330 passed. The
+  three that failed passed alone in every later run: `acceptance_n030::live_c12_two_runs_have_the_p_events_at_the_same_ticks_and_the_same_prb_lines`
+  (flaky under load on the old tap as well: 3 failures in 6 runs under eight busy loops with the binary of `main`, 1 in 4 with this one),
+  `acceptance_kthx_d::c31_at_speed_1_...` (no `F` line in the event file once, while three picture tests ran next to it; 3 of 3 under eight
+  busy loops pass) and `acceptance_kthx_d::c30_the_built_simulator_...` (the test compared the whole rebased file of two runs, but the
+  sender's next line reaches the planner at the host's moment; it compares up to the fault point now, 2 runs of the file pass).
+- `c06_live_event_lines_appear_while_the_job_runs` and the tests of `tap_latency` pass with the new tap (PR #111's 20 ms flush and CPU bound).
+- Criterion 35 on the built simulator: the least CPU of three runs of the spike program is within 5 percent with ten fault points, and a
+  simulator at a fault point ends within 5 s of `machsim-ctl` being killed (SIGKILL).
