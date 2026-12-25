@@ -721,7 +721,8 @@ fn cpu_of_a_run(name: &str, points: u32) -> Duration {
 #[test]
 #[ignore = "kthx criterion 35: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
 fn c35_ten_fault_points_cost_the_built_simulator_at_most_5_percent_of_cpu() {
-    // The least of three runs each: the host's noise only adds time.
+    // The least of three runs each: the host's noise only adds time. Run it alone (`--profile nightly`, or `-j 1`): in a run
+    // beside the three parallel screenshot tests it was 5.2 percent above once (1.02 s against 0.97 s) and 4 of 4 alone passed.
     let without = (0..3)
         .map(|n| cpu_of_a_run(&format!("c35-no-{n}"), 0))
         .min()
