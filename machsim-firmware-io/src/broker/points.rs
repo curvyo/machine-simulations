@@ -151,6 +151,11 @@ pub(super) struct Points {
     delaying: VecDeque<Delaying>,
     /// The `input` fault at a line that holds the sender's line (spec anjs part B).
     pub(super) press: Option<Press>,
+    /// The press the tap has answered, until the broker has set its `duration` running.
+    pub(super) pressed: Option<Press>,
+    /// A door input was set and the sender has not given the cycle start (`~`) since: the firmware answers no motion line
+    /// meanwhile (it takes them in and holds them behind the door), so lines the sender sent after it stay unanswered.
+    pub(super) door_blocks: bool,
     /// Input faults whose level goes back at the fault point of their timer: the fault, its pin and the level it goes back to.
     switch_back: Vec<(usize, Pin, bool)>,
     /// The bytes behind the first delayed reply, held back.
@@ -412,7 +417,10 @@ impl Shared {
     /// the machine to be at rest, presses the input and says `ack` (spec anjs part B).
     pub(super) fn send_press_when_ready(&self) {
         let mut state = self.lock();
-        let ready = state.outstanding == 0 && state.swallow == 0 && state.capture.is_none();
+        // Lines owed an answer hold the press back, but not the lines held behind an open door: nothing answers them.
+        let ready = (state.outstanding == 0 || state.points.door_blocks)
+            && state.swallow == 0
+            && state.capture.is_none();
         let Some(press) = state
             .points
             .press
@@ -429,9 +437,10 @@ impl Shared {
     /// The tap pressed the input of the line that waited: a `duration` is set running, the line goes on (the caller releases it).
     fn pressed(&self) {
         let mut state = self.lock();
-        let Some(press) = state.points.press.take() else {
+        let Some(press) = state.points.pressed.take() else {
             return;
         };
+        state.points.door_blocks |= press.pin == Pin::Door && press.on;
         let Some(ticks) = press.duration else {
             return;
         };
@@ -484,6 +493,7 @@ impl Shared {
                 commands.push("reset".to_owned());
             }
             FaultKind::Input { pin, on, duration } => {
+                state.points.door_blocks |= pin == Pin::Door && on;
                 state.faults.fire(n, line, input_detail(pin, on, duration));
                 commands.push(format!(
                     "input {} {}",
