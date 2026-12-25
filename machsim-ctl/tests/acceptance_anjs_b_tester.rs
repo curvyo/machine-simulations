@@ -367,10 +367,9 @@ fn c17_two_runs_one_under_load_have_the_same_events_up_to_the_door_closing() {
 }
 
 #[test]
-#[ignore = "needs the built grblHAL simulator (criterion 17 at --speed 1: the whole run is the same in two runs)"]
+#[ignore = "needs the built grblHAL simulator (criterion 17 at --speed 1: the whole run is the same in two runs, one under load)"]
 fn c17_whole_run_is_the_same_at_real_speed() {
-    let mut runs = Vec::new();
-    for name in ["c17-speed1-a", "c17-speed1-b"] {
+    let run = |name: &str| {
         let (dir, _, rebased) = setup(name, "");
         let scenario = fixture("door.toml");
         let mut ctl = start_run(&dir, &scenario, &rebased, true, "1");
@@ -380,8 +379,12 @@ fn c17_whole_run_is_the_same_at_real_speed() {
         s.raw(b"~");
         wait_for(&mut s, "idle", |st| head(st) == "Idle");
         ctl.stop();
-        runs.push(same_kind(&events_of(&ctl, &rebased)));
-    }
+        same_kind(&events_of(&ctl, &rebased))
+    };
+    let quiet_run = run("c17-speed1-a");
+    let mut loaded_run = Vec::new();
+    under_load(4, || loaded_run = run("c17-speed1-b"));
+    let runs = [quiet_run, loaded_run];
     assert_eq!(runs[0], runs[1]);
 }
 
