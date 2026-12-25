@@ -173,9 +173,9 @@ Dated notes (2026-12-25, lead-proposal, part B built; each reversible in one PR)
 - **The pipe command has two forms.** `input <pin> <on|off>` sets the pin now (the clock stands at a fault point, or the broker switches back after a
   duration); `input <pin> <on|off> <n>` is for a fault at a line: the tap waits until the firmware is at rest (the idle mark `I 1` is written, nothing is
   planned or stepping, no real-time flag pending), writes `F <n>` (so the dump has time and position), sets the pin, waits until the interrupt has run
-  and the grbl thread has passed its main loop a few times, and answers `ack` in the byte stream. The broker holds the sender's line like it holds one
+  and the grbl thread has passed its main loop a few times, and answers `pressed` in the byte stream (see the note of 2026-12-25 below: not `ack`). The broker holds the sender's line like it holds one
   behind its own soft reset (`Wait`, the bytes behind it kept), sends the command only when every line before it is answered (otherwise "at rest" would be
-  true before the firmware has read them), and lets the line go on when the `ack` came (a welcome line of a reset input does not end that wait).
+  true before the firmware has read them), and lets the line go on when the `pressed` came (a welcome line of a reset input does not end that wait).
 - **The clock stays stopped until the firmware has taken the input** (`fault_input_settle`, like `fault_reset` of part D): after `continue` the tap runs the
   pending pin change interrupt itself (`mcu_gpio_service`), and the grbl thread's next 20 passes, before the simulated clock goes on. Without it the
   alarm's, the spindle's and the coolant's lines of an e-stop were stamped with whatever tick the host's grbl thread reached (a few ms of machine time apart
@@ -195,3 +195,27 @@ Dated notes (2026-12-25, lead-proposal, part B built; each reversible in one PR)
 - **Machine-less fixtures.** Criteria 16 to 21 run on the built-in machine; the limits router starts at X 150, inside the range of the position triggers.
 - **Properties kept.** The tap's whole-line flushes, the 20 ms step flush, the 10 ms stepper pace and the held-line rule are untouched; `busy()` and the state
   lines only differ in a scripted run; `limit_update` writes the same `N` lines as before when no control pin is active.
+- **Review corrections (2026-12-25, lead-proposal, after the tester and review findings of part B; each reversible in one PR).**
+  - **The answer to a held `input` line is `pressed`, not `ack`.** The tap answers `arm`, `sync` at once from the command thread, but the press only when
+    the machine is at rest, on a thread of its own. Counting `ack`s let the `ack` of a later `arm` (a `delay` fault with a `time` or `position` trigger sent
+    meanwhile) pass for the press: the line was released while the machine still moved and the door opened one line late. The tap now writes
+    `<SOH>machsim-tap pressed`; the broker takes only that line (and only after it sent the command) as the answer, and the press no longer counts in `acks`.
+  - **A `duration` of a press at a line is timed by the tap at the press.** The command is `input <pin> <on|off> <n> [<ticks>]`; the tap sets the timer of fault
+    `n` while the clock still stands at the press (as `timer <n> <ticks>` does at a fault point), so the release is exactly `ticks` after the `F` line whatever the
+    host does meanwhile (at `--speed 0` the clock used to run on for a host-dependent number of ticks before a separate `timer` command arrived). The broker
+    registers the switch back when it sends the command.
+  - **`~` and a soft reset end the wait behind a door only when the door input is off.** grblHAL ignores a cycle start while the door is ajar and is behind
+    the door again after a reset with it open; the broker used to forget the wait at the first `~`, so a later line-triggered `input` that would close the
+    door was never sent. `Points::door_open` follows the door input (set at a press, a fault point and the switch back).
+  - **A door during a jog (observation, not a criterion).** The firmware stops the jog at the door (decelerates, the position stands) and stays in state `Jog`:
+    no `Door` state in the `R` events, and it does not resume without `~`. That is the built firmware's answer and the simulator reports it as it is; the
+    tap does not change states the firmware does not change. `edge_door_opens_during_a_jog_and_nothing_alarms` records it and stays as it is.
+  - **`~` is a barrier like an input.** At `--speed 1` two runs of criterion 16 differed in the steps right after the resume (the stepper ran on a block the
+    grbl thread was still preparing). The tap's stepper now waits for two heartbeats of the grbl thread after it delivers `~`, as it does after an input level
+    changes (`mcu_input_changed`, f8dh 1).
+  - **The dump's `inputs` is left out when no input changed** (spec anjs part A1, `docs/config-formats.md`); the tester's edge test expected an empty list and
+    is corrected. `inputs[].active` lists the control inputs in the order `Pn:` prints them (R H S D E); `PinMask::pins` yields that order and the two
+    `Pin::ALL`-order assertions of the tester's tests are corrected.
+  - **Module sizes (CLAUDE.md section 5).** `Pin` and `PinMask` moved from `fault.rs` to their own module `pin.rs` (the `N` event no longer depends on the fault
+    script); the `input` fault at a line is `broker/press.rs`; the faults applied at a line's first byte are `broker/line_fault.rs`. `points.rs`, `wire.rs` and
+    `fault.rs` are under 500 lines before their tests again and no function is over 60 lines.

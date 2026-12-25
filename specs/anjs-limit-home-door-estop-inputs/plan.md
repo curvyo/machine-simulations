@@ -158,7 +158,7 @@ counts on the firmware's own clock; the letters of `Pn:`).
   machine that stands in a hold, behind its door or in an alarm, the control interrupt as the barrier, the clock held until the grbl
   thread has taken the input at a fault point; rebuild with `scripts/build_grblhal.sh`.
 - `machsim-firmware-io` (`broker`): the fault kind `input` at a fault point (command, `timer` for the duration, the switch back at
-  the timer's fault point) and at a line (the line waits for the answers of the lines before it, the tap's rest and its `ack`).
+  the timer's fault point) and at a line (the line waits for the answers of the lines before it, the tap's rest and its `pressed`).
 - `machsim-ctl`: `plan.rs` is split (`plan/mod.rs`, `plan/files.rs`), the inputs file with header 4 and the pipe for it.
 - `tests/stand-in/grblhal_stand_in.py`: header 4, the `input` command, `N` letters, `Pn:` letters, door, hold and e-stop as
   far as the default-profile tests need.
