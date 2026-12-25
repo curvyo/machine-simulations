@@ -1,9 +1,9 @@
 //! Spec kthx part D in the core: the triggers `time` and `position` and the kind `delay` in the `[[fault]]` tables, their error
 //! fixtures (positions written by hand), and the printed scenario text. Criterion numbers in the test names are the spec's.
 
+use machsim_core::Mm;
 use machsim_core::config::{ConfigError, Scenario, parse_scenario, parse_server_scenario};
 use machsim_core::fault::{Fault, FaultKind, Garble, Region, Trigger, faults_toml};
-use machsim_core::Mm;
 
 use crate::support::fixture_dir;
 
@@ -90,14 +90,19 @@ fn c21_the_printed_scenario_reads_back_to_the_same_faults() {
     let again = parse_scenario("printed.toml", &printed).unwrap();
     assert_eq!(again.faults, scenario.faults);
     assert!(printed.contains("time = 2.0\n"), "{printed}");
-    assert!(printed.contains("position = { x = [50.0, 300.0] }\n"), "{printed}");
+    assert!(
+        printed.contains("position = { x = [50.0, 300.0] }\n"),
+        "{printed}"
+    );
     assert!(printed.contains("delay = 1.5\n"), "{printed}");
 }
 
 #[test]
 fn c21_a_delay_is_for_the_command_not_for_the_server() {
     let text = text("fault-delay-line.toml");
-    let error = parse_server_scenario("s.toml", &text).unwrap_err().to_string();
+    let error = parse_server_scenario("s.toml", &text)
+        .unwrap_err()
+        .to_string();
     assert!(error.ends_with("faults are for machsim-ctl run"), "{error}");
 }
 
@@ -121,7 +126,8 @@ fn c33_a_position_without_a_range_or_with_a_wrong_one_is_named() {
     );
     let unknown = error_of("bad-fault-position-unknown-axis.toml");
     assert!(
-        unknown.starts_with("bad-fault-position-unknown-axis.toml:5:14:") && unknown.contains("`w`"),
+        unknown.starts_with("bad-fault-position-unknown-axis.toml:5:14:")
+            && unknown.contains("`w`"),
         "{unknown}"
     );
 }

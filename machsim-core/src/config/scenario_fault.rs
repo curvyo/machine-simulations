@@ -95,7 +95,8 @@ pub(super) fn faults_of(
                 ),
             ));
         }
-        if fault.needs_tap() && faults.iter().filter(|other| other.needs_tap()).count() == POINTS_MAX
+        if fault.needs_tap()
+            && faults.iter().filter(|other| other.needs_tap()).count() == POINTS_MAX
         {
             return Err(source.error(
                 &table.span(),
@@ -235,9 +236,12 @@ fn range_of(
             format!("`position.{letter}` must be `[lo, hi]`, two numbers in machine mm"),
         )
     };
-    let Some([lo, hi]) = value.get_ref().as_array().map(Vec::as_slice).and_then(|pair| {
-        <&[Value; 2]>::try_from(pair).ok()
-    }) else {
+    let Some([lo, hi]) = value
+        .get_ref()
+        .as_array()
+        .map(Vec::as_slice)
+        .and_then(|pair| <&[Value; 2]>::try_from(pair).ok())
+    else {
         return Err(shape());
     };
     let number = |value: &Value| {
@@ -393,7 +397,11 @@ fn number(
         value.get_ref().as_integer().map(|whole| whole as f64)
     });
     match parsed {
-        Some(number) if number.is_finite() && number <= max && (number > min || (!above_min && number >= min)) => {
+        Some(number)
+            if number.is_finite()
+                && number <= max
+                && (number > min || (!above_min && number >= min)) =>
+        {
             Ok(number)
         }
         Some(number) => Err(source.error(

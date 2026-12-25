@@ -4,6 +4,8 @@
 //! The file is the one of spec anjs (`machsim-inputs 1` and `2`, the probe and switch lines): part D keeps every line of it
 //! and gives the whole file the next header, `machsim-inputs 3`, which also tells the tap to read commands on its stdin.
 
+use std::fmt::Write;
+
 use crate::fault::{Fault, FaultReport, Region, Trigger};
 use crate::{Axis, FirmwareEvent, Machine, MachineState, Mm, Ns};
 
@@ -79,14 +81,16 @@ pub fn inputs_text(
         out.push_str(line);
         out.push('\n');
     }
-    out.push_str(&format!("gap {gap_ticks}\n"));
+    let _ = writeln!(out, "gap {gap_ticks}");
     for (index, fault) in faults.iter().enumerate() {
         match fault.trigger {
             Trigger::Line(_) => {}
-            Trigger::Time(ticks) => out.push_str(&format!("at {index} time {ticks}\n")),
+            Trigger::Time(ticks) => {
+                let _ = writeln!(out, "at {index} time {ticks}");
+            }
             Trigger::Position(region) => {
                 let [x0, y0, z0, x1, y1, z1] = box_steps(machine, region);
-                out.push_str(&format!("at {index} box {x0} {y0} {z0} {x1} {y1} {z1}\n"));
+                let _ = writeln!(out, "at {index} box {x0} {y0} {z0} {x1} {y1} {z1}");
             }
         }
     }
@@ -132,10 +136,12 @@ pub fn placed(
     reports
         .into_iter()
         .enumerate()
-        .map(|(index, report)| match found.get(index).copied().flatten() {
-            Some((at, position)) if report.fired() => report.reached(at, position),
-            _ => report,
-        })
+        .map(
+            |(index, report)| match found.get(index).copied().flatten() {
+                Some((at, position)) if report.fired() => report.reached(at, position),
+                _ => report,
+            },
+        )
         .collect()
 }
 
@@ -232,7 +238,9 @@ mod tests {
         let rules = "machsim-inputs 2\nlimit x min -250 no\nstop x max 7000\n";
         let faults = [fault(FaultKind::Stuck, Trigger::Time(1))];
         let text = inputs_text(Some(rules), &machine, &faults, 1).unwrap();
-        assert!(text.starts_with("machsim-inputs 3\nlimit x min -250 no\nstop x max 7000\ngap 1\n"));
+        assert!(
+            text.starts_with("machsim-inputs 3\nlimit x min -250 no\nstop x max 7000\ngap 1\n")
+        );
     }
 
     #[test]

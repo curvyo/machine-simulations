@@ -4,6 +4,7 @@ mod args;
 mod control;
 mod dump;
 mod plan;
+mod points;
 mod remembered;
 mod reset;
 mod scenario_apply;
@@ -16,7 +17,6 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use machsim_core::ClockRate;
 use machsim_core::dump::Reason;
 use machsim_firmware_io::{
     Config, FluidNcConfig, G2CoreConfig, LinuxCnc, LinuxCncConfig, Ports, PortsConfig, Simulator,
@@ -129,7 +129,7 @@ fn execute(run: &Run, base: &Run) -> Result<()> {
     simulator.set_faults(plan.faults.clone());
     let dumper = Arc::new(Dumper::new(
         parts_of(&plan),
-        (&events, idle_gap_ticks(run)),
+        (&events, points::idle_gap_ticks(run)),
         simulator.prober(),
     ));
     if run.dump.is_some() || run.control.is_some() {
@@ -316,15 +316,6 @@ fn finish(run: &Run, simulator: &mut Simulator, dumper: &Dumper, signalled: bool
     Ok(())
 }
 
-/// The idle gap of the run in ticks of the grblHAL clock.
-fn idle_gap_ticks(run: &Run) -> u64 {
-    let gap = (run.idle_gap * f64::from(ClockRate::GRBLHAL_SIM.hz())).round();
-    // invariant: the gap is a non-negative number of seconds checked by the argument parser.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let gap = gap as u64;
-    gap
-}
-
 /// A setting the firmware rejected is named at its place in the scenario; any other error stays as it is.
 fn setup_error(run: &Run, plan: &Plan, error: anyhow::Error) -> anyhow::Error {
     if let Some(machsim_firmware_io::Error::SetupRejected { line, reply }) = error.downcast_ref()
@@ -499,7 +490,7 @@ fn rebase(run: &Run, events: &std::path::Path) -> Result<()> {
         let text = std::fs::read_to_string(events).context("read the event file")?;
         // A last line the firmware did not finish is left out, as the dump leaves it out.
         let (whole, _) = machsim_core::whole_lines(&text);
-        std::fs::write(rebased, rebase_idle(whole, idle_gap_ticks(run))?)
+        std::fs::write(rebased, rebase_idle(whole, points::idle_gap_ticks(run))?)
             .context("write the rebased event file")?;
     }
     Ok(())
