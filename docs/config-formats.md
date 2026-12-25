@@ -563,7 +563,7 @@ for `start_tool`, `G10 L2 P1 X Y Z` for a work zero that is not the machine orig
 with another controller `--scenario`, `--dump` and `--control` are refused (so are the faults below). `machsim-server`
 refuses a `[[fault]]` table with "faults are for machsim-ctl run".
 
-### Faults (`[[fault]]`, spec kthx parts B and C)
+### Faults (`[[fault]]`, spec kthx parts B, C and D)
 
 `machsim-ctl run --scenario` also reads a fault script: one `[[fault]]` table for each failure the broker puts on the wire
 between the sender and the firmware. The firmware is real (or nothing): a fault changes what crosses the wire and the
@@ -590,8 +590,17 @@ bytes = 4
 - `id` (optional): `[a-z0-9-]{1,32}`, unique; default `fault-<index>`, the index counting from 0 in file order.
 - Trigger `line = N` (1 to 1 000 000): the Nth line the sender starts since the run's start or the last reset, counted by the
   broker across reconnects (realtime bytes such as `?`, `!`, `~`, 0x18 and any byte from 0x80 up are not lines, nor are
-  the harness's own lines). Two faults on one line are an error. The triggers `time` and `position` and the kind `delay` are
-  part D of the spec and are refused with a message that says so.
+  the harness's own lines). Two faults on one line are an error.
+- Trigger `time = T` (part D; seconds, 0 to 1 000 000, a whole or decimal number): the run clock, the time base of the rebased
+  event stream (`--rebased`, `--idle-gap`: the first step of a run is one gap after 0, a pause for the sender is one gap). The
+  fault fires at the first step at or after `T`, with the simulated clock stopped there; its `F` line in the event file stands
+  on that step's tick, right after the step. A trigger past the end of the program never fires (`fired` false). Faults that
+  act on a moment have a number in the event file: `F <n>`, `n` the fault's index in the file, from 0.
+- Trigger `position = { x = [lo, hi], y = [lo, hi], z = [lo, hi] }` (part D; machine mm, inclusive, at least one axis, each `lo`
+  not above `hi` and the range inside the travel of its axis on the machine the run uses): fires at the first step after which the
+  machine stands inside the box, again with the clock stopped there. `[50, 300]` for X at 250 steps per mm is the step at X 50.000
+  (step 12 500). The ranges are rounded inwards to whole steps with a tolerance of a millionth of a step.
+- At most 256 faults may stop the clock (a `time` or `position` trigger, or kind `delay`).
 - Kinds (effect `injected`: only the wire changes; `firmware`: the firmware reacts as on a machine):
 
 | Kind | Keys | What happens at line N | Effect |
@@ -600,12 +609,47 @@ bytes = 4
 | kind `drop` | `bytes` 0 to 4096, default 0 | The first `bytes` bytes of the line (counted from its first non-blank byte, its line end included) reach the firmware, then the sender's connection is closed. The firmware gets the unfinished line ended with `#`, and its whole reply (`ok` or `error`, and the lines of a `$` read) is swallowed. On a pty the bridge closes the master (the sender's reads end), opens a new pty and prints `pty <path>` again; the dump's `transport.pty` names the new one. | injected |
 | kind `garble` | `mode` `"flip"` with `byte` 0 to 255 and `bit` 0 to 7, or `"truncate"` with `byte` 0 to 255 | The reply the firmware gives to the line (its `ok` or `error:<n>` line, `\r\n` included) is changed on its way: one bit flipped (`ok` with byte 0, bit 0 is `nk`) or only the first `byte` bytes sent (`byte = 1` is `o` without a line end, followed directly by the next output). A status report that comes between is not touched. | injected |
 | kind `stuck` | none | The line and every later one (blank ones too) are neither forwarded nor answered until the sender sends 0x18; `?`, `!`, `~` and the other realtime bytes still pass, and after the 0x18 the firmware's welcome line reaches the sender. Faults on later lines do not fire meanwhile. | injected |
+| kind `delay` | `delay` above 0, at most 600 (seconds, part D) | The reply to the line, and every byte the firmware writes behind it, reaches the sender `delay` of the firmware's own simulated clock late (which also runs while the firmware is idle; at `--speed 1` that is real time, at `--speed 0` no wall time). The firmware never knows. | injected |
 | kind `reset` | none | The broker sends a soft reset (0x18) to the firmware before the line, holds the line until the firmware's welcome line has come (at most 5 s), then forwards it. A reset in motion is the firmware's own business (`ALARM:3` when it stops the steppers). | firmware |
+
+At a `time` or `position` trigger (part D) the same kinds act at the fault point instead of at a line: `error` and `stuck` on the
+next line the sender starts after it, `drop` closes the connection there, `garble` and `delay` take the next `ok` or `error`
+reply line the firmware writes, and `reset` is a soft reset the firmware gets at that tick: the tap hands 0x18 to the serial
+interrupt with the clock stopped and keeps it stopped until the firmware has handled it, so that the alarm, the spindle and
+coolant off and the `A 3` line all stand on the tick of the stop. Run the same scenario twice and the `F` ticks, the steps and
+the alarm's tick are the same, also under load.
+
+```toml
+[[fault]]                      # a soft reset at X 50 while G1 X100 F300 runs: ALARM:3 at step 12 500 in every run
+kind = "reset"
+position = { x = [50, 300] }
+
+[[fault]]                      # the first ok after simulated second 2 arrives garbled
+kind = "garble"
+mode = "flip"
+byte = 0
+bit = 0
+time = 2.0
+
+[[fault]]                      # the reply to line 3 comes 1.5 simulated seconds late
+kind = "delay"
+line = 3
+delay = 1.5
+```
 
 Errors are `<file>:<line>:<column>: <message>` as everywhere in the scenario: an unknown kind (the message lists them), a
 missing or second trigger, `line` 0, two faults on one line, a repeated `id`, a key that belongs to another kind
-(`` `code` is a key of kind "error", not of kind "drop" ``), a missing key of the kind. Fixtures:
-`tests/fixtures/scenarios/fault-*.toml` and `bad-fault-*.toml`. `--print-scenario` prints the table with every key written.
+(`` `code` is a key of kind "error", not of kind "drop" ``), a missing key of the kind, a `time` outside 0 to 1 000 000 seconds, a
+`delay` of 0 or above 600, a `position` without a range, with a pair that is not `[lo, hi]` or with `lo` above `hi`, and (when the
+machine is known) a range outside the travel of its axis. Fixtures:
+`tests/fixtures/scenarios/fault-*.toml`, `points.toml` and `bad-fault-*.toml`. `--print-scenario` prints the table with every key written.
+
+The inputs file of a run with such a fault is `machsim-inputs 3`: the lines of the file the run would have had (the probe rules and
+the switches, unchanged), then `gap <ticks>` (the idle gap of the run clock) and one `at <n> time <ticks>` or
+`at <n> box <x0> <y0> <z0> <x1> <y1> <z1>` line (steps from the power-on position, inclusive) for each fault with a `time` or `position`
+trigger; `tests/fixtures/inputs/points.txt` is the one of `points.toml`. The simulator then takes commands on its standard input
+(`continue`, `reset`, `sync`, `arm <n> <seq>`, `timer <n> <ticks>`) and ends when the pipe closes; a run without such a fault gets the
+file and the event file it had before. The file is internal: it is written by `machsim-core` and read by the patched simulator only.
 
 ### Reset (spec kthx part C)
 
@@ -657,7 +701,7 @@ meaning bumps it. The keys:
 - `inputs`, `states`, `homed` (spec anjs part A1; left out when empty, so older dumps are unchanged): `inputs` is `{ time_ns, active }` per change of the limit inputs the firmware sees (`active`: the axes as `"x"`, `"y"`, `"z"`), `states` is `{ time_ns, state }` per change of the firmware's state (`idle`, `run`, `hold`, `jog`, `home`, `alarm`, `door`, `check`, `tool`, `sleep`), `homed` the axes of the last successful homing cycle
 - `power_cut` (spec anjs part A2; left out of the dump, not `null`, when no shut-off switch took the power from the motors, so older dumps are unchanged): `{ time_ns, axis, end }`, the run time of the tap's `O` event, the axis (`"x"`, `"y"` or `"z"`) and the end of the switch (`"min"` or `"max"`); only the first cut is kept. A machine whose `start` lies on a shut-off switch has it at time 0 (the motors have no power at power-on)
 - `alarms`: `{ code, time_ns }` per alarm the firmware raised (the tap's `A <code>` event), in order; never an alarm the firmware did not raise
-- `faults` (spec kthx part B): one entry per `[[fault]]` in file order: `id`, `kind`, `effect` (`"injected"` or `"firmware"`), `trigger` (`{ "line": N }`), `fired`, and when it fired `line` (the line count then) and `detail`: for `error` `{ replied: "error:3" }`, for `drop` `{ bytes }`, for `garble` `{ mode, before, after }` (the reply as it was and as the sender got it; `{}` until the reply came), for `stuck` `{ swallowed }` (the lines it swallowed so far), for `reset` `{}`. A fault the firmware itself caused (grblHAL repeats the last error until a `$` line) is in no entry: an injected `error` is a fault that fired, with `lines.forwarded` below `lines.started`
+- `faults` (spec kthx part B): one entry per `[[fault]]` in file order: `id`, `kind`, `effect` (`"injected"` or `"firmware"`), `trigger` (`{ "line": N }`, `{ "time": seconds }` or `{ "position": { "x": [lo, hi], ... } }`), `fired`, and when it fired `line` (the line count then), for a fault on the simulated clock (part D) `time_ns` (the rebased run time of its first `F` event) and `position` (`{ x, y, z }`, the machine's position then, mm to three decimals), and `detail`: for `error` `{ replied: "error:3" }`, for `drop` `{ bytes }`, for `garble` `{ mode, before, after }` (the reply as it was and as the sender got it; `{}` until the reply came), for `stuck` `{ swallowed }` (the lines it swallowed so far), for `delay` `{ delay: seconds }`, for `reset` `{}`. A fault the firmware itself caused (grblHAL repeats the last error until a `$` line) is in no entry: an injected `error` is a fault that fired, with `lines.forwarded` below `lines.started`
 - `lines`: `{ started, forwarded, answered }`: the sender's lines (blank ones left out; one a fault withheld counts as started only, a dropped one as started and, with bytes, forwarded) and the `ok` and `error` answers (an injected `error` counts), counted by the broker since the start or the last reset
 - `transport`: `{ tcp: "127.0.0.1:<port>" or null, pty: "<path>" or null }`
 

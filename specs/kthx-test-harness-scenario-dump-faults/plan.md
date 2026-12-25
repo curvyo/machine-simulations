@@ -209,7 +209,24 @@ Stream `format_version` stays 18: no stream message changes.
 
 ### Deviations (Proposals, vetoable at the demo)
 
-Filled in as they are made; the architectural ones are dated notes in `adrs.md` (2026-12-25).
+The architectural ones are dated notes in `adrs.md` (2026-12-25, lead proposal); in short:
+
+- **The tap tells the broker in the byte stream, not in the event file** (`[MSG:machsim-tap fault <n>]`, `ack`): the order against the replies is
+  exact and nothing polls. The command pipe is the simulator's stdin, only with the header `machsim-inputs 3`.
+- **A `time` trigger fires at the first step at or after T**, `F` on that step's tick (the run clock has no value between two steps).
+- **A `reset` at a fault point is handed to the UART by the tap and the clock stays stopped until the firmware has handled it**, so that
+  `A 3` is on the tick of the stop in every run (sent over the socket it differed by up to 0.3 s of machine time between runs).
+- **A `delay` arms the tap by the absolute number of the reply** (both sides count `ok`/`error` lines since a `sync`), not by "skip n".
+- **`F <n>`: `n` is the fault's index in the file; at most 256 faults may stop the clock.** The dump's fault entries gain `time_ns` and
+  `position` (format version 1 stays).
+- **The stand-in** answers a move before its steps in a run with fault points, and runs a delay's timer out at once.
+- **Part B's tests that part D changes:** the two "needs part D" tests are gone, the messages "no trigger" and "unknown kind" name the new
+  triggers and `delay`. `machsim-ctl/src/plan.rs` is 512 lines (506 before, 7 over already at part B: left as it is).
+- **Criterion 35's CPU bound** is measured on the CPU time of the whole run (`machsim-ctl` and the simulator, waited-for children of the
+  test, 10 ms ticks): the least of three runs of the spike program with and without ten fault points that change nothing a sender sees.
+- `docs/playbooks/atlas.md` (named by CLAUDE.md) is not in the repository; the code was read with the shell.
+- Spec anjs part B (door, e-stop, hold as scripted inputs) is not built and is not blocked: its kind `input` is one more `FaultKind`, its
+  command one more line of the pipe (`input <name> <0|1>`), its `at` lines the same fault points.
 
 ### Results
 
