@@ -37,6 +37,14 @@ A ratio between two measurements is not scaled.
   code. If a test needs a seam that does not exist, report it.
 - Never weaken an assertion to make a test pass.
 
+## The ignored suite
+`#[ignore]`d tests (built firmware, a display, timing comparisons) run in the profile that fits them:
+`xvfb-run -a cargo nextest run --workspace --profile nightly --run-ignored only --no-fail-fast` takes turns, one test at a
+time, on a host with nothing else to do (no parallel agents, no builds). The `screenshots` profile is for
+`-p machsim-app` (three pictures at a time, the CI job); a test that fails only in a parallel run is a defect of the test or
+the product until it is shown to be the host, so reproduce it alone and under load (busy loops you start and kill again)
+before calling it a flake. A test that measures time compares CPU time, never wall time.
+
 ## Request economy
 Some models bill per request (every tool call re-sends the whole context), so
 few large steps beat many small ones.
