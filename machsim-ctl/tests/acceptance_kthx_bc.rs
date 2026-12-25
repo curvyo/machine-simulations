@@ -489,6 +489,122 @@ fn c17_a_drop_on_a_pty_ends_the_old_path_and_opens_a_new_one() {
     assert_eq!(ctl.dump()["transport"]["pty"], second);
 }
 
+fn open_pty(path: &str) -> std::fs::File {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .unwrap()
+}
+
+/// Reads one reply line of a pty sender (up to and including `\r\n`).
+fn pty_line(pty: &mut std::fs::File) -> String {
+    let mut text = Vec::new();
+    let mut byte = [0_u8; 1];
+    while !text.ends_with(b"\r\n") {
+        pty.read_exact(&mut byte).unwrap();
+        text.push(byte[0]);
+    }
+    String::from_utf8(text).unwrap().trim_end().to_owned()
+}
+
+/// What a drop fault on a pty has to show: the old path ends, a second `pty <path>` is printed, a sender on it gets `$I`
+/// answered, and the dump's `transport.pty` is the new path.
+fn assert_pty_reopened(ctl: &mut Ctl, mut old: std::fs::File, first: &str, moving: bool) {
+    let mut rest = Vec::new();
+    let ended = old.read_to_end(&mut rest);
+    assert!(ended.is_err() || rest.is_empty(), "{ended:?} {rest:?}");
+    let second = ctl.line().strip_prefix("pty ").unwrap().to_owned();
+    assert_ne!(second, first, "a new path");
+    let mut fresh = open_pty(&second);
+    if moving {
+        // While a move is on the firmware answers a `$` command with `error:8`, and the rest of the dropped line gets its
+        // answer in its own time: the new sender waits for the move to end with the status request, always answered.
+        loop {
+            fresh.write_all(b"?").unwrap();
+            if pty_line(&mut fresh).starts_with("<Idle") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    fresh.write_all(b"$I\n").unwrap();
+    let mut seen = Vec::new();
+    loop {
+        let line = pty_line(&mut fresh);
+        let done = line == "ok";
+        seen.push(line);
+        if done {
+            break;
+        }
+    }
+    assert!(
+        seen.iter().any(|line| line.starts_with("[VER:")),
+        "{seen:?}"
+    );
+    assert_eq!(ctl.dump()["transport"]["pty"], second);
+}
+
+/// Issue 116, criterion 17 on the release path of a soft reset: the dropping line sits behind a `reset` fault in the same
+/// write, so it is let through by `release_welcome`, not by the sender's own write.
+#[test]
+fn c17_a_drop_met_when_the_welcome_line_releases_the_lines_behind_a_reset_reopens_the_pty() {
+    let dir = scratch("c17-welcome");
+    let faults = format!(
+        "{}{}",
+        fault("kind = \"reset\"\nid = \"cut\"", 3),
+        fault("kind = \"drop\"\nbytes = 2", 4)
+    );
+    let scenario = scenario(&dir, &faults);
+    let mut ctl = Ctl::start(&dir, &scenario, false, &["--pty"]);
+    let first = ctl.line().strip_prefix("pty ").unwrap().to_owned();
+    assert!(ctl.line().starts_with("control "));
+    let mut old = open_pty(&first);
+    for line in ["$110=5001", "$111=4001"] {
+        old.write_all(format!("{line}\n").as_bytes()).unwrap();
+        assert_eq!(pty_line(&mut old), "ok");
+    }
+    // Line 3 makes the broker reset the firmware; line 4 waits behind it and meets the drop when the welcome line frees it.
+    old.write_all(b"G0 X1\nG0 X2\n").unwrap();
+    assert_pty_reopened(&mut ctl, old, &first, false);
+    let dump = ctl.dump();
+    assert_eq!(fault_of(&dump, "fault-1")["fired"], true);
+    assert_eq!(fault_of(&dump, "cut")["fired"], true);
+}
+
+/// Issue 116, criterion 17 on the release path of a dump's hold: a move is on, the dump waits for it to end and holds the
+/// sender's lines, and the line written meanwhile meets the drop when `release_hold` lets it through. (If the dump had not
+/// begun to hold yet, the line goes the plain way and the test checks that path again: it never fails for the timing.)
+#[test]
+#[ignore = "kthx criterion 17: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c17_the_built_simulator_a_drop_met_when_a_dumps_hold_ends_reopens_the_pty() {
+    let dir = scratch("c17-hold");
+    let scenario = scenario(&dir, &fault("kind = \"drop\"\nbytes = 2", 3));
+    // Real time, so that the move below takes the 5 s it says.
+    let mut ctl = Ctl::start(&dir, &scenario, true, &["--pty", "--speed", "1"]);
+    let first = ctl.line().strip_prefix("pty ").unwrap().to_owned();
+    assert!(ctl.line().starts_with("control "));
+    let mut old = open_pty(&first);
+    old.write_all(b"G0 X1\n").unwrap();
+    assert_eq!(pty_line(&mut old), "ok");
+    // A move of about 5 s: the dump waits for it, up to the second it gives the firmware to be quiet.
+    old.write_all(b"G1 X100 F1200\n").unwrap();
+    assert_eq!(pty_line(&mut old), "ok");
+    let dump = Command::new(env!("CARGO_BIN_EXE_machsim-ctl"))
+        .args(["dump", "--control"])
+        .arg(ctl.control())
+        .current_dir(root())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    old.write_all(b"G0 X2\n").unwrap();
+    let output = dump.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_pty_reopened(&mut ctl, old, &first, true);
+}
+
 // ---------------------------------------------------------------- criterion 18
 
 #[test]
@@ -978,6 +1094,108 @@ fn c26_another_scenario_applies_and_an_invalid_one_is_refused_with_everything_as
     assert_eq!(sender.answer("G0 X1"), "error:9");
     let dump = ctl.dump();
     assert!(dump["scenario"].as_str().unwrap().ends_with("other.toml"));
+}
+
+/// The command line of the process `pid` (the stand-in's or the simulator's), arguments separated by a blank.
+fn command_line(pid: u32) -> String {
+    let bytes = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    String::from_utf8_lossy(&bytes).replace('\0', " ")
+}
+
+/// The firmware process of the run and the value of its flag `flag`, if it has one.
+fn firmware_flag(ctl: &Ctl, flag: &str) -> Option<String> {
+    let firmware = reap::descendants(ctl.child.id());
+    assert_eq!(firmware.len(), 1, "{firmware:?}");
+    let words: Vec<String> = command_line(firmware[0])
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    let at = words.iter().position(|word| word == flag)?;
+    words.get(at + 1).cloned()
+}
+
+/// Issue 116, criterion 26 black box: the other scenario names another machine, tools, material and speed, and the firmware
+/// that starts is given them: its speed flag, and the contact rules (`-P`) that only a machine with a tool setter has and
+/// that hold one disc and one box per tool of the library, at the depths the tools and the material give.
+#[test]
+fn c26_the_other_scenarios_machine_tools_material_and_speed_are_the_ones_the_new_run_uses() {
+    let dir = scratch("c26-names");
+    let first = dir.join("first.toml");
+    std::fs::write(
+        &first,
+        "format_version = 1\nmachine = \"hobby-router\"\nspeed = 0\n",
+    )
+    .unwrap();
+    let second = dir.join("second.toml");
+    std::fs::write(
+        &second,
+        "format_version = 1\nmachine = \"probe-router\"\ntools = \"probe-tools\"\nmaterial = \"pine-probe\"\nspeed = 4\n",
+    )
+    .unwrap();
+    let third = dir.join("third.toml");
+    std::fs::write(
+        &third,
+        "format_version = 1\nmachine = \"probe-router\"\ntools = \"atc-tools\"\nmaterial = \"pine\"\nspeed = 2\n",
+    )
+    .unwrap();
+    let mut ctl = Ctl::start(&dir, &first, false, &["--tcp", "0"]);
+    let _address = ctl.address();
+    assert!(ctl.line().starts_with("control "));
+    assert_eq!(firmware_flag(&ctl, "-t").as_deref(), Some("0"));
+    assert_eq!(
+        firmware_flag(&ctl, "-P"),
+        None,
+        "a hobby router has no tool setter"
+    );
+    let rules_of = |ctl: &Ctl| {
+        let path = firmware_flag(ctl, "-P").expect("the contact rules");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+
+    let (status, _, err) = ctl.reset(Some(&second));
+    assert!(status.success(), "{err}");
+    assert_eq!(
+        firmware_flag(&ctl, "-t").as_deref(),
+        Some("4"),
+        "the other scenario's speed"
+    );
+    let rules = rules_of(&ctl);
+    assert_eq!(
+        rules.matches("\ndisc ").count(),
+        3,
+        "probe-tools has three tools: {rules}"
+    );
+    assert!(
+        rules.contains("\nbox 0 1250 1250 8750 8750 -12500\n"),
+        "{rules}"
+    );
+    assert!(
+        rules.contains("\nbox 1 1250 1250 8750 8750 -2500\n"),
+        "{rules}"
+    );
+    assert!(
+        rules.contains("\nbox 2 1250 1250 8750 8750 -4375\n"),
+        "{rules}"
+    );
+    assert_eq!(
+        ctl.dump()["scenario"].as_str().unwrap(),
+        second.to_str().unwrap()
+    );
+
+    // And again to a third one: nothing of the second one is left (every value is the third one's).
+    let (status, _, err) = ctl.reset(Some(&third));
+    assert!(status.success(), "{err}");
+    assert_eq!(firmware_flag(&ctl, "-t").as_deref(), Some("2"));
+    let rules = rules_of(&ctl);
+    assert_eq!(
+        rules.matches("\ndisc ").count(),
+        7,
+        "atc-tools has seven tools: {rules}"
+    );
+    assert!(
+        rules.contains("\nbox 6 1250 1250 8750 8750 -17500\n"),
+        "{rules}"
+    );
 }
 
 /// Issue 116: a hand-written client (same user, socket 0600) can send a name with a control character; the run refuses it
