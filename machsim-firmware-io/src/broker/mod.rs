@@ -100,6 +100,7 @@ impl Shared {
             }
         }
         if fed.close {
+            self.lock().faulted.insert(id);
             self.drop_client(id);
         }
         fed.close
@@ -219,6 +220,10 @@ impl Shared {
     /// Returns whether a fault closed the sender's connection: the pty bridge opens a new pty then.
     pub(crate) fn client_wrote(&self, id: u64, bytes: &[u8]) -> bool {
         let mut state = self.lock();
+        if state.faulted.contains(&id) {
+            // Closed by a fault: what was queued on the socket before the close is part of the dead connection.
+            return false;
+        }
         if state.wire.restarting {
             // The firmware is being replaced: what is written now is for no firmware.
             return false;
@@ -257,6 +262,19 @@ impl Shared {
         }
     }
 
+    /// Whether a fault closed the sender's connection (the pty bridge looks for it, since lines released later pass through
+    /// the fault stage on other threads than the bridge's).
+    pub(crate) fn fault_closed(&self, id: u64) -> bool {
+        self.lock().faulted.contains(&id)
+    }
+
+    /// Asks the firmware for a status report that no sender sees (unless it asked for one itself); the state word is
+    /// remembered on the way.
+    pub(crate) fn ask_status_silently(&self) {
+        self.lock().silent_status = Some(Instant::now());
+        self.send_upstream(b"?");
+    }
+
     /// From now on a sender's Ctrl-F is dropped instead of shutting the firmware down.
     pub(crate) fn refuse_shutdown_from_senders(&self) {
         self.lock().refuse_shutdown = true;
@@ -267,6 +285,7 @@ impl Shared {
         state.clients.remove(&id);
         state.closers.remove(&id);
         state.written.remove(&id);
+        state.faulted.remove(&id);
         state.activity.left(id);
         if state.owner == Some(id) {
             state.owner = None;
@@ -326,7 +345,11 @@ impl Shared {
             if kept {
                 line.push(byte);
             }
-            if state.capture.is_none() && state.swallow == 0 && !state.wire.holds_for_garble() {
+            if state.capture.is_none()
+                && state.swallow == 0
+                && state.silent_status.is_none()
+                && !state.wire.holds_for_garble()
+            {
                 // Everything of the line that was held back while a capture was set or an answer is dropped goes now.
                 if kept {
                     out.extend_from_slice(line.get(*sent..).unwrap_or_default());
@@ -406,6 +429,11 @@ impl Broker {
     /// Opens a pty and bridges it; returns the slave device a sender opens as a serial port.
     pub(crate) fn listen_pty(&self) -> Result<std::path::PathBuf, Error> {
         ports::spawn_pty(&self.own_target(), &self.shared.closing).map(|pty| pty.current())
+    }
+
+    /// The broker's own `?`, whose report no sender sees (see [`Shared::ask_status_silently`]).
+    pub(crate) fn ask_status_silently(&self) {
+        self.shared.ask_status_silently();
     }
 
     pub(crate) fn send(&self, bytes: &[u8]) {

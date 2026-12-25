@@ -229,7 +229,7 @@ impl Simulator {
         let end = Instant::now() + timeout;
         loop {
             let asked = Instant::now();
-            self.broker.send(b"?");
+            self.broker.ask_status_silently();
             thread::sleep(Duration::from_millis(100));
             if self.broker.machine_at_rest_since(asked) {
                 return true;
@@ -248,7 +248,7 @@ impl Simulator {
         let mut progress = Progress::new(stall, Instant::now());
         loop {
             let asked = Instant::now();
-            self.broker.send(b"?");
+            self.broker.ask_status_silently();
             thread::sleep(Duration::from_millis(100));
             if self.broker.machine_at_rest_since(asked) {
                 return true;

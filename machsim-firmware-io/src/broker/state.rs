@@ -44,6 +44,11 @@ pub(crate) struct State {
     /// cycle answers none until it ends) writes one report for all that came meanwhile, so a report the broker's own
     /// query takes is shared with the owner when this is not zero.
     pub(super) status_wanted: u32,
+    /// The broker asked for a status report of its own (`?` of the wait for the end of a run): the next report is nobody's
+    /// to read, unless the owner asked too.
+    pub(super) silent_status: Option<Instant>,
+    /// The senders a fault closed: what they still write is ignored, and a pty bridge opens a new pty for them.
+    pub(super) faulted: HashSet<u64>,
     /// The last byte of the owner was a carriage return: a line feed right behind it ends nothing (grblHAL answers a
     /// CR LF pair once).
     pub(super) after_cr: bool,
@@ -87,6 +92,9 @@ impl State {
             senders_done: self.senders_done,
             activity: std::mem::take(&mut self.activity),
             closers: std::mem::take(&mut self.closers),
+            faulted: std::mem::take(&mut self.faulted),
+            // The restart that asked for this run is not over before `rearm` has returned.
+            wire: self.wire.for_a_new_run(),
             faults,
             ..State::default()
         };
@@ -174,11 +182,15 @@ impl State {
             self.machine = Some(word);
             self.last_status = Some(Instant::now());
         }
-        let taken = sent == 0
+        let mut taken = sent == 0
             && self
                 .capture
                 .as_mut()
                 .is_some_and(|capture| capture.takes(text));
+        if sent == 0 && !taken && self.silent_status.is_some() && text.starts_with('<') {
+            self.silent_status = None;
+            taken = true;
+        }
         // One report answers every status request that came before it: the one the query took is the owner's `?` too.
         let shared_report = taken && text.starts_with('<') && self.status_wanted > 0;
         if text.starts_with('<') {

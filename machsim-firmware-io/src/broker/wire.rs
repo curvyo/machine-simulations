@@ -95,6 +95,18 @@ pub(crate) struct Wire {
 }
 
 impl Wire {
+    /// What stays when a new firmware run begins: the restart that asked for it is not over before `rearm` has returned,
+    /// and the welcome lines are counted over all runs.
+    pub(super) fn for_a_new_run(&self) -> Wire {
+        Wire {
+            restarting: self.restarting,
+            welcomes: self.welcomes,
+            ..Wire::default()
+        }
+    }
+}
+
+impl Wire {
     /// A sender's soft reset (or ours): the firmware drops its unanswered lines, so nothing is owed any more.
     fn reset(&mut self) {
         self.mode = Mode::Forward;
