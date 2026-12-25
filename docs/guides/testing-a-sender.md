@@ -212,6 +212,37 @@ tcp 127.0.0.1:5000
 - A normally closed contact (`limit_contact = "nc"`) shows its input in `Pn:` while the switch is released unless `$5` inverts
   it; a catalog laser with `homing = true` answers `$H` after homing X and Y only (`$44=3`).
 
+## Door, e-stop and the other inputs (spec anjs part B)
+
+A scenario can press the firmware's own control inputs: the door, the emergency stop, reset, feed hold and cycle start, at a position, a
+simulated time or a line of your sender (`kind = "input"`, [`docs/config-formats.md`](../config-formats.md), "Control inputs"). The firmware
+is the real grblHAL; what it does is what a machine does, so your connector sees the same states and texts.
+
+```text
+machsim-ctl run --scenario tests/fixtures/scenarios/door.toml --events /tmp/e.txt --rebased /tmp/r.txt --dump /tmp/end.json --control /tmp/m.sock --tcp 0 --speed 1
+```
+
+| Input | What the sender sees | What it does to recover |
+|---|---|---|
+| door `on` in a move | the machine slows down and stops after about a millimetre; `?` shows `<Door:1|...|Pn:D>` (door open), after the input goes off `<Door:0|...>` (closed, waiting); `[MSG:Check Door]`; the spindle and coolant go off | `~` (cycle start) once the door is closed: `Door:0` is left and the move goes on to its end. A line sent meanwhile is answered `ok` and queued. |
+| feed hold `on` | `<Hold:0|...|Pn:H>` when the machine has stopped (a few hundred steps later) | `~`, or the cycle start input |
+| e-stop `on` | in motion the last step is the one that pressed it; `ALARM:10`, `[MSG:Emergency stop - clear, then reset to continue]`, `<Alarm|...|Pn:E>`; every G-code line is refused | neither `$X` (`error:79`) nor a soft reset unlock while the input is on (the reset byte shows nothing then: no welcome line). Release it, then `0x18`, wait for `[MSG:'$H'|'$X' to unlock]`, then `$X` (`[MSG:Caution: Unlocked]`, `ok`): the state is `Idle` |
+| reset `on` in a move | as after `0x18`: the steppers stop on that step, `ALARM:3` (position lost), the welcome line | `$X`, home again |
+| cycle start `on` | resumes a hold or a door that is closed: `Pn:S` while it is on | none |
+
+- **Where the input is pressed.** `position = { x = [50, 300] }` and `time = T` press at the first step in the box or at or after T
+  (the clock stands there until the firmware has taken the input, so the step and every later step are the same in every run, also
+  on a busy host). A machine that stands makes no step, so what presses an input while it waits is `line = N`: the broker holds your
+  line N until it has answered every line before it and the machine is at rest, presses the input, waits until the firmware has
+  taken it, then forwards the line. The dump's fault has `time_ns` and `position` of that moment.
+- **`duration`** sets the input back after that long on the firmware's own clock (also while the machine waits behind its door). At
+  `--speed 0` those seconds pass in milliseconds of host time: poll for the state that stays (`Door:0` until `~`), or run at `--speed 1`
+  to see `Door:1` for the whole duration. The dump's `states` and `inputs` list the changes whatever the speed.
+- **Polling.** Send the bare `?` byte, not `?` and a line end (an empty line is answered `ok` and shifts every reply). After an `ok` a move may
+  not have started: wait for the end position or for the state you test. A critical alarm (e-stop, hard limit) answers `?` about once a second
+  of host time on the built simulator, so allow it.
+- `Pn:` prints the pressed limit axes first (`X`, `Y`, `Z`), then the control inputs in the order `R H S D E`: `Pn:XD`.
+
 ## The same setup from one file
 
 Spec [2vw2](../../specs/2vw2-sender-mode-and-server-file/specification.md), part C. The flags above can live in a scenario

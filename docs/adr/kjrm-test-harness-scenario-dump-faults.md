@@ -106,3 +106,7 @@ The dump:
   the event file; a soft reset at a fault point is handed to the firmware by the tap; a delay counts replies. Decision 4's "acknowledged by an
   event in the event file" and decision 5's "skip" are replaced by these.
 
+- 2026-12-25 (lead-proposal, spec anjs part B; Proposal): the fault kind `input` (door, e-stop, reset, feed hold, cycle start; effect `firmware`) is one more kind
+  the broker applies at a fault point (the pipe command `input <pin> <on|off>`, then `timer <n> <ticks>` for a `duration`, answered at the timer's own fault point
+  by the opposite level) and at a line (`input <pin> <on|off> <n>`, answered `ack`, with the sender's line held until then). The inputs file for a run with such a
+  fault has the header `machsim-inputs 4`. Details: ADR f8dh's note of the same day.

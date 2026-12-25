@@ -160,3 +160,36 @@ Dated notes (2026-12-22, lead-proposal, review round of part A2; Proposal, vetoa
   without the Y home switch because both cannot be on one end. Nothing is added: the combination cannot be built.
 - **The limit edge follows `$5` at every settings change** (see ADR f8dh's note of today): a `$5` after `$21` with no reset between
   them alarms as the other order does.
+
+Dated notes (2026-12-25, lead-proposal, part B built; each reversible in one PR):
+
+- **No new ADR.** [f8dh](../../docs/adr/f8dh-switches-and-control-inputs-from-the-model.md) decided the input pins in the tap (decision 4, the e-stop
+  mapping, and 6, the pipe command); kthx part D built the pipe and the fault points the inputs ride on. f8dh and [kjrm](../../docs/adr/kjrm-test-harness-scenario-dump-faults.md)
+  get a dated note each.
+- **The inputs file has no `input` line.** f8dh 3 had an `input <pin> <on|off> [<ticks>]` action on `at` lines. Part D made the broker the one that
+  applies a fault at a fault point (`F <n>`, the tap's marker line in the byte stream, `continue`), so an input fault is one more kind the broker
+  applies there: it sends the pipe command `input <pin> <on|off>` (and `timer <n> <ticks>` for a `duration`, and `input <pin> <off|on>` at the timer's own
+  fault point) before `continue`. The file only gets the header `machsim-inputs 4` (so the tap knows it presses inputs); the `at` lines are the ones of part D.
+- **The pipe command has two forms.** `input <pin> <on|off>` sets the pin now (the clock stands at a fault point, or the broker switches back after a
+  duration); `input <pin> <on|off> <n>` is for a fault at a line: the tap waits until the firmware is at rest (the idle mark `I 1` is written, nothing is
+  planned or stepping, no real-time flag pending), writes `F <n>` (so the dump has time and position), sets the pin, waits until the interrupt has run
+  and the grbl thread has passed its main loop a few times, and answers `ack` in the byte stream. The broker holds the sender's line like it holds one
+  behind its own soft reset (`Wait`, the bytes behind it kept), sends the command only when every line before it is answered (otherwise "at rest" would be
+  true before the firmware has read them), and lets the line go on when the `ack` came (a welcome line of a reset input does not end that wait).
+- **The clock stays stopped until the firmware has taken the input** (`fault_input_settle`, like `fault_reset` of part D): after `continue` the tap runs the
+  pending pin change interrupt itself (`mcu_gpio_service`), and the grbl thread's next 20 passes, before the simulated clock goes on. Without it the
+  alarm's, the spindle's and the coolant's lines of an e-stop were stamped with whatever tick the host's grbl thread reached (a few ms of machine time apart
+  in two runs); with it they stand on the tick of the stop. The control interrupt is also the barrier of ADR f8dh 1 for these inputs
+  (`mcu_input_changed` from `Control_IRQHandler`): the stepper waits for the grbl thread to take a door, a hold or a cycle start before its next step.
+- **Idle marks and states in a scripted run** (header 4 only, so that every other run keeps its event file byte for byte): a machine that stands in a hold,
+  behind its door, in an alarm or an e-stop is idle for the tap, as it is in a tool change; `I 1` is also written when the steppers stop at the end of a hold's
+  or a door's deceleration (like in a homing cycle), so the spindle and coolant lines the core writes then lie in an idle stretch and the rebase puts them
+  on the tick of the last step. Every state change is an `R` line in such a run (`run`, `hold`, `door`, `alarm`, `idle`): the firmware's own sequence, in which
+  a resume after a door is `idle`, `run`, `idle`, `run` in one tick. Other runs keep the stretch from a homing cycle or an alarm to idle.
+- **The e-stop mapping** is f8dh 4 as written: the simulator's pin bit 4 (it was `block_delete` in the core's signal word) is `control_signals_t.e_stop`, the
+  pin is in `CONTROL_MASK`, `hal.signals_cap.e_stop` is set. The firmware's option list gains `ES`; no recorded transcript of the firmware contains it.
+- **A `duration` is on the firmware's own clock**, not the run clock: a held machine makes no step and the run clock does not advance. The tap's timer of kthx
+  part D (`timer <n> <ticks>`: exactly `ticks` after the fault point just reached, also while the core is idle) is what sets the pin back.
+- **Machine-less fixtures.** Criteria 16 to 21 run on the built-in machine; the limits router starts at X 150, inside the range of the position triggers.
+- **Properties kept.** The tap's whole-line flushes, the 20 ms step flush, the 10 ms stepper pace and the held-line rule are untouched; `busy()` and the state
+  lines only differ in a scripted run; `limit_update` writes the same `N` lines as before when no control pin is active.

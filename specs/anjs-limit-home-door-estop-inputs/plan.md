@@ -169,12 +169,12 @@ counts on the firmware's own clock; the letters of `Pn:`).
 
 ## Tasks
 
-- [ ] B.1 Core: `FaultKind::Input`, the scenario keys and errors, the inputs file header 4, `N` letters in events and dump
+- [x] B.1 Core: `FaultKind::Input`, the scenario keys and errors, the inputs file header 4, `N` letters in events and dump
   (criteria 16, 22, 23).
-- [ ] B.2 Tap patch: e-stop mapping, `input` command, `N` letters, states, idle marks, barrier; rebuild (criteria 16 to 22).
-- [ ] B.3 Broker: `input` at a fault point and at a line (criteria 16, 18 to 21).
-- [ ] B.4 `machsim-ctl`: split `plan.rs`, header 4 and the pipe (criteria 16 to 24).
-- [ ] B.5 Stand-in teaches door, hold, start, reset, e-stop and the `input` command (default-profile tests of 16 to 23).
+- [x] B.2 Tap patch: e-stop mapping, `input` command, `N` letters, states, idle marks, barrier; rebuild (criteria 16 to 22).
+- [x] B.3 Broker: `input` at a fault point and at a line (criteria 16, 18 to 21).
+- [x] B.4 `machsim-ctl`: split `plan.rs`, header 4 and the pipe (criteria 16 to 24).
+- [x] B.5 Stand-in teaches door, hold, start, reset, e-stop and the `input` command (default-profile tests of 16 to 23).
 - [ ] B.6 Tests: acceptance of 16 to 24 on the stand-in, the ignored ones on the built simulator, two runs under load for 17,
   18, 19, 20, 21, and the properties of the tap (c06, `tap_latency`, kthx 35) re-run.
 - [ ] B.7 Docs (README, config formats, testing a sender, ADR notes, spec notes), the demo transcripts, one picture.

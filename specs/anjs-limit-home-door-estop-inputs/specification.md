@@ -355,6 +355,46 @@ Part B: scripted control inputs (after `$H` with `limits-home.toml`, sender with
 24. Given the spike program on `limits-router` after `$H`, with and without a door input that never fires (position outside
     the program's path), then the simulator's CPU time differs by at most 5 percent.
 
+*(2026-12-25, lead-proposal, part B built after kthx parts B to D; each place where the text above no longer fits, and what was built;
+Proposal, vetoable at the demo. Details: [adrs.md](adrs.md), dated notes of 2026-12-25, and ADR [f8dh](../../docs/adr/f8dh-switches-and-control-inputs-from-the-model.md).)*
+- **Where the tests start (criteria 16 to 21).** "After `$H` with `limits-home.toml`" does not fit the trigger: the limits router starts at
+  X 150, inside `x = [50, 300]`, so a position fault fires while it homes (the first step of the cycle stands in the box). The tests of
+  these criteria use the built-in machine, which stands at X 0 (no homing needed, `door.toml`, `estop.toml`, `input-*.toml` have no
+  machine); criterion 22's `X` before `D` and criterion 24 run on the limits router after `$H`.
+- **The fault kind (criterion 23 and the Scope).** `input` has `pin`, `level` and `duration` as written. A time trigger on a pin fires
+  at the first step at or after it (kthx part D), so a machine that stands (in a hold, behind its door, in an alarm) never reaches one.
+  What presses an input while the machine stands is a `line` trigger: the broker holds the line until the replies of the lines before
+  it are in and the machine is at rest, and the tap presses the input in that idle stretch (the "fault points with `at` lines" of the
+  Scope are the ones of kthx part D; the inputs file `machsim-inputs 4` has no `input` line of its own). `duration` counts on the
+  firmware's own clock, as `delay` does (a held machine makes no steps, and the run clock does not advance).
+- **Criterion 16: sub-states.** On the built firmware (parking off) a door in motion stops the machine after 249 steps (about 1 mm at
+  F600) and `?` shows `Door:1` while the input is on and `Door:0` once it is off again, then waits for `~`; `Door:2` and `Door:3` come
+  only with parking (`$41`). At `--speed 0` the 2 s of the firmware's clock pass in a few milliseconds of host time, so a sender polling
+  `?` may never see `Door:1`: the test waits for `Door:0`, which stays until `~`, and reads the rest from the dump (`inputs`, `states`,
+  `faults[].position`). `Q` in "`N`, `Q` lines" reads `R`, the state event of the Amendment 2026-12-21.
+- **Criterion 18.** `ALARM:10` with `[MSG:Emergency stop - clear, then reset to continue]`, the letter is `E`; `$X` is `error:79` while
+  the input is on, and a soft reset shows nothing at all (the firmware stays in its alarm loop: no welcome line, no unlock). After the input is off, 0x18
+  (welcome line, then `[MSG:'$H'|'$X' to unlock]`) and `$X` bring it back to `Idle`. "At a later time" is a `line` trigger (`estop-release.toml`: the input goes off before the fourth line).
+- **Criterion 19.** A reset input for 10 ms in motion is the firmware's own `ALARM:3` and the machine stands at X 30.000.
+- **Criterion 20.** "A start input at run time 3 s" would fire during the move (X 30 is reached at about 3 s), not after the hold; the built
+  test presses the start input with a `line` trigger (the broker holds the sender's next line until the machine stands in its hold).
+  `Hold:0` is shown from the end of the deceleration to the start input, which the broker gives as soon as the machine stands, so it is read from the dump's `states` and not from `?`.
+- **Criterion 21.** Lines are counted from the first line the sender starts: a five-line program of moves has the door fault before its
+  third and fifth line. The `N D` line lies in the idle stretch (the last idle marker before it is `I 1`), no step stands between the door
+  opening and closing, and line 3 is answered `ok` and queued behind the open door.
+- **Criterion 22.** The firmware prints the limit axes first (`X`, `Y`, `Z`), then the control letters in the order `R H S D E`: `Pn:XD`.
+- **Criteria 17, 20 and 21: what is the same in every run.** On the built firmware the `S`, `N` and `R` lines are the same in two runs
+  (one under load) from the start through the fault point, the deceleration and the input going back (the door's closing, the hold's pulse,
+  the start input). The first steps of the acceleration after the cycle start differ by a fraction of a millisecond between runs (the
+  firmware restarts the held block, with its planner and the grbl thread's pace; a sender's own `!` and `~` do the same, it is not the
+  harness): the built-simulator tests compare through the input and then the number of steps and the end position. The stand-in compares
+  whole runs.
+- **Criterion 21: lines behind a door.** The firmware takes a motion line it gets behind an open door in and answers it when the cycle
+  start has gone on with the move (`~`), not before; the broker therefore does not wait for those answers before it presses the next input.
+- **Criteria 17 and the clock.** At a fault point the clock stays stopped until the firmware's grbl thread has taken the input (a reset or an
+  e-stop stops the machine in that tick; a door or a hold decelerates it by the firmware's own steps), so that `N`, `R`, `M`, `C` and `A` stand
+  on the tick of the stop. The end of a deceleration (`I 1`) is written when the steppers stop.
+
 Part A1 additions (2026-12-21; the stand-in of yq50 criterion 11 and recorded event files unless marked nightly)
 25. Given `db:unclephil-volksfraese-vf1`, then its machine has switches at X -1.000 (`min`), Y -1.000 (`min`) and Z 1.000
     (`max`), contact `"no"`, `start` 0, 0, 0; its facts keep the row `limit_switches` "fitted" (`own`) and gain the row
