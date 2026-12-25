@@ -400,6 +400,9 @@ fn c21_the_refusal_line_starts_with_the_file_as_the_spec_writes_it() {
         .output()
         .unwrap();
     let stderr = String::from_utf8(out.stderr).unwrap();
+    // Every error of the command carries the `machsim-ctl: ` tool prefix (plan.md, parts A to C; the Part A tests strip it
+    // the same way); the line after it is the `<file>:<line>:<column>: <message>` of the spec.
+    let stderr = stderr.trim_start_matches("machsim-ctl: ");
     assert!(
         stderr.starts_with(&format!("{}:", text(&scen))),
         "the refusal line must be `<file>:<line>:<column>: <message>`, got {stderr:?}"
