@@ -244,6 +244,14 @@ Part D: fault points on the simulated clock
     given `machsim-ctl` killed with SIGKILL while the simulator waits at a fault point, then no simulator process remains
     after 5 s (it exits when its command pipe closes).
 
+*(2026-12-25, lead-proposal, part D built: where the text above no longer fits is listed with its reasons in
+[adrs.md](adrs.md), dated notes of 2026-12-25. In short: the inputs file is `machsim-inputs 3` (spec anjs built 1 and 2); the tap tells the broker
+in the byte stream it writes, not in the event file; a `time` trigger fires at the first step at or after T (criterion 30 reads "the first step
+at or after 2.000 s"); a `reset` at a fault point is handed to the firmware by the tap, with the clock stopped until the firmware has handled
+it, so that criterion 29's `A 3` tick is the tick of the stop; a `delay` counts replies; `F <n>` is the fault's index in the file and at most
+256 faults may stop the clock; the dump's fault entries have `time_ns` and `position`; criterion 35's CPU bound is measured on the CPU time of
+the whole run, the least of three. Frage j8t0 is built with default A. Stream `format_version` stays 18.)*
+
 ## Fragen
 
 **Frage j8t0 (ALARM)**: Issue #53 lists "an alarm" among the faults. A: only alarms the firmware itself raises: here a soft

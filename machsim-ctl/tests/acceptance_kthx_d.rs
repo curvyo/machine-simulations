@@ -132,6 +132,15 @@ fn finish(mut ctl: Ctl, dir: &Path) -> (Vec<(u64, String)>, Value) {
     (rebased(dir), ctl.dump_file())
 }
 
+/// The rebased events up to and including the first `F` line.
+fn until_point(events: &[(u64, String)]) -> &[(u64, String)] {
+    let end = events
+        .iter()
+        .position(|(_, rest)| rest.starts_with("F "))
+        .map_or(events.len(), |at| at + 1);
+    &events[..end]
+}
+
 /// The run time of the first step with at least `steps` X steps made before it (counting that one).
 fn tick_of_x_step(lines: &[(u64, String)], steps: usize) -> u64 {
     lines
@@ -313,9 +322,12 @@ fn c30_the_built_simulator_garbles_the_first_reply_after_the_first_step_at_2_sec
     assert_eq!(fault_of(&end, "flip-at-2s")["detail"]["after"], "nk");
     let _load = Load::new();
     let (second, _, again) = garble_at_2s("c30-real-b", true);
+    // Up to the fault point the two files are the same; what follows depends on when the sender's next line reaches the planner
+    // (the host's), so the second move may follow the first at once in one run and after an idle gap in the other.
     assert_eq!(
-        first, second,
-        "two runs, one under load: the same rebased file"
+        until_point(&first),
+        until_point(&second),
+        "two runs, one under load: the same rebased file up to the fault point"
     );
     assert_eq!(replies, again);
 }

@@ -100,3 +100,9 @@ The dump:
   2026-12-21"): the inputs file of decision 3 is first built by anjs part A1, as `machsim-inputs 1` with the probe lines and
   anjs's `limit` lines, passed with `-P`; kthx part D adds `gap` and `at` lines and bumps the header to the next number when
   it merges. Everything else of decisions 3 and 4 (fault points, the freeze, the command pipe, `F`) stays kthx part D's.
+- 2026-12-25 (lead proposal, part D built): the fault points, the freeze handshake and the command pipe of decisions 3 to 5 are built as the
+  dated notes of 2026-12-25 in the spec's [adrs.md](../../specs/kthx-test-harness-scenario-dump-faults/adrs.md) say: the file's header is
+  `machsim-inputs 3`; the tap tells the broker in the byte stream it writes (`[MSG:machsim-tap fault <n>]`, `ack`) instead of the broker reading
+  the event file; a soft reset at a fault point is handed to the firmware by the tap; a delay counts replies. Decision 4's "acknowledged by an
+  event in the event file" and decision 5's "skip" are replaced by these.
+
