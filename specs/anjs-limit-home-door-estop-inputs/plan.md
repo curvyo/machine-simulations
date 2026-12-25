@@ -135,3 +135,52 @@ limits, a laser after `$H`, a normally closed machine at rest and pressed, the R
   the pictures wait 22 to 40 s.
 - **The readout's travel note** (`Y 911.000 mm is 1.000 mm above its travel`) ignored the switch zone; it now stands back up to a
   switch beyond the travel's end.
+
+# Plan: anjs part B, scripted control inputs (issue #54)
+
+Branch `issue-54b-scripted-inputs`. Criteria 16 to 24 of `specification.md`, each read with the Amendment 2026-12-21, the dated
+notes of part A and the dated notes of kthx part D (its fault points, its command pipe and the tap's lines in the byte stream are
+what this part is built on). Test first for the core logic; the real-simulator tests are `#[ignore]`d and conditional, everything
+else runs against the stand-in. No new Frage: Frage j8t0 (alarms only from the firmware) is built with its default A, so an
+e-stop, a reset or a door raises exactly what the firmware raises.
+
+Where the text no longer fits what is built, the dated notes of 2026-12-25 in `specification.md` and `adrs.md` say so (the
+`time` trigger fires at a step, so a held machine needs a `line` trigger; the pipe command and the file header 4; `duration`
+counts on the firmware's own clock; the letters of `Pn:`).
+
+## Affected crates and files
+
+- `machsim-core`: `fault` (`FaultKind::Input`, `Pin`, the `duration` in ticks, the dump record), `config/scenario_fault` (keys
+  `pin`, `level`, `duration` and their errors), `points` (header `machsim-inputs 4`), `event`/`parse`/`dump` (`N` lists the control
+  letters R H S D E after X Y Z), `homing` (door and hold states already exist).
+- `firmware-patches/grblhal-sim-event-tap.patch`: the e-stop pin as `control_signals_t.e_stop`, the `input` pipe command (at a
+  fault point, and at a line with the wait for rest), the `N` letters, `R` lines of every state in a scripted run, idle marks for a
+  machine that stands in a hold, behind its door or in an alarm, the control interrupt as the barrier, the clock held until the grbl
+  thread has taken the input at a fault point; rebuild with `scripts/build_grblhal.sh`.
+- `machsim-firmware-io` (`broker`): the fault kind `input` at a fault point (command, `timer` for the duration, the switch back at
+  the timer's fault point) and at a line (the line waits for the answers of the lines before it, the tap's rest and its `ack`).
+- `machsim-ctl`: `plan.rs` is split (`plan/mod.rs`, `plan/files.rs`), the inputs file with header 4 and the pipe for it.
+- `tests/stand-in/grblhal_stand_in.py`: header 4, the `input` command, `N` letters, `Pn:` letters, door, hold and e-stop as
+  far as the default-profile tests need.
+- `tests/fixtures/scenarios/input-*.toml`, `tests/fixtures/inputs/inputs-door.txt`; README, `docs/config-formats.md`,
+  `docs/guides/testing-a-sender.md`; ADR f8dh and kjrm dated notes.
+- `machsim-app`: nothing to build (the chip already names `Door`, `Hold` and `Alarm`); one picture of the door state from a
+  recorded run (ux-notes "Chip: state").
+
+## Tasks
+
+- [ ] B.1 Core: `FaultKind::Input`, the scenario keys and errors, the inputs file header 4, `N` letters in events and dump
+  (criteria 16, 22, 23).
+- [ ] B.2 Tap patch: e-stop mapping, `input` command, `N` letters, states, idle marks, barrier; rebuild (criteria 16 to 22).
+- [ ] B.3 Broker: `input` at a fault point and at a line (criteria 16, 18 to 21).
+- [ ] B.4 `machsim-ctl`: split `plan.rs`, header 4 and the pipe (criteria 16 to 24).
+- [ ] B.5 Stand-in teaches door, hold, start, reset, e-stop and the `input` command (default-profile tests of 16 to 23).
+- [ ] B.6 Tests: acceptance of 16 to 24 on the stand-in, the ignored ones on the built simulator, two runs under load for 17,
+  18, 19, 20, 21, and the properties of the tap (c06, `tap_latency`, kthx 35) re-run.
+- [ ] B.7 Docs (README, config formats, testing a sender, ADR notes, spec notes), the demo transcripts, one picture.
+
+## Validation
+
+Full gate of CLAUDE.md §6 into a file; the default suite once with `firmware/` renamed away; the ignored suite once with
+`xvfb-run -a cargo nextest run --workspace --profile screenshots --run-ignored only --no-fail-fast`; the part B demo as text in
+`scratchpad/screens54b/`.
