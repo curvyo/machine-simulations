@@ -44,6 +44,14 @@ switch first stays on it while the others seek on, long enough for the app's pic
 moves still take no wall time.
 Spec kthx part B: every soft reset (0x18) prints the welcome line `GrblHAL 1.1f ['$' or '$HELP' for help]` as the firmware does
 (the broker's own reset of a `reset` fault, and the one that starts a new run, wait for it).
+Spec kthx part D: an inputs file with the header `machsim-inputs 3` has `gap <ticks>` and `at <n> time <ticks>` / `at <n> box
+<x0> <y0> <z0> <x1> <y1> <z1>` fault points, and stdin is the command pipe (`sync`, `arm <n> <seq>`, `timer <n> <ticks>`, `reset`,
+`continue`; the pipe's end ends the process). Like the tap it keeps the run clock of the rebase (`gap`, the idle markers it writes)
+and, after the step that reaches a fault point, writes `F <n>`, tells the sender in the byte stream (`[MSG:machsim-tap fault <n>]`)
+and waits for `continue`. A fault point after reply number <seq> (`arm`) stops after that line. A timer runs out at once (the
+stand-in has no clock that runs by itself): its `F` is stamped exactly the ticks after the first, and it stops again. In a run
+with fault points a move's `ok` comes before its steps, as the firmware's does, so that a point can fall inside the move; a `reset`
+in a move raises `ALARM:3`, prints the welcome line and ends the move.
 A line with the comment `(run <seconds>)` leaves the firmware in `Run` for that many wall seconds after its `ok` (a planner
 buffer that is still executing; a soft reset ends it), and one with `(die)` makes it exit with status 1 before it answers.
 """
@@ -89,6 +97,33 @@ if "-P" in args:
                 stops.append(limits[-1])
             elif words[4] == "nc":
                 limit_nc |= 1 << "xyz".index(words[1])
+
+points = []  # (n, ("time", ticks) | ("box", lo, hi)) from the inputs file (spec kthx part D)
+pipe = False  # the inputs file has the header `machsim-inputs 3`: stdin is the command pipe
+gap_ticks = 0  # the idle gap of the run clock
+if "-P" in args:
+    lines = open(args[args.index("-P") + 1]).read().splitlines()
+    pipe = lines[0] == "machsim-inputs 3"
+    for text in lines[1:]:
+        words = text.split()
+        if words and words[0] == "gap":
+            gap_ticks = int(words[1])
+        elif words and words[0] == "at":
+            if words[2] == "time":
+                points.append((int(words[1]), ("time", int(words[3]))))
+            else:
+                box = [int(w) for w in words[3:9]]
+                points.append((int(words[1]), ("box", box[:3], box[3:])))
+fired_points = set()
+reply_seq = 0  # replies (ok, error) written since `sync`
+arms = []  # (n, seq) fault points after a reply
+timers = []  # (n, ticks): a delay's timer, run out at once after the first stop
+fault_tick = 0
+rc_last_step = 0  # the run clock of the rebase: the run time of the last step
+rc_shift = 0
+rc_group = True  # the file starts with "0 I 1"
+rc_busy = 0
+rc_busy_since = None
 
 tick = HZ  # the simulator waits one simulated second before it reads its input
 pos = [0, 0, 0]
@@ -153,10 +188,44 @@ def emit_q(thousands):
         emit(f"Q {thousandths(thousands)} {duty} 200")
 
 
+def rc_idle(value):
+    """The run clock's idle group, as the rebase and the tap do it (`I 1` opens or closes a busy stretch, `I 0` starts one)."""
+    global rc_group, rc_busy, rc_busy_since
+    if value:
+        if not rc_group:
+            rc_group, rc_busy, rc_busy_since = True, 0, None
+        elif rc_busy_since is not None:
+            rc_busy += max(0, tick - rc_busy_since)
+            rc_busy_since = None
+    elif rc_group and rc_busy_since is None:
+        rc_busy_since = tick
+
+
+def rc_step():
+    """The run time of the step written now."""
+    global rc_group, rc_shift, rc_last_step
+    if rc_group:
+        run = rc_last_step + gap_ticks + rc_busy
+        rc_group = False
+    else:
+        run = tick - rc_shift
+    rc_shift = tick - run
+    rc_last_step = run
+    return run
+
+
+run_tick = 0
+
+
 def emit(text):
+    global run_tick
     events.write(f"{tick} {text}\n")
     if not pacing:
         events.flush()
+    if text.startswith("I "):
+        rc_idle(int(text[2]))
+    elif text.startswith("S "):
+        run_tick = rc_step()
 
 
 class HardLimit(Exception):
@@ -330,6 +399,109 @@ def home_cycles(start):
     return "[MSG:]\r\nok\r\n"
 
 
+class AbortMove(Exception):
+    """A `reset` fault point stopped the move in progress (ALARM:3)."""
+
+
+cmdbuf = b""  # bytes of the command pipe not yet a whole line
+soft_reset_asked = False
+
+
+def say(text):
+    """A line to the sender: the tap's own lines go in the byte stream, like the firmware's replies."""
+    if client is not None:
+        client.sendall(text.encode())
+
+
+def handle(command):
+    """One command of the pipe; True for `continue`."""
+    global reply_seq, soft_reset_asked
+    words = command.split()
+    if not words:
+        return False
+    if words[0] == "continue":
+        return True
+    if words[0] == "reset":
+        soft_reset_asked = True
+    elif words[0] == "sync":
+        reply_seq = 0
+        arms.clear()
+        say("[MSG:machsim-tap ack]\r\n")
+    elif words[0] == "arm":
+        arms.append((int(words[1]), int(words[2])))
+        say("[MSG:machsim-tap ack]\r\n")
+    elif words[0] == "timer":
+        timers.append((int(words[1]), int(words[2])))
+    return False
+
+
+def pump(wait):
+    """Reads the command pipe; True once `continue` came. With `wait` it blocks for one; the pipe's end ends the process."""
+    global cmdbuf
+    while True:
+        while b"\n" in cmdbuf:
+            line, cmdbuf = cmdbuf.split(b"\n", 1)
+            if handle(line.decode()):
+                return True
+        if not wait:
+            ready, _, _ = select.select([0], [], [], 0)
+            if not ready:
+                return False
+        data = os.read(0, 4096)
+        if not data:
+            events.flush()
+            sys.exit(0)
+        cmdbuf += data
+
+
+def freeze(n):
+    """The clock stops at fault point `n` until the broker says `continue`."""
+    global soft_reset_asked, fault_tick, tick
+    events.flush()
+    fault_tick = tick
+    soft_reset_asked = False
+    say(f"[MSG:machsim-tap fault {n}]\r\n")
+    pump(True)
+    while timers:  # a delay's timer: out at once, exactly its ticks after the stop
+        timer, ticks = timers.pop(0)
+        tick = fault_tick + ticks
+        emit(f"F {timer}")
+        events.flush()
+        say(f"[MSG:machsim-tap fault {timer}]\r\n")
+        pump(True)
+    if soft_reset_asked:
+        soft_reset_asked = False
+        raise AbortMove()
+
+
+def points_after_step():
+    """After a step: the fault points the run clock or the position has reached."""
+    for n, rule in points:
+        if n in fired_points:
+            continue
+        if rule[0] == "time":
+            hit = run_tick >= rule[1]
+        else:
+            hit = all(rule[1][a] <= pos[a] <= rule[2][a] for a in range(3))
+        if hit:
+            fired_points.add(n)
+            emit(f"F {n}")
+            freeze(n)
+
+
+def reply(text):
+    """Sends reply text line by line; a fault point that waits for a reply stops the clock after it."""
+    global reply_seq
+    for line in text.splitlines(keepends=True):
+        say(line if line.endswith("\n") else line + "\r\n")
+        if pipe and (line.startswith("ok") or line.startswith("error")):
+            reply_seq += 1
+            for arm in [a for a in arms if a[1] == reply_seq]:
+                arms.remove(arm)
+                emit(f"F {arm[0]}")
+                freeze(arm[0])
+
+
 def busy():
     """The core stops waiting for the sender: `I 0`, like the tap's first step pulse or dwell."""
     global idle
@@ -369,6 +541,8 @@ def move(target, lit):
             cut_motors(axis)
             if risen and hard_limit_hit():
                 raise HardLimit()
+            if points:
+                points_after_step()
     if laser_mode() and total and spindle_ccw:  # only rate-adjusted (M4) blocks end with the PWM off; M3 keeps its power
         emit_q(0)
 
@@ -377,6 +551,7 @@ def run_line(line, log=True):
     """Executes one G-code line and returns the reply text; `log`: the sender sent it (not a jog's own move)."""
     global tick, state, tool_wanted, line_number, run_until, relative, tool, probe_result, spindle_on
     global feed_given, m0_pending, spindle_ccw, programmed_s, motion_g1, last_q
+    early = False  # the reply went out before the steps (a run with fault points)
     if log:
         received.write(line + "\n")
         received.flush()
@@ -426,11 +601,16 @@ def run_line(line, log=True):
         for i, axis in enumerate("XYZ"):
             if axis in words:
                 target[i] = (target[i] if relative else 0.0) + words[axis][0]
+        early = pipe and 38 not in gs
+        if early:  # the firmware answers a move when it has planned it, before the first step (a fault point may fall inside it)
+            reply("ok\r\n")
         try:
             move([target[i] + mpos_origin[i] / PER_MM for i in range(3)], 1 in gs)
         except HardLimit:
             alarm(1)
             return "ok\r\nALARM:1\r\n[MSG:Reset to continue]\r\n"
+        except AbortMove:
+            return soft_reset_in_motion()
         if 38 in gs:
             # No contact: the move ends where it ends, the probe fails and the firmware raises ALARM:5.
             probe_result = ([p / PER_MM for p in pos], 0)
@@ -463,7 +643,19 @@ def run_line(line, log=True):
                 last_q = 0  # the PWM is off; the next lit move writes its Q again
         elif m in (8, 9):
             emit(f"C {1 if m == 8 else 0} 0")
-    return "ok\r\n"
+    return "" if early else "ok\r\n"
+
+
+def soft_reset_in_motion():
+    """A `reset` fault point in a move: the alarm the firmware raises when the steppers are stopped, and its welcome."""
+    global spindle_on, run_until, critical
+    if spindle_on:
+        spindle_on = False
+        emit("M 0 0 0.000")
+    run_until = 0.0
+    alarm(3)
+    critical = False
+    return "ALARM:3\r\n\r\nGrblHAL 1.1f ['$' or '$HELP' for help]\r\n[MSG:'$H'|'$X' to unlock]\r\n"
 
 
 def run_system_line(line):
@@ -541,10 +733,14 @@ server.listen(1)
 client = None
 
 while True:
-    readable = [server] + ([client] if client else [])
+    readable = [server] + ([client] if client else []) + ([0] if pipe else [])
     ready, _, _ = select.select(readable, [], [], 0 if pending else 0.005)
     if not ready and not pending:
         continue
+    if pipe and 0 in ready:
+        pump(False)
+        if ready == [0]:
+            continue
     if server in ready:
         conn, _ = server.accept()
         if client is None:
@@ -595,7 +791,7 @@ while True:
                 state = "Idle"
                 if m0_pending:
                     m0_pending = False
-                    client.sendall(b"[MSG:]\r\nok\r\n")
+                    reply("[MSG:]\r\nok\r\n")
             elif state == "Tool":
                 tick += 20_000
                 emit(f"T {tool_wanted}")
@@ -604,7 +800,7 @@ while True:
         elif byte in (ord("\n"), ord("\r")):
             line, inbuf = inbuf.decode(), b""
             # An empty line is answered with ok, "for syncing purposes", like the firmware does.
-            client.sendall(run_line(line).encode())
+            reply(run_line(line))
         else:
             inbuf += bytes([byte])
     go_idle()

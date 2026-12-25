@@ -49,6 +49,14 @@ pub fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// An empty directory below the target temporary directory named `<prefix>-<name>`.
+pub fn scratch_in(prefix: &str, name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{prefix}-{name}"));
+    drop(fs::remove_dir_all(&dir));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
 pub fn scenario_as(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
     fs::write(&path, body).unwrap();
