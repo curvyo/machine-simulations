@@ -211,7 +211,7 @@ Stream `format_version` stays 18: no stream message changes.
 
 The architectural ones are dated notes in `adrs.md` (2026-12-25, lead proposal); in short:
 
-- **The tap tells the broker in the byte stream, not in the event file** (`[MSG:machsim-tap fault <n>]`, `ack`): the order against the replies is
+- **The tap tells the broker in the byte stream, not in the event file** (`<SOH>machsim-tap fault <n>` (a line that starts with the control byte 0x01), `ack`): the order against the replies is
   exact and nothing polls. The command pipe is the simulator's stdin, only with the header `machsim-inputs 3`.
 - **A `time` trigger fires at the first step at or after T**, `F` on that step's tick (the run clock has no value between two steps).
 - **A `reset` at a fault point is handed to the UART by the tap and the clock stays stopped until the firmware has handled it**, so that
