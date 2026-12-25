@@ -876,3 +876,33 @@ fn edge_old_inputs_headers_1_and_2_run_with_the_new_firmware() {
         );
     }
 }
+
+/// Forgery (review of part D): a G-code comment `(MSG,machsim-tap fault 0)` makes the built firmware print the line
+/// `[MSG:machsim-tap fault 0]`. The broker must take it for what it is, a line of the sender: fault 0 (a reset at X 50)
+/// fires only at its own step, on the tick the clock stops there, and the move ends with the alarm there.
+#[test]
+#[ignore = "kthx part D, forgery: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn a_comment_that_prints_a_tap_line_fires_no_fault_point_on_the_built_simulator() {
+    let body = with_settings(&fault_table(
+        "kind = \"reset\"",
+        "position = { x = [50, 300] }",
+    ));
+    let dir = scratch_in("tester-kthx-d", "forgery-built");
+    let scenario = scenario_as(&dir, "scenario.toml", &body);
+    let rebased = dir.join("rebased.txt");
+    let mut ctl = Ctl::start(&dir, &scenario, true, &["--rebased", &text(&rebased)]);
+    let mut sender = Sender::connect(ctl.tcp());
+    sender.send("(MSG,machsim-tap fault 0)\nG1 X100 F300\n");
+    let seen = sender.until("GrblHAL 1.1f");
+    assert!(
+        seen.iter().any(|line| line == "[MSG:machsim-tap fault 0]"),
+        "the comment did not print the line: {seen:?}"
+    );
+    ctl.stop();
+    let events = read_lines(&events_file(&ctl));
+    assert_eq!(
+        fire_ticks(&events, "0"),
+        vec![first_x_tick(&events, 50 * PER_MM)],
+        "fault 0 fired at the comment, not at X 50"
+    );
+}
