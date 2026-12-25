@@ -8,7 +8,9 @@ use machsim_core::dump::LineCounts;
 use machsim_core::fault::Schedule;
 
 use super::Sink;
-use super::wire::{Fed, Wire};
+use super::fed::Fed;
+use super::points::{Marker, Points, marker_of};
+use super::wire::Wire;
 use crate::activity::Activity;
 use crate::query::{Capture, Hold};
 
@@ -72,6 +74,8 @@ pub(crate) struct State {
     pub(crate) faults: Schedule,
     /// What the fault stage remembers.
     pub(crate) wire: Wire,
+    /// What the fault points and the delays of the run have in hand (spec kthx part D).
+    pub(super) points: Points,
 }
 
 /// Realtime bytes (and Ctrl-F) go to the firmware at once even while the owner's lines are held back.
@@ -164,6 +168,14 @@ impl State {
     pub(super) fn line_done(&mut self, line: &[u8], sent: usize, out: &mut Vec<u8>) {
         let text = String::from_utf8_lossy(line);
         let text = text.trim_end();
+        // A line of the tap (spec kthx part D) is for the broker only.
+        if let Some(marker) = marker_of(text) {
+            match marker {
+                Marker::Ack => self.points.acks += 1,
+                Marker::Fault(_) => self.points.markers.push(marker),
+            }
+            return;
+        }
         if let Some(status) = text.strip_prefix('<') {
             let word: String = status
                 .chars()
@@ -198,7 +210,10 @@ impl State {
         }
         let mut dropped = false;
         let mut garble = None;
-        if !taken && (text.starts_with("ok") || text.starts_with("error")) {
+        // Every reply the firmware writes is counted, whoever it is for; a delay waits for its number (spec kthx part D).
+        let is_reply = text.starts_with("ok") || text.starts_with("error");
+        let delayed = is_reply && self.points.reply_read(line, out.len(), &mut self.faults);
+        if !taken && is_reply {
             if self.swallow > 0 {
                 self.swallow -= 1;
                 dropped = true;
@@ -220,7 +235,9 @@ impl State {
         }
         // What of the line was held back (while a capture waits or an answer is to be dropped) goes now, unless it was
         // the broker's own reply or the answer to drop.
-        if (!taken && !dropped) || shared_report {
+        if delayed {
+            // The reply is held with what comes behind it until its timer is over; the counts above are the sender's.
+        } else if (!taken && !dropped) || shared_report {
             match garble {
                 // The line was held back whole from its first byte (`holds_for_garble`), so `sent` is 0.
                 Some((index, garble)) if sent == 0 => {

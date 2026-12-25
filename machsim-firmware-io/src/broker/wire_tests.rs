@@ -224,3 +224,97 @@ fn the_content_lines_of_a_reply_nobody_waits_for_go_with_its_ok() {
         b"$110=5000.000\r\n"
     );
 }
+
+// ---- spec kthx part D: delays at a line, the lines of the tap, the faults of a fault point ----
+
+use super::fed::Arm;
+use super::points::Marker;
+use machsim_core::fault::Schedule as FaultSchedule;
+
+fn delay_state(line: u64) -> State {
+    state_with(vec![(FaultKind::Delay { ticks: 24_000_000 }, line)])
+}
+
+#[test]
+fn a_delay_arms_the_tap_before_the_line_end_with_the_number_its_reply_will_have() {
+    let mut state = delay_state(3);
+    state.count(b"G0 X1\nG0 X2\n");
+    let fed = state.count(b"G0 X3\n");
+    // The first two replies are owed: the reply to line 3 is the third the firmware writes.
+    assert_eq!(
+        fed.arms,
+        [Arm {
+            offset: 5,
+            index: 0,
+            seq: 3
+        }]
+    );
+    assert_eq!(
+        fed.send, b"G0 X3\n",
+        "the line itself is sent whole, the arming comes before its end"
+    );
+    assert!(
+        !state.points.holds_next_reply(),
+        "two replies are still ahead of it"
+    );
+}
+
+#[test]
+fn replies_that_were_read_move_the_number_of_a_later_delay_and_the_delayed_reply_is_held() {
+    let mut state = delay_state(2);
+    state.count(b"G0 X1\n");
+    let mut out = Vec::new();
+    state.line_done(b"ok\r\n", 0, &mut out);
+    assert_eq!(out, b"ok\r\n");
+    let fed = state.count(b"G0 X2\n");
+    assert_eq!(fed.arms[0].seq, 2, "one reply was read, none is owed");
+    assert!(state.points.holds_next_reply());
+    let mut out = Vec::new();
+    state.line_done(b"ok\r\n", 0, &mut out);
+    assert!(out.is_empty(), "the reply is held: {out:?}");
+    assert!(state.points.holding());
+    assert_eq!((state.outstanding, state.counts.answered), (0, 2));
+}
+
+#[test]
+fn a_line_of_the_tap_is_never_forwarded_and_is_remembered_for_the_broker() {
+    let mut state = state_with(Vec::new());
+    let mut out = Vec::new();
+    state.line_done(b"[MSG:machsim-tap fault 2]\r\n", 0, &mut out);
+    state.line_done(b"[MSG:machsim-tap ack]\r\n", 0, &mut out);
+    assert_eq!(out, b"");
+    assert_eq!(state.points.markers, [Marker::Fault(2)]);
+    assert_eq!(state.points.acks, 1);
+}
+
+#[test]
+fn a_fault_of_a_fault_point_that_waits_for_the_next_line_applies_to_it_and_keeps_its_line() {
+    let mut state = state_with(vec![(FaultKind::Error { code: 3 }, 9)]);
+    // The point fired at the third line; the error is for the line that starts after it, not for line 9.
+    state.wire.seq = 3;
+    state.faults.fire(0, 3, serde_json::json!({}));
+    state.points.next_line.push_back(0);
+    let fed = state.count(b"G0 X1\n");
+    assert!(fed.send.is_empty(), "the line is not forwarded");
+    assert_eq!(fed.reply, b"error:3\r\n");
+    let report = serde_json::to_value(state.faults.report()).unwrap();
+    assert_eq!(report[0]["line"], 3, "the line the fault fired at stays");
+    assert_eq!(report[0]["detail"]["replied"], "error:3");
+}
+
+#[test]
+fn a_garble_of_a_fault_point_applies_to_the_next_reply_whatever_is_owed() {
+    let mut state = state_with(Vec::new());
+    state.faults = FaultSchedule::new(vec![Fault {
+        id: "g".to_owned(),
+        kind: FaultKind::Garble(Garble::Flip { byte: 0, bit: 0 }),
+        trigger: Trigger::Time(32_000_000),
+    }]);
+    state.faults.fire(0, 2, serde_json::json!({}));
+    state
+        .wire
+        .arm_garble_at_next_reply(0, Garble::Flip { byte: 0, bit: 0 });
+    assert!(state.wire.holds_for_garble());
+    let out = ok_line(&mut state, b"ok\r\n");
+    assert_eq!(out, b"nk\r\n");
+}

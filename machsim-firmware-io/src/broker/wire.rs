@@ -7,26 +7,8 @@ use std::time::Instant;
 use machsim_core::fault::{FaultKind, Garble};
 use serde_json::json;
 
+use super::fed::{Arm, Fed};
 use super::state::{SOFT_RESET, State, is_realtime};
-
-/// What one stretch of the sender's bytes comes to.
-#[derive(Debug, Default)]
-pub(crate) struct Fed {
-    /// What goes to the firmware.
-    pub(crate) send: Vec<u8>,
-    /// What goes back to the sender at once: replies the harness gives itself.
-    pub(crate) reply: Vec<u8>,
-    /// The sender's connection is closed now (a `drop` fault).
-    pub(crate) close: bool,
-}
-
-impl Fed {
-    pub(super) fn merge(&mut self, other: Fed) {
-        self.send.extend(other.send);
-        self.reply.extend(other.reply);
-        self.close |= other.close;
-    }
-}
 
 /// What happens to the bytes of the line in progress.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,6 +60,8 @@ pub(crate) struct Wire {
     garble_here: Option<(usize, Garble)>,
     /// The line in progress was counted as started and forwarded when it began (a `drop`).
     counted_early: bool,
+    /// A `delay` fault belongs to the line in progress: the fault and the delay.
+    delay_here: Option<usize>,
     /// The carriage return that ended the last line was withheld: the line feed right behind it is too.
     cr_withheld: bool,
     /// A `stuck` fault swallows every line: the fault in the schedule and the lines swallowed so far.
@@ -113,6 +97,7 @@ impl Wire {
         self.error_reply = None;
         self.garble_here = None;
         self.counted_early = false;
+        self.delay_here = None;
         self.cr_withheld = false;
         self.stuck = None;
         self.injections.clear();
@@ -125,6 +110,7 @@ impl Wire {
         self.error_reply = None;
         self.garble_here = None;
         self.counted_early = false;
+        self.delay_here = None;
         self.cr_withheld = false;
         self.injections.clear();
         self.armed.clear();
@@ -143,6 +129,15 @@ impl Wire {
     /// The next reply of the firmware is one a garble waits for: the line it ends must be held back whole.
     pub(super) fn holds_for_garble(&self) -> bool {
         self.armed.front().is_some_and(|armed| armed.ahead == 0)
+    }
+
+    /// The next reply of the firmware is the one a garble of a fault point is for.
+    pub(super) fn arm_garble_at_next_reply(&mut self, index: usize, garble: Garble) {
+        self.armed.push_back(Armed {
+            ahead: 0,
+            garble,
+            index,
+        });
     }
 
     /// Our soft reset waits for the welcome line.
@@ -190,7 +185,7 @@ impl State {
     }
 
     /// The firmware drops the lines it has not answered and answers none of them; so does the fault stage.
-    fn soft_reset(&mut self) {
+    pub(super) fn soft_reset(&mut self) {
         self.outstanding = 0;
         self.swallow = 0;
         self.partial = 0;
@@ -235,7 +230,8 @@ impl State {
         true
     }
 
-    /// The first byte of a line that is not blank: its number, and the fault that waits for it.
+    /// The first byte of a line that is not blank: its number, and the fault that waits for it. A fault of a fault point
+    /// that waits for "the next line" (spec kthx part D) is that line's fault; it has fired already.
     fn begin_line(&mut self, rest: &[u8], fed: &mut Fed) -> Begin {
         self.wire.seq += 1;
         let line = self.wire.seq;
@@ -247,23 +243,49 @@ impl State {
         if self.wire.stuck.is_some() {
             return Begin::On;
         }
-        let Some((index, kind)) = self.faults.due_at_line(line) else {
+        let (index, kind, fired) = if let Some(index) = self.points.next_line.pop_front() {
+            match self.faults.get(index) {
+                Some((fault, _)) => (index, fault.kind, true),
+                None => return Begin::On,
+            }
+        } else if let Some((index, kind)) = self.faults.due_at_line(line) {
+            (index, kind, false)
+        } else {
             return Begin::On;
         };
+        self.apply_at_line((index, kind, fired), line, rest, fed)
+    }
+
+    /// Marks the fault as fired at `line`, or only sets its detail when it fired at its fault point already.
+    fn mark(&mut self, (index, fired): (usize, bool), line: u64, detail: serde_json::Value) {
+        if fired {
+            self.faults.set_detail(index, detail);
+        } else {
+            self.faults.fire(index, line, detail);
+        }
+    }
+
+    fn apply_at_line(
+        &mut self,
+        (index, kind, fired): (usize, FaultKind, bool),
+        line: u64,
+        rest: &[u8],
+        fed: &mut Fed,
+    ) -> Begin {
         match kind {
             FaultKind::Error { code } => {
                 let reply = format!("error:{code}");
-                self.faults.fire(index, line, json!({ "replied": reply }));
+                self.mark((index, fired), line, json!({ "replied": reply }));
                 self.wire.error_reply = Some(format!("{reply}\r\n").into_bytes());
                 self.wire.mode = Mode::Withhold;
             }
             FaultKind::Stuck => {
-                self.faults.fire(index, line, json!({ "swallowed": 0 }));
+                self.mark((index, fired), line, json!({ "swallowed": 0 }));
                 self.wire.stuck = Some((index, 0));
                 self.wire.mode = Mode::Withhold;
             }
             FaultKind::Drop { bytes } => {
-                self.faults.fire(index, line, json!({ "bytes": bytes }));
+                self.mark((index, fired), line, json!({ "bytes": bytes }));
                 self.counts.started += 1;
                 self.counts.forwarded += u64::from(bytes > 0);
                 self.wire.counted_early = true;
@@ -274,14 +296,21 @@ impl State {
             }
             FaultKind::Garble(garble) => {
                 // The detail comes when the reply has been changed.
-                self.faults.fire(index, line, json!({}));
+                self.mark((index, fired), line, json!({}));
                 self.wire.garble_here = Some((index, garble));
             }
-            FaultKind::Delay { .. } => {}
+            FaultKind::Delay { ticks } => {
+                self.mark(
+                    (index, fired),
+                    line,
+                    json!({ "delay": machsim_core::fault::seconds_of(ticks) }),
+                );
+                self.wire.delay_here = Some(index);
+            }
             FaultKind::Reset => {
                 // This byte is read again when the firmware has reset: its number is then the same.
                 self.wire.seq -= 1;
-                self.faults.fire(index, line, json!({}));
+                self.mark((index, fired), line, json!({}));
                 self.soft_reset();
                 fed.send.push(SOFT_RESET);
                 self.wire.welcome_wait = Some(Wait {
@@ -325,6 +354,7 @@ impl State {
         match mode {
             Mode::Withhold => self.inject_error(),
             Mode::Forward | Mode::Drop { .. } => {
+                self.arm_delay(fed);
                 fed.send.push(byte);
                 self.arm_garble();
                 self.outstanding += 1;
@@ -340,6 +370,7 @@ impl State {
     }
 
     fn end_of_line_state(&mut self) {
+        self.wire.delay_here = None;
         self.partial = 0;
         self.wire.mode = Mode::Forward;
         self.wire.counted_early = false;
@@ -366,6 +397,19 @@ impl State {
                 ahead: self.outstanding,
                 text,
             });
+        }
+    }
+
+    /// A line that carries a `delay` fault ends: the tap is armed for its reply before the line end goes upstream.
+    fn arm_delay(&mut self, fed: &mut Fed) {
+        if let Some(index) = self.wire.delay_here.take() {
+            let seq = self.delayed_reply_seq();
+            fed.arms.push(Arm {
+                offset: fed.send.len(),
+                index,
+                seq,
+            });
+            self.points.expect_delay(seq, index);
         }
     }
 
