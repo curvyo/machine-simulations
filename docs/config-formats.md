@@ -692,8 +692,8 @@ position = { x = [30, 300] }
   in a run with this header every state change of the firmware is an `R` line (`run`, `hold`, `door`, `alarm`, `idle`), and a machine
   that waits in a hold, behind its door or in an alarm is idle (`I 1`), so the pause is not part of the rebased time. The dump's
   `inputs` lists the active inputs after each change (`["x"]`, `["door"]`, `[]`) and `states` the firmware's states.
-- **The firmware's behaviour** (grblHAL `ed377fe`, built simulator): the door in motion stops the machine in a few hundred steps
-  (`Door:1` while it is open, `Door:0` once it is closed; `Door:2` and `Door:3` only with parking), then waits for `~`; the e-stop is
+- **The firmware's behaviour** (grblHAL `ed377fe`, built simulator): the door in motion stops the machine with the firmware's own deceleration (`$120`: 4 mm at F600 and the default settings)
+  (`Door:2` while it decelerates, `Door:1` while it stands with the door open, `Door:0` once the door is closed), then waits for `~`; the e-stop is
   `ALARM:10` with `[MSG:Emergency stop - clear, then reset to continue]`, `Pn:E`, and neither `$X` (`error:79`) nor a soft reset unlock
   while it is on; after it is off, 0x18 and then `$X` (after the message `[MSG:'$H'|'$X' to unlock]`) bring the firmware back to `Idle`;
   a reset input in motion is the firmware's `ALARM:3` as after 0x18; a feed hold is `Hold:0` once stopped and a cycle start resumes it.

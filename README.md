@@ -362,7 +362,7 @@ machsim-ctl run --scenario tests/fixtures/scenarios/door.toml --events /tmp/e.tx
 ```
 
 1. The door scenario opens the door at X 50 for 2 s. Connect to `127.0.0.1:49715` and send `G1 X100 F600`: the machine slows down
-   in about a millimetre and stops, `?` shows `Door:1` and `Pn:D` for 2 s of the firmware's clock, then `Door:0` (the door closed, the
+   with the firmware's own deceleration (`$120`; 4 mm at the default settings) and stops, `?` shows `Door:2` while it slows down, then `Door:1` and `Pn:D` for 2 s of the firmware's clock, then `Door:0` (the door closed, the
    machine waits for the cycle start). `~` finishes the move at X 100.000.
 2. `tests/fixtures/scenarios/estop.toml` presses the emergency stop at X 30: the move ends on that step with the firmware's own
    `ALARM:10` and `[MSG:Emergency stop - clear, then reset to continue]`, `?` shows `Pn:E`. Neither `$X` nor a soft reset unlocks it while the input is

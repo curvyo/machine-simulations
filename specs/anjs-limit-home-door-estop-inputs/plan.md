@@ -175,12 +175,47 @@ counts on the firmware's own clock; the letters of `Pn:`).
 - [x] B.3 Broker: `input` at a fault point and at a line (criteria 16, 18 to 21).
 - [x] B.4 `machsim-ctl`: split `plan.rs`, header 4 and the pipe (criteria 16 to 24).
 - [x] B.5 Stand-in teaches door, hold, start, reset, e-stop and the `input` command (default-profile tests of 16 to 23).
-- [ ] B.6 Tests: acceptance of 16 to 24 on the stand-in, the ignored ones on the built simulator, two runs under load for 17,
+- [x] B.6 Tests: acceptance of 16 to 24 on the stand-in, the ignored ones on the built simulator, two runs under load for 17,
   18, 19, 20, 21, and the properties of the tap (c06, `tap_latency`, kthx 35) re-run.
-- [ ] B.7 Docs (README, config formats, testing a sender, ADR notes, spec notes), the demo transcripts, one picture.
+- [x] B.7 Docs (README, config formats, testing a sender, ADR notes, spec notes), the demo transcripts, one picture.
 
 ## Validation
 
 Full gate of CLAUDE.md §6 into a file; the default suite once with `firmware/` renamed away; the ignored suite once with
 `xvfb-run -a cargo nextest run --workspace --profile screenshots --run-ignored only --no-fail-fast`; the part B demo as text in
 `scratchpad/screens54b/`.
+
+## Demo of part B (2026-12-25, the built grblHAL at `--speed 1`; the full transcripts are in the lead's report)
+
+```text
+machsim-ctl run --scenario tests/fixtures/scenarios/door.toml --speed 1 --tcp 0 --rebased r.txt ...
+> G1 X100 F600                         ok
+< <Run|MPos:0.060,0.000,0.000|>
+< [MSG:Check Door]
+< <Door:2|MPos:50.436,0.000,0.000|Pn:D>    the door opened at X 50.000, the machine slows down
+< <Door:1|MPos:54.164,0.000,0.000|Pn:D>    it stands, the door is open
+< <Door:0|MPos:54.164,0.000,0.000|>        2 s of the firmware's clock later the door is closed
+> ~                                    <Idle|MPos:100.000,0.000,0.000|> at the end
+rebased S, N and R lines of the run, quiet and with 7 busy loops: 25 009 lines, sha256 01b13bd7aa348248 both
+```
+
+```text
+machsim-ctl run --scenario tests/fixtures/scenarios/estop-release.toml --speed 1 ...
+> G1 X100 F600      ok, ALARM:10, [MSG:Emergency stop - clear, then reset to continue], <Alarm|MPos:30.000|Pn:E>
+> $X                error:79 (also after 0x18, which shows nothing while the input is on)
+> $$ (fourth line)  the input goes off before the line; 0x18, [MSG:'$H'|'$X' to unlock], $X, <Idle|MPos:30.000>
+dump: alarms [{"code": 10}], faults[0].position x 30.0, inputs [["estop"], []]; the same lines under load
+```
+
+## Found while building (2026-12-25)
+
+- **The command pipe is one thread.** A press at a line waits for the machine to be at rest, which a move that stops at a fault point
+  only ends after a later command: the wait runs on its own thread (and the pin is set by the simulator thread, with the clock held, as
+  at a fault point), or the pipe deadlocks.
+- **The critical alarm's loop keeps its flags set** (`sys.rt_exec_alarm`, a pending reset while the e-stop is on), so "at rest" and
+  "the grbl thread has taken it" look at the state in an alarm, not at the flags.
+- **Behind an open door** the firmware answers no motion line and no `$` line before the cycle start, so the broker's wait for the
+  replies of earlier lines is dropped while its own door is open.
+- **A `?` that reaches the firmware just before it resets is thrown away**; a test asks again every few seconds.
+- **After a cycle start** the first steps of the acceleration differ by a fraction of a millisecond between runs at `--speed 0`
+  (not at `--speed 1`); the tests compare through the input and then the step count.
