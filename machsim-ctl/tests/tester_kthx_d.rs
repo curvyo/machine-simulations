@@ -72,6 +72,16 @@ fn fire_ticks(events: &[String], n: &str) -> Vec<u64> {
         .collect()
 }
 
+/// The last two `F` lines of fault `n` in the raw event file (the rebased one puts both of an idle delay on one tick) are
+/// exactly `ticks` apart.
+fn assert_pair_is_delay_apart(ctl: &Ctl, n: usize, ticks: u64) {
+    let raw = fire_ticks(&read_lines(&ctl.events), &n.to_string());
+    let [.., first, second] = raw[..] else {
+        panic!("no pair of F lines: {raw:?}")
+    };
+    assert_eq!(second - first, ticks, "{raw:?}");
+}
+
 /// Every `S` line as (tick, X position in steps after it), in file order.
 fn steps(events: &[String]) -> Vec<(u64, i64)> {
     let mut x = 0i64;
@@ -258,15 +268,39 @@ fn processes_with(needle: &str) -> Vec<String> {
         .collect()
 }
 
-/// One run's CPU seconds: the spike-like program of criterion 35 (three pairs of moves) under `body`.
+/// One run's simulator CPU seconds: the program of criterion 35 (three pairs of moves) under `body`. The simulator is the
+/// one process of the run that names the event file; its CPU time is read from `/proc/<pid>/schedstat` (nanoseconds) after
+/// the program ended. `machsim-ctl`'s own CPU is left out: the criterion says "the simulator's CPU time", and the clock
+/// of `utime` and `stime` ticks every 10 ms, which is more than 5 percent of the 0.09 s a run of the stand-in costs.
 fn cpu_of_run(name: &str, body: &str) -> f64 {
     let mut ctl = start(name, body, &["--speed", "0"]);
+    let needle = ctl.events.display().to_string();
     let mut sender = Sender::connect(ctl.tcp());
     for _ in 0..3 {
         sender.command("G1 X10 F600");
         sender.command("G1 X0");
     }
-    stop_with_cpu(&mut ctl)
+    // A move is answered before its steps; the parser state is answered after them.
+    sender.command("$G");
+    let simulator: Vec<String> = fs::read_dir("/proc")
+        .unwrap()
+        .filter_map(|entry| {
+            let pid = entry.ok()?.file_name().into_string().ok()?;
+            let cmd = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+            let cmd = String::from_utf8_lossy(&cmd).replace('\0', " ");
+            (cmd.contains(&needle) && cmd.starts_with("python")).then_some(pid)
+        })
+        .collect();
+    assert_eq!(simulator.len(), 1, "{simulator:?}");
+    let schedstat = fs::read_to_string(format!("/proc/{}/schedstat", simulator[0])).unwrap();
+    let nanoseconds: f64 = schedstat
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    ctl.stop();
+    nanoseconds / 1e9
 }
 
 fn free_port() -> u16 {
@@ -520,15 +554,55 @@ fn c35_ten_fault_points_cost_at_most_5_percent_more_cpu() {
     );
 }
 
-/// Criterion 35: `machsim-ctl` killed with SIGKILL leaves no simulator within 5 s.
+/// Criterion 35: `machsim-ctl` killed with SIGKILL while the simulator waits at a fault point leaves no simulator within 5 s.
+/// The stand-in is made to wait for real: it pauses between the `F` line and the tap's line in the byte stream
+/// (`STAND_IN_FREEZE_PAUSE`), the broker is stopped (SIGSTOP) in that gap, so it never answers `continue`, and the test
+/// checks that the simulator is still there and stands still before the broker is killed.
 #[test]
 fn c35_sigkill_of_machsim_ctl_ends_the_simulator_within_5_s() {
     let body = with_settings(&fault_table("kind = \"reset\"", "time = 0.5"));
-    let mut ctl = start("c35-kill", &body, &[]);
+    let dir = scratch_in("tester-kthx-d", "c35-kill");
+    let scenario = scenario_as(&dir, "scenario.toml", &body);
+    let mut ctl = Ctl::start_with_env(
+        &dir,
+        &scenario,
+        false,
+        &[],
+        &[("STAND_IN_FREEZE_PAUSE", "1.0")],
+    );
     let needle = ctl.events.display().to_string();
     let mut sender = Sender::connect(ctl.tcp());
     sender.send("G1 X100 F300\n");
-    wait_fired(&ctl, 0);
+    // The `F` line is in the event file; the broker has not heard of the fault point yet.
+    let end = Instant::now() + WITHIN;
+    while !read_lines(&ctl.events)
+        .iter()
+        .any(|l| fields(l).get(1) == Some(&"F"))
+    {
+        assert!(Instant::now() < end, "the fault point was not reached");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let pid = ctl.child.id().to_string();
+    assert!(
+        Command::new("kill")
+            .args(["-STOP", &pid])
+            .status()
+            .unwrap()
+            .success()
+    );
+    // The simulator waits at the fault point: it is alive and writes nothing for a while (a run goes on at once otherwise).
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(
+        !processes_with(&needle).is_empty(),
+        "the simulator ended on its own"
+    );
+    let lines = read_lines(&ctl.events).len();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        read_lines(&ctl.events).len(),
+        lines,
+        "the clock is not stopped"
+    );
     ctl.child.kill().unwrap();
     ctl.child.wait().unwrap();
     let end = Instant::now() + Duration::from_secs(5);
@@ -573,10 +647,11 @@ fn edge_position_passed_twice_fires_once_on_the_first_pass() {
     assert_eq!(sender.reply("G1 X0 F300"), "ok");
     ctl.stop();
     let events = read_lines(&events_file(&ctl));
-    assert_eq!(
-        fire_ticks(&events, "0"),
-        vec![first_x_tick(&events, 50 * PER_MM)]
-    );
+    // The trigger fires once, on the first pass: its `F`, then the pair of the delay (three `F` lines, not five).
+    let f_ticks = fire_ticks(&events, "0");
+    assert_eq!(f_ticks.len(), 3, "{f_ticks:?}");
+    assert_eq!(f_ticks[0], first_x_tick(&events, 50 * PER_MM));
+    assert_pair_is_delay_apart(&ctl, 0, HZ / 100);
 }
 
 /// Edge: a position exactly at a move's end fires on the last step of that move.
@@ -629,8 +704,10 @@ fn edge_time_trigger_during_homing_fires_inside_the_cycle() {
             break;
         }
     }
+    // The `error` of the fault is for the next line; it is not asked for here: the failed cycle's `$H` got no `ok` or
+    // `error:` (only `ALARM:9`), so the broker still counts it as unanswered and a reply injected for the next line would
+    // wait behind it (the reply of an `error` fault goes after the replies of the lines the firmware still owes, part B).
     wait_fired(&ctl, 0);
-    assert_eq!(sender.reply("$$"), "error:3");
     ctl.stop();
     let events = read_lines(&events_file(&ctl));
     let home = events
@@ -665,10 +742,12 @@ fn edge_trigger_during_a_tool_change_hold_fires_after_the_hold() {
         .position(|l| fields(l).get(1) == Some(&"F"))
         .expect("no F line");
     assert!(tool < fired);
-    assert_eq!(
-        fire_ticks(&events, "0"),
-        vec![first_step_at_or_after(&events, 0)]
-    );
+    // A delay at a time trigger has three `F` lines: the trigger (the first step after the hold), then the pair of the
+    // delay itself, which starts at the next reply (adrs.md, 2026-12-25 note on the `F` lines of a delay at a fault point).
+    let f_ticks = fire_ticks(&events, "0");
+    assert_eq!(f_ticks.len(), 3, "{f_ticks:?}");
+    assert_eq!(f_ticks[0], first_step_at_or_after(&events, 0));
+    assert_pair_is_delay_apart(&ctl, 0, HZ / 100);
 }
 
 /// Edge: `delay = 0` and a delay of 600 s (the most the spec allows).
