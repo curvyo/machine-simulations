@@ -280,8 +280,8 @@ fn replies_that_were_read_move_the_number_of_a_later_delay_and_the_delayed_reply
 fn a_line_of_the_tap_is_never_forwarded_and_is_remembered_for_the_broker() {
     let mut state = state_with(Vec::new());
     let mut out = Vec::new();
-    state.line_done(b"[MSG:machsim-tap fault 2]\r\n", 0, &mut out);
-    state.line_done(b"[MSG:machsim-tap ack]\r\n", 0, &mut out);
+    state.line_done(b"\x01machsim-tap fault 2\r\n", 0, &mut out);
+    state.line_done(b"\x01machsim-tap ack\r\n", 0, &mut out);
     assert_eq!(out, b"");
     assert_eq!(state.points.markers, [Marker::Fault(2)]);
     assert_eq!(state.points.acks, 1);
@@ -317,4 +317,36 @@ fn a_garble_of_a_fault_point_applies_to_the_next_reply_whatever_is_owed() {
     assert!(state.wire.holds_for_garble());
     let out = ok_line(&mut state, b"ok\r\n");
     assert_eq!(out, b"nk\r\n");
+}
+
+#[test]
+fn a_garble_of_a_fault_point_is_for_the_next_reply_even_when_a_line_garble_waits_behind_other_replies()
+ {
+    // Line 3 is garbled; its reply is the third. A garble of a fault point arms now and is for the very next reply.
+    let mut state = state_with(vec![
+        (FaultKind::Garble(Garble::Flip { byte: 0, bit: 0 }), 3),
+        (FaultKind::Garble(Garble::Truncate { byte: 1 }), 99),
+    ]);
+    state.count(b"G0 X1\nG0 X2\nG0 X3\n");
+    state.faults.fire(1, 1, serde_json::json!({}));
+    state
+        .wire
+        .arm_garble_at_next_reply(1, Garble::Truncate { byte: 1 });
+    assert!(state.wire.holds_for_garble());
+    assert_eq!(
+        ok_line(&mut state, b"ok\r\n"),
+        b"o",
+        "the point's garble: the first reply"
+    );
+    assert_eq!(
+        ok_line(&mut state, b"ok\r\n"),
+        b"ok\r\n",
+        "nothing for the second"
+    );
+    assert!(state.wire.holds_for_garble());
+    assert_eq!(
+        ok_line(&mut state, b"ok\r\n"),
+        b"nk\r\n",
+        "the line's garble: the third"
+    );
 }

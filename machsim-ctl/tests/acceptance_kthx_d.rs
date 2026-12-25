@@ -784,3 +784,56 @@ fn c35_a_killed_machsim_ctl_ends_a_simulator_that_waits_at_a_fault_point() {
     }
     drop(ctl.child.wait());
 }
+
+// ---------------------------------------------------------------- the tap's tables (review of part D)
+
+/// Seventeen delays on lines 1 to 17 with a sender that writes them back to back: the tap's table of running timers
+/// held 16 entries once, and the seventeenth timer was dropped, so the reply to line 17 never came.
+#[test]
+#[ignore = "kthx part D, tables: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn seventeen_delays_on_seventeen_lines_are_all_carried_out_by_the_built_simulator() {
+    let dir = scratch_in("kd", "tables-17");
+    let faults: String = (1..=17)
+        .map(|line| {
+            fault(
+                &format!("late-{line}"),
+                "kind = \"delay\"\ndelay = 5",
+                &format!("line = {line}"),
+            )
+        })
+        .collect();
+    let mut ctl = start(&dir, &faults, true, &["--speed", "0"]);
+    let mut sender = Sender::connect(ctl.tcp());
+    sender.send(&"$110=5001\n".repeat(17));
+    for n in 1..=17 {
+        assert_eq!(sender.line(), "ok", "reply {n}");
+    }
+    assert!(ctl.stop().success());
+    let raw = fs::read_to_string(dir.join("events.txt")).unwrap();
+    let points = raw.lines().filter(|line| line.ends_with(" F 16")).count();
+    assert_eq!(points, 2, "the two F lines of the seventeenth delay");
+}
+
+/// 256 faults on time triggers (the most the scenario reader allows) and a feed hold: the tap reads its inputs file again
+/// when the hold ends and kept refusing the 256th `at` line then ("bad fault point", exit), which killed the run.
+#[test]
+#[ignore = "kthx part D, tables: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn a_feed_hold_with_256_fault_points_does_not_stop_the_built_simulator() {
+    let dir = scratch_in("kd", "tables-256");
+    let faults: String = (0..256)
+        .map(|k| {
+            fault(
+                &format!("never-{k}"),
+                "kind = \"stuck\"",
+                &format!("time = {}", 1000 + k),
+            )
+        })
+        .collect();
+    let mut ctl = start(&dir, &faults, true, &["--speed", "0"]);
+    let mut sender = Sender::connect(ctl.tcp());
+    sender.send("G1 X100 F300\n!");
+    while !sender.status().starts_with("<Hold") {}
+    sender.send("~");
+    wait_at(&mut sender, 100);
+    assert!(ctl.stop().success());
+}

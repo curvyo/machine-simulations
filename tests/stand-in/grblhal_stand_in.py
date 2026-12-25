@@ -47,11 +47,14 @@ Spec kthx part B: every soft reset (0x18) prints the welcome line `GrblHAL 1.1f 
 Spec kthx part D: an inputs file with the header `machsim-inputs 3` has `gap <ticks>` and `at <n> time <ticks>` / `at <n> box
 <x0> <y0> <z0> <x1> <y1> <z1>` fault points, and stdin is the command pipe (`sync`, `arm <n> <seq>`, `timer <n> <ticks>`, `reset`,
 `continue`; the pipe's end ends the process). Like the tap it keeps the run clock of the rebase (`gap`, the idle markers it writes)
-and, after the step that reaches a fault point, writes `F <n>`, tells the sender in the byte stream (`[MSG:machsim-tap fault <n>]`)
+and, after the step that reaches a fault point, writes `F <n>`, tells the sender in the byte stream (the line `\x01machsim-tap fault <n>`)
 and waits for `continue`. A fault point after reply number <seq> (`arm`) stops after that line. A timer runs out at once (the
 stand-in has no clock that runs by itself): its `F` is stamped exactly the ticks after the first, and it stops again. In a run
 with fault points a move's `ok` comes before its steps, as the firmware's does, so that a point can fall inside the move; a `reset`
 in a move raises `ALARM:3`, prints the welcome line and ends the move.
+With the environment variable STAND_IN_FREEZE_PAUSE (seconds) the stand-in waits that long, wall time, between the `F` line of a
+fault point and its line in the byte stream, so that a test can stop the broker before it hears of the point and then find the
+simulator waiting for a `continue` that does not come (criterion 35, SIGKILL).
 A line with the comment `(run <seconds>)` leaves the firmware in `Run` for that many wall seconds after its `ok` (a planner
 buffer that is still executing; a soft reset ends it), and one with `(die)` makes it exit with status 1 before it answers.
 """
@@ -115,6 +118,8 @@ if "-P" in args:
                 box = [int(w) for w in words[3:9]]
                 points.append((int(words[1]), ("box", box[:3], box[3:])))
 fired_points = set()
+boxes = any(rule[0] == "box" for _, rule in points)  # a position trigger is looked at after every step
+next_time = min((rule[1] for _, rule in points if rule[0] == "time"), default=float("inf"))  # the first time trigger
 reply_seq = 0  # replies (ok, error) written since `sync`
 arms = []  # (n, seq) fault points after a reply
 timers = []  # (n, ticks): a delay's timer, run out at once after the first stop
@@ -341,6 +346,8 @@ def home_cycle(axes, start):
                 pos[a] += toward[a]
             count += 1
             update_limits()
+            if boxes or run_tick >= next_time:  # a fault point is due (the check is inline: it runs once per step)
+                points_after_step()
             keep_pace(start)
             free -= {a for a in free if seen_axes() >> a & 1}
         for _ in range(pulloff):
@@ -350,6 +357,8 @@ def home_cycle(axes, start):
             for a in axes:
                 pos[a] -= toward[a]
             update_limits()
+            if boxes or run_tick >= next_time:  # a fault point is due (the check is inline: it runs once per step)
+                points_after_step()
             keep_pace(start)
         if seen_axes() & mask_of(axes):
             return 8
@@ -374,6 +383,8 @@ def home():
     pacing = speed > 0
     try:
         return home_cycles(start)
+    except AbortMove:  # a `reset` fault point in the cycle
+        return soft_reset_in_motion()
     finally:
         pacing = False
         events.flush()
@@ -426,10 +437,10 @@ def handle(command):
     elif words[0] == "sync":
         reply_seq = 0
         arms.clear()
-        say("[MSG:machsim-tap ack]\r\n")
+        say("\x01machsim-tap ack\r\n")
     elif words[0] == "arm":
         arms.append((int(words[1]), int(words[2])))
-        say("[MSG:machsim-tap ack]\r\n")
+        say("\x01machsim-tap ack\r\n")
     elif words[0] == "timer":
         timers.append((int(words[1]), int(words[2])))
     return False
@@ -460,14 +471,16 @@ def freeze(n):
     events.flush()
     fault_tick = tick
     soft_reset_asked = False
-    say(f"[MSG:machsim-tap fault {n}]\r\n")
+    if os.environ.get("STAND_IN_FREEZE_PAUSE"):
+        time.sleep(float(os.environ["STAND_IN_FREEZE_PAUSE"]))
+    say(f"\x01machsim-tap fault {n}\r\n")
     pump(True)
     while timers:  # a delay's timer: out at once, exactly its ticks after the stop
         timer, ticks = timers.pop(0)
         tick = fault_tick + ticks
         emit(f"F {timer}")
         events.flush()
-        say(f"[MSG:machsim-tap fault {timer}]\r\n")
+        say(f"\x01machsim-tap fault {timer}\r\n")
         pump(True)
     if soft_reset_asked:
         soft_reset_asked = False
@@ -476,6 +489,7 @@ def freeze(n):
 
 def points_after_step():
     """After a step: the fault points the run clock or the position has reached."""
+    global next_time
     for n, rule in points:
         if n in fired_points:
             continue
@@ -485,6 +499,7 @@ def points_after_step():
             hit = all(rule[1][a] <= pos[a] <= rule[2][a] for a in range(3))
         if hit:
             fired_points.add(n)
+            next_time = min((r[1] for k, r in points if r[0] == "time" and k not in fired_points), default=float("inf"))
             emit(f"F {n}")
             freeze(n)
 
@@ -541,7 +556,7 @@ def move(target, lit):
             cut_motors(axis)
             if risen and hard_limit_hit():
                 raise HardLimit()
-            if points:
+            if boxes or run_tick >= next_time:  # a fault point is due (the check is inline: it runs once per step)
                 points_after_step()
     if laser_mode() and total and spindle_ccw:  # only rate-adjusted (M4) blocks end with the PWM off; M3 keeps its power
         emit_q(0)

@@ -541,3 +541,51 @@ fn a_new_run_keeps_the_restart_guard_until_the_restart_ends() {
     state.start_over(machsim_core::fault::Schedule::default());
     assert!(state.wire.restarting);
 }
+
+#[test]
+fn a_delay_at_a_fault_point_counts_the_ack_of_its_arm_so_that_later_waits_are_real() {
+    use machsim_core::fault::{Fault, FaultKind, Schedule, Trigger};
+    let (shared, _firmware) = pair();
+    shared.lock().faults = Schedule::new(vec![Fault {
+        id: "d".to_owned(),
+        kind: FaultKind::Delay { ticks: 100 },
+        trigger: Trigger::Time(1),
+    }]);
+    shared.act_on(vec![points::Marker::Fault(0)]);
+    let state = shared.lock();
+    assert_eq!(
+        state.points.acks_wanted, 1,
+        "the tap answers the arm with an ack"
+    );
+    assert_eq!(state.points.acks, 0);
+}
+
+#[test]
+fn the_reader_thread_does_not_wait_for_an_ack_when_bytes_behind_a_reset_carry_a_delay() {
+    use machsim_core::fault::{Fault, FaultKind, Schedule, Trigger};
+    let (shared, _firmware) = pair();
+    let received = Received::default();
+    let id = shared.register(Box::new(received), who());
+    shared.client_wrote(id, b"?");
+    {
+        let mut state = shared.lock();
+        state.faults = Schedule::new(vec![Fault {
+            id: "d".to_owned(),
+            kind: FaultKind::Delay { ticks: 100 },
+            trigger: Trigger::Line(1),
+        }]);
+        state.wire.welcome_wait = Some(wire::Wait {
+            since: Instant::now(),
+            welcomed: true,
+        });
+        state.wire.behind_reset = b"G1 X1\n".to_vec();
+    }
+    // The `ack` of the `arm` can only be read by the thread that calls this: it must not wait for it (5 s).
+    let began = Instant::now();
+    shared.release_welcome();
+    assert!(
+        began.elapsed() < Duration::from_secs(2),
+        "the reader thread waited for an ack: {:?}",
+        began.elapsed()
+    );
+}

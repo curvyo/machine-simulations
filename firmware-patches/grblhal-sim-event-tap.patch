@@ -259,7 +259,7 @@ index 246471e..fed2588 100644
 +// and the command pipe: the simulator's stdin carries one command per line instead of keys. A fault point writes "<tick> F <n>"
 +// (flushed) and the simulated clock stops there until the broker has applied the fault and says `continue`, so that the fault
 +// is applied at the same tick in every run. The broker is told in the byte stream the firmware writes to it (one line,
-+// "[MSG:machsim-tap fault <n>]", so that it comes after every reply the firmware wrote before and before every one after).
++// "<SOH>machsim-tap fault <n>", so that it comes after every reply the firmware wrote before and before every one after).
 +//   reset                a soft reset (0x18) is handed to the UART at the tick the clock stands at, and the clock stays stopped
 +//                        until the grbl thread has handled it, so that what the firmware does about it (the alarm, the spindle
 +//                        and coolant off) is stamped with this tick in every run; with the next `continue`
@@ -271,9 +271,9 @@ index 246471e..fed2588 100644
 +// When the pipe closes the simulator ends (the broker is gone). Faults that fire after a step are evaluated under event_lock,
 +// the stop itself happens between two ticks of the simulator loop (sim_tap_attend), never inside an interrupt.
 +#define FAULT_POINTS_MAX 256
-+#define FAULT_ARMS_MAX 16
-+#define FAULT_TIMERS_MAX 16
-+#define MARKER "[MSG:machsim-tap "
++#define FAULT_ARMS_MAX FAULT_POINTS_MAX   // a fault arms at most once and sets at most one timer: never more than the points
++#define FAULT_TIMERS_MAX FAULT_POINTS_MAX
++#define MARKER "\001machsim-tap "   // SOH: a control byte starts the line, which the firmware strips from what a sender writes
 +
 +typedef struct {
 +    unsigned n;
@@ -354,24 +354,24 @@ index 246471e..fed2588 100644
 +// after the one a fault point waits for.
 +void sim_tap_line_sent (const char *line, size_t length)
 +{
-+    bool hit = false;
-+    unsigned n = 0;
++    unsigned hits[FAULT_ARMS_MAX], hit_count = 0;
 +
 +    if(!sim_tap_pipe || length < 2 || (strncmp(line, "ok", 2) != 0 && strncmp(line, "error", 5) != 0))
 +        return;
 +    pthread_mutex_lock(&fault_lock);
 +    reply_seq++;
-+    for(unsigned i = 0; i < fault_arm_count && !hit; i++) {
++    for(unsigned i = 0; i < fault_arm_count;) { // every fault point that waits for this reply, in the order they were armed
 +        if(fault_arms[i].at == reply_seq) {
-+            hit = true;
-+            n = fault_arms[i].n;
-+            fault_arms[i] = fault_arms[--fault_arm_count];
-+        }
++            hits[hit_count++] = fault_arms[i].n;
++            memmove(&fault_arms[i], &fault_arms[i + 1], (--fault_arm_count - i) * sizeof(fault_arms[0]));
++        } else
++            i++;
 +    }
 +    pthread_mutex_unlock(&fault_lock);
-+    if(hit) {
++    if(hit_count) {
 +        pthread_mutex_lock(&event_lock);
-+        fault_reached(n);
++        for(unsigned i = 0; i < hit_count; i++)
++            fault_reached(hits[i]);
 +        pthread_mutex_unlock(&event_lock);
 +    }
 +}
@@ -421,7 +421,7 @@ index 246471e..fed2588 100644
 +    uint32_t began = platform_ns();
 +    bool reset;
 +
-+    snprintf(text, sizeof(text), MARKER "fault %u]\r\n", n);
++    snprintf(text, sizeof(text), MARKER "fault %u\r\n", n);
 +    pthread_mutex_lock(&fault_lock);
 +    cmd_go = false;
 +    sim_tap_frozen = true;
@@ -502,13 +502,13 @@ index 246471e..fed2588 100644
 +        reply_seq = 0;
 +        fault_arm_count = 0;
 +        pthread_mutex_unlock(&fault_lock);
-+        tap_say(MARKER "ack]\r\n");
++        tap_say(MARKER "ack\r\n");
 +    } else if(sscanf(line, "arm %u %llu", &n, &value) == 2) {
 +        pthread_mutex_lock(&fault_lock);
 +        if(fault_arm_count < FAULT_ARMS_MAX)
 +            fault_arms[fault_arm_count++] = (fault_arm_t){ .n = n, .at = value };
 +        pthread_mutex_unlock(&fault_lock);
-+        tap_say(MARKER "ack]\r\n");
++        tap_say(MARKER "ack\r\n");
 +    } else if(sscanf(line, "timer %u %llu", &n, &value) == 2) {
 +        pthread_mutex_lock(&fault_lock);
 +        if(fault_timer_count < FAULT_TIMERS_MAX)
@@ -618,7 +618,7 @@ index 246471e..fed2588 100644
 +            long long box[6];
 +            char kind[8];
 +
-+            if(sscanf(line, "at %u %7s", &point.n, kind) != 2 || fault_point_count == FAULT_POINTS_MAX) {
++            if(sscanf(line, "at %u %7s", &point.n, kind) != 2 || (!inputs_loaded && fault_point_count == FAULT_POINTS_MAX)) {
 +                printf("Error: bad fault point in %s: %s", name, line);
 +                exit(-1);
 +            }

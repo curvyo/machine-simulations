@@ -212,7 +212,7 @@ impl State {
         let mut garble = None;
         // Every reply the firmware writes is counted, whoever it is for; a delay waits for its number (spec kthx part D).
         let is_reply = text.starts_with("ok") || text.starts_with("error");
-        let delayed = is_reply && self.points.reply_read(line, out.len(), &mut self.faults);
+        let mine = is_reply && !taken && self.swallow == 0;
         if !taken && is_reply {
             if self.swallow > 0 {
                 self.swallow -= 1;
@@ -233,19 +233,21 @@ impl State {
         if text.starts_with("GrblHAL") || text.starts_with("Grbl ") {
             self.welcome_came();
         }
-        // What of the line was held back (while a capture waits or an answer is to be dropped) goes now, unless it was
-        // the broker's own reply or the answer to drop.
-        if delayed {
-            // The reply is held with what comes behind it until its timer is over; the counts above are the sender's.
-        } else if (!taken && !dropped) || shared_report {
-            match garble {
-                // The line was held back whole from its first byte (`holds_for_garble`), so `sent` is 0.
-                Some((index, garble)) if sent == 0 => {
-                    let changed = self.garbled(index, garble, line);
-                    out.extend(changed);
-                }
-                _ => out.extend_from_slice(line.get(sent..).unwrap_or_default()),
-            }
+        // The line as the sender gets it: the reply a garble waits for is held back whole from its first byte
+        // (`holds_for_garble`), so `sent` is 0 then.
+        let outgoing = match garble {
+            Some((index, garble)) if sent == 0 => self.garbled(index, garble, line),
+            _ => line.get(sent..).unwrap_or_default().to_vec(),
+        };
+        let delayed = is_reply
+            && self
+                .points
+                .reply_read((&outgoing, mine), out.len(), &mut self.faults);
+        // What of the line was held back (while a capture waits or an answer is dropped) goes now, unless it was the
+        // broker's own reply or the answer to drop. A delayed reply is held with what comes behind it until its timer is
+        // over; the counts above are the sender's.
+        if !delayed && ((!taken && !dropped) || shared_report) {
+            out.extend(outgoing);
         }
         self.deliver_injections(out);
     }

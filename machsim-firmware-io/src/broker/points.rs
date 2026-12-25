@@ -1,7 +1,8 @@
 //! Fault points: a fault at an exact moment of the simulated clock, and the delay of a reply (spec kthx part D, ADR kjrm).
 //!
 //! The tap stops the clock at a fault point and tells the broker in the byte stream the firmware writes
-//! (`[MSG:machsim-tap fault <n>]`, so that it comes after every reply written before it and before every one after). The
+//! (the line `<SOH>machsim-tap fault <n>`, so that it comes after every reply written before it and before every one after;
+//! it starts with the control byte 0x01, which the firmware strips from what a sender writes, so no G-code can print it). The
 //! broker applies the fault and answers on the command pipe, `continue` last. Nothing here reads the event file: its `F` line
 //! was written before the marker, the dump reads it from there.
 
@@ -9,6 +10,7 @@ use std::collections::VecDeque;
 use std::io::Write;
 use std::net::TcpStream;
 use std::process::ChildStdin;
+use std::sync::MutexGuard;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -19,8 +21,9 @@ use super::state::State;
 use super::wire::Wait;
 use machsim_core::fault::{FaultKind, seconds_of};
 
-/// What starts a line of the tap's own in the firmware's output.
-const MARKER: &[u8] = b"[MSG:machsim-tap ";
+/// What starts a line of the tap's own in the firmware's output: a control byte no line of the firmware starts with, and
+/// none a sender can make it print (the firmware throws away control characters of what it is sent, also inside comments).
+const MARKER: &[u8] = b"\x01machsim-tap ";
 /// How long a command that is answered waits for its `ack`.
 const ACK_WAIT: Duration = Duration::from_secs(5);
 /// How long a held reply waits for the tap's fault point behind it.
@@ -47,7 +50,6 @@ pub(super) fn is_marker_prefix(line: &[u8]) -> bool {
 /// The tap's line `text` (without its line end), if it is one.
 pub(super) fn marker_of(text: &str) -> Option<Marker> {
     let rest = text.strip_prefix(std::str::from_utf8(MARKER).ok()?)?;
-    let rest = rest.strip_suffix(']')?;
     if rest == "ack" {
         return Some(Marker::Ack);
     }
@@ -110,9 +112,10 @@ impl Points {
         self.delays.push(DelayArm { seq, index });
     }
 
-    /// The delay armed for `seq` is not wanted any more.
-    pub(super) fn forget_delay(&mut self, seq: u64) {
-        self.delays.retain(|arm| arm.seq != seq);
+    /// The delay of fault `index` armed for `seq` is not wanted any more.
+    pub(super) fn forget_delay(&mut self, seq: u64, index: usize) {
+        self.delays
+            .retain(|arm| !(arm.seq == seq && arm.index == index));
     }
 
     /// The next reply the firmware writes is one a delay waits for: its line must be held back whole.
@@ -120,32 +123,42 @@ impl Points {
         self.delays.iter().any(|arm| arm.seq == self.replies + 1)
     }
 
-    /// A reply line was read (whatever it is for): counts it, and takes it when a delay waits for it. Returns whether the
-    /// line is held now. `out_len` is how much of the bytes for the sender is there already.
+    /// A reply line was read (whatever it is for): counts it, and takes it when delays wait for it (all of them: the tap
+    /// stops once for each). `line` is the reply as the sender gets it and `mine` whether it is the sender's (a reply of a
+    /// query of the broker's own, or one to drop, is delayed on the clock, but not given to the sender afterwards). Returns
+    /// whether the line is held now. `out_len` is how much of the bytes for the sender is there already.
     pub(super) fn reply_read(
         &mut self,
-        line: &[u8],
+        (line, mine): (&[u8], bool),
         out_len: usize,
         faults: &mut machsim_core::fault::Schedule,
     ) -> bool {
         self.replies += 1;
-        let Some(at) = self.delays.iter().position(|arm| arm.seq == self.replies) else {
+        let seq = self.replies;
+        let (arms, rest): (Vec<DelayArm>, Vec<DelayArm>) =
+            self.delays.drain(..).partition(|arm| arm.seq == seq);
+        self.delays = rest;
+        if arms.is_empty() {
             return false;
-        };
-        let arm = self.delays.remove(at);
-        let ticks = match faults.get(arm.index).map(|(fault, _)| fault.kind) {
-            Some(FaultKind::Delay { ticks }) => ticks,
-            _ => 1,
-        };
+        }
         self.cut.get_or_insert(out_len);
-        self.delaying.push_back(Delaying {
-            index: arm.index,
-            ticks,
-            phase: Phase::Replied,
-            start: self.held.len(),
-            since: Instant::now(),
-        });
-        self.held.extend_from_slice(line);
+        let start = self.held.len();
+        for arm in arms {
+            let ticks = match faults.get(arm.index).map(|(fault, _)| fault.kind) {
+                Some(FaultKind::Delay { ticks }) => ticks,
+                _ => 1,
+            };
+            self.delaying.push_back(Delaying {
+                index: arm.index,
+                ticks,
+                phase: Phase::Replied,
+                start,
+                since: Instant::now(),
+            });
+        }
+        if mine {
+            self.held.extend_from_slice(line);
+        }
         true
     }
 
@@ -229,16 +242,19 @@ impl Shared {
             .is_some()
     }
 
+    /// Sends `text`, which the tap answers with `ack`, and counts the answer as one to come. The count and the write are
+    /// one step, so that two threads cannot take each other's answer for their own. Returns the number to wait for.
+    fn command_counted(&self, state: &mut State, text: &str) -> u64 {
+        state.points.acks_wanted += 1;
+        self.command(text);
+        state.points.acks_wanted
+    }
+
     /// Sends `text` and waits until the tap has answered it (`ack`), or for a few seconds.
     fn command_acked(&self, text: &str) {
-        let want = {
-            let mut state = self.lock();
-            state.points.acks_wanted += 1;
-            state.points.acks_wanted
-        };
-        self.command(text);
-        let end = Instant::now() + ACK_WAIT;
         let mut state = self.lock();
+        let want = self.command_counted(&mut state, text);
+        let end = Instant::now() + ACK_WAIT;
         while state.points.acks < want {
             let now = Instant::now();
             if now >= end {
@@ -313,40 +329,45 @@ impl Shared {
 
     /// The clock stands at fault point `n`: applies what it is for and lets the tap go on.
     fn point_reached(&self, n: usize) {
-        let mut state = self.lock();
-        if let Some(at) = state.points.delaying.iter().position(|d| d.index == n) {
-            let phase = state.points.delaying[at].phase;
-            let ticks = state.points.delaying[at].ticks;
-            if phase == Phase::Replied {
-                state.points.delaying[at].phase = Phase::Timer;
-                drop(state);
-                self.command(&format!("timer {n} {ticks}"));
-            } else {
-                state.points.delaying[at].phase = Phase::Over;
-                let bytes = state.points.released();
-                let target = state
-                    .owner
-                    .filter(|_| !bytes.is_empty())
-                    .and_then(|owner| Some((owner, state.clients.get(&owner)?.clone())));
-                self.changed.notify_all();
-                drop(state);
-                if let Some((owner, sink)) = target {
-                    self.write_to(owner, &sink, &bytes);
-                }
-            }
-            self.command("continue");
-            return;
+        let state = self.lock();
+        if state.points.delaying.iter().any(|d| d.index == n) {
+            self.delay_reached(state, n);
+        } else {
+            self.fault_reached(state, n);
         }
-        let Some((fault, fired)) = state.faults.get(n).map(|(f, fired)| (f.kind, fired)) else {
-            drop(state);
-            self.command("continue");
+        self.command("continue");
+    }
+
+    /// The tap stopped for a delay: after its reply the timer is set, when the timer is over the held bytes are released.
+    fn delay_reached(&self, mut state: MutexGuard<'_, State>, n: usize) {
+        let Some(at) = state.points.delaying.iter().position(|d| d.index == n) else {
             return;
         };
-        if fired {
+        let ticks = state.points.delaying[at].ticks;
+        if state.points.delaying[at].phase == Phase::Replied {
+            state.points.delaying[at].phase = Phase::Timer;
             drop(state);
-            self.command("continue");
+            self.command(&format!("timer {n} {ticks}"));
             return;
         }
+        state.points.delaying[at].phase = Phase::Over;
+        let bytes = state.points.released();
+        let target = state
+            .owner
+            .filter(|_| !bytes.is_empty())
+            .and_then(|owner| Some((owner, state.clients.get(&owner)?.clone())));
+        self.changed.notify_all();
+        drop(state);
+        if let Some((owner, sink)) = target {
+            self.write_to(owner, &sink, &bytes);
+        }
+    }
+
+    /// The tap stopped at the fault point of fault `n` (a time or position, or a reply a delay waited for that is gone).
+    fn fault_reached(&self, mut state: MutexGuard<'_, State>, n: usize) {
+        let Some((fault, false)) = state.faults.get(n).map(|(f, fired)| (f.kind, fired)) else {
+            return;
+        };
         let line = state.wire.seq;
         let mut close = None;
         let mut commands: Vec<String> = Vec::new();
@@ -378,7 +399,9 @@ impl Shared {
                     .fire(n, line, json!({ "delay": seconds_of(ticks) }));
                 let seq = state.points.replies + 1;
                 state.points.expect_delay(seq, n);
-                commands.push(format!("arm {n} {seq}"));
+                // The tap is stopped and the pipe is in order: the `arm` is carried out before the `continue`, so its `ack`
+                // is counted but not waited for (this is the thread that reads it).
+                self.command_counted(&mut state, &format!("arm {n} {seq}"));
             }
         }
         drop(state);
@@ -389,7 +412,6 @@ impl Shared {
         for text in commands {
             self.command(&text);
         }
-        self.command("continue");
     }
 }
 
@@ -406,22 +428,24 @@ mod tests {
 
     #[test]
     fn the_tap_lines_are_told_from_the_firmware_s_own() {
-        assert_eq!(
-            marker_of("[MSG:machsim-tap fault 3]"),
-            Some(Marker::Fault(3))
-        );
-        assert_eq!(marker_of("[MSG:machsim-tap ack]"), Some(Marker::Ack));
-        assert_eq!(marker_of("[MSG:machsim-tap fault x]"), None);
+        assert_eq!(marker_of("\x01machsim-tap fault 3"), Some(Marker::Fault(3)));
+        assert_eq!(marker_of("\x01machsim-tap ack"), Some(Marker::Ack));
+        assert_eq!(marker_of("\x01machsim-tap fault x"), None);
         assert_eq!(marker_of("[MSG:busy: another sender is connected]"), None);
+        // What a sender can make the firmware print (a comment `(MSG,..)` comes back as `[MSG:..]`) is not a line of the tap.
+        assert_eq!(marker_of("[MSG:machsim-tap fault 0]"), None);
+        assert_eq!(marker_of("[MSG:machsim-tap ack]"), None);
         assert_eq!(marker_of("ok"), None);
     }
 
     #[test]
     fn a_line_is_kept_back_while_it_may_become_a_line_of_the_tap() {
-        assert!(is_marker_prefix(b"["));
-        assert!(is_marker_prefix(b"[MSG:mach"));
-        assert!(is_marker_prefix(b"[MSG:machsim-tap "));
-        assert!(is_marker_prefix(b"[MSG:machsim-tap fault 3]"));
+        assert!(is_marker_prefix(b"\x01"));
+        assert!(is_marker_prefix(b"\x01mach"));
+        assert!(is_marker_prefix(b"\x01machsim-tap "));
+        assert!(is_marker_prefix(b"\x01machsim-tap fault 3"));
+        assert!(!is_marker_prefix(b"["));
+        assert!(!is_marker_prefix(b"[MSG:machsim-tap fault 3]"));
         assert!(!is_marker_prefix(b"[MSG:'$H'|'$X' to unlock]"));
         assert!(!is_marker_prefix(b"ok"));
         assert!(!is_marker_prefix(b"<Idle|"));
@@ -434,11 +458,11 @@ mod tests {
         points.expect_delay(2, 0);
         assert!(!points.holds_next_reply());
         assert!(
-            !points.reply_read(b"ok\r\n", 0, &mut faults),
+            !points.reply_read((b"ok\r\n", true), 0, &mut faults),
             "reply 1 is not delayed"
         );
         assert!(points.holds_next_reply(), "reply 2 is the one");
-        assert!(points.reply_read(b"ok\r\n", 4, &mut faults));
+        assert!(points.reply_read((b"ok\r\n", true), 4, &mut faults));
         assert!(points.holding());
         let mut out = b"ok\r\n<Idle|>\r\n".to_vec();
         points.keep_behind(&mut out, false);
@@ -456,8 +480,8 @@ mod tests {
         let mut points = Points::default();
         points.expect_delay(1, 0);
         points.expect_delay(2, 1);
-        assert!(points.reply_read(b"ok\r\n", 0, &mut faults));
-        assert!(points.reply_read(b"error:3\r\n", 0, &mut faults));
+        assert!(points.reply_read((b"ok\r\n", true), 0, &mut faults));
+        assert!(points.reply_read((b"error:3\r\n", true), 0, &mut faults));
         points.delaying[1].phase = Phase::Over;
         assert!(
             points.released().is_empty(),
@@ -465,5 +489,98 @@ mod tests {
         );
         points.delaying[0].phase = Phase::Over;
         assert_eq!(points.released(), b"ok\r\nerror:3\r\n");
+    }
+
+    fn state_with_faults(kinds: Vec<FaultKind>) -> State {
+        use machsim_core::fault::{Fault, Trigger};
+        let faults = kinds
+            .into_iter()
+            .enumerate()
+            .map(|(index, kind)| Fault {
+                id: format!("fault-{index}"),
+                kind,
+                trigger: Trigger::Line(99),
+            })
+            .collect();
+        State {
+            owner: Some(1),
+            faults: machsim_core::fault::Schedule::new(faults),
+            ..State::default()
+        }
+    }
+
+    fn delay(ticks: u64) -> FaultKind {
+        FaultKind::Delay { ticks }
+    }
+
+    #[test]
+    fn two_delays_for_the_same_reply_are_both_taken_and_the_reply_is_held_until_both_are_over() {
+        let mut state = state_with_faults(vec![delay(100), delay(200)]);
+        state.points.expect_delay(1, 0);
+        state.points.expect_delay(1, 1);
+        let mut out = Vec::new();
+        state.line_done(b"ok\r\n", 0, &mut out);
+        assert_eq!(out, b"");
+        assert_eq!(state.points.delaying.len(), 2);
+        assert!(
+            !state.points.holds_next_reply(),
+            "nothing is armed any more"
+        );
+        state.points.delaying[0].phase = Phase::Over;
+        assert!(
+            state.points.released().is_empty(),
+            "the second delay still holds it"
+        );
+        state.points.delaying[0].phase = Phase::Over;
+        assert_eq!(state.points.released(), b"ok\r\n");
+    }
+
+    #[test]
+    fn a_delay_that_meets_a_reply_to_drop_runs_but_gives_the_sender_nothing() {
+        let mut state = state_with_faults(vec![delay(100)]);
+        state.swallow = 1;
+        state.outstanding = 1;
+        state.points.expect_delay(1, 0);
+        let mut out = Vec::new();
+        state.line_done(b"ok\r\n", 0, &mut out);
+        assert_eq!(out, b"");
+        assert!(
+            state.points.holding(),
+            "the clock still stops after the reply"
+        );
+        assert_eq!(
+            state.outstanding, 1,
+            "the sender's own line is still unanswered"
+        );
+        state.points.delaying[0].phase = Phase::Over;
+        assert!(
+            state.points.released().is_empty(),
+            "no stray reply for the sender"
+        );
+    }
+
+    #[test]
+    fn a_garbled_reply_that_is_delayed_is_held_garbled() {
+        let mut state = state_with_faults(vec![
+            delay(100),
+            FaultKind::Garble(machsim_core::fault::Garble::Flip { byte: 0, bit: 0 }),
+        ]);
+        state.faults.fire(1, 1, json!({}));
+        state
+            .wire
+            .arm_garble_at_next_reply(1, machsim_core::fault::Garble::Flip { byte: 0, bit: 0 });
+        state.outstanding = 1;
+        state.points.expect_delay(1, 0);
+        let mut out = Vec::new();
+        state.line_done(b"ok\r\n", 0, &mut out);
+        assert_eq!(out, b"");
+        state.points.delaying[0].phase = Phase::Over;
+        assert_eq!(state.points.released(), b"nk\r\n");
+        let report = serde_json::to_value(state.faults.report()).unwrap();
+        assert_ne!(
+            report[1]["detail"],
+            json!({}),
+            "the garble is reported with what it did"
+        );
     }
 }

@@ -128,7 +128,7 @@ impl Wire {
 
     /// The next reply of the firmware is one a garble waits for: the line it ends must be held back whole.
     pub(super) fn holds_for_garble(&self) -> bool {
-        self.armed.front().is_some_and(|armed| armed.ahead == 0)
+        self.armed.iter().any(|armed| armed.ahead == 0)
     }
 
     /// The next reply of the firmware is the one a garble of a fault point is for.
@@ -445,11 +445,14 @@ impl State {
     /// A reply of the firmware to a line of the owner came: the garble that waited for it (to apply) and the turn of
     /// what comes next.
     pub(super) fn reply_came(&mut self) -> Option<(usize, Garble)> {
-        let due = if self.wire.holds_for_garble() {
-            self.wire.armed.pop_front().map(|a| (a.index, a.garble))
-        } else {
-            None
-        };
+        // A garble of a fault point is for the next reply, whatever line garbles are still waiting behind other replies.
+        let due = self
+            .wire
+            .armed
+            .iter()
+            .position(|armed| armed.ahead == 0)
+            .and_then(|at| self.wire.armed.remove(at))
+            .map(|a| (a.index, a.garble));
         for armed in &mut self.wire.armed {
             armed.ahead = armed.ahead.saturating_sub(1);
         }

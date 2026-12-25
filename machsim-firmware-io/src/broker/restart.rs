@@ -2,11 +2,14 @@
 //! broker's own (a `reset` fault, a restart).
 
 use std::net::TcpStream;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use machsim_core::fault::Schedule;
 
+use super::fed::Fed;
 use super::state::SOFT_RESET;
 use super::{Broker, Shared, WELCOME_WAIT, spawn_reader};
 use crate::Error;
@@ -14,7 +17,7 @@ use crate::Error;
 impl Shared {
     /// The firmware has printed its welcome line after our soft reset (or the wait is over): the sender's bytes that
     /// waited behind it go on, through the fault stage again.
-    pub(super) fn release_welcome(&self) {
+    pub(super) fn release_welcome(self: &Arc<Self>) {
         let mut state = self.lock();
         if state.wire.welcome_wait.take().is_none() {
             return;
@@ -24,16 +27,26 @@ impl Shared {
         let fed = state.owner_bytes(&behind);
         self.changed.notify_all();
         drop(state);
+        if fed.arms.is_empty() {
+            self.forward_and_effects(owner, &fed);
+        } else {
+            // Arming the tap waits for its `ack`, which only the reader thread (this one) can read: another thread waits.
+            let shared = Arc::clone(self);
+            thread::spawn(move || shared.forward_and_effects(owner, &fed));
+        }
+    }
+
+    fn forward_and_effects(&self, owner: Option<u64>, fed: &Fed) {
         if !fed.send.is_empty() {
             self.forward(&fed.send, &fed.arms);
         }
         if let Some(owner) = owner {
-            self.effects(owner, &fed);
+            self.effects(owner, fed);
         }
     }
 
     /// Called every 100 ms while the firmware is quiet: a welcome line that never comes must not hold the sender back.
-    pub(super) fn tick(&self) {
+    pub(super) fn tick(self: &Arc<Self>) {
         self.release_overdue_delays();
         let overdue = self
             .lock()
