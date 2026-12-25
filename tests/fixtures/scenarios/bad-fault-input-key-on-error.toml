@@ -1,0 +1,7 @@
+format_version = 1
+
+[[fault]]
+kind = "error"
+code = 3
+line = 3
+duration = 1.0

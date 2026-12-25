@@ -7,8 +7,8 @@ use super::scenario::At;
 use super::{ConfigError, Source};
 use crate::Mm;
 use crate::fault::{
-    DELAY_MAX_S, Fault, FaultKind, GARBLE_BYTE_MAX, Garble, ID_MAX, LINE_MAX, POINTS_MAX, Region,
-    TIME_MAX_S, Trigger, ticks_of, valid_id,
+    DELAY_MAX_S, DURATION_MAX_S, Fault, FaultKind, GARBLE_BYTE_MAX, Garble, ID_MAX, LINE_MAX,
+    POINTS_MAX, Pin, Region, TIME_MAX_S, Trigger, ticks_of, valid_id,
 };
 
 /// Where the range of each axis of a `position` trigger stands in the file, for the check against the machine's travel
@@ -31,6 +31,9 @@ pub(super) struct RawFault {
     byte: Option<Spanned<Value>>,
     bit: Option<Spanned<Value>>,
     delay: Option<Spanned<Value>>,
+    pin: Option<Spanned<Value>>,
+    level: Option<Spanned<Value>>,
+    duration: Option<Spanned<Value>>,
 }
 
 /// The `position` table: a range per axis.
@@ -49,6 +52,7 @@ fn own_keys(kind: &str) -> &'static [&'static str] {
         "drop" => &["bytes"],
         "garble" => &["mode", "byte", "bit"],
         "delay" => &["delay"],
+        "input" => &["pin", "level", "duration"],
         _ => &[],
     }
 }
@@ -268,18 +272,21 @@ fn range_of(
 
 /// A key that belongs to another kind (or to part D) is an error at the key.
 fn foreign_keys(source: &Source<'_>, raw: &RawFault, kind: &str) -> Result<(), ConfigError> {
-    let keys: [(&str, &Option<Spanned<Value>>); 6] = [
+    let keys: [(&str, &Option<Spanned<Value>>); 9] = [
         ("code", &raw.code),
         ("bytes", &raw.bytes),
         ("mode", &raw.mode),
         ("byte", &raw.byte),
         ("bit", &raw.bit),
         ("delay", &raw.delay),
+        ("pin", &raw.pin),
+        ("level", &raw.level),
+        ("duration", &raw.duration),
     ];
     for (key, value) in keys {
         let Some(value) = value else { continue };
         if !own_keys(kind).contains(&key) {
-            let owner = ["error", "drop", "garble", "delay"]
+            let owner = ["error", "drop", "garble", "delay", "input"]
                 .into_iter()
                 .find(|owner| own_keys(owner).contains(&key));
             let message = match owner {
@@ -335,8 +342,49 @@ fn kind_of<'a>(
                 ticks: ticks_of(seconds).max(1),
             }
         }
+        "input" => input_of(source, table)?,
         _ => FaultKind::Reset,
     })
+}
+
+/// Kind `input` (spec anjs part B): `pin`, `level` and the optional `duration`.
+fn input_of<'a>(
+    source: &Source<'_>,
+    table: &'a Spanned<RawFault>,
+) -> Result<FaultKind, ConfigError> {
+    let raw = table.get_ref();
+    let need = |value: Option<&'a Spanned<Value>>, key: &str| {
+        value.ok_or_else(|| {
+            source.error(
+                &table.span(),
+                format!("kind \"input\" needs the key `{key}`"),
+            )
+        })
+    };
+    let pin_value = need(raw.pin.as_ref(), "pin")?;
+    let pins = Pin::NAMES.join(", ");
+    let Some(pin) = pin_value.get_ref().as_str().and_then(Pin::parse) else {
+        let shown = pin_value.get_ref().as_str().map_or_else(
+            || format!("`pin` must be a string, one of {pins}"),
+            |word| format!("`pin` \"{}\" is not one of {pins}", word.escape_debug()),
+        );
+        return Err(source.error(&pin_value.span(), shown));
+    };
+    let level_value = need(raw.level.as_ref(), "level")?;
+    let on = match level_value.get_ref().as_str() {
+        Some("on") => true,
+        Some("off") => false,
+        _ => {
+            return Err(source.error(&level_value.span(), "`level` must be \"on\" or \"off\""));
+        }
+    };
+    let duration = raw
+        .duration
+        .as_ref()
+        .map(|value| number(source, "duration", value, (0.0, DURATION_MAX_S), true))
+        .transpose()?
+        .map(|seconds| ticks_of(seconds).max(1));
+    Ok(FaultKind::Input { pin, on, duration })
 }
 
 fn garble_of(source: &Source<'_>, table: &Spanned<RawFault>) -> Result<Garble, ConfigError> {

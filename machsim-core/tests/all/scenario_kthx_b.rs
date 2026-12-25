@@ -95,7 +95,7 @@ fn c21_no_trigger_is_named_at_the_table() {
 fn c21_an_unknown_kind_lists_the_known_ones() {
     assert_eq!(
         error_of("bad-fault-unknown-kind.toml"),
-        "bad-fault-unknown-kind.toml:4:8: `kind` \"explode\" is not one of error, drop, garble, stuck, delay, reset"
+        "bad-fault-unknown-kind.toml:4:8: `kind` \"explode\" is not one of error, drop, garble, stuck, delay, reset, input"
     );
 }
 

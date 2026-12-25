@@ -3,7 +3,8 @@
 //! Lines: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <S>`, `<tick> Q <S> <duty> <period>` (power change, spec qrdr; S with up to three decimals), `<tick> C <flood> <mist>`,
 //! `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50), `<tick> P <0|1>` (probe input, spec n030),
 //! `<tick> L <line>` (program line, spec 8s5x), `<tick> A <code>` (alarm raised), `<tick> F <n>` (fault point,
-//! spec kthx), `<tick> N <axes>` (the limit inputs that are active, as letters `X`, `Y`, `Z`, or `-`),
+//! spec kthx), `<tick> N <letters>` (the inputs that are active, as `Pn:` prints them: `X`, `Y`, `Z` for limits, then
+//! `R`, `H`, `S`, `D`, `E` for reset, hold, start, door and e-stop (spec anjs part B), or `-`),
 //! `<tick> R <state>` (the firmware's state), `<tick> H <axes> <0|1>` (a homing cycle ended; spec anjs part A1) and
 //! `<tick> O <x|y|z> <min|max>` (a shut-off switch took the power from the motors; part A2; files without these parse
 //! as before); a set direction bit
@@ -13,9 +14,10 @@
 
 use std::str::{FromStr, SplitWhitespace};
 
+use crate::fault::PinMask;
 use crate::homing::FirmwareState;
 use crate::switch::End;
-use crate::{Axis, AxisMask, ClockRate, FirmwareEvent, Program, SpindleS, Ticks, ToolNumber};
+use crate::{Axis, AxisMask, ClockRate, FirmwareEvent, Ns, Program, SpindleS, Ticks, ToolNumber};
 
 /// A line of the event file that could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -62,7 +64,7 @@ pub enum ParseErrorKind {
     #[error("unknown firmware state `{0}`")]
     UnknownState(String),
     /// Axis letters that are not `X`, `Y`, `Z` in order, or `-`.
-    #[error("axes `{0}` are not letters X, Y, Z or `-`")]
+    #[error("axes `{0}` are not letters X, Y, Z (then R, H, S, D, E for an input event) or `-`")]
     BadAxes(String),
     /// A step event without any axis.
     #[error("step mask is 0")]
@@ -298,10 +300,14 @@ fn parse_line(line: &str, clock: ClockRate) -> Result<(u64, FirmwareEvent), Pars
             at,
             n: number(&mut fields, "fault point")?,
         },
-        "N" => FirmwareEvent::Inputs {
-            at,
-            limits: axis_letters(&mut fields, "axes")?,
-        },
+        "N" => {
+            let (limits, controls) = input_letters(&mut fields)?;
+            FirmwareEvent::Inputs {
+                at,
+                limits,
+                controls,
+            }
+        }
         "R" => {
             let text = fields.next().ok_or(ParseErrorKind::MissingField("state"))?;
             FirmwareEvent::State {
@@ -315,25 +321,7 @@ fn parse_line(line: &str, clock: ClockRate) -> Result<(u64, FirmwareEvent), Pars
             axes: axis_letters(&mut fields, "axes")?,
             ok: flag(&mut fields, "success")?,
         },
-        "O" => {
-            let axis = fields.next().ok_or(ParseErrorKind::MissingField("axis"))?;
-            let end = fields.next().ok_or(ParseErrorKind::MissingField("end"))?;
-            let bad = || ParseErrorKind::BadSwitch(format!("{axis} {end}"));
-            FirmwareEvent::PowerCut {
-                at,
-                axis: Axis(match axis {
-                    "x" => 0,
-                    "y" => 1,
-                    "z" => 2,
-                    _ => return Err(bad()),
-                }),
-                end: match end {
-                    "min" => End::Min,
-                    "max" => End::Max,
-                    _ => return Err(bad()),
-                },
-            }
-        }
+        "O" => power_cut(at, &mut fields)?,
         "I" => FirmwareEvent::Idle {
             at,
             idle: flag(&mut fields, "idle")?,
@@ -344,6 +332,27 @@ fn parse_line(line: &str, clock: ClockRate) -> Result<(u64, FirmwareEvent), Pars
         return Err(ParseErrorKind::UnexpectedField(extra.to_owned()));
     }
     Ok((tick, event))
+}
+
+/// `<x|y|z> <min|max>` of an `O` event: the shut-off switch that took the power from the motors.
+fn power_cut(at: Ns, fields: &mut SplitWhitespace<'_>) -> Result<FirmwareEvent, ParseErrorKind> {
+    let axis = fields.next().ok_or(ParseErrorKind::MissingField("axis"))?;
+    let end = fields.next().ok_or(ParseErrorKind::MissingField("end"))?;
+    let bad = || ParseErrorKind::BadSwitch(format!("{axis} {end}"));
+    Ok(FirmwareEvent::PowerCut {
+        at,
+        axis: Axis(match axis {
+            "x" => 0,
+            "y" => 1,
+            "z" => 2,
+            _ => return Err(bad()),
+        }),
+        end: match end {
+            "min" => End::Min,
+            "max" => End::Max,
+            _ => return Err(bad()),
+        },
+    })
 }
 
 fn number<T: FromStr>(
@@ -367,6 +376,28 @@ fn spindle_s(
         field,
         text: text.to_owned(),
     })
+}
+
+/// The letters of an `N` event as `Pn:` prints them: the axes X, Y, Z, then the control inputs R, H, S, D, E, each in that
+/// order and without repeats, or `-` for none.
+fn input_letters(fields: &mut SplitWhitespace<'_>) -> Result<(AxisMask, PinMask), ParseErrorKind> {
+    let text = fields.next().ok_or(ParseErrorKind::MissingField("axes"))?;
+    if text == "-" {
+        return Ok((AxisMask(0), PinMask(0)));
+    }
+    let split = text
+        .find(|letter| !matches!(letter, 'X' | 'Y' | 'Z'))
+        .unwrap_or(text.len());
+    let (axes, pins) = text.split_at(split);
+    let mut axes_fields = axes.split_whitespace();
+    let limits = if axes.is_empty() {
+        AxisMask(0)
+    } else {
+        axis_letters(&mut axes_fields, "axes")?
+    };
+    let controls =
+        PinMask::from_letters(pins).ok_or_else(|| ParseErrorKind::BadAxes(text.to_owned()))?;
+    Ok((limits, controls))
 }
 
 /// Axis letters in the order X, Y, Z (no repeats), or `-` for none.

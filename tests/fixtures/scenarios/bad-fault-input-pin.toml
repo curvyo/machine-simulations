@@ -1,0 +1,7 @@
+format_version = 1
+
+[[fault]]
+kind = "input"
+pin = "bell"
+level = "on"
+line = 3

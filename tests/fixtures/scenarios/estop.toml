@@ -1,0 +1,11 @@
+format_version = 1
+
+# Spec anjs part B: a fault script that presses a control input (the built-in machine, which stands at its origin: X 0 at the
+# start, so a position of X 50 is reached by the move and not by a homing cycle). Positions are machine mm.
+
+[[fault]]
+id = "estop-presses"
+kind = "input"
+pin = "estop"
+level = "on"
+position = { x = [30, 300] }

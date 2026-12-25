@@ -1,0 +1,18 @@
+format_version = 1
+
+# Spec anjs part B: a fault script that presses a control input (the built-in machine, which stands at its origin: X 0 at the
+# start, so a position of X 50 is reached by the move and not by a homing cycle). Positions are machine mm.
+
+[[fault]]
+id = "door-opens-before-3"
+kind = "input"
+pin = "door"
+level = "on"
+line = 3
+
+[[fault]]
+id = "door-closes-before-5"
+kind = "input"
+pin = "door"
+level = "off"
+line = 5

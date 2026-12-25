@@ -1,0 +1,7 @@
+format_version = 1
+
+[[fault]]
+kind = "input"
+pin = "door"
+level = "half"
+line = 3

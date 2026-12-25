@@ -59,6 +59,7 @@ mod probe_n030;
 mod review_95sn;
 mod review_anjs_a1;
 mod scenario_2vw2;
+mod scenario_anjs_b;
 mod scenario_kthx;
 mod scenario_kthx_b;
 mod scenario_kthx_d;
