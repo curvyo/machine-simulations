@@ -96,3 +96,52 @@ fn c07_a_live_start_with_the_manual_touch_off_modes_is_refused_in_one_line() {
         assert!(logged(&server, ".received").is_empty(), "{mode}");
     }
 }
+
+/// The server's output when it refuses to start with `settings` on the machine `machine` of the shipped config.
+fn refused_at_load(name: &str, machine: &str, settings: &str) -> (String, String) {
+    let dir = scratch(name);
+    let scenario = dir.join("s.toml");
+    let text = format!(
+        "format_version = 1\nconfig = \"{}\"\nmachine = \"{machine}\"\nsettings = [{settings}]\n",
+        root().join("config").display()
+    );
+    std::fs::write(&scenario, &text).unwrap();
+    let gcode = root().join("tests/fixtures/tool-change-mode3.nc");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_machsim-server"))
+        .args(["--live", "--scenario"])
+        .arg(&scenario)
+        .arg("--gcode")
+        .arg(gcode)
+        .arg("--socket")
+        .arg(dir.join("t.sock"))
+        .current_dir(root())
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "the server started");
+    (
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+        scenario.display().to_string(),
+    )
+}
+
+/// Criterion 6 and 8: the load fails naming the `$341` setting's file, line and column (and the machine), not only at `Start`.
+#[test]
+fn c06_c08_a_mode_the_machine_file_cannot_serve_fails_at_load_naming_the_setting() {
+    // A machine without a tool setter, and a magazine without a macro.
+    for (machine, key) in [("limits-router", "tool_setter"), ("atc-router", "magazine")] {
+        let (stderr, scenario) = refused_at_load(
+            &format!("zr2q-a1-load-{machine}"),
+            machine,
+            "\"$22=9\", \"$341=3\"",
+        );
+        let line = 4;
+        let column = "settings = [\"$22=9\", ".len() + 1;
+        assert!(
+            stderr.contains(&format!("{scenario}:{line}:{column}"))
+                || stderr.contains(&format!("{scenario}:{line}:{}", column + 1)),
+            "{machine} ({key}): {stderr}"
+        );
+        assert!(stderr.contains("$341=3"), "{stderr}");
+        assert!(stderr.contains(machine), "{stderr}");
+    }
+}
