@@ -376,3 +376,34 @@ fn the_text_of_a_line_that_waits_for_an_input_is_logged_once() {
         "{items:?}"
     );
 }
+
+/// A status request that the sender wrote in the same stretch as the line that waits for the tap is realtime: it goes to
+/// the firmware at once, as it does when it comes in a stretch of its own (a sender that polls with `?` must be answered
+/// while its line waits for the machine to come to rest).
+#[test]
+fn a_realtime_byte_behind_the_line_that_waits_for_an_input_goes_on_at_once() {
+    use machsim_core::pin::Pin;
+    let mut state = state_with(vec![(
+        FaultKind::Input {
+            pin: Pin::Door,
+            on: true,
+            duration: None,
+        },
+        1,
+    )]);
+    let fed = state.owner_bytes(b"G1 X30\n?G1 X40\n?");
+    assert_eq!(fed.send, b"??", "both status requests go on");
+    assert_eq!(
+        state.wire.behind_reset, b"G1 X30\nG1 X40\n",
+        "the text waits"
+    );
+    assert_eq!(state.status_wanted, 2);
+}
+
+#[test]
+fn a_realtime_byte_behind_the_line_that_waits_for_our_reset_goes_on_at_once() {
+    let mut state = state_with(vec![(FaultKind::Reset, 1)]);
+    let fed = state.owner_bytes(b"G1 X30\n?");
+    assert_eq!(fed.send, [SOFT_RESET, b'?']);
+    assert_eq!(state.wire.behind_reset, b"G1 X30\n");
+}
