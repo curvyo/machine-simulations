@@ -110,5 +110,6 @@ same `-P` handling in its tap.
   turns the rule file into the inputs file); probe thresholds then subtract the machine's power-on `start` position.
 - 2026-12-26 (architect, spec [zr2q](../../specs/zr2q-grblhal-tool-change-sequences/adrs.md) D3 and D4, issue #55; Proposal): in
   grblHAL's tool-change modes `$341=1..3` the firmware touches off before it reports the `T` event, so the rules switch to the pending
-  tool when the firmware enters `Tool` and the tap writes `<tick> U <tool>`; the core's transitions use it. Mode 0 is unchanged. The
+  tool the firmware passes to its own `grbl.on_probe_toolsetter` hook (applied at the next probe start; the end call's tool, the
+  old one after a failed change, at once) and the tap writes `<tick> U <tool>`; the core's transitions use it. Mode 0 is unchanged. The
   probe level can be forced `on`/`off` and released (`auto`) by a scripted `input` fault with pin `probe`.

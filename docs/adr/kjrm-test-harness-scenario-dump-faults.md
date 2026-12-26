@@ -112,5 +112,5 @@ The dump:
   fault has the header `machsim-inputs 4`. Details: ADR f8dh's note of the same day.
 
 - 2026-12-26 (architect, spec [zr2q](../../specs/zr2q-grblhal-tool-change-sequences/adrs.md), issue #55; Proposal): the fault kind
-  `input` gains the pin `probe` with levels `on`, `off`, `auto` (no new kind); event tags `<tick> U <tool>` and `<tick> G <text>` (every
-  `[MSG:...]` line); dump keys `messages` (left out when empty) and `changer` (magazine machines, `"source": "model"`) keep `format_version` 1.
+  `input` gains the pin `probe` with levels `on`, `off`, `auto` (no new kind); event tags `<tick> U <tool>` and `<tick> W <text>` (a
+  `[MSG:...]` line, only in tool-change modes 1 to 3 or with a macro); dump keys `messages` (texts in order, no time; left out when empty) and `changer` (magazine machines, `"source": "model"`) keep `format_version` 1.
