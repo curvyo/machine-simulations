@@ -31,7 +31,7 @@ No new crate, no new dependency, stream `format_version` stays 18 (`U` is an eve
 - [x] T5 (criterion 6) Machine file key `[tool_setter] touch_off_z` (range check with file, line, column); `tool_change`
   module: effective `$341`, `G10 L2 P9 X<x> Y<y> Z<touch_off_z>`; `machsim-ctl` and `machsim-server` send it after the
   settings; refusals (no setter, no key, magazine without macro) name the `$341` setting's file, line and column
-  (`machsim-ctl`; the server has no positions of the scenario's settings and names the line).
+  (`machsim-ctl` and, at load, `machsim-server`; a later `Configure` of the server is refused at `Start` in one line).
 - [x] T6 (criteria 7, 9, 11) Sender: 0xA3 then `~` only for `$341=3`, `~` alone otherwise (byte for byte as before); a
   program with `$341` 1 or 2 is refused in one line (`machsim-ctl run --gcode`, the server's `Start`).
 - [x] T7 (criteria 2, 3, 4, 5, 6, 10, 11) Real-simulator tests `machsim-ctl/tests/acceptance_zr2q_a1.rs` (`#[ignore]`);
@@ -49,7 +49,7 @@ No new crate, no new dependency, stream `format_version` stays 18 (`U` is an eve
 | 1 | T1 | `acceptance_zr2q_a1::c01_*` (ignored; two runs, one under eight busy loops) |
 | 2 | T7 | `c02_*` (ignored): `error:46`, no step, MPos unchanged |
 | 3 | T2, T3, T7 | `c03_*` (ignored), `tool_change_zr2q::criterion_3_*` (recorded run, default suite) |
-| 4 | T7 | `c04_*` (ignored): T1 72.5, T2 32.5, `TLO` +40.000 |
+| 4 | T7 | `c04_*` (ignored): T1 72.5, T2 32.5, `TLO` +40.000 with `touch_off_z -15`, `$342=60` (the example's -40 is `ALARM:4` for T1) |
 | 5 | T2, T4 | `c05_*` (ignored), `tool_change_zr2q::criterion_5_*` (recorded run), `criterion_5_a_u_event_*` |
 | 6 | T5 | `tool_change_zr2q::criterion_6_*`, `plan::tests::zr2q_criterion_6_*`, `c06_*` (stand-in and real) |
 | 7 | T6 | `sender::tests::a_touch_off_gets_0xa3_before_the_tilde`, `c06_c07_*`, `c07_a_program_*` |
@@ -103,6 +103,5 @@ the app (scratchpad `screens55a1/`).
 - Screenshots and the demo as text: scratchpad of the session, `screens55a1/` (the terminal output of the demo with the event
   lines of a quiet run and of a run beside eight busy loops, identical; the app at the first contact of the probe).
 - Deviations (Proposals): no `ux-notes.md` exists for zr2q, so the picture was checked against the design system and the n030
-  pictures; the server's refusal for `touch_off_z` and the magazine names the setting and the file but has no line and column
-  (a request carries the scenario's settings as text only); the demo program is `tests/fixtures/tool-change-mode3.nc`, not in
+  pictures; the server's refusal for `touch_off_z` and the magazine names file, line and column at load (review fix); the demo program is `tests/fixtures/tool-change-mode3.nc`, not in
   `config/programs/` (the folder is listed by tests).

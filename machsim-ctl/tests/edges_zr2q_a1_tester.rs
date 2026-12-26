@@ -154,6 +154,15 @@ fn home(s: &mut Sender) {
     wait_status(s, "homed", |st| head(st) == "Idle");
 }
 
+fn mpos(status: &str) -> [f64; 3] {
+    let field = parts(status)
+        .into_iter()
+        .find_map(|p| p.strip_prefix("MPos:").map(str::to_owned))
+        .expect("no MPos");
+    let v: Vec<f64> = field.split(',').map(|x| x.parse().unwrap()).collect();
+    [v[0], v[1], v[2]]
+}
+
 fn bracket(lines: &[String], key: &str) -> Option<Vec<f64>> {
     let prefix = format!("[{key}:");
     let line = lines.iter().find(|l| l.contains(&prefix))?;
@@ -212,31 +221,29 @@ fn e01_the_tool_already_in_the_spindle_does_nothing() {
     );
 }
 
-/// A tool number outside the table: the run neither hangs nor leaves the machine in `Tool`.
+/// A tool number outside the table (characterisation of the firmware and the probe model): `M6` is `ok`, the touch-off runs
+/// with `U 9` (the probe model has no gauge for tool 9, so no pad is found), `ALARM:5`, the model goes back to tool 0 and no `T`
+/// event is written: the tool stays 0.
 #[test]
 #[ignore = "needs the built grblHAL simulator (edge: a tool number outside the table)"]
-fn e02_a_tool_outside_the_table_ends_in_idle() {
+fn e02_a_tool_outside_the_table_touches_off_with_u_9_and_ends_in_alarm_5() {
     let (dir, scenario) = setter_run("e02", 3);
     let mut ctl = Ctl::start(&dir, &scenario, true, &["--tcp", "0"]);
     let mut s = Sender::connect(ctl.tcp());
     home(&mut s);
-    let reply = s.command("T9 M6");
-    let last = reply.last().unwrap().clone();
-    if last == "ok" {
-        wait_status(&mut s, "tool 9 waits or is idle", |st| {
-            head(st) == "Tool" || head(st) == "Idle"
-        });
-        if head(&s.status()) == "Tool" {
-            s.raw(&[0xA3]);
-            s.raw(b"~");
-        }
-    }
-    wait_status(&mut s, "idle", |st| {
-        head(st) == "Idle" || head(st) == "Alarm"
-    });
+    assert_eq!(s.command("T9 M6").last().unwrap(), "ok");
+    wait_status(&mut s, "tool", |st| head(st) == "Tool");
+    s.raw(&[0xA3]);
+    s.raw(b"~");
+    wait_status(&mut s, "alarm", |st| head(st) == "Alarm");
+    std::thread::sleep(Duration::from_millis(300));
     ctl.stop();
     let events = read_lines(&ctl.events);
-    eprintln!("e02 reply {last}, T events {:?}", tool_events(&events));
+    let u: Vec<&str> = rows(&events, "U").into_iter().map(|(_, f)| f[0]).collect();
+    assert_eq!(u, ["9", "0"], "U lines {u:?}");
+    assert!(events.iter().any(|l| l.ends_with(" A 5")), "{events:?}");
+    assert!(tool_events(&events).is_empty(), "a T event: {events:?}");
+    assert_eq!(states_of(&events).last().map(String::as_str), Some("alarm"));
 }
 
 /// `M6` without a `T` word: the run neither hangs nor leaves the machine in `Tool`.
@@ -311,10 +318,13 @@ fn e04_mode_3_without_a_tool_setter_fails_at_load() {
     );
 }
 
-/// A feed hold during the touch-off: the change ends at the setter's return once the hold is released with `~`.
+/// A feed hold during the touch-off (characterisation of the firmware, lead review): the spec has no line for it. The firmware
+/// answers that the hold is final. After 0xA3 the core's handler has trapped cycle start (`on_toolchange_ack`,
+/// `trap_stream_cycle_start`, tool_change.c:402-411) for its own wait, so neither `~` nor 0xA3 then `~` releases the hold. Only a
+/// soft reset ends it, and that clears the tool length reference and the homing (see e06). Recorded, not corrected.
 #[test]
-#[ignore = "needs the built grblHAL simulator (edge: a feed hold during the touch-off)"]
-fn e05_a_feed_hold_during_the_touch_off_is_released_by_cycle_start() {
+#[ignore = "needs the built grblHAL simulator (edge: a feed hold during the touch-off is final until a soft reset)"]
+fn e05_a_feed_hold_in_the_touch_off_is_final_until_a_soft_reset() {
     let (dir, scenario) = setter_run("e05", 3);
     let mut ctl = Ctl::start(&dir, &scenario, true, &["--tcp", "0"]);
     let mut s = Sender::connect(ctl.tcp());
@@ -325,50 +335,30 @@ fn e05_a_feed_hold_during_the_touch_off_is_released_by_cycle_start() {
     s.raw(b"~");
     std::thread::sleep(Duration::from_millis(300));
     s.raw(b"!");
-    std::thread::sleep(Duration::from_secs(2));
-    let held = s.status();
-    eprintln!("e05 status after the hold: {held}");
+    let held = wait_status(&mut s, "hold", |st| head(st).starts_with("Hold"));
+    let at = mpos(&held);
+    // `~`, then 0xA3 and `~`: the hold stays and the machine does not move.
     s.raw(b"~");
-    let released = s.status();
-    eprintln!("e05 status after the release: {released}");
-    wait_status(&mut s, "idle after the release", |st| head(st) == "Idle");
-    let offsets = s.command("$#");
-    let tlr = bracket(&offsets, "TLR").expect("no TLR after the held change");
-    assert!(
-        close(tlr[0], -57.5, MM),
-        "TLR {tlr:?} after the held change"
-    );
+    std::thread::sleep(Duration::from_secs(2));
+    s.raw(&[0xA3]);
+    s.raw(b"~");
+    std::thread::sleep(Duration::from_secs(2));
+    let still = s.status();
+    assert!(head(&still).starts_with("Hold"), "released: {still}");
+    for (a, b) in at.iter().zip(mpos(&still)) {
+        assert!(close(*a, b, MM), "moved in the hold: {held} -> {still}");
+    }
+    // A soft reset ends it; the change never finished.
+    s.raw(&[0x18]);
+    wait_status(&mut s, "after the reset", |st| {
+        head(st) == "Idle" || head(st) == "Alarm"
+    });
     ctl.stop();
     let events = read_lines(&ctl.events);
-    assert_eq!(
-        tool_events(&events).len(),
-        1,
-        "T events after the held change"
+    assert!(
+        tool_events(&events).is_empty(),
+        "a T event after a held change"
     );
-}
-
-/// Variant of e05: after the hold the sender sends 0xA3, then `~`, the resume a tool-change sender would use.
-#[test]
-#[ignore = "needs the built grblHAL simulator (edge: a feed hold during the touch-off, resumed with 0xA3 then ~ as a variant)"]
-fn e05b_a_held_touch_off_resumes_with_0xa3_then_cycle_start() {
-    let (dir, scenario) = setter_run("e05b", 3);
-    let mut ctl = Ctl::start(&dir, &scenario, true, &["--tcp", "0"]);
-    let mut s = Sender::connect(ctl.tcp());
-    home(&mut s);
-    assert_eq!(s.command("T2 M6").last().unwrap(), "ok");
-    wait_status(&mut s, "tool", |st| head(st) == "Tool");
-    s.raw(&[0xA3]);
-    s.raw(b"~");
-    std::thread::sleep(Duration::from_millis(300));
-    s.raw(b"!");
-    let held = wait_status(&mut s, "hold", |st| head(st).starts_with("Hold"));
-    eprintln!("e05b held at {held}");
-    s.raw(&[0xA3]);
-    s.raw(b"~");
-    wait_status(&mut s, "idle after 0xA3 and ~", |st| head(st) == "Idle");
-    let tlr = bracket(&s.command("$#"), "TLR").expect("no TLR after the held change");
-    assert!(close(tlr[0], -57.5, MM), "TLR {tlr:?}");
-    ctl.stop();
 }
 
 /// A reset during the touch-off and the next change after it: the reset ends the change (the tool stays T2), and after
@@ -430,6 +420,145 @@ fn e06_a_reset_during_the_touch_off_then_the_next_change_completes() {
     let events = read_lines(&ctl.events);
     let t: Vec<u32> = tool_events(&events).into_iter().map(|(_, n)| n).collect();
     assert_eq!(t, vec![2, 1], "T events after the reset: {t:?}");
+}
+
+/// The config folder copied below `dir` with the setter's `touch_off_z` kept and T1's gauge length changed.
+fn config_with_t1_gauge(dir: &Path, gauge: &str) -> PathBuf {
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    let config = dir.join("config");
+    copy_tree(&root().join("config"), &config);
+    let tools = config.join("tools/probe-tools.toml");
+    let body = fs::read_to_string(&tools).unwrap();
+    assert!(body.contains("gauge_length = 40\n"), "{body}");
+    fs::write(
+        &tools,
+        body.replacen(
+            "gauge_length = 40\n",
+            &format!("gauge_length = {gauge}\n"),
+            1,
+        ),
+    )
+    .unwrap();
+    config
+}
+
+/// The states of the event file in order (`R <state>` lines).
+fn states_of(events: &[String]) -> Vec<String> {
+    rows(events, "R")
+        .into_iter()
+        .map(|(_, f)| f[0].to_owned())
+        .collect()
+}
+
+/// A probe alarm raised inside the touch-off is a state the firmware really enters, so the event file has its `R alarm`
+/// line (lead review: the tap's `R tool` stretch used to swallow it). `settings` are added after `$341=3`.
+fn alarm_in_the_touch_off(name: &str, gauge: &str, settings: &[&str], first_tool: u32, alarm: u32) {
+    let dir = scratch_in("tester-zr2q-a1-edges", name);
+    let config = config_with_t1_gauge(&dir, gauge);
+    let mut list: Vec<String> = HOMING.iter().map(|s| (*s).to_owned()).collect();
+    list.push("$341=3".to_owned());
+    list.extend(settings.iter().map(|s| (*s).to_owned()));
+    let quoted = list
+        .iter()
+        .map(|s| format!("\"{s}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let scenario = scenario_as(
+        &dir,
+        "scenario.toml",
+        &format!(
+            "format_version = 1\nconfig = \"{}\"\nmachine = \"limits-setter-router\"\ntools = \"probe-tools\"\nsettings = [{quoted}]\n",
+            config.display()
+        ),
+    );
+    let mut ctl = Ctl::start(&dir, &scenario, true, &["--tcp", "0"]);
+    let mut s = Sender::connect(ctl.tcp());
+    home(&mut s);
+    assert_eq!(
+        s.command(&format!("T{first_tool} M6")).last().unwrap(),
+        "ok"
+    );
+    wait_status(&mut s, "tool", |st| head(st) == "Tool");
+    s.raw(&[0xA3]);
+    s.raw(b"~");
+    wait_status(&mut s, "alarm", |st| head(st) == "Alarm");
+    // Every event line is written whole before the next `?` answers, but the alarm line may follow the state by a moment.
+    std::thread::sleep(Duration::from_millis(300));
+    let at_alarm = read_lines(&ctl.events);
+    assert!(
+        at_alarm.iter().any(|l| l.ends_with(&format!(" A {alarm}"))),
+        "no `A {alarm}`: {at_alarm:?}"
+    );
+    assert_eq!(
+        states_of(&at_alarm).last().map(String::as_str),
+        Some("alarm"),
+        "`?` says Alarm but the file's states are {:?}",
+        states_of(&at_alarm)
+    );
+    assert_eq!(s.command("$X").last().unwrap(), "ok");
+    wait_status(&mut s, "unlocked", |st| head(st) == "Idle");
+    ctl.stop();
+    let events = read_lines(&ctl.events);
+    let states = states_of(&events);
+    let tool = states.iter().rposition(|x| x == "tool").unwrap();
+    assert_eq!(
+        states[tool..],
+        ["tool", "alarm", "idle"],
+        "states {states:?}"
+    );
+    assert!(tool_events(&events).is_empty(), "a T event after an alarm");
+}
+
+/// Mode 3 with a tool whose contact is above the setter's `touch_off_z` (-40): the probe is closed at the start, `ALARM:4`.
+#[test]
+#[ignore = "needs the built grblHAL simulator (edge: ALARM:4 inside the touch-off writes R alarm)"]
+fn e10_alarm_4_in_the_touch_off_is_written_as_r_alarm() {
+    alarm_in_the_touch_off("e10", "72.5", &[], 1, 4);
+}
+
+/// Mode 3 with `$342` shorter than the way to the pad: no contact, `ALARM:5`.
+#[test]
+#[ignore = "needs the built grblHAL simulator (edge: ALARM:5 inside the touch-off writes R alarm)"]
+fn e11_alarm_5_in_the_touch_off_is_written_as_r_alarm() {
+    alarm_in_the_touch_off("e11", "40", &["$342=10"], 2, 5);
+}
+
+/// `$341=2` with a `~` that ends the change without 0xA3: the tool the hook announced for a touch-off that never ran must not
+/// reach a later probe (lead review: it wrote a `U 2` at a G38 while T1 was mounted).
+#[test]
+#[ignore = "needs the built grblHAL simulator (edge: a tool announced for a touch-off that never started)"]
+fn e12_a_tool_announced_for_a_touch_off_that_never_ran_does_not_reach_a_later_probe() {
+    let (dir, scenario) = setter_run("e12", 2);
+    let mut ctl = Ctl::start(&dir, &scenario, true, &["--tcp", "0"]);
+    let mut s = Sender::connect(ctl.tcp());
+    home(&mut s);
+    assert_eq!(s.command("T2 M6").last().unwrap(), "ok");
+    wait_status(&mut s, "tool", |st| head(st) == "Tool");
+    s.raw(b"~");
+    wait_status(&mut s, "idle", |st| head(st) == "Idle");
+    assert_eq!(s.command("M61 Q1").last().unwrap(), "ok");
+    assert_eq!(s.command("G38.3 Z-5 F100").last().unwrap(), "ok");
+    wait_status(&mut s, "idle after the probe", |st| head(st) == "Idle");
+    ctl.stop();
+    let events = read_lines(&ctl.events);
+    let t: Vec<u32> = tool_events(&events).into_iter().map(|(_, n)| n).collect();
+    assert_eq!(t, vec![2, 1], "T events {t:?}");
+    assert!(
+        rows(&events, "U").is_empty(),
+        "a stale U line: {:?}",
+        rows(&events, "U")
+    );
 }
 
 /// Two changes in a row, T2 then T1 then T2: the offset of T2 against itself is zero again.

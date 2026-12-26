@@ -683,16 +683,15 @@ fn c03_status_while_waiting_in_tool_and_the_offsets_after_the_return() {
     ctl.stop();
 }
 
+/// Criterion 4 needs a setup in which one `touch_off_z` serves both tools: the setter's start must lie above the contact of the
+/// longest tool (T1 at 72.5 touches at Z -17.5; the shipped example's -40 is below it, so the probe is closed at the start,
+/// `ALARM:4`, which e10 of `edges_zr2q_a1_tester` records) and `$342` must reach the contact of the shortest (T2 at -57.5). The
+/// first version of this test used the shipped -40 and the default `$342=30`, a wrong setup, not a defect: the spec names no
+/// `touch_off_z`.
 #[test]
 #[ignore = "needs the built grblHAL simulator (criterion 4: T1 40 mm longer than T2 gives TLO as the difference of the two probe heights, within one step)"]
 fn c04_a_longer_tool_gives_tlo_as_the_difference_of_the_two_probe_heights() {
-    longer_tool_check("c04", "-40", &[]);
-}
-
-#[test]
-#[ignore = "diagnostic for criterion 4: the same with touch_off_z -10, above the 72.5 mm tool's contact at Z -17.5"]
-fn c04_diagnostic_the_same_with_touch_off_z_above_the_longest_contact() {
-    longer_tool_check("c04-diagnostic", "-15", &["$342=60"]);
+    longer_tool_check("c04", "-15", &["$342=60"]);
 }
 
 /// Criterion 4: T2, then T1 with a gauge 40 mm longer (72.5 against 32.5), the setter's `touch_off_z` as given.

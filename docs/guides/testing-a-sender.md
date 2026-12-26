@@ -315,6 +315,11 @@ machsim-ctl run --scenario tests/fixtures/scenarios/tool-change-mode3.toml --tcp
     `~` and answered then (criterion 11). A sender that wants to jog, probe or send a line while the machine waits must send
     0xA3 first. Mode 0 has no sequence of its own: the machine stands where the program left it.
   - `?` is answered in `Tool` at any time (it is a realtime byte); poll with the bare `?`.
+  - A **feed hold** (`!`) during the touch-off is final: after 0xA3 the handler traps cycle start for its own wait, so neither `~`
+    nor 0xA3 then `~` releases it (`?` stays `Hold:0`, nothing moves). Only a soft reset (0x18) ends it, and a reset during the
+    touch-off clears the tool length reference (`$#` has no `[TLR:`) and the homing (the next `M6` is `error:46` until `$H`).
+    A tool number outside the tool table touches off with `U 9` and ends in `ALARM:5` (no pad found), no `T` event.
 - The states in the event file and the dump: `R tool` when the firmware enters `Tool` and `R idle` when the change is over (the
-  firmware's own passes through idle and run between the moves of the touch-off are not written); mode 0 and runs without a
-  touch-off write none of these.
+  firmware's own passes through idle and run between the moves of the touch-off are not written, but a state the firmware
+  really enters is: a probe alarm (`ALARM:4`, `ALARM:5`) or an e-stop inside the touch-off writes `R alarm`, and `$X` then
+  `R idle`); mode 0 and runs without a touch-off write none of these.
