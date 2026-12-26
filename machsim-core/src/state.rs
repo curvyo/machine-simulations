@@ -121,6 +121,7 @@ impl MachineState {
             FirmwareEvent::Probe { triggered, .. } => self.probe = triggered,
             FirmwareEvent::Line { line, .. } => self.line = line,
             FirmwareEvent::Alarm { .. }
+            | FirmwareEvent::Mounted { .. }
             | FirmwareEvent::Inputs { .. }
             | FirmwareEvent::State { .. }
             | FirmwareEvent::Homed { .. }

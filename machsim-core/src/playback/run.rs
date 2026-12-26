@@ -146,6 +146,7 @@ impl Playback {
                 }
             }
             FirmwareEvent::Alarm { .. }
+            | FirmwareEvent::Mounted { .. }
             | FirmwareEvent::Inputs { .. }
             | FirmwareEvent::State { .. }
             | FirmwareEvent::Homed { .. }

@@ -157,6 +157,7 @@ impl LaserRun {
             }
             FirmwareEvent::Coolant { flood, .. } => self.flood = flood,
             FirmwareEvent::ToolChanged { .. }
+            | FirmwareEvent::Mounted { .. }
             | FirmwareEvent::Probe { .. }
             | FirmwareEvent::Line { .. }
             | FirmwareEvent::Alarm { .. }

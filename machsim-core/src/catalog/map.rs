@@ -184,6 +184,7 @@ impl Mapped {
             machine,
             changer: Changer::default(),
             setter: None,
+            touch_off_z: None,
             plate: None,
         };
         let facts = Facts::new(entry).rows();
