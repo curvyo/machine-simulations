@@ -2,7 +2,7 @@ diff --git a/src/driver.c b/src/driver.c
 index 246471e..c644346 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,1324 @@
+@@ -32,6 +32,1402 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -887,6 +887,12 @@ index 246471e..c644346 100644
 +    pthread_mutex_unlock(&event_lock);
 +}
 +
++// Spec zr2q part A-i: the core's own tool change of `$341` 1 to 3 (not the manual change of mode 0, not the ignored mode).
++static bool tool_touch_off_mode (void)
++{
++    return settings.tool_change.mode >= ToolChange_Manual && settings.tool_change.mode <= ToolChange_SemiAutomatic;
++}
++
 +static on_state_change_ptr on_state_change;
 +static sys_state_t tap_state;
 +
@@ -921,9 +927,18 @@ index 246471e..c644346 100644
 +static bool tap_state_tracking;
 +static const char *tap_state_written = "idle";
 +
++// Spec zr2q part A-i: the core's handler of `$341` 1 to 3 runs its moves in the `Tool` state, which the state machine leaves
++// and enters again around every batch of moves (idle, run, tool). The stretch is one state in the file: `R tool` when the
++// firmware enters `Tool`, nothing until the hook's end call, then the states as they come (`R idle`).
++static bool tool_stretch;
++
 +static void onStateChange (sys_state_t state)
 +{
-+    const char *name = tap_state_tracking || sim_tap_scripted || (state & (STATE_HOMING|STATE_ALARM|STATE_ESTOP)) ? tap_state_name(state) : NULL;
++    bool entering = (state & STATE_TOOL_CHANGE) && tool_touch_off_mode() && !tool_stretch;
++    const char *name = tool_stretch ? NULL : (tap_state_tracking || sim_tap_scripted || entering || (state & (STATE_HOMING|STATE_ALARM|STATE_ESTOP)) ? tap_state_name(state) : NULL);
++
++    if(entering)
++        tool_stretch = true;
 +
 +    // The name is taken and the line written under the lock: a press at a line waits for the line of the state it finds
 +    // (state_written), so that its F and N lines never come before the R line of a state the grbl thread entered earlier.
@@ -996,12 +1011,30 @@ index 246471e..c644346 100644
 +// (it plans the next move) takes host time. The steppers are "stepping" from a step pulse until the core stops them.
 +static bool stepping;
 +
++// Spec zr2q part A-i: the core's own tool change of `$341` 1 to 3 moves inside the `Tool` state (the touch-off of mode 3 after
++// the `~`, the return); mode 0 and the ignored mode do not.
++static bool tool_touch_off (void)
++{
++    return state_get() == STATE_TOOL_CHANGE && tool_touch_off_mode();
++}
++
++// The handler of mode 3 runs from the sender's `~` until the end call of the hook (spec zr2q criterion 1): it queues moves
++// one after the other, and whether the steppers stop between two of them depends on how fast the grbl thread was.
++static volatile bool tool_run;
++
 +static bool busy (void)
 +{
 +    sys_state_t state = state_get();
 +
-+    // A homing cycle is busy while it steps or counts a delay (its debounce); the rest of it is host time like a wait.
-+    if(state == STATE_HOMING)
++    // A homing cycle is busy while it steps or counts a delay (its debounce); the rest of it is host time like a wait. So is
++    // the `Tool` state of a touch-off (spec zr2q criterion 1): the moves of the handler leave gaps in which the planner is
++    // empty for a host-dependent while.
++    // The handler of mode 3 is busy while it steps or counts a delay; the moments between its moves (the grbl thread plans the
++    // next one, the state machine passes idle and run) are host time like those of a homing cycle, and the idle mark is written
++    // when the steppers stop (a probe cycle always stops them, with its block still planned).
++    if(tool_run)
++        return stepping || driver_delay_pending();
++    if(state == STATE_HOMING || tool_touch_off())
 +        return stepping || driver_delay_pending();
 +
 +    // Spec anjs part B: a machine that stands in a hold, behind its door or in an alarm waits for the sender or the input
@@ -1244,6 +1277,23 @@ index 246471e..c644346 100644
 +    }
 +}
 +
++static bool pending_probe_tool_set;
++static uint32_t pending_probe_tool;
++
++// With no lock held: the probe model's tool is `tool`; "<tick> U <tool>" when it differs from the one it had.
++static void probe_tool_apply (uint32_t tool)
++{
++    pthread_mutex_lock(&event_lock);
++    if(probe_tool != tool) {
++        probe_tool = tool;
++        if(args.event_out_file)
++            EVENT_WRITE("U %" PRIu32, tool);
++        if(probe_rule_count)
++            probe_update();
++    }
++    pthread_mutex_unlock(&event_lock);
++}
++
 +// A G38 line synchronises with the move before it and then sets up the probe. Whether the poll sees the Idle state in
 +// between depends on the host, so the probe start itself closes the wait: a move ahead of a probe always ends in an idle
 +// span up to the probe's first step, however fast the sender was (spec n030).
@@ -1254,6 +1304,10 @@ index 246471e..c644346 100644
 +    if(!idle) {
 +        idle = true;
 +        EVENT_IDLE(1u);
++    }
++    if(pending_probe_tool_set) {
++        pending_probe_tool_set = false;
++        probe_tool_apply(pending_probe_tool);
 +    }
 +    return on_probe_start ? on_probe_start(axes, target, pl_data) : true;
 +}
@@ -1288,15 +1342,39 @@ index 246471e..c644346 100644
 +static void onToolChanged (tool_data_t *tool)
 +{
 +    sim_tap_rest();
++    tool_stretch = false; // a change that ends without the handler's end call (a `~` without 0xA3) ends its stretch here
 +    EVENT("T %" PRIu32, (uint32_t)tool->tool_id);
-+    if(probe_rule_count) {
-+        pthread_mutex_lock(&event_lock);
-+        probe_tool = (uint32_t)tool->tool_id;
++    pthread_mutex_lock(&event_lock);
++    probe_tool = (uint32_t)tool->tool_id;
++    if(probe_rule_count)
 +        probe_update();
-+        pthread_mutex_unlock(&event_lock);
-+    }
++    pthread_mutex_unlock(&event_lock);
 +    if(on_tool_changed)
 +        on_tool_changed(tool);
++}
++
++// Spec zr2q part A-i (ADR D3): the tool the probe model measures with while the core's tool change touches off. The core's handler
++// (`$341` 1 to 3) calls this hook with the tool it changes to before each touch-off and with its current tool when the change ends,
++// also after a failure or a reset; a G38 outside a tool change calls it without a tool, which is ignored. A call that starts
++// a touch-off keeps its tool until the probe cycle has synchronised (the machine stands then, so the tick of the `U` line is
++// the same in every run); the end call applies at once. The hook returns false: the core goes on as without a handler.
++static bool onProbeToolsetter (tool_data_t *tool, coord_data_t *position, bool at_g59_3, bool on)
++{
++    if(tool == NULL)
++        return false;
++    if(on) {
++        pending_probe_tool = (uint32_t)tool->tool_id;
++        pending_probe_tool_set = true;
++        if(settings.tool_change.mode == ToolChange_SemiAutomatic && state_get() == STATE_TOOL_CHANGE)
++            tool_run = true;
++    } else {
++        pending_probe_tool_set = false;
++        tool_run = false;
++        tool_stretch = false;
++        sim_tap_rest();
++        probe_tool_apply((uint32_t)tool->tool_id);
++    }
++    return false;
 +}
 +
 +// Spec kthx: an alarm the firmware raised is written as "A <code>" when grbl.report.alarm_message is called (once per alarm
@@ -1342,7 +1420,7 @@ index 246471e..c644346 100644
 +    stepping = false;
 +    // Spec anjs part B: the steppers stop at the end of the deceleration of a hold or a door too; the spindle and coolant the core
 +    // switches off then are written inside an open idle group, whenever the grbl thread gets to them.
-+    if(state_get() == STATE_HOMING || (sim_tap_scripted && (state_get() & (STATE_HOLD|STATE_SAFETY_DOOR))))
++    if(state_get() == STATE_HOMING || tool_run || tool_touch_off() || (sim_tap_scripted && (state_get() & (STATE_HOLD|STATE_SAFETY_DOOR))))
 +        sim_tap_homing_idle();
      timer[STEPPER_TIMER].value = 0;
      timer[STEPPER_TIMER].load = 0;
@@ -1539,7 +1617,7 @@ index 246471e..c644346 100644
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
  
-@@ -460,6 +1810,23 @@ bool driver_init ()
+@@ -460,6 +1810,25 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -1554,6 +1632,8 @@ index 246471e..c644346 100644
 +
 +    on_probe_start = grbl.on_probe_start;
 +    grbl.on_probe_start = onProbeStart;
++
++    grbl.on_probe_toolsetter = onProbeToolsetter;
 +
 +    on_report_handlers_init = grbl.on_report_handlers_init;
 +    grbl.on_report_handlers_init = onReportHandlersInit;
