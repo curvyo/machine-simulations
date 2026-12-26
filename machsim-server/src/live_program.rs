@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use anyhow::Result;
 use machsim_firmware_io::{
-    Config, FluidNcConfig, G2CoreConfig, HoldGate, LinuxCnc, LinuxCncConfig, Simulator, locate,
-    locate_fluidnc, locate_g2core, locate_linuxcnc, program_block, run_g2core, send_program_held,
-    send_program_without_hold,
+    Config, FluidNcConfig, G2CoreConfig, HoldGate, LinuxCnc, LinuxCncConfig, Simulator, ToolEnd,
+    locate, locate_fluidnc, locate_g2core, locate_linuxcnc, program_block, run_g2core,
+    send_program_held_with, send_program_without_hold,
 };
 
 use crate::args::Controller;
@@ -31,6 +31,7 @@ pub(crate) fn start_and_work(
     events: &Path,
     (log, stop, gate): (&Arc<Mutex<Log>>, &AtomicBool, &Arc<HoldGate>),
 ) -> Result<()> {
+    let tool_mode = plan.tool_mode;
     let simulator = if controller == Controller::Fluidnc {
         Simulator::start_fluidnc(&FluidNcConfig {
             executable: locate_fluidnc(firmware)?,
@@ -51,10 +52,15 @@ pub(crate) fn start_and_work(
     };
     let address = simulator.listen_tcp(0)?;
     lock(log).rules = Some(simulator.probe_rules_path());
+    let end = if tool_mode == 3 {
+        ToolEnd::AckThenTilde
+    } else {
+        ToolEnd::Tilde
+    };
     work(
         simulator,
         address,
-        (program, controller),
+        (program, controller, end),
         events,
         (log, stop, gate),
     )
@@ -137,7 +143,7 @@ pub(crate) fn start_and_work_linuxcnc(
 fn work(
     mut simulator: Simulator,
     address: SocketAddr,
-    (program, controller): (&str, Controller),
+    (program, controller, end): (&str, Controller, ToolEnd),
     events: &Path,
     (log, stop, gate): (&Arc<Mutex<Log>>, &AtomicBool, &Arc<HoldGate>),
 ) -> Result<()> {
@@ -150,7 +156,7 @@ fn work(
             let result = if controller == Controller::Fluidnc {
                 send_program_without_hold(address, &program, &cancel)
             } else {
-                send_program_held(address, &program, &cancel, &gate)
+                send_program_held_with(address, &program, &cancel, &gate, end)
             }
             .map_err(anyhow::Error::from);
             sent.store(true, Ordering::Relaxed);

@@ -137,6 +137,9 @@ pub struct Setup {
     pub db: Option<DbMachine>,
     /// The tool library in force with what its file has; `None` without a library (spec a9j7).
     pub library: Option<LibraryState>,
+    /// The machine file as read, with its pads where the job put them (spec zr2q: the setter's touch-off position); `None` for
+    /// the built-in machine and a database machine.
+    pub file_config: Option<MachineConfig>,
     /// The magazine as the machine file has it, before the memory's slots and the customer's edits.
     pub file_changer: Changer,
     /// The memory file's key; `None` for a laser.
@@ -252,6 +255,7 @@ impl Setup {
             saved,
             db: db.map(|(_, machine)| machine),
             library,
+            file_config: probe_config.map(|(_, config)| config),
             file_changer,
             memory_key: adopted.remembered.key.clone(),
             from_memory: adopted.from_memory,
