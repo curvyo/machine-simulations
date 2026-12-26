@@ -2,7 +2,7 @@ diff --git a/src/driver.c b/src/driver.c
 index 246471e..c644346 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,1270 @@
+@@ -32,6 +32,1290 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -910,12 +910,16 @@ index 246471e..c644346 100644
 +{
 +    const char *name = tap_state_tracking || sim_tap_scripted || (state & (STATE_HOMING|STATE_ALARM|STATE_ESTOP)) ? tap_state_name(state) : NULL;
 +
-+    if(args.event_out_file && name && name != tap_state_written && strcmp(name, tap_state_written) != 0) {
-+        tap_state_written = name;
-+        tap_state_tracking = strcmp(name, "idle") != 0;
++    // The name is taken and the line written under the lock: a press at a line waits for the line of the state it finds
++    // (state_written), so that its F and N lines never come before the R line of a state the grbl thread entered earlier.
++    if(args.event_out_file && name) {
 +        pthread_mutex_lock(&event_lock);
-+        event_printf("%" PRIu64 " R %s\n", event_last_tick, name);
-+        fflush(args.event_out_file);
++        if(name != tap_state_written && strcmp(name, tap_state_written) != 0) {
++            tap_state_written = name;
++            tap_state_tracking = strcmp(name, "idle") != 0;
++            event_printf("%" PRIu64 " R %s\n", event_last_tick, name);
++            fflush(args.event_out_file);
++        }
 +        pthread_mutex_unlock(&event_lock);
 +    }
 +    if(probe_rules_name && (tap_state & (STATE_TOOL_CHANGE|STATE_HOLD)) && state != tap_state)
@@ -1112,9 +1116,25 @@ index 246471e..c644346 100644
 +}
 +
 +// The firmware does nothing of its own: the last `I 1` is written and nothing has begun since.
++// The grbl thread sets its state first and calls on_state_change after it (state_machine.c): the state the firmware is in has its
++// `R` line written once the name of the state is the one written last.
++static bool state_written (void)
++{
++    bool written;
++
++    pthread_mutex_lock(&event_lock);
++    written = !args.event_out_file || strcmp(tap_state_written, tap_state_name(state_get())) == 0;
++    pthread_mutex_unlock(&event_lock);
++    return written;
++}
++
 +static bool input_rest (void)
 +{
-+    if(!idle || busy())
++    if(!idle || busy() || !state_written())
++        return false;
++    // A cycle start that comes in the same pass of the grbl thread as the end of the deceleration is ignored: the hold is
++    // over (the grbl thread has taken it) only when holding_state says so, and rt_exec_state is empty again before that.
++    if(state_get() == STATE_HOLD && sys.holding_state != Hold_Complete)
 +        return false;
 +    if(state_get() & (STATE_ALARM|STATE_ESTOP))
 +        return true; // the critical alarm's loop keeps its flags set until the reset
