@@ -108,3 +108,7 @@ same `-P` handling in its tap.
   option A as the Consequences above expected: a switch is a step threshold, which B already evaluates. ADR
   [f8dh](f8dh-switches-and-control-inputs-from-the-model.md) extends B to them (and ADR [kjrm](kjrm-test-harness-scenario-dump-faults.md)
   turns the rule file into the inputs file); probe thresholds then subtract the machine's power-on `start` position.
+- 2026-12-26 (architect, spec [zr2q](../../specs/zr2q-grblhal-tool-change-sequences/adrs.md) D3 and D4, issue #55; Proposal): in
+  grblHAL's tool-change modes `$341=1..3` the firmware touches off before it reports the `T` event, so the rules switch to the pending
+  tool when the firmware enters `Tool` and the tap writes `<tick> U <tool>`; the core's transitions use it. Mode 0 is unchanged. The
+  probe level can be forced `on`/`off` and released (`auto`) by a scripted `input` fault with pin `probe`.
