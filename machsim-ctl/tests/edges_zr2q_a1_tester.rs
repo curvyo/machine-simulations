@@ -359,6 +359,11 @@ fn e05_a_feed_hold_in_the_touch_off_is_final_until_a_soft_reset() {
         tool_events(&events).is_empty(),
         "a T event after a held change"
     );
+    // Spec zr2q part A-i: the tap writes the states from entering `Tool` until idle, so the hold is in the file.
+    assert!(
+        events.iter().any(|l| l.ends_with(" R hold")),
+        "no `R hold` line for the feed hold in the touch-off: {events:?}"
+    );
 }
 
 /// A reset during the touch-off and the next change after it: the reset ends the change (the tool stays T2), and after

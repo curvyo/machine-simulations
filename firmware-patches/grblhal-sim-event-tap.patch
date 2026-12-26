@@ -2,7 +2,7 @@ diff --git a/src/driver.c b/src/driver.c
 index 246471e..c644346 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,1405 @@
+@@ -32,6 +32,1409 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -937,7 +937,11 @@ index 246471e..c644346 100644
 +    if(state & (STATE_ALARM|STATE_ESTOP))
 +        tool_stretch = false; // a probe alarm of the stretch is raised before the hook's end call: the state the firmware really enters is written
 +    bool entering = (state & STATE_TOOL_CHANGE) && tool_touch_off_mode() && !tool_stretch;
-+    const char *name = tool_stretch ? NULL : (tap_state_tracking || sim_tap_scripted || entering || (state & (STATE_HOMING|STATE_ALARM|STATE_ESTOP)) ? tap_state_name(state) : NULL);
++    // A hold or a door inside the stretch is written (spec zr2q part A-i: the states from entering `Tool` until idle), and the
++    // return to `Tool` after one; the idle, run, tool churn of the handler's own moves stays out.
++    bool stretch_event = tool_stretch && (state & (STATE_HOLD|STATE_SAFETY_DOOR) ||
++                                          ((state & STATE_TOOL_CHANGE) && tap_state_written[0] != 't' && strcmp(tap_state_written, "idle") != 0));
++    const char *name = tool_stretch ? (stretch_event ? tap_state_name(state) : NULL) : (tap_state_tracking || sim_tap_scripted || entering || (state & (STATE_HOMING|STATE_ALARM|STATE_ESTOP)) ? tap_state_name(state) : NULL);
 +
 +    if(entering)
 +        tool_stretch = true;
