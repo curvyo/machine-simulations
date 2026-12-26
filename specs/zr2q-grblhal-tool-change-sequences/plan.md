@@ -1,0 +1,97 @@
+# Plan: grblHAL tool-change sequences (zr2q, issue #55), part A-i
+
+Branch `issue-55a1-mode3-touch-off` (from `issue-55-atc-spec`). Part A-i only: the real grblHAL's tool change with automatic
+touch-off, `$341=3`, happy path. A-ii (pin `probe`, alarms), A-iii (messages, modes 1 and 2) and part B (macro) are not in
+this branch. Criterion numbers are those of `specification.md`; the dated notes of ADRs aafb, neer and kjrm and
+`adrs.md` D1 to D9 are the source of every choice below. There is no `ux-notes.md`: part A-i adds no screen; the app plays
+the events like any other run (see "Validation").
+
+## Affected crates
+
+- `firmware-patches/grblhal-sim-event-tap.patch`: `busy()` and the idle mark for the `Tool` state of modes 1 to 3, the hook
+  `grbl.on_probe_toolsetter`, the `U` line, the `R` stretch.
+- `machsim-core`: `event`/`parse`/`state`/`probe` (`Mounted`, the `U` line, `transitions`), `config` (`touch_off_z`), new module
+  `tool_change` (the effective `$341`, the `G10 L2 P9` line, the refusals).
+- `machsim-firmware-io`: `sender` (0xA3 before `~`: `ToolEnd`, `send_program_with`, `send_program_held_with`).
+- `machsim-ctl`, `machsim-server`: the setup line, the checks with file, line and column, the sender's end of a tool change,
+  the refusal of `$341` 1 and 2 for a program.
+- `config/machines/limits-setter-router.toml`, `tests/fixtures/tool-change-mode3.nc`, `tests/fixtures/`, the stand-in,
+  `README.md`, `docs/guides/testing-a-sender.md`, `docs/config-formats.md`.
+
+No new crate, no new dependency, stream `format_version` stays 18 (`U` is an event-file line, not a stream message).
+
+## Tasks
+
+- [x] T1 (criterion 1, first task, before any other work) Measure whether a mode 3 touch-off is the same in two runs, one under
+  load; apply the fallback when it is not; measure again (numbers below).
+- [x] T2 (criteria 3, 5) Tap: hook `on_probe_toolsetter`, `U` line, pending tool switched at the probe start, end call at once.
+- [x] T3 (criterion 3) Tap: `R tool` once from entering `Tool` until the end call, then `R idle`.
+- [x] T4 (criteria 3, 5) Core: `FirmwareEvent::Mounted`, the `U` parser, `probe::transitions` with the latest `Mounted` or
+  `ToolChanged`.
+- [x] T5 (criterion 6) Machine file key `[tool_setter] touch_off_z` (range check with file, line, column); `tool_change`
+  module: effective `$341`, `G10 L2 P9 X<x> Y<y> Z<touch_off_z>`; `machsim-ctl` and `machsim-server` send it after the
+  settings; refusals (no setter, no key, magazine without macro) name the `$341` setting's file, line and column
+  (`machsim-ctl`; the server has no positions of the scenario's settings and names the line).
+- [x] T6 (criteria 7, 9, 11) Sender: 0xA3 then `~` only for `$341=3`, `~` alone otherwise (byte for byte as before); a
+  program with `$341` 1 or 2 is refused in one line (`machsim-ctl run --gcode`, the server's `Start`).
+- [x] T7 (criteria 2, 3, 4, 5, 6, 10, 11) Real-simulator tests `machsim-ctl/tests/acceptance_zr2q_a1.rs` (`#[ignore]`);
+  default-suite tests on the stand-in (0xA3 logged in `.realtime`) and on the recorded run
+  `tests/fixtures/tool-change-mode3.*`.
+- [x] T8 (criterion 9) Guards of `adrs.md` run, not rewritten; recordings and event files of mode 0 unchanged.
+- [x] T9 (criterion 26, A-i part) README, testing guide section "Tool changes (spec zr2q)", `docs/config-formats.md`,
+  fixtures README.
+- [ ] T10 Gate, gate without `firmware/`, ignored suite, screenshots.
+
+## Criteria
+
+| Criterion | Task | Where it is tested |
+|---|---|---|
+| 1 | T1 | `acceptance_zr2q_a1::c01_*` (ignored; two runs, one under eight busy loops) |
+| 2 | T7 | `c02_*` (ignored): `error:46`, no step, MPos unchanged |
+| 3 | T2, T3, T7 | `c03_*` (ignored), `tool_change_zr2q::criterion_3_*` (recorded run, default suite) |
+| 4 | T7 | `c04_*` (ignored): T1 72.5, T2 32.5, `TLO` +40.000 |
+| 5 | T2, T4 | `c05_*` (ignored), `tool_change_zr2q::criterion_5_*` (recorded run), `criterion_5_a_u_event_*` |
+| 6 | T5 | `tool_change_zr2q::criterion_6_*`, `plan::tests::zr2q_criterion_6_*`, `c06_*` (stand-in and real) |
+| 7 | T6 | `sender::tests::a_touch_off_gets_0xa3_before_the_tilde`, `c06_c07_*`, `c07_a_program_*` |
+| 8 | T5 | `tool_change_zr2q::criterion_8_*`, `plan::tests::zr2q_criterion_6_and_8_*` |
+| 9 | T8 | the guards of `adrs.md` (gate and ignored suite) |
+| 10 | T7 | `c10_*` (ignored, characterisation) |
+| 11 | T7 | `c11_*` (ignored, characterisation) |
+
+## Criterion 1: the measurement (first task)
+
+Test sender: `$H`, `G10 L2 P9 X250 Y150 Z-40`, `G90 G0 X100 Y60 Z-20`, `T2 M6`, `?` until `Tool`, 0xA3, `~`, `?` until
+`Idle`; `--speed 0 --rebased`; the second run beside 12 busy loops (`sh -c 'while :; do :; done'`). Compared: the rebased `P`,
+`R`, `U` and `T` lines, the number of steps, the position after the last step. Setter pad with its top at Z -60 for the
+first rounds (the tool of the probe model was still tool 0), at Z -90 with the `U` line.
+
+1. **The tap as it was** (`busy()` counts `Tool` as standing): quiet `P 1` 1 402 606 521, `P 0` 1 413 630 652, `P 1`
+   1 518 635 391, `P 0` 1 536 573 535, `T 2` 2 030 908 063; loaded `P 0` 1 413 637 731, `P 1` 1 518 642 470, `P 0`
+   1 520 895 854, `T 2` 2 015 230 382. Steps 233 312 and the end position (-12 500, -10 000, 7 500 steps from the start) equal,
+   the ticks differ: **the runs differ.**
+2. **Fallback of the spec** (`Tool` in modes 1 to 3 treated like homing: busy while stepping or a delay is pending, the idle
+   mark at the steppers' stop): equal in 9 of 10 pairs; the tenth differed by one idle gap (15 660 553 ticks) in `T 2`
+   (2 046 572 637 against 2 031 013 002). The state machine passes idle and run between two batches of the handler's moves
+   (`state_await_toolchanged` ends with `state_set(IDLE)` on every cycle start, `R tool`, `R idle` pairs in the file), and a
+   `SysTick` that fell into such a moment wrote a host-dependent `I 1`.
+3. **Fallback with the handler's span** (a flag from the hook's first call at the touch-off until its end call; inside it
+   busy only while stepping or a delay is pending; the idle mark at every stop of the steppers): the `P 0` ticks fell on
+   three values, differing by one idle gap (15.66 M ticks): a probe's stop leaves its block planned, which an idle mark
+   conditioned on an empty planner skipped. Without that condition (a mark at every stop of the steppers inside the span):
+   see below.
+4. **Final tap**: the same two runs, one beside eight (the committed test) busy loops, repeated 25 times in a row: the result
+   is under "Result" at the end of this file.
+
+The fallback of the spec holds in the form of item 4; it is not a stop for the lead. The tap's other properties are
+untouched (whole-line flushes, the 20 ms step flush in a paced run, the CPU bounds, the stepper pace, the held-line rule, the
+forgery rule, the rest rule for inputs: `sim_tap_rest` writes its mark by the same `busy()`).
+
+## Validation
+
+Gate of CLAUDE.md §6 into a file, once more with `firmware/` renamed away inside the repository (the CI runner has none); the
+`#[ignore]` suite once with `--no-fail-fast` under `xvfb-run`; the demo in `tool-change-mode3` as a text file and a picture of
+the app (scratchpad `screens55a1/`).
+
+## Result
+
+(filled in at the end of the branch)
