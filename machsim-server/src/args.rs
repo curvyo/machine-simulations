@@ -171,6 +171,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
     }
     let laid = lay(&given, scenario.as_deref())?;
     let mut args = build(&laid, firmware, extras)?;
+    crate::scenario_args::check_tool_change(&laid, &given.setup, &args.request)?;
     args.socket = socket;
     args.exit_on_stdin_eof = exit_on_stdin_eof;
     if print {
