@@ -23,19 +23,35 @@ const LINES: &str = "tests/fixtures/3axis-lines.events.txt.gz";
 #[test]
 #[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
 fn c27_the_volksfraese_vf1_shows_its_table_the_travel_on_it_and_the_stock() {
+    const SMALL: [&str; 2] = ["--window", "800x500"];
     let server = [
         "--events",
         LINES,
         "--machine",
         "db:unclephil-volksfraese-vf1",
     ];
-    take("table-vf1-default", &server, &[]);
-    take("table-vf1-framed", &server, &["--screenshot-key", "f"]);
+    // Issue 118: a frame of the VF1 scene costs 1 to 4 s on the software renderer at the default window (1280x800) and the
+    // picture waits for 14 of them (6 to settle, 5 idle, 3 to capture): 81 s alone and over 120 s beside two other pictures.
+    // At 800x500 a frame costs a fifth of that, and the three pictures take under 30 s. The pictures are smaller, and show
+    // what they showed.
+    take("table-vf1-default", &server, &SMALL);
+    take(
+        "table-vf1-framed",
+        &server,
+        &["--screenshot-key", "f", SMALL[0], SMALL[1]],
+    );
     // The low view along Y: the travel box ends at the table top.
     take(
         "table-vf1-low",
         &server,
-        &["--screenshot-key", "f", "--screenshot-key", "1"],
+        &[
+            "--screenshot-key",
+            "f",
+            "--screenshot-key",
+            "1",
+            SMALL[0],
+            SMALL[1],
+        ],
     );
 }
 
