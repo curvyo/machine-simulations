@@ -67,6 +67,7 @@ mill) and the default stock (X 0..100, Y 0..60, 20 mm thick, cells of 0.15 mm, i
 | `x`, `y` | number | -100 000 to 100 000 mm | Centre of the setter's pad or of the plate (machine coordinates), in `[tool_setter]` and `[touch_plate]`. |
 | `diameter` | number | above 0, at most 100 mm | Diameter of the setter's pad (`[tool_setter]`, required). |
 | `top_z` | number | -100 000 to 100 000 mm | Machine Z of the setter pad's top (`[tool_setter]`, required). In `[table]` it is the table top, see "Table". |
+| `touch_off_z` | number | above `top_z`, at most the Z axis's `travel_max`; `[tool_setter]`, optional | Machine Z of the spindle's gauge line where grblHAL's own tool change (`$341` 2 and 3, spec zr2q) stands over the setter before it probes. **Required when the setup's `$341` is 2 or 3**: loading fails naming the `$341` setting's file, line and column. The harness sends `G10 L2 P9 X<x> Y<y> Z<touch_off_z>` (G59.3, machine coordinates, three decimals) after the settings; these are the firmware's `MPos` when its homing settings match the file. It must be above the setter's top by more than the longest tool's `gauge_length`, or the probe is closed at the start (`ALARM:4`). |
 | `width`, `depth` | number | above 0, at most 500 mm | Size of the plate along X and Y (`[touch_plate]`, required). |
 | `thickness` | number | above 0, at most 100 mm | Thickness of the plate (`[touch_plate]`, required); its top is the stock's top plus this. |
 
@@ -902,5 +903,7 @@ and when not the path searched and the build script.
 - Only 3-axis Cartesian machines. Material properties (hardness, feeds) and tool wear are not modelled.
 - The probe touches at the tool axis over a flat pad (not at the edge of the tool's diameter, not the stock itself);
   there is one probe input for setter and plate together; a live run cannot change setter, plate or gauge lengths;
-  LinuxCNC and FluidNC have no probe input yet (ADR neer); grblHAL's automatic tool-change modes `$341=1..3` need
-  homing and are not supported.
+  LinuxCNC and FluidNC have no probe input yet (ADR neer).
+- grblHAL's core tool change (`$341` 1 to 3) is the firmware's own and has no magazine: `$341=3` (touch-off at the setter) is
+  supported (spec zr2q part A-i, see "Tool changes" in the testing guide); `$341` 1 and 2 need a sender that probes with `$TPW`
+  and are refused for a program; a machine file with a magazine and no macro refuses all three.
