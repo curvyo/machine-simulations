@@ -49,3 +49,23 @@ test-group = "screenshots"
 [[profile.screenshots.overrides]]
 filter = "package(machsim-ctl) | package(machsim-server) | package(machsim-firmware-io) | test(live) | test(linuxcnc) | test(c14_core_builds)"
 test-group = "firmware-live"
+
+# The tests whose claim is CPU time of the simulator (an input or ten fault points cost at most 5 percent, the rules of a probe
+# at most 10, a delay of 1.5 s costs under 2 s) run with every CPU of the run to themselves: `threads-required = "num-cpus"`
+# keeps all other tests, of any group, from starting beside them (issue 118). The same simulator run costs 0.63 to 0.71 s of
+# CPU time on a quiet 8-thread host and 0.85 to 0.92 s beside four busy loops (live_c15 of spec n030): the other processes
+# share the last-level cache and the memory bandwidth (the host is a virtual machine of 8 cores), so the same work takes a third
+# more CPU time, and it takes it unevenly while they start and stop. No bound of 5 or 10 percent on the ratio of two such measurements holds when the two sides see other loads.
+# Only the ignored tests of these names exist (they need the built simulator); the filter is the same in each profile.
+
+[[profile.default.overrides]]
+filter = "test(c24_a_door_input_that_never_fires_costs) | test(c24_a_door_that_never_fires_costs) | test(c35_ten_fault_points_cost) | test(live_c15_the_rules_cost) | test(c31_the_built_simulator_waits)"
+threads-required = "num-cpus"
+
+[[profile.nightly.overrides]]
+filter = "test(c24_a_door_input_that_never_fires_costs) | test(c24_a_door_that_never_fires_costs) | test(c35_ten_fault_points_cost) | test(live_c15_the_rules_cost) | test(c31_the_built_simulator_waits)"
+threads-required = "num-cpus"
+
+[[profile.screenshots.overrides]]
+filter = "test(c24_a_door_input_that_never_fires_costs) | test(c24_a_door_that_never_fires_costs) | test(c35_ten_fault_points_cost) | test(live_c15_the_rules_cost) | test(c31_the_built_simulator_waits)"
+threads-required = "num-cpus"

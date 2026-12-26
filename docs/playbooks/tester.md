@@ -44,6 +44,12 @@ time, on a host with nothing else to do (no parallel agents, no builds). The `sc
 `-p machsim-app` (three pictures at a time, the CI job); a test that fails only in a parallel run is a defect of the test or
 the product until it is shown to be the host, so reproduce it alone and under load (busy loops you start and kill again)
 before calling it a flake. A test that measures time compares CPU time, never wall time.
+A test whose claim is the CPU time of a simulator (an input or ten fault points cost at most 5 percent, the rules of a probe at most
+10) takes all CPUs of the run to itself with `threads-required = "num-cpus"` in `.config/nextest.toml`: the same run costs a third
+more CPU time beside other processes (0.63 s alone, 0.85 s beside four busy loops, issue 118). Put a new test of that kind into that
+filter, compare the two sides in turns in one process with a fixed number of rounds, and never add rounds until the bound is met.
+A test that compares two runs of the simulator (ticks, lines) and fails under load has found a hole in the tap or the broker: look at
+what the two files differ in first (a stress run beside eight busy loops that keeps the directories of a failing run), not at the test.
 
 ## Request economy
 Some models bill per request (every tool call re-sends the whole context), so
