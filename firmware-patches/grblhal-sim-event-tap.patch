@@ -2,7 +2,7 @@ diff --git a/src/driver.c b/src/driver.c
 index 246471e..c644346 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,1290 @@
+@@ -32,6 +32,1314 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -809,6 +809,11 @@ index 246471e..c644346 100644
 +        probe_level = level;
 +        if(args.event_out_file)
 +            EVENT_WRITE("P %u", (unsigned)level);
++        // Issue 118: the stepper interrupt that sees the contact raises the motion cancel, and the grbl thread starts the stop on
++        // its next passes; the steps taken until it has are a host-dependent number (the run-on of a probe differed by up to
++        // 18 steps between two runs under load, and with it every later tick). The stepper waits as it does for a cycle start.
++        if(level)
++            mcu_cycle_start_taken();
 +    }
 +}
 +
@@ -1011,6 +1016,24 @@ index 246471e..c644346 100644
 +    sim_tap_delay_close(); // a delay stretch ends with its exact length, not at this moment
 +    pthread_mutex_lock(&event_lock);
 +    if(!idle) {
++        idle = true;
++        EVENT_WRITE("I %u", 1u);
++        rc_idle(event_last_tick, 1u);
++    }
++    pthread_mutex_unlock(&event_lock);
++}
++
++// Issue 118: an event the grbl thread writes at rest (the spindle, coolant or tool change that follows a move) and the idle mark
++// the simulator thread writes at its next SysTick were written in either order, whichever thread ran first, and the rebased
++// file puts an event inside an idle group on the last step but one outside it a host-dependent distance after it (4 000 to
++// 7 500 000 ticks, 20 of 30 runs of live_c12 of spec n030 beside eight busy loops). The grbl thread now writes the mark itself
++// first when the firmware is at rest, as the poll would: the event is inside the group in every run.
++static void sim_tap_rest (void)
++{
++    if(!args.event_out_file)
++        return;
++    pthread_mutex_lock(&event_lock);
++    if(!idle && !busy()) {
 +        idle = true;
 +        EVENT_WRITE("I %u", 1u);
 +        rc_idle(event_last_tick, 1u);
@@ -1254,6 +1277,7 @@ index 246471e..c644346 100644
 +
 +static void onToolChanged (tool_data_t *tool)
 +{
++    sim_tap_rest();
 +    EVENT("T %" PRIu32, (uint32_t)tool->tool_id);
 +    if(probe_rule_count) {
 +        pthread_mutex_lock(&event_lock);
@@ -1372,7 +1396,7 @@ index 246471e..c644346 100644
  	signals.limits_override = settings.control_invert.limits_override;
  
      if(settings.control_invert.mask)
-@@ -267,34 +1569,56 @@ probe_state_t probeGetState (void)
+@@ -267,34 +1569,57 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -1400,6 +1424,7 @@ index 246471e..c644346 100644
  {
 +    uint_fast16_t s = s_thousandths(rpm);
 +
++    sim_tap_rest();
 +    EVENT("M %u %u %u.%03u", (unsigned)state.on, (unsigned)state.ccw, (unsigned)(s / 1000), (unsigned)(s % 1000));
      mcu_gpio_set(&gpio[SPINDLE_PORT], state.value ^ settings.pwm_spindle.invert.mask, SPINDLE_MASK);
  }
@@ -1431,7 +1456,7 @@ index 246471e..c644346 100644
  }
  
  // Returns spindle state in a spindle_state_t variable
-@@ -312,17 +1636,17 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -312,17 +1636,18 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
      if(spindle == NULL)
          return false;
  
@@ -1449,6 +1474,7 @@ index 246471e..c644346 100644
  
  static void coolantSetState (coolant_state_t mode)
  {
++    sim_tap_rest();
 +    EVENT("C %u %u", (unsigned)mode.flood, (unsigned)mode.mist);
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
