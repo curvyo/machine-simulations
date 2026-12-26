@@ -4,6 +4,7 @@
 //! sender can connect are the scenario's settings, the job's start lines, then `--setup`.
 
 mod files;
+mod tool_change;
 
 use anyhow::{Result, bail};
 use machsim_core::Machine;
@@ -40,6 +41,8 @@ pub struct Plan {
     pub tools: ToolTable,
     /// The scenario's fault script (spec kthx part B).
     pub faults: Vec<Fault>,
+    /// The `$341` the setup selects (the firmware's default, 0, when no line sets it), spec zr2q.
+    pub tool_mode: u8,
 }
 
 /// A machine from the machine database.
@@ -112,6 +115,16 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         ));
     }
     setup.extend(setup_lines(run, scenario.as_ref(), values.as_ref(), &stock));
+    // Spec zr2q: the core's tool change of `$341` 2 and 3 goes to G59.3, which is the setter's position.
+    let tool_change = tool_change::of(
+        run,
+        scenario.as_ref(),
+        files.config.as_ref().map(|(_, config)| config),
+        db.as_ref()
+            .map(|(name, _, lines)| (name.as_str(), lines.as_slice())),
+        &setup,
+    )?;
+    setup.extend(tool_change.line);
     let rules = files.config.as_ref().and_then(|(file, config)| {
         let (probes, _warnings) = probes_of(file, config, Some(stock.top_z));
         ContactModel::new(&config.machine, probes, &files.tools).map(|model| model.rules().text())
@@ -130,6 +143,7 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         sheet,
         tools: files.tools,
         faults,
+        tool_mode: tool_change.mode,
     })
 }
 
@@ -334,5 +348,70 @@ mod tests {
                 other.setup
             );
         }
+    }
+
+    /// Spec zr2q criterion 6: `$341` 3 on the limits setter router sends the setter's position as G59.3 after every other line.
+    #[test]
+    fn zr2q_criterion_6_mode_3_gets_g10_l2_p9_after_the_settings() {
+        let mode3 = plan(&[
+            "--scenario",
+            &scenario("tool-change-mode3.toml"),
+            "--machine",
+            "limits-setter-router",
+        ])
+        .unwrap();
+        assert_eq!(mode3.tool_mode, 3);
+        assert_eq!(
+            mode3.setup.last().map(String::as_str),
+            Some("G10 L2 P9 X250.000 Y150.000 Z-40.000")
+        );
+        assert!(mode3.setup.contains(&"$341=3".to_owned()));
+        // The setup's own `$341=0`, or none: no line.
+        for extra in [vec!["--setup", "$341=0"], vec![]] {
+            let mut arguments = vec!["--machine", "limits-setter-router"];
+            arguments.extend(extra);
+            let plain = plan(&arguments).unwrap();
+            assert_eq!(plain.tool_mode, 0);
+            assert!(plain.setup.iter().all(|line| !line.starts_with("G10")));
+        }
+    }
+
+    /// Criterion 6 and 8: the refusals name the setting's file, line and column (or the flag).
+    #[test]
+    fn zr2q_criterion_6_and_8_refusals_name_the_setting() {
+        let text = |machine: &str, setting: &str| {
+            written(
+                &format!("tc-{machine}.toml"),
+                &format!(
+                    "format_version = 1\nconfig = \"{}\"\nmachine = \"{machine}\"\nsettings = [\"$22=9\", \"{setting}\"]\n",
+                    root().join("config").display()
+                ),
+            )
+        };
+        let file = text("limits-router", "$341=3");
+        let error = plan(&["--scenario", &file, "--machine", "limits-router"])
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            error.starts_with(&format!("{file}:4:22: ")) && error.contains("no `[tool_setter]`"),
+            "{error}"
+        );
+        let file = text("atc-router", "$341=2");
+        let error = plan(&["--scenario", &file, "--machine", "atc-router"])
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            error.starts_with(&format!("{file}:4:22: ")) && error.contains("magazine"),
+            "{error}"
+        );
+        let error = plan(&["--machine", "limits-router", "--setup", "$341=3"])
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.starts_with("--setup $341=3: "), "{error}");
+        // Mode 1 needs no touch-off position.
+        assert!(plan(&["--machine", "limits-router", "--setup", "$341=1"]).is_ok());
     }
 }

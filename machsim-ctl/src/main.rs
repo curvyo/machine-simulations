@@ -20,8 +20,8 @@ use anyhow::{Context, Result, bail};
 use machsim_core::dump::Reason;
 use machsim_firmware_io::{
     Config, FluidNcConfig, G2CoreConfig, LinuxCnc, LinuxCncConfig, Ports, PortsConfig, Simulator,
-    locate, locate_fluidnc, locate_g2core, locate_linuxcnc, network_warning, number_lines,
-    rebase_idle, run_g2core, send_program, send_program_without_hold,
+    ToolEnd, locate, locate_fluidnc, locate_g2core, locate_linuxcnc, network_warning, number_lines,
+    rebase_idle, run_g2core, send_program_with, send_program_without_hold,
 };
 
 use crate::args::{Command, Controller, Run};
@@ -124,6 +124,7 @@ fn execute(run: &Run, base: &Run) -> Result<()> {
         );
     }
     let program = read_program(run)?;
+    refuse_program_in_manual_touch_off(&plan, program.is_some())?;
     let mut simulator = start_simulator(run, &plan, &events, program.clone())
         .map_err(|error| setup_error(run, &plan, error))?;
     simulator.set_faults(plan.faults.clone());
@@ -151,7 +152,7 @@ fn execute(run: &Run, base: &Run) -> Result<()> {
             simulator,
             (address, &events),
             (program, &dumper),
-            &signalled,
+            (&signalled, tool_end(&plan)),
         );
     }
     let mut current = base.clone();
@@ -394,12 +395,12 @@ fn send_and_stop(
     mut simulator: Simulator,
     (address, events): (std::net::SocketAddr, &std::path::Path),
     (program, dumper): (&str, &Dumper),
-    signalled: &AtomicBool,
+    (signalled, tool_end): (&AtomicBool, ToolEnd),
 ) -> Result<()> {
     let sent = if run.controller == Controller::Fluidnc {
         send_program_without_hold(address, program, signalled)
     } else {
-        send_program(address, program, signalled)
+        send_program_with(address, program, signalled, tool_end)
     };
     match sent {
         Ok(()) | Err(machsim_firmware_io::Error::Cancelled) => {}
@@ -420,6 +421,27 @@ fn send_and_stop(
     )?;
     rebase(run, events)?;
     cut_off(dumper)
+}
+
+/// `$341` 1 and 2 wait for a `$TPW` probe cycle that a program does not send (spec zr2q): a run with `--gcode` is refused.
+fn refuse_program_in_manual_touch_off(plan: &Plan, program: bool) -> Result<()> {
+    if program && matches!(plan.tool_mode, 1 | 2) {
+        bail!(
+            "`$341={}` waits for a `$TPW` probe cycle that a program does not send: use a sender over --tcp or --pty",
+            plan.tool_mode
+        );
+    }
+    Ok(())
+}
+
+/// What the built-in sender sends at a tool change: 0xA3 before `~` for the core's automatic touch-off (`$341=3`), the `~`
+/// alone otherwise (spec zr2q).
+fn tool_end(plan: &Plan) -> ToolEnd {
+    if plan.tool_mode == 3 {
+        ToolEnd::AckThenTilde
+    } else {
+        ToolEnd::Tilde
+    }
 }
 
 /// Runs g2core to the end of `--gcode` (batch): prints the event file's path first, then writes the file whole and tells
