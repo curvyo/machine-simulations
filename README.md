@@ -148,7 +148,7 @@ target/release/machsim-ctl run --events run.events.txt --tcp 23000 --pty --rebas
 This starts grblHAL alone and offers it as a network machine on `127.0.0.1:23000` and as a serial
 port (the pty path is printed). Connect any GRBL sender (ioSender, UGS, CNCjs, Curvyo's connector)
 and run a job as on a real machine. As on the real grblHAL, a tool change (`M6`) waits for
-Cycle Start: press it in your sender (or send `~`). Everything the motors would do is written to `run.events.txt`;
+Cycle Start: press it in your sender (or send `~`); with `$341=3` (grblHAL's automatic touch-off at a tool setter with a `touch_off_z`, spec zr2q) send 0xA3 and then `~`, see [Testing a sender](docs/guides/testing-a-sender.md#tool-changes-spec-zr2q). Everything the motors would do is written to `run.events.txt`;
 `run.rebased.txt` is the same with the waiting times of the sender removed, so it is identical for
 identical jobs. Ctrl-C stops it. Open the result later with `machsim-server --events run.rebased.txt`.
 

@@ -6,7 +6,7 @@ Recorded once by the spike of issue #2 (branch `spike/firmware-tap`, `spike/READ
 - Simulator: [grblHAL Simulator](https://github.com/grblHAL/Simulator) `63fd410`, core `ed377fe`, with
   `firmware-patches/grblhal-sim-event-tap.patch` (the spike's `-E` tap, unchanged).
 - Event line: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <S>` (S with up to three decimals since spec qrdr: `12000.000`; the recorded files below keep their whole numbers and parse the same), `<tick> Q <S> <duty> <period>` (the power the stepper applies from the start of a segment, spec qrdr; none of the recorded files below has it), `<tick> C <flood> <mist>`,
-  `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50; none of the fixtures below has it), `<tick> P <0|1>` (probe input, spec n030; only the tool-length fixtures have it), `<tick> L <line>` (program line, spec 8s5x; only `3axis-lines` has it), `<tick> A <code>` (the firmware raised an alarm, spec kthx part A; none of the recorded files has it), `<tick> F <n>` (the simulated clock stopped at fault point `n`, spec kthx part D; none of the recorded files has it) and `0 G <n> <text>` (line `n` of the program, tick 0 before every other event; only `3axis-lines` has it); 16 MHz tick; bit 0 = X, 1 = Y, 2 = Z; direction bit set = negative.
+  `<tick> T <tool>`, `<tick> U <tool>` (the tool the probe model measures with, spec zr2q part A-i; only `tool-change-mode3` has it), `<tick> I <0|1>` (idle marker, spec yq50; none of the fixtures below has it), `<tick> P <0|1>` (probe input, spec n030; only the tool-length fixtures have it), `<tick> L <line>` (program line, spec 8s5x; only `3axis-lines` has it), `<tick> A <code>` (the firmware raised an alarm, spec kthx part A; none of the recorded files has it), `<tick> F <n>` (the simulated clock stopped at fault point `n`, spec kthx part D; none of the recorded files has it) and `0 G <n> <text>` (line `n` of the program, tick 0 before every other event; only `3axis-lines` has it); 16 MHz tick; bit 0 = X, 1 = Y, 2 = Z; direction bit set = negative.
 - Expected values in the tests are written by hand from the spike's `summary.txt` and the `?` replies
   in the `*.transcript.txt` files here (default machine: 250 steps/mm).
 
@@ -241,3 +241,16 @@ by `machsim-core/tests/all/playback_dose_qrdr.rs`).
 |---|---|---|
 | `table-dip.events.txt.gz` | Made by hand (not recorded): T1, spindle on, the tip goes to X 100 Y 100, down to machine Z -70, up to -50, down to -65, moves to X 150 and up to 0, at 250 steps/mm and 250 microseconds a step. With `probe-router` (or the fixture config's `dip-router`) and `probe-tools` (T1: gauge length 40) the tip goes below the table top (-100) twice. | the screenshot tests of part B |
 | `table-config/` | A config folder with `offset-router` (a `[table]` with a `size` and an `offset`), the material `pine-sunk` (its bottom 30 mm below that table) and copies of `dip-router` (the probe router without its pads), `probe-tools`, `pine-probe`, `pine`. | the screenshot tests of part B |
+
+## Tool change with automatic touch-off (spec zr2q part A-i), recorded 2026-12-26
+
+grblHAL Simulator `63fd410`, core `ed377fe`, with the tap patch of this repository (`on_probe_toolsetter` hook, the `U` line, the
+`R tool` stretch), `$341=3`, run with `machsim-ctl run --scenario tests/fixtures/scenarios/tool-change-mode3.toml --gcode
+tests/fixtures/tool-change-mode3.nc --speed 0 --events <raw> --rebased <file> --dump <file>` (the built-in sender sends 0xA3
+and `~`). Events are rebased (gap 1 s). Replaced by hand with this README updated, never by a test.
+
+| Fixture | Input | Expected |
+|---|---|---|
+| `tool-change-mode3.events.txt.gz` | `tool-change-mode3.nc` | `$H`, a move to X 100 Y 60 Z -20, `T2 M6` (Z to its home, `R tool`), the touch-off at the setter (X 250 Y 150, G59.3 Z -40; `U 2` at the first probe's start, `P 1`, `P 0`, `P 1`, `P 0`), the return, `T 2` at X 100 Y 60 Z -20, `R idle`, then `G0 X120`; 237 099 lines |
+| `tool-change-mode3.dump.json` | the same run | `states` `home`, `idle`, `tool`, `idle`; `$#` G59.3 250, 150, -40; PRB 250, 150, -57.5 (the setter's top -90 plus T2's gauge length 32.5); TLR -57.5; TLO 0 |
+

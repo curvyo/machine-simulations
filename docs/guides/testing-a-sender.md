@@ -277,3 +277,44 @@ The app shows the head, the beam while the output is on and `S` is above 0 (its 
 `Laser M4 · S500 · 50 % · 5.0 W`. The event file has `Q <S> <duty> <period>` for every change of power the firmware applies,
 so a test of the sender's power values can read them from the state dump (`spindle.rpm` is the S in effect) or from the
 event file. See [`docs/config-formats.md`](../config-formats.md) for the keys of the laser file.
+
+## Tool changes (spec zr2q)
+
+grblHAL's own tool change is the one a real machine does; the simulator runs it and adds no move, state or message (ADR aafb).
+`$341` has five values: 0 normal (a manual change: the machine stops in `Tool`, nothing moves), 1 manual touch-off, 2 manual
+touch-off at G59.3, 3 automatic touch-off at G59.3, 4 ignore `M6`. Part A-i of the spec is mode 3; the shipped example is
+`tests/fixtures/scenarios/tool-change-mode3.toml` (the limits setter router, the homing settings of `limits-home.toml`,
+`$341=3`):
+
+```text
+machsim-ctl run --scenario tests/fixtures/scenarios/tool-change-mode3.toml --tcp 0 --dump end.json
+```
+
+- **The setup.** The machine file's `[tool_setter]` needs `touch_off_z` (see `docs/config-formats.md`); the harness then sends
+  `G10 L2 P9 X<x> Y<y> Z<touch_off_z>` after the scenario's settings, so G59.3 is the setter's position (`$#`: `[G59.3:`). A
+  sender that sets `$341` itself and the position itself gets no such line from the harness: it sets `$341=3` and its own
+  `G10 L2 P9`, as on the machine. `P8` is G59.2. The machine must be homed (X, Y and Z, `$H`): `T2 M6` unhomed is `error:46`.
+- **What a sender must do at `Tool`.** `T2 M6` is answered `ok`; `?` then says `Tool`, with Z at its home and X, Y where they
+  were. Send **0xA3** (the firmware's tool-change acknowledgement, `CMD_TOOL_ACK`) **and then `~`**: only then is the `~` the
+  tool-change handler's. The machine goes to the setter (XY at the home Z, then Z down to G59.3), probes down (`[PRB:` with the
+  setter's X, Y and the contact Z), pulls off 2 mm, probes again, and returns (Z to its home, XY back, Z to the old Z plus the
+  offset). `?` says `Tool` through all of it; `Idle` comes after the return, with `T:2`. The first change sets the reference
+  (`$#`: `[TLR:<z>]`, `[TLO:0.000,0.000,0.000]`), a later one the tool length offset (`[TLO:` the difference of the two probe
+  heights). A `T2 M6` with tool 2 already in the spindle does nothing. `machsim-ctl run --gcode` and the server's Start send
+  0xA3 then `~` for `$341=3` and only `~` for every other mode, byte for byte as before; for `$341` 1 and 2, which wait for a
+  `$TPW` probe cycle, they refuse the run in one line (use a sender over TCP).
+- **The probe model.** The simulated probe measures with the tool the firmware changes to: the tap writes `<tick> U <tool>` at the
+  start of the first probe of a touch-off (grblHAL's `on_probe_toolsetter` hook), and the event file has `T <tool>` after the
+  return. The setter's pad is at its gauge length for that tool; a touch-off with the old tool would have found nothing.
+  Event files of other modes have no `U` line.
+- **Characterised firmware behaviour** (a firmware bump may change these; the tests name them):
+  - A `~` **without 0xA3** in mode 3 ends the change at once as in mode 0: `T 2`, `Idle`, no step toward the setter, `$#`
+    unchanged (criterion 10).
+  - In `Tool` the firmware **reads no line in any mode until 0xA3** (also in mode 0, where nothing else moves): a `$J=G91 X5 F600`
+    gets no reply and does not move; after 0xA3 a `$J=G91 Y5 F600` gets `ok` and moves; the X jog sent before 0xA3 is run after
+    `~` and answered then (criterion 11). A sender that wants to jog, probe or send a line while the machine waits must send
+    0xA3 first. Mode 0 has no sequence of its own: the machine stands where the program left it.
+  - `?` is answered in `Tool` at any time (it is a realtime byte); poll with the bare `?`.
+- The states in the event file and the dump: `R tool` when the firmware enters `Tool` and `R idle` when the change is over (the
+  firmware's own passes through idle and run between the moves of the touch-off are not written); mode 0 and runs without a
+  touch-off write none of these.
