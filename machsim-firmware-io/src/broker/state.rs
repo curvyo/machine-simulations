@@ -134,7 +134,16 @@ impl State {
             plain.push(byte);
         }
         if self.hold != Hold::Held {
-            return self.count(&plain);
+            let waited = self.wire.welcome_wait.is_some();
+            let mut fed = self.count(&plain);
+            if !waited && self.wire.welcome_wait.is_some() {
+                // A line in this stretch started the wait (a `reset` or `input` fault): the bytes behind it were all kept back,
+                // the realtime ones too. They go through the filter again as if they had come in a stretch of their own: a `?`
+                // behind a line that waits for the machine to come to rest is answered at once, not when the line goes on.
+                let rest = std::mem::take(&mut self.wire.behind_reset);
+                fed.merge(self.owner_bytes(&rest));
+            }
+            return fed;
         }
         let mut fed = Fed::default();
         for byte in plain {
