@@ -1130,7 +1130,7 @@ index 246471e..c644346 100644
 +
 +static bool input_rest (void)
 +{
-+    if(!idle || busy() || !state_written())
++    if(!idle || busy() || !state_written() || mcu_rx_pending())
 +        return false;
 +    // A cycle start that comes in the same pass of the grbl thread as the end of the deceleration is ignored: the hold is
 +    // over (the grbl thread has taken it) only when holding_state says so, and rt_exec_state is empty again before that.
@@ -1664,11 +1664,12 @@ diff --git a/src/mcu.c b/src/mcu.c
 index f45a809..3d25ca8 100644
 --- a/src/mcu.c
 +++ b/src/mcu.c
-@@ -24,11 +24,13 @@
+@@ -24,11 +24,14 @@
  #include <string.h>
  #include <stdatomic.h>
  #include <sched.h>
 +#include <time.h>
++#include <sys/ioctl.h>
  
  #include "mcu.h"
  #include "simulator.h"
@@ -1678,7 +1679,7 @@ index f45a809..3d25ca8 100644
  
  static volatile bool irq_enable = false;
  static volatile bool booted = false;
-@@ -129,7 +131,111 @@ void mcu_enable_interrupts (void)
+@@ -129,7 +131,127 @@ void mcu_enable_interrupts (void)
  // The stepper interrupt fires only while the grbl thread has run within the last STEPPER_PACE_TICKS of simulated
  // time; otherwise it is held - the timer stays due and the frame ends so the host can run grbl (st_prep_buffer).
  // Only the stepper waits: serial, SysTick and dwell keep their simulated time.
@@ -1710,6 +1711,22 @@ index f45a809..3d25ca8 100644
 +bool mcu_rx_realtime (uint8_t c)
 +{
 +    return c >= 0x80 || c == '?' || c == '~' || c == '!' || c == 0x18 || c == 0x06;
++}
++
++// Spec anjs part B: bytes the sender wrote before an input fault's line are taken by the firmware before the input is pressed
++// (a cycle start sent behind an open door must not be overtaken by the door closing). A byte is pending while the connection
++// has it unread, or while it is on its way from the connection to the UART interrupt (rx_in_hand is set before the read and
++// cleared after the interrupt, and looked at after the connection, so a byte read in between is seen in one of the two).
++static volatile bool rx_in_hand;
++
++bool mcu_rx_pending (void)
++{
++    int unread = 0;
++
++    if(sim.socket_fd > 0 && ioctl(sim.socket_fd, FIONREAD, &unread) == 0 && unread > 0)
++        return true;
++    atomic_thread_fence(memory_order_seq_cst);
++    return rx_in_hand;
 +}
 +
 +// A line is expected (the connection has bytes for it) or its first byte was delivered.
@@ -1912,7 +1929,15 @@ index f45a809..3d25ca8 100644
  // TODO: move to mcu_master_clock() above
  void simulate_serial (void)
  {
-@@ -367,11 +520,13 @@ void simulate_serial (void)
+@@ -361,17 +514,22 @@ void simulate_serial (void)
++            rx_in_hand = true; // see mcu_rx_pending
++            atomic_thread_fence(memory_order_seq_cst);
+             uint8_t char_in = sim.getchar();
+             // stdin closed (platform_poll_stdin returns 0xFF from then on): the sender is gone for good, so stop
+             // once idle as ^F does, instead of feeding 0xFF to grbl at full speed forever
+             if(char_in == 0xFF && !sim.socket_fd) {
+                 sim.exit = exit_REQ;
+                 char_in = 0;
              }
              if(char_in) {
                  pulse_seen = sim.grbl_pulse;
@@ -1922,6 +1947,7 @@ index f45a809..3d25ca8 100644
                  isr[UART_IRQ]();
              }
 -        }
++            rx_in_hand = false;
 +        } else
 +            rx_line_open = false; // a full buffer: the sender is waiting for the grbl thread, which waits for the stepper (the hold ends)
          isr_exit();
@@ -1931,7 +1957,7 @@ diff --git a/src/mcu.h b/src/mcu.h
 index 922ad1e..f457afc 100644
 --- a/src/mcu.h
 +++ b/src/mcu.h
-@@ -125,6 +125,12 @@ void mcu_reset (void);
+@@ -125,6 +125,13 @@ void mcu_reset (void);
  void mcu_enable_interrupts (void);
  void mcu_disable_interrupts (void);
  void mcu_master_clock (void);
@@ -1941,6 +1967,7 @@ index 922ad1e..f457afc 100644
 +void mcu_gpio_service (void);
 +bool mcu_inject_byte (uint8_t c);
 +bool mcu_rx_realtime (uint8_t c);
++bool mcu_rx_pending (void);
  uint32_t mcu_ticks_to_event (uint32_t max);
  void mcu_skip_ticks (uint32_t ticks);
  void mcu_timer_enable (uint_fast8_t timer_id, bool on);
