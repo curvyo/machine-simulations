@@ -20,13 +20,17 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+
+#[path = "../../tests/support/port.rs"]
+mod port;
+use port::free_port;
 
 const MACHSIM_CTL: &str = env!("CARGO_BIN_EXE_machsim-ctl");
 const VF1_POWER_CUT: &str = "Power cut: the shut-off switch Y max at Y 911.000";
@@ -166,11 +170,6 @@ fn fast_args(config: &Path, machine: Option<&str>, setup: &[&str]) -> Vec<String
     let mut out = args(config, machine, setup);
     out.extend(["--speed", "0", "--exit-when-idle"].map(str::to_owned));
     out
-}
-
-fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
 }
 
 /// A TCP sender of `machsim-ctl run --tcp`: the test writes lines and reads the replies.

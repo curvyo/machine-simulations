@@ -1628,7 +1628,7 @@ index a992e7d..3ddbc7b 100644
                  case 'e': //EEPROM file
                      argv++; argc--;
                      set_eeprom_name(*argv);
-@@ -440,7 +461,7 @@ int main(int argc, char *argv[])
+@@ -440,7 +461,9 @@ int main(int argc, char *argv[])
          }
  
          server_addr.sin_family = AF_INET;
@@ -1636,6 +1636,8 @@ index a992e7d..3ddbc7b 100644
 +        server_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // loopback only: the simulator has no authentication
          server_addr.sin_port = htons(args.port);
  
++        int reuse = 1; // machsim-ctl reserves the port with a bound socket that never listens (SO_REUSEADDR) until we listen on it
++        setsockopt(socket_fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
          if (bind(socket_fd, (struct sockaddr *) &server_addr, addrlen) < 0) {
 @@ -488,18 +509,22 @@ int main(int argc, char *argv[])
      // Do not leave EEPROM file in an inconsistent state on ^C.

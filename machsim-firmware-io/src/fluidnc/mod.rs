@@ -13,7 +13,7 @@ pub(crate) use self::pump::Pump;
 pub use self::tap::{TapConverter, TapError, fluidnc_tap_to_events};
 use crate::Error;
 use crate::launch::send_setup;
-use crate::process::{Process, Simulator, free_port, fresh_dir, locate_program};
+use crate::process::{Process, Simulator, fresh_dir, locate_program, reserve_port};
 use crate::sender::program_block;
 
 /// Where `scripts/build_fluidnc.sh` puts the program, relative to the repository root.
@@ -68,7 +68,8 @@ impl Simulator {
 }
 
 fn start_in(config: &FluidNcConfig, workdir: &Path) -> Result<Simulator, Error> {
-    let port = free_port()?;
+    let reserved = reserve_port(0)?;
+    let port = reserved.port();
     rundir::prepare(workdir, port)?;
     let tap = config
         .tap
@@ -96,6 +97,7 @@ fn start_in(config: &FluidNcConfig, workdir: &Path) -> Result<Simulator, Error> 
         own_group: true,
     };
     let mut upstream = process.connect(port)?;
+    drop(reserved);
     send_setup(&mut upstream, &config.setup)?;
     let pump = Pump::start(tap, config.events.clone());
     Simulator::new(process, upstream, Some(pump), None)

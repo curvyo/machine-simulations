@@ -20,13 +20,7 @@ fn idle(name: &str) -> Server {
     )
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
+use crate::port::free_port;
 
 fn open_sender(machine: &str, tcp: &str, pty: bool, job: Option<&str>) -> ClientMessage {
     ClientMessage::Open {

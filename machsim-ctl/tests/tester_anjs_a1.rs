@@ -19,13 +19,17 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+
+#[path = "../../tests/support/port.rs"]
+mod port;
+use port::free_port;
 
 const MACHSIM_CTL: &str = env!("CARGO_BIN_EXE_machsim-ctl");
 
@@ -180,11 +184,6 @@ struct Sender {
     reader: BufReader<TcpStream>,
     events: PathBuf,
     dump: PathBuf,
-}
-
-fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
 }
 
 impl Sender {

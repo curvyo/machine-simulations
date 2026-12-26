@@ -4,7 +4,7 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -16,14 +16,8 @@ use serde_json::Value;
 
 use super::support::{root, scratch, stand_in};
 
-/// A free loopback port: bound and dropped, so the server can take it.
-pub fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
+/// A free loopback port that stays reserved for this process (see `tests/support/port.rs`), so the server can take it.
+pub use crate::port::free_port;
 
 /// The `config` folder of the repository, copied below `dir` (the server may write into its folder).
 fn copy_config(to: &Path) {

@@ -13,7 +13,7 @@
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -21,6 +21,10 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+
+#[path = "../../tests/support/port.rs"]
+mod port;
+use port::free_port;
 
 const TICKS_PER_SECOND: u64 = 16_000_000;
 
@@ -288,11 +292,6 @@ impl Drop for Sim {
             .status();
         let _ = self.0.wait();
     }
-}
-
-fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
 }
 
 fn connect(port: u16) -> TcpStream {

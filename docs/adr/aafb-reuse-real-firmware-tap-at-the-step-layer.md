@@ -71,7 +71,7 @@ merged). Host: Arch Linux x86_64, GCC 16.2.1, no root, no system packages instal
 | M6 | Yes, `grbl.on_tool_changed` chained in `driver_init`. With `$341=0` the core waits in state `Tool` until the sender sends cycle start `~`, so a plain stdin stream stops at the first M6; over TCP the spike's sender acknowledges and the run completes. |
 | Probing | Yes over `-p`: toggling the probe pin by writing `p` to the simulator's stdin ends G38.2 with `[PRB:0.000,0.000,-2.228:1]`. The pin is a toggle: our machine model must set and clear it. |
 | Feed hold | Yes: `!` gives `Hold:0`, `~` resumes (TCP). |
-| Interfaces | stdin/stdout (pty-able) and `-p <port>` raw TCP; Ctrl-F (0x06) on the stream stops it cleanly once idle; SIGTERM loses buffered output. |
+| Interfaces | stdin/stdout (pty-able) and `-p <port>` raw TCP (issue 118: the launcher picks the port by binding it with `SO_REUSEADDR` and keeps that socket, which never listens, until its first connection has been accepted, so no other process can take the port between the pick and the program's own bind; a program given with `--firmware` must set `SO_REUSEADDR` before it binds, as the patched simulator, FluidNC, the LinuxCNC shell and the stand-ins do); Ctrl-F (0x06) on the stream stops it cleanly once idle; SIGTERM loses buffered output. |
 | Licence of the exact code | GPL-3.0-or-later (Simulator files and the core), except `regex.c` (MIT) and `ngc_expr.c` ("GPL Version 2", from LinuxCNC). Run as a separate process only (ADR ad4v). |
 
 ### grbl/grbl-sim with GRBL 1.1h (B) - runs, but too weak to build on
