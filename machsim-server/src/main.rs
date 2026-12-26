@@ -25,6 +25,7 @@ mod open;
 mod outbox;
 mod scenario;
 mod scenario_args;
+mod seat;
 mod session;
 mod setup;
 mod setup_db;
@@ -52,6 +53,7 @@ use crate::host::{Host, Outcome, Source};
 use crate::idle::Idle;
 use crate::live::Launch;
 use crate::live_source::LiveSource;
+use crate::seat::Seat;
 use crate::session::Recorded;
 use crate::setup::Setup;
 
@@ -168,12 +170,12 @@ fn execute(args: &Args) -> Result<()> {
         args.input == Input::Idle,
         args.request.firmware.clone(),
     ));
-    let busy = Arc::new(AtomicBool::new(false));
+    let seat = Arc::new(Seat::new());
     let mut failed_at: Option<Instant> = None;
     let mut served = false;
     while !stop.load(Ordering::Relaxed) {
         match bound.listener.accept() {
-            Ok((stream, _)) => accept(stream, &busy, &host, &stop),
+            Ok((stream, _)) => accept(stream, &seat, &host, &stop),
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(ACCEPT_POLL);
             }
@@ -185,7 +187,7 @@ fn execute(args: &Args) -> Result<()> {
         {
             if host.idle_started {
                 // No client reads the failure: the server is idle again (a client that does gets the `Error` first).
-                if !busy.load(Ordering::Relaxed) {
+                if !seat.is_taken() {
                     eprintln!("machsim-server: {text}");
                     host.drop_to_idle();
                 }
@@ -193,8 +195,8 @@ fn execute(args: &Args) -> Result<()> {
             }
             // A client gets the `Error` first (one that connects within the grace period too), then the server ends.
             let since = *failed_at.get_or_insert_with(Instant::now);
-            served |= busy.load(Ordering::Relaxed);
-            if since.elapsed() > FAILURE_GRACE || (served && !busy.load(Ordering::Relaxed)) {
+            served |= seat.is_taken();
+            if since.elapsed() > FAILURE_GRACE || (served && !seat.is_taken()) {
                 drop(source);
                 release(&host);
                 anyhow::bail!("{text}");
@@ -263,16 +265,16 @@ pub(crate) fn load(path: &Path) -> Result<EventFile> {
 }
 
 /// Starts a session thread, or tells a second client that the server is busy.
-fn accept(stream: UnixStream, busy: &Arc<AtomicBool>, host: &Arc<Host>, stop: &Arc<AtomicBool>) {
-    if busy.swap(true, Ordering::AcqRel) {
+fn accept(stream: UnixStream, seat: &Arc<Seat>, host: &Arc<Host>, stop: &Arc<AtomicBool>) {
+    if !seat.take(&stream) {
         reject(stream);
         return;
     }
-    let (busy, host, stop) = (Arc::clone(busy), Arc::clone(host), Arc::clone(stop));
+    let (seat, host, stop) = (Arc::clone(seat), Arc::clone(host), Arc::clone(stop));
     thread::spawn(move || {
         // A client that leaves or cannot be written to ends its session, never the server.
         drop(serve(stream, &host, &stop));
-        busy.store(false, Ordering::Release);
+        seat.leave();
     });
 }
 
