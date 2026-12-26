@@ -2009,6 +2009,35 @@ index 922ad1e..f457afc 100644
  uint32_t mcu_ticks_to_event (uint32_t max);
  void mcu_skip_ticks (uint32_t ticks);
  void mcu_timer_enable (uint_fast8_t timer_id, bool on);
+diff --git a/src/serial.c b/src/serial.c
+index fa4cee7..560a839 100644
+--- a/src/serial.c
++++ b/src/serial.c
+@@ -99,6 +99,10 @@ static bool serialPutC (const uint8_t c)
+     atomic_thread_fence(memory_order_release);                  // making sure it is visible before the head pointer (UART ISR reads it on the simulator thread)
+     txbuffer.head = next_head;                                  // and update head pointer
+ 
++    // The head is published before the enable flag is set, and the UART ISR (simulator thread) clears the flag and then looks at
++    // the head again (see uart_interrupt_handler): with both fences, one of the two threads sees the other's store, so a
++    // character is never left in the buffer with its interrupt disabled (the reply "ok" that never reached the sender).
++    atomic_thread_fence(memory_order_seq_cst);
+     uart.tx_irq_enable = 1;                                     // Enable TX interrupts
+ 
+     return true;
+@@ -178,8 +182,12 @@ static void uart_interrupt_handler (void)
+ 
+             txbuffer.tail = bptr;                             //  Update tail pinter
+ 
+-            if(bptr == txbuffer.head)                         // Disable TX interrups
++            if(bptr == txbuffer.head) {                       // Disable TX interrups
+                 uart.tx_irq_enable = 0;                       // when TX buffer empty
++                atomic_thread_fence(memory_order_seq_cst);    // then look again: a character that serialPutC (grbl thread) added
++                if(txbuffer.head != bptr)                     // after the test above has set the flag before we cleared it
++                    uart.tx_irq_enable = 1;
++            }
+         }
+     }
+ 
 diff --git a/src/simulator.c b/src/simulator.c
 index 1a2bd3a..708b07d 100644
 --- a/src/simulator.c
