@@ -276,6 +276,12 @@ impl LiveSource {
             return Err(StartError::Running);
         }
         let (setup, plan) = self.plan_of(&inner)?;
+        if matches!(plan.tool_mode, 1 | 2) {
+            return Err(StartError::Failed(format!(
+                "`$341={}` waits for a `$TPW` probe cycle that a program does not send: use a sender over TCP",
+                plan.tool_mode
+            )));
+        }
         let Some(source) = &self.program else {
             return Err(StartError::Failed("this run has no program".to_owned()));
         };
@@ -320,7 +326,10 @@ impl LiveSource {
         } else {
             Vec::new()
         };
+        let mut lines = lines;
+        let tool_mode = touch_off_line(self.launch.controller, &setup, &mut lines)?;
         let plan = Plan {
+            tool_mode,
             setup: lines,
             probe_rules: setup.rules.clone(),
             tool_changes: setup.values.confirm && setup.changer.kind() == ChangerKind::Manual,
@@ -455,6 +464,26 @@ impl LiveSource {
 
 /// How long the firmware of the sender source may take to start and answer its setup lines.
 const SENDER_READY: std::time::Duration = std::time::Duration::from_secs(40);
+
+/// Spec zr2q: the core's tool change of `$341` 2 and 3 goes to G59.3, the setter's position; the line is added after the setup
+/// lines. Returns the `$341` in force (0 for another controller).
+fn touch_off_line(
+    controller: Controller,
+    setup: &Setup,
+    lines: &mut Vec<String>,
+) -> Result<u8, StartError> {
+    if controller == Controller::Grblhal {
+        let mode = machsim_core::tool_change::mode_of(lines.iter().map(String::as_str))
+            .map_or(0, |(mode, _)| mode);
+        lines.extend(
+            machsim_core::tool_change::setup_line(setup.file_config.as_ref(), mode)
+                .map_err(|refusal| StartError::Failed(refusal.to_string()))?,
+        );
+        Ok(mode)
+    } else {
+        Ok(0)
+    }
+}
 
 /// Waits until the firmware of `live` runs (its setup lines answered) or its start failed.
 fn wait_until_ready(live: &Live, timeout: std::time::Duration) -> Result<(), String> {

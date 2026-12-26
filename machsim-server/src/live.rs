@@ -62,6 +62,8 @@ pub struct Plan {
     pub tool_changes: bool,
     /// The database machine whose lines open `setup`: its `db:<id>` name and how many lines are its own.
     pub db: Option<(String, usize)>,
+    /// The `$341` the setup selects (0 when no line sets it), spec zr2q: the built-in sender sends 0xA3 before `~` for 3.
+    pub tool_mode: u8,
 }
 
 impl Plan {
@@ -427,6 +429,7 @@ mod tests {
             probe_rules: Some("machsim-probe 1\n".to_owned()),
             tool_changes: false,
             db: None,
+            tool_mode: 0,
         };
         let error = Live::start(&launch, Path::new("/nonexistent.nc"), "", plan, 0)
             .err()

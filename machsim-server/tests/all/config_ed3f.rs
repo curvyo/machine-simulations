@@ -133,6 +133,7 @@ fn c15_the_atc_example_names_its_files_and_delays_every_change_by_8_s() {
             "diode-laser-curve",
             "hobby-router",
             "limits-router",
+            "limits-setter-router",
             "probe-router",
             "volksfraese-vf1"
         ]
