@@ -837,16 +837,18 @@ fn live_c15_the_rules_cost_at_most_10_percent_of_the_simulators_cpu_time() {
         "--material",
         "pine-probe",
     ];
+    // CPU time is the claim, and the CPU time of one run depends on what else the host does: 0.63 to 0.71 s on a quiet host, 0.85
+    // to 0.92 s beside four busy loops (issue 118), because the other processes share the last-level cache and the memory bandwidth. A bound on the
+    // ratio of two runs holds only when both saw the same load. The test therefore runs alone (`threads-required` in
+    // `.config/nextest.toml`) and takes the two sides in turns, five rounds each; the least of the rounds is the run that was
+    // disturbed least. The bound stays 10 percent and the number of rounds is fixed: no round is added until the bound is met.
     let (mut without, mut with) = (f64::MAX, f64::MAX);
-    // Other processes on the host (a loaded CI machine, other tests) lengthen a run by evicting caches, and the
-    // minimum over more rounds is the run they disturbed least. The bound stays 10 percent: rounds go on, up to 10,
-    // until the minima meet it, so a quiet host takes three.
-    for round in 0..10 {
-        without = without.min(cpu_of_run(&format!("c15-off{round}"), &[]));
-        with = with.min(cpu_of_run(&format!("c15-on{round}"), &pads));
-        if round >= 2 && with <= without * 1.10 {
-            break;
-        }
+    for round in 0..5 {
+        let off = cpu_of_run(&format!("c15-off{round}"), &[]);
+        let on = cpu_of_run(&format!("c15-on{round}"), &pads);
+        println!("round {round}: {off:.2} s without -P, {on:.2} s with -P");
+        without = without.min(off);
+        with = with.min(on);
     }
     println!(
         "simulator CPU time: {without:.3} s without -P, {with:.3} s with -P ({:.1} %)",
