@@ -119,6 +119,22 @@ controllers (the new keys and pin are refused there in one line).
   `acceptance_anjs_b_tester.rs` c24 (at most 5 % CPU); determinism `acceptance_kthx.rs` c10, c11, `acceptance_anjs.rs` c6,
   `acceptance_anjs_b_tester.rs` c17, `acceptance_yq50.rs` c10, c14, c15. None of their recordings may change (D6).
 
+## Notes
+
+**2026-12-26, lead-proposal (Proposal), review of part A-i.**
+- The stretch of the tap (spec scope "from entering `Tool` until idle") hides only the firmware's passes through idle and run.
+  A state the firmware really enters inside it, `Alarm` or `EStop`, ends the stretch and is written (`R alarm`), as on `main`
+  (ADR aafb: the file shows what the firmware did). A tool the hook announced for a touch-off that never ran is dropped at the
+  next `T` event (`onToolChanged`), so it cannot reach a later probe.
+- Criterion 4 needs a setup in which one `touch_off_z` serves both tools: above the contact of the longest tool and with `$342`
+  reaching the contact of the shortest (the test uses `touch_off_z = -15`, `$342=60`; the shipped example's -40 is below a 72.5 mm
+  tool's contact, `ALARM:4`). The spec text stands; `docs/config-formats.md` already says it.
+- A feed hold during the touch-off is final until a soft reset (firmware: cycle start is trapped for the handler after 0xA3).
+  Not in the spec; characterised in `edges_zr2q_a1_tester` e05 and the testing guide. Not corrected.
+- The server refuses `$341` 2 and 3 without setter or `touch_off_z`, and a magazine without macro, when the setup loads, naming
+  `<scenario>:<line>:<column>` (or `--setup <line>`) and the machine; a later `Configure` is still refused at `Start` with the
+  one-line text (a request carries no positions).
+
 ## Fragen
 
 No new Frage. Frage wap6 (default D) and Frage kbxs (default A) of the specification concern Parts B and C only, so Part A
