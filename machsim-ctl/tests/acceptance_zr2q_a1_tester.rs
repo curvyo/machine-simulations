@@ -251,7 +251,7 @@ struct Frame {
 impl Frame {
     fn new(events: &[String], dump: &Value) -> Frame {
         let track = track(events);
-        let last = track.last().map(|t| t.1).unwrap_or([0; 3]);
+        let last = track.last().map_or([0; 3], |t| t.1);
         let steps = [
             dump["steps"]["x"].as_i64().unwrap(),
             dump["steps"]["y"].as_i64().unwrap(),
@@ -275,8 +275,7 @@ impl Frame {
             .iter()
             .take_while(|(t, _)| *t <= tick)
             .last()
-            .map(|t| t.1)
-            .unwrap_or([0; 3])
+            .map_or([0; 3], |t| t.1)
     }
 
     fn mm_at(&self, tick: u64) -> [f64; 3] {
@@ -815,7 +814,7 @@ fn c06_the_setup_line_is_sent_after_the_settings_for_modes_2_and_3_only() {
         );
         let mut ctl = Ctl::start(&dir, &scenario, false, &["--tcp", "0"]);
         let mut s = Sender::connect(ctl.tcp());
-        assert!(!s.settings().is_empty());
+        assert_ne!(s.settings().len(), 0, "no settings reply");
         ctl.stop();
         let received = ctl.received();
         let mode_line = received
@@ -887,11 +886,12 @@ fn c06_missing_touch_off_z_fails_at_load_naming_the_341_setting() {
     let config = copy_config(&dir);
     let machine = config.join("machines/limits-setter-router.toml");
     let before = fs::read_to_string(&machine).unwrap();
-    let kept: String = before
+    let kept = before
         .lines()
         .filter(|l| !l.starts_with("touch_off_z"))
-        .map(|l| format!("{l}\n"))
-        .collect();
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
     assert!(kept.len() < before.len(), "no touch_off_z line to remove");
     fs::write(&machine, kept).unwrap();
     let scenario = mode_scenario(&dir, &config, "limits-setter-router", "probe-tools", 3);
