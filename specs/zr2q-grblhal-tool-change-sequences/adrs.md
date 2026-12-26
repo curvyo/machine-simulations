@@ -128,9 +128,11 @@ controllers (the new keys and pin are refused there in one line).
   next `T` event (`onToolChanged`), so it cannot reach a later probe.
 - Criterion 4 needs a setup in which one `touch_off_z` serves both tools: above the contact of the longest tool and with `$342`
   reaching the contact of the shortest (the test uses `touch_off_z = -15`, `$342=60`; the shipped example's -40 is below a 72.5 mm
-  tool's contact, `ALARM:4`). The spec text stands; `docs/config-formats.md` already says it.
+  tool's contact, `ALARM:4`). The spec text stands; `docs/config-formats.md` already says it. Lead-proposal (2026-12-26): criterion 4
+  is verified on that modified copy of `limits-setter-router`, not on the shipped example (its numbers cannot serve the plan's tools).
 - A feed hold during the touch-off is final until a soft reset (firmware: cycle start is trapped for the handler after 0xA3).
-  Not in the spec; characterised in `edges_zr2q_a1_tester` e05 and the testing guide. Not corrected.
+  Not in the spec; characterised in `edges_zr2q_a1_tester` e05 and the testing guide. Not corrected. The tap writes the hold
+  (and a door) inside the stretch as `R hold` / `R door`, and `R tool` when the firmware returns to `Tool` after one; e05 asserts it.
 - The server refuses `$341` 2 and 3 without setter or `touch_off_z`, and a magazine without macro, when the setup loads, naming
   `<scenario>:<line>:<column>` (or `--setup <line>`) and the machine; a later `Configure` is still refused at `Start` with the
   one-line text (a request carries no positions).
