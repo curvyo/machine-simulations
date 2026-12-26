@@ -265,6 +265,34 @@ fn n030_c23_the_probe_router_run_shows_the_setter_the_plate_and_the_green_pads_a
 
 #[test]
 #[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
+fn zr2q_a1_the_tool_stands_at_the_setter_while_the_firmware_touches_off() {
+    // tests/fixtures/tool-change-mode3.events.txt.gz (spec zr2q part A-i): the first `P 1` is at 86.913 s (T2's tip on the
+    // setter pad), the `P 0` of its pull-off at 88.581 s; the picture is taken between them.
+    let (pixels, channels, picture) = shoot(
+        "app-shot-zr2q-a1-contact",
+        &[
+            "--events",
+            "tests/fixtures/tool-change-mode3.events.txt.gz",
+            "--config",
+            "config",
+            "--machine",
+            "limits-setter-router",
+            "--tools",
+            "probe-tools",
+        ],
+        // `F` frames the whole machine, so that the setter at the back of the table is in the picture.
+        &["--screenshot-at", "87.6", "--screenshot-key", "f"],
+    );
+    let green = pixels
+        .chunks(channels)
+        .filter(|p| p[1] > 150 && p[0] < 110 && p[2] < 130)
+        .count();
+    assert!(green >= 20, "{green} green pixels (the triggered pad)");
+    println!("picture: {}", picture.display());
+}
+
+#[test]
+#[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
 fn s8s5x_c24_the_panel_shows_the_program_with_the_running_line_highlighted_after_a_click_seek() {
     // Speed max and Play to the end, then `SeekLine 22`, with the G-code tab shown (`g`): the picture shows the panel with
     // row 22 highlighted. The highlight is the theme's accent fill (0x2F, 0x6F, 0xE0, spec hzak part D); the tester views the
