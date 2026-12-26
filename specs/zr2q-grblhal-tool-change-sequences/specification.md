@@ -1,6 +1,6 @@
 # grblHAL tool-change sequences: the core's touch-off modes, a macro changer, scripted failures
 
-Status: Draft
+Status: Ready (Part A-i; then A-ii, A-iii and B in this order; Part C only with Frage kbxs B)
 Priority: Must (customer priority list of 2026-12-14: #55)
 Origin: Customer (issue #55, filed by the Curvyo lead session for its slices 7 to 9, SIM-T4/T5); everything below marked
 **(Proposal)** is ours and vetoable at the demo
@@ -28,26 +28,20 @@ Paths are under `firmware/grblhal-sim/src/grbl/` unless noted.
    sets `EXEC_TOOL_CHANGE`; the state is `Tool` (`report.c:1313`) until a `~` (`state_machine.c:468-485`; the `~` clears the
    pending change, `protocol.c:1043-1045`), no timeout. The `T` event comes after the `~` (`gc_tool_changed`, `state_machine.c:472-477`).
    **In the `Tool` state the firmware reads no line in any mode** until the sender sends 0xA3 (`state_machine.c:434`,
-   `stream.c:195-205`, fact 4). The sender can move, probe and jog there (`settings.c:2688`) only after 0xA3. Ran (architect,
-   2026-12-26, `$341=0`): `$J=G91 X5` sent in `Tool` got no reply and did not move; after 0xA3 `$J=G91 Y5` got `ok` and moved;
-   `~` then gave `T 2`, and the waiting X jog ran after it. A sender that sends only `~` (all of this repo today) works as before.
+   `stream.c:195-205`, fact 4); only then can the sender move, probe and jog there (`settings.c:2688`; ran, criterion 11).
 3. **Modes 1 to 3 are the core's own handler** (`tool_change.c:426-546`) and need all of X, Y, Z homed for 2 and 3, Z for 1
-   (`:455-458`; ran: `$341=3`, `T2 M6` unhomed gives `error:46`). It stops spindle and coolant (`:471-472`), rapids Z to
+   (`:455-458`; ran, criterion 2). It stops spindle and coolant (`:471-472`), rapids Z to
    the home position (`:505`, the retract height; with `$346` bit 1 via G30 `:497-526`); **only mode 2** then goes to G59.3
    (XY at the home Z, then Z down to the G59.3 Z, `go_toolsetter` `:184-210`, called `:529-532`); then it enters `Tool`.
-   Mode 3 goes to G59.3 only after the `~` (fact 6). Ran (architect): `$341=2` stands at the G59.3 X, Y, Z in `Tool`; `$341=3`
-   and `$341=1` stand at the old X, Y with Z at its home. **It has no magazine: no drop, no pick, no slots.** The only moves are
-   retract, touch-off and return. A `T<n> M6` with the tool already current does nothing (`gcode.c:4318`, `:431`).
+   Mode 3 goes to G59.3 only after the `~` (fact 6). Ran: `$341=2` stands at the G59.3 X, Y, Z in `Tool`; `$341=3`
+   and `$341=1` stand at the old X, Y with Z at its home. **It has no magazine: no drop, no pick, no slots, no step names.**
+   The only moves are retract, touch-off and return. A `T<n> M6` with the tool already current does nothing (`gcode.c:4318`, `:431`).
 4. **The sender must send 0xA3 (`CMD_TOOL_ACK`, `grbl.h:157`) before `~` in modes 1 to 3** (`stream.c:175-183`, `tool_change.c:405-411`):
    only then `~` is the handler's. Mode 0 needs only `~` to end the change. Nothing in this repo sends 0xA3 today.
-   **Without 0xA3, `~` ends the change in modes 1 to 3 as in mode 0** (it goes the normal way and clears the pending change,
-   `protocol.c:1043-1045`): ran (architect, `$341=3`): `~` alone gave `<Idle|...|T:2>` and `T 2` at once, no move to the setter,
-   `TLO` unchanged, and the next line moved from the retract position. The touch-off is skipped, not refused.
-5. **Mode 1 and 2**: `~` (after 0xA3) before a probe prints `[MSG:Warning: Perform a probe with $TPW first!]` (ran; the text
-   has the `Warning: ` prefix of its message type, `tool_change.c:216-219, 362-370`, `messages.c:47`, `report.c:250-253`) and the
-   state stays `Tool`; `$TPW` probes down `$342` from where the tool stands (`:591-659`, modes 1 and 2 only; ran in mode 2:
-   two `[PRB:...:1]` lines, then `[MSG:Press cycle start to continue.]`; mode 1 says `Remove any touch plate and press cycle
-   start to continue.`, `:653-655`, `messages.c:45`); then `~` returns (`:253-266`, `restore` `:125-167`, ran: `[MSG:]`, `T 2`).
+   **Without 0xA3, `~` ends the change in modes 1 to 3 as in mode 0**, the touch-off skipped (`protocol.c:1043-1045`; ran, criterion 10).
+5. **Mode 1 and 2**: `~` (after 0xA3) before a probe warns and the state stays `Tool` (`tool_change.c:216-219, 362-370`,
+   `messages.c:47`, `report.c:250-253`); `$TPW` probes down `$342` from where the tool stands (`:591-659`, modes 1 and 2 only),
+   then a prompt (`:653-655`, `messages.c:45`); then `~` returns (`:253-266`, `restore` `:125-167`; texts ran, criterion 17).
    A `$TPW` that touches nothing is no alarm (`probe_is_no_error`, `:615`): ran, `[PRB:...:0]`, `[MSG:Probe failed, try again.]`,
    `error:47`, the state stays `Tool`.
 6. **Mode 3** on `~` (`:279-353`): XY to G59.3 at the home Z, Z rapid to G59.3 Z (G59.3 is a machine position the sender stores
@@ -55,91 +49,113 @@ Paths are under `firmware/grblhal-sim/src/grbl/` unless noted.
    `$343` (the search is clamped to the travel after homing, `:268-275`); the first change sets the reference (`[MSG:Reference tool
    length offset established]`, `$#` `[TLR:<z>]`, `:335-339`), later ones set the tool length offset (`:341`); then it returns
    (Z to home, XY back, Z to the old Z plus the offset, `:125-167`) and starts the program. The `T` event comes last, after the
-   return (`:344-351`, `state_machine.c:472-477`). Ran (architect, setter pad at Z -60, G59.3 at X50 Y50 Z-40): `[PRB:50.000,50.000,-60.000:1]`,
-   run-on to -60.6, pull-off to -58, `[PRB:50.000,50.000,-60.000:1]`, the message, return to X100 Y100 Z-10, `<Idle|...|T:2>`;
-   `?` said `Tool` through the whole touch-off and return, then `Idle`. The event file had `P 1`, `P 0`, `P 1`, `P 0`, then `T 2`.
+   return (`:344-351`, `state_machine.c:472-477`). Ran (pad at Z -60, G59.3 Z -40): two `[PRB:..,-60.000:1]`, `?` said `Tool`
+   through touch-off and return, the event file had `P 1`, `P 0`, `P 1`, `P 0`, then `T 2`.
 7. **Probe failures are the firmware's alarms**: the probe is closed at the start gives `ALARM:4` (`motion_control.c:1044-1046`), no
    contact within `$342` gives `ALARM:5` (`:1082`); in mode 3 the sequence ends there without a return and without `T`
    (`tool_change.c:315-351`). A probe "not connected" is also `ALARM:4`; the simulator's probe is always connected (the patched
-   `src/driver.c:1780`). Ran (architect): G59.3 Z below the pad gives `ALARM:4` once the machine stands at G59.3 (`Pn:P`, `A 4`,
-   no `T`); `$342=10` with the pad out of reach gives `ALARM:5` and `[PRB:50.000,50.000,-50.000:0]` at the search end.
-   **Recovery (ran):** after such an alarm `$X` alone leaves the firmware so that the next `T2 M6`, 0xA3, `~` ends at once with
-   `T 2` and no touch-off, and the next `G0 Z-10` also moved X and Y from the setter back to the X, Y of the `M6` (the parser's
-   position was not synchronised); a soft reset (0x18) before `$X` gives the whole sequence again on the next `T2 M6`. These
-   are the firmware's own behaviour and are reported, not corrected.
+   `src/driver.c:1780`). Ran: G59.3 Z below the pad gives `ALARM:4` at G59.3 (`Pn:P`, no `T`); `$342=10` with the pad out
+   of reach gives `ALARM:5` and `[PRB:..:0]` at the search end.
+   **Recovery (ran, criterion 14):** after such an alarm `$X` alone makes the next change skip its touch-off; a soft reset
+   (0x18) before `$X` gives the whole sequence again. Firmware behaviour, reported, not corrected.
 8. **A magazine sequence exists only as a macro or a plugin.** With a file `tc.macro` on the mounted file system `M6` runs it
-   (`sdcard/macros.c:224-239, 284-301`; `gcode.c:4334-4340`; `M61 Q#<_selected_tool>` inside it makes the `T` event), as real
-   grblHAL machines with SD cards do. The simulator mounts a host directory with `-d <dir>` (`src/main.c:231-236, 354-355`;
-   `fs_stream.c:967` starts the macro plugin) and the build has NGC expressions (`scripts/build_grblhal.sh:56`). Ran: with
-   `tc.macro` in that directory `$I` shows `ATC=1` (`report.c:1088`), `T2 M6` runs the macro (moves, then `T 2`), `$341=1` is
-   `error:53` (`settings.c:1324`), the `Tool` state never appears (nothing sets `EXEC_TOOL_CHANGE`). A hardware ATC plugin
-   (`plugins_init.h:216-219`) is not in the simulator tree. Ran: a macro whose `G38.2` finds nothing gives `ALARM:5`, `[PRB:x,y,z:0]`,
-   `[MSG:Warning: error 9 in macro P99.macro]`, `error:9` (`macros.c:110-124`). The macro is not run for the tool already
-   current, nor for `T0` unless a macro option says so (`macros.c:224-229`); the firmware learns the new tool only from the
-   macro's own `M61` (without it no `T` event comes, `gcode.c:4337, 4349`).
+   (`sdcard/macros.c:224-239, 284-301`; `gcode.c:4334-4340`), as real grblHAL machines with SD cards do; the firmware learns the
+   new tool only from the macro's own `M61 Q#<_selected_tool>` (`gcode.c:4337, 4349`). The simulator mounts a host directory with
+   `-d <dir>` (`src/main.c:231-236, 354-355`, `fs_stream.c:967`); the build has NGC expressions (`scripts/build_grblhal.sh:56`).
+   Ran: `$I` shows `ATC=1` (`report.c:1088`), `$341=1` is `error:53` (`settings.c:1324`), `Tool` never appears; a `G38.2`
+   finding nothing gives `ALARM:5`, `[MSG:Warning: error 9 in macro P99.macro]`, `error:9` (`macros.c:110-124`). Not run for the
+   current tool, nor `T0` (`macros.c:224-229`). A hardware ATC plugin (`plugins_init.h:216-219`) is not in the simulator tree.
 9. **No sensor inputs**: the driver registers no aux ports (`src/driver.c` has no `ioports_add`); ran: `M62` and `M66` give
    `error:20`. The firmware therefore **cannot know** an empty slot or a tool that did not release: a real machine without sensors
    does not notice either, and with sensors a macro would read them with `M66`.
-10. **Tap and probe model**: the probe level depends on the tool number of the last `T` event (`firmware-patches/grblhal-sim-event-tap.patch:1294`,
-    `:801-807`). In modes 1 to 3 the touch-off runs before that event, so the model would measure the new tool with the old
-    tool's gauge length. In a macro the `M61` before the probe puts the tool in place. The tool being changed to is known
-    before the handler runs: `gc_state.tool_pending` (set by the `T` word, `gcode.c:4240-4242`) and `grbl.on_tool_selected`
-    (`core_handlers.h:279`, called `gcode.c:4320-4324` before `hal.tool.change`, a plain handler pointer the tap can chain
-    like `on_tool_changed`).
+10. **Tap and probe model**: the probe level depends on the tool of the last `T` event (`firmware-patches/grblhal-sim-event-tap.patch:1294`,
+    `:801-807`). In modes 1 to 3 the touch-off runs before that event. The firmware has a hook for exactly this,
+    `grbl.on_probe_toolsetter(tool, position, at_g59_3, on)` (`core_handlers.h:122`): the core's handler calls it only in modes
+    1 to 3 (`tool_change.c:475`), with the tool being changed to before each touch-off (mode 2 `:197, 207`, mode 3 `:299, 311`,
+    `$TPW` `:609`) and with the firmware's current tool when the change ends, also after a failure or reset (`:105`, from
+    `change_completed` `:120, 260, 348`; `current_tool` is the new tool only after a completed return, `:163`). A G38 outside
+    `Tool` calls it without a tool (`motion_control.c:1026-1031`); the simulator installs none (`grbllib.c:441`). The calls at
+    `:197, 207, 311` come while queued moves run; a probe cycle synchronises (`motion_control.c:1007`), then calls
+    `grbl.on_probe_start`, which the tap chains (patch `:1250-1258`). The tap's `busy()` counts `Tool` as standing (patch line
+    1012; `grbl_settled`, line 423, waits it out): right for mode 0; in mode 3 the firmware moves in `Tool` (fact 6).
+11. **A macro can take its positions from setup lines** (ran, `-d` with a test `tc.macro`): global named parameters (leading `_`,
+    `ngc_params.c:828, 888`) and numbered ones above 30 (`:396`) set by plain lines (`#<_tc_rack_x>=10`, `#1001=3`, each `ok`)
+    are read by the macro: `G53 G0 X[#<_tc_rack_x> + [#[1000 + #<_selected_tool>] - 1] * #<_tc_pitch>]` went to the computed X;
+    the named ones survived a soft reset (0x18, `$X`, the next `T3 M6` went to the same X, Y). A parameter never set gives
+    `[MSG:Warning: error 2 in macro P99.macro]`, `error:2`, the tool stays, and every later line got `error:2` until a soft
+    reset. `M61` does not wait for the macro's moves: without `G4 P0` before it the `T` event came before the first move, with
+    it after the last. `(msg, ...)` prints its text as written (`[MSG:drop T#<_current_tool>]`); `(print, ...)` substitutes.
 
 ## Users
 
 The Curvyo connector's tests first (slices 7 to 9: the Operations tab explains the change step by step and compares "reported"
-with "confirmed" state), then a maker who wants to watch an automatic change in the 3D view.
+with "confirmed" state), then a maker who wants to watch an automatic change in the 3D view. **Step names:** in Part A the
+firmware gives none, only its own messages (facts 5, 6) and states; a step list in the connector is the connector's own.
+Part B's shipped macro prints one `(msg, <step>)` per step.
 
-## Parts (each is a demo; build in this order)
+## Parts (each is a demo and merges alone; build in this order)
 
-- **Part A: the core's touch-off modes 1 to 3.** Demo: a router with switches and a setter is homed (`$H`), `$341=3`, `T2 M6`: `?`
-  shows `Tool`, the sender sends 0xA3 and `~`, the machine rises, goes to the setter, probes twice, sets the tool length offset
-  (`$#` shows `TLO`), returns, `T 2` is in the event file. The same with the setter forced closed (`ALARM:4`) and forced open
-  (`ALARM:5`) by the fault script. Smallest, no macros.
-- **Part B: a macro changer against the magazine.** Demo: `atc-router`, `T2 M6`: the machine drops T1 at slot 1, picks T2 at
-  slot 2, probes the setter, sets the offset, returns; the 3D view and the event file show these moves and the dump says the tool
-  in the spindle and the slot occupancy. Needs Frage wap6.
+- **Part A-i: mode 3, the happy path.** Demo: `limits-setter-router`, `$H`, `$341=3`, `T2 M6` from `machsim-ctl run --gcode`:
+  `?` shows `Tool`, the sender sends 0xA3 and `~`, the machine rises, probes twice at the setter, returns; `$#` shows `[TLR:`
+  (then `TLO`), `T 2` is in the event file, the probe model measured the new tool. Contains `touch_off_z` and `G10 L2 P9`,
+  0xA3 in the built-in senders, the pending-tool switch (`U`), the `R` lines of the `Tool` stretch; the offset is read in `$#`.
+  **First task (criterion 1):** `busy()` counts `Tool` as standing (fact 10), right for mode 0, unproven for mode 3. Before
+  other work, criterion 3's change runs twice with a test sender, the second under load: rebased `P` ticks, `R` and `T` lines,
+  step count and end position equal. If not, `Tool` in modes 1 to 3 is treated like homing (busy while stepping or a delay
+  is pending, the idle mark at the steppers' stop, `sim_tap_homing_idle`) and measured again; if still not, the implementer
+  stops and the lead decides. Both runs' numbers go into `plan.md`.
+- **Part A-ii: the setter fails.** Demo: the same change with pin `probe` forced closed (`ALARM:4`) and open (`ALARM:5`) by the
+  fault script, the recovery, the tool the probe model uses after the failure.
+- **Part A-iii: the firmware's messages, modes 1 and 2.** Demo: the dump's `messages` of a mode 3 change; a test sender drives
+  `$341=1` and `2` through `$TPW` and `~`.
+- **Part B: a macro changer against the magazine** (after A-ii and A-iii). Demo: `atc-router`, `T2 M6`: the machine drops T1 at
+  slot 1, picks T2 at slot 2, probes the setter, returns; the event file shows these moves, `messages` the macro's step names,
+  the dump the tool in the spindle and the slot occupancy. Frage wap6.
 - **Part C (only if Frage kbxs says B): sensor inputs.** Demo: a macro reads "slot has tool" with `M66`; a scripted empty slot
   makes it stop with the macro's own message.
 
 ## Scope
 
-In, Part A:
-- Setup of G59.3 **(Proposal)**: `[tool_setter]` gets `touch_off_z` (machine mm, `travel_min` to `travel_max` of Z, default `travel_max`).
-  When the effective settings have `$341` 2 or 3 the harness sends `G10 L2 P9 X<x> Y<y> Z<touch_off_z>` of the setter after the
-  scenario's settings (`machsim-ctl run`, `machsim-server`, the job's start lines of hzak), answered `ok` like every setup line.
-  The numbers are machine-file coordinates; they are the firmware's `MPos` only when its homing settings match the file (ADR f8dh
-  decision 2), as in the example files.
-- The built-in senders (`machsim-ctl run --gcode`, the server's live sender) send 0xA3 then `~` at a `Tool` state when the effective
-  `$341` is 3, and only `~` otherwise (as today). With `$341` 1 or 2 they would wait forever (the firmware needs a `$TPW` from the
-  sender), so `machsim-ctl run --gcode` and a live Start refuse them in one line **(Proposal)**; a test or connector sender drives them over TCP.
-- The tap uses the tool being changed to for the probe rules from entering `Tool` until the `T` event, in modes 1 to 3 only (fact 10),
-  and writes it as an event so the core's own probe check uses it too. Recordings without a tool change, and every mode 0 run, do not change.
-- In modes 1 to 3 the tap writes the firmware's states from entering `Tool` until it is idle again (as it does after homing), so the
-  dump's `states` shows the change; mode 0 runs do not change.
-- Fault kind `input` gets `pin = "probe"` **(Proposal)**: `level = "on"` the probe input is closed, `"off"` open, whatever the
-  rules say, `"auto"` back to the rules; the other keys and triggers as for the other pins (effect `firmware`; `Pn:P` shows it).
-- Dump key `messages` (new keys keep `format_version` 1; left out when empty, like `states`): `{ time_ns, text }` per `[MSG:...]` line
-  the firmware printed, in order, `text` without `[MSG:` and `]` (an empty `[MSG:]` is an empty text). Today the dump has no firmware
-  messages; these are the "step names" the firmware really has (facts 5, 6, 8). The time is that of the tap event before the line (as
-  for alarms and states): exact for a message printed while the machine stands (every message of Part A); a `(msg, ...)` of a moving
-  program may be stamped a few steps late, so two runs compare its text and order.
-- `docs/guides/testing-a-sender.md` and `docs/config-formats.md`: the 0xA3 rule, the five modes, the new key, the new pin, the new
-  dump key; the "Known limits" sentence "modes 1..3 need homing and are not supported" goes.
+In, Part A-i:
+- `[tool_setter]` gets `touch_off_z` **(Proposal)**: machine mm, above `top_z`, at most the Z `travel_max`; **required** when
+  the effective `$341` is 2 or 3 (no default: `limits-router`'s Z `travel_max` is in its limit switch). The harness then sends
+  `G10 L2 P9` (criterion 6) after the scenario's settings (`machsim-ctl run`, `machsim-server`, hzak's start lines). The numbers
+  are machine-file coordinates, the firmware's `MPos` when its homing settings match the file (ADR f8dh decision 2). A sender
+  that sets `$341` itself gets no such line; the firmware uses its stored G59.3.
+- The built-in senders (`machsim-ctl run --gcode`, the server's live sender) send 0xA3 then `~` at `Tool` when the effective
+  `$341` is 3, only `~` otherwise; with 1 or 2 they refuse **(Proposal)** (the firmware waits for a `$TPW`; a test sender over TCP).
+- The probe model's tool follows the firmware's `on_probe_toolsetter` hook (fact 10; adrs D3): the tap installs it, ignores
+  calls without a tool, applies a call's tool at the next probe start (the machine stands there) and the end call's tool at
+  once, and writes `<tick> U <tool>` when the tool changes. Mode 0 and macros never call it: nothing changes there.
+- In modes 1 to 3 the tap writes the states from entering `Tool` until idle (as after homing); mode 0 runs do not change.
+- A magazine machine without `macro` and a `$341` of 1 to 3 is a load error **(Proposal)**: the core's handler has no magazine (fact 3).
+- `docs/guides/testing-a-sender.md`, new section "Tool changes (spec zr2q)": 0xA3 before `~` in modes 1 to 3; any line in `Tool`
+  (jog, probe) only after 0xA3, every mode (fact 2); the five modes; the quirks of criteria 10, 11, 14 as characterised firmware
+  behaviour; the probe model's tool. `docs/config-formats.md`: `touch_off_z`; the Known limits line on modes 1..3 goes.
 - Example files: `config/machines/limits-setter-router.toml` (`limits-router` plus a setter) and `tests/fixtures/scenarios/tool-change-*.toml`.
+
+In, Part A-ii:
+- Fault kind `input` gets `pin = "probe"` **(Proposal)**: `level` `"on"` closed, `"off"` open, whatever the rules say, `"auto"`
+  back to the rules; other keys and triggers as for the other pins (effect `firmware`), no `duration`.
+
+In, Part A-iii:
+- Event line `<tick> W <text>` per `[MSG:...]` line, written only while the firmware's tool change is mode 1 to 3 or an ATC macro
+  (adrs D6). Dump key `messages` (new keys keep `format_version` 1; left out when empty): the texts in the firmware's order,
+  without `[MSG:` and `]` (an empty `[MSG:]` is an empty text). **No time** **(Proposal)**: criteria compare text and order only;
+  no stamp is exact for both a feedback message of the grbl thread and a `(msg, ...)` of a moving block (adrs D5).
+- Docs: `messages`, modes 1 and 2 in the testing guide section.
 
 In, Part B:
 - `[changer]` gets `macro = "<name>"` **(Proposal)**, a folder `<config>/macros/<name>/` that holds `tc.macro` (magazine machines
-  only). The harness copies the folder into the run's fresh directory and starts the firmware with `-d` on it; the file is
-  G-code, its slot positions are the machine file's `rack_x + (slot-1)*pitch`, `rack_y`, `rack_z` (written into the macro once; Frage wap6).
-- With a macro the harness sends no `$341` line (the firmware refuses it, fact 8): the server's `$341=0` and the job's `$341=0`
-  (`machsim-core/src/job.rs:450`) are left out, and a scenario that sets `$341` for such a machine is an error with file and line.
-- `change_time_s` keeps its ed3f meaning (the stand-still after the `T` event); the macro's moves take their own simulated time, so the
-  shipped `atc-router` sets it to 0 and says why **(Proposal)**. Example: `atc-router` gets the switches and a setter, `config/macros/atc-router/tc.macro`.
-- Dump key `changer` **(Proposal)**: `{ in_spindle, slots: [{ slot, tool, present }] }`, derived from the machine file and the `T` events
-  (the tool in the spindle leaves its slot empty); the dump says `"source": "model"`: it is not firmware state.
+  only). The harness copies the folder into the run's fresh directory and starts the firmware with `-d` on it.
+- Positions (Frage wap6 default D): after the settings the harness sends `#<_tc_rack_x>=`, `#<_tc_rack_y>=`, `#<_tc_rack_z>=`,
+  `#<_tc_pitch>=` from `[changer]` and `#<1000+tool>=<slot>` per `[[changer.slot]]`; the hand-written macro reads them (fact 11).
+- With a macro the harness sends no `$341` line (fact 8; the server's and the job's `$341=0`, `machsim-core/src/job.rs:454`).
+- `change_time_s` keeps its ed3f meaning (the stand-still after the `T` event); the shipped `atc-router` sets it to 0 and says why
+  **(Proposal)**. Example: `atc-router` gets switches and a setter, `config/macros/atc-router/tc.macro` with one `(msg, <step>)` per
+  step (`drop`, `pick`, `measure`, `return`) and `G4 P0` before its `M61` (fact 11).
+- Dump key `changer` **(Proposal)**: `{ in_spindle, slots: [{ slot, tool, present }], source: "model" }`, derived from the machine
+  file and the `T` events (the tool in the spindle leaves its slot empty): it is not firmware state.
 
 Out:
 - Any pick or drop from the core's handler (it has none), a changer that is not a macro, a protocol or state the firmware did not
@@ -151,77 +167,108 @@ Out:
 
 | Issue | Firmware's own? | What the connector sees | How it is scripted |
 |---|---|---|---|
-| setter already closed | yes, `ALARM:4` | `ALARM:4`, state `Alarm` | `input` pin `probe` `on` at a `line` before `T<n> M6`; Parts A and B |
-| setter not hit | yes, `ALARM:5` | `ALARM:5`, `[PRB:..:0]`; in a macro also `[MSG:Warning: error 9 in macro P99.macro]` and `error:9` | pin `probe` `off`; Parts A and B |
+| setter already closed | yes, `ALARM:4` | `ALARM:4`, state `Alarm` | `input` pin `probe` `on` at a `line` before `T<n> M6`; A-ii, B |
+| setter not hit | yes, `ALARM:5` | `ALARM:5`, `[PRB:..:0]`; in a macro also `[MSG:Warning: error 9 in macro P99.macro]` and `error:9` | pin `probe` `off`; A-ii, B |
 | stays in `Tool` | yes, no timeout | `?` says `Tool` until `~` (modes 0 to 3); a `~` without 0xA3 in modes 1 to 3 ends it without touch-off (fact 4) | the sender does not answer; nothing to script. Macro mode never shows `Tool` |
-| slot empty, tool not released | **no** (fact 9) | nothing: the machine goes on | not scriptable as firmware. Alternatives: A) only an injected `error` at the `M6` line (kthx, effect `injected`, the dump says so), B) Part C |
+| "jog during the hold still works" | **no** in `Tool`, any mode: the firmware reads no line until 0xA3 (fact 2) | a `$J=` in `Tool` gets no reply and does not move; after 0xA3 it moves; one sent before 0xA3 runs after the `~` | nothing to script; the sender sends 0xA3 first (testing guide) |
+| slot empty, tool not released | **no** (fact 9) | nothing: the machine goes on | not scriptable as firmware. Alternatives: A) an injected `error` at the `M6` line (kthx, effect `injected`), B) Part C |
 
 ## Acceptance criteria
 
 Real-simulator tests are `#[ignore]` (nightly) and name the criterion. The default suite runs on recorded transcripts and event
 files of the real firmware (as anjs and yq50 criterion 11), recorded by the documented command; no test in it invents a reply.
-Texts marked "verify" are read from the firmware first and the criterion records what it says. "Two runs" are two runs of the
-test, one under load: the `alarms`, `states`, `inputs`, `messages` and `faults` of the dump, the `T` and `A` lines, the number of
-steps and the end position are equal; the fault point's `time_ns` is equal.
+"Verify" texts are read from the firmware first and the criterion records them. "Two runs" are two runs of the test, one under
+load: `alarms`, `states`, `inputs`, `faults` and the texts and order of `messages` in the dump, the `T`, `U` and `A` lines, the
+number of steps and the end position are equal; the fault point's `time_ns` is equal. **(Characterisation)** marks a criterion
+that pins a firmware quirk: a firmware bump may refresh its expected result, with the reason in the commit.
 
-Part A
-1. Given `limits-setter-router`, settings of `limits-home.toml` plus `$341=3`, `$H` then `T2 M6`, then `?` says `Tool` with Z at its home
-   and X, Y where they were; given then `~` without 0xA3, the firmware ends the change at once (fact 4, ran): `T 2` follows, `?` says
-   `Idle`, no step goes toward the setter, `$#` `TLO` and `TLR` are unchanged.
-2. Given the same and a sender that sends 0xA3 then `~`, then the firmware's moves are Z to its home position (at the `M6`), XY to the setter, Z down
-   to the G59.3 Z, the probe, the pull-off, the second probe, the return (positions from the dump's steps; Z at the retract height before XY moves); the
-   dump's `states` has `tool` from the `M6` through the return, then `idle`; the event file has `T 2` after the return and no `T` before; `$#` shows `[PRB:..:1]` with the setter's X, Y.
-3. Given criterion 2 for the first change, then the dump's `messages` has `Reference tool length offset established` and `$#` `TLO` 0 and `[TLR:` the probe Z; given
-   a second change `T1 M6` with T1 40 mm longer than T2 (`gauge_length`), then `TLO` is the difference of the two probe heights within one step.
-4. Given `T2 M6` with the gauge lengths of `probe-tools` and no mount by the sender, then the second probe stops at the NEW tool's height
-   (fact 10); with the tap unchanged the same run is wrong by the gauge difference (the test fails on the old tap).
-5. Given the unhomed machine, `T2 M6` is `error:46`, nothing moves. Given `$341=0`, `$341=4`, every recorded run of today: the
-   recorded events replay to the same dumps byte for byte and a new run of the same program gives the same events (besides the new
-   message lines of `[MSG:]` the firmware printed); given `$341=0` and only `~`, the change behaves as before (yq50, hzak criteria);
-   given `$341=0`, 0xA3, a `$J=` jog in `Tool` and `~`, the jog moves the machine and `T 2` follows (fact 2; new, no test guards it today).
-6. Given `$341=1` and `$341=2`: `~` after 0xA3 without `$TPW` gives `Warning: Perform a probe with $TPW first!` in `messages` and the state
-   stays `Tool`; after `$TPW` the message `Press cycle start to continue.` (mode 2) or `Remove any touch plate and press cycle start to
-   continue.` (mode 1), then `~`, the machine returns and `T 2` follows. Mode 2 stands at the G59.3 position from the `M6` on (ran).
-   `machsim-ctl run --gcode` with `$341=1` or `2` is refused with one line and starts nothing.
-7. Given `input` `probe` `on` at the line before `T2 M6` (mode 3), then the dump has `alarms` `[{ code: 4 }]`, `faults[0].fired`, `effect` `firmware`,
-   state `Alarm`, no `T` event, and `?` shows `Pn:P`; given `off` and the setter in reach, `alarms` `[{ code: 5 }]` after the whole probe travel
-   (`$342`) and `$#` shows `[PRB:..:0]`. Two runs.
-8. Given `probe` `on`, then a second fault `probe` `auto`, a soft reset (0x18) and `$X`, the next `T2 M6` succeeds as criterion 2; given
-   `$X` without the soft reset, the next `T2 M6` with 0xA3 and `~` ends with `T 2` and no touch-off (fact 7, ran: the firmware's own
-   behaviour, recorded, not corrected). Given `pin = "probe"` with `duration` or on another controller: loading fails with file and line.
-   Given `probe` `off` triggered by a position box around the setter's X, Y above the G59.3 Z, the change of criterion 2 ends in `ALARM:5`
-   at the search end (one step of the one `M6` line scripted by position).
-9. Given `$341=3` and a `[tool_setter]` with `touch_off_z`, then a setup line `G10 L2 P9 X.. Y.. Z..` is sent before the program and `$#` shows `[G59.3:` with those numbers;
-   without mode 3 or 2 no such line is sent.
+Part A-i
+1. (First task.) Given criterion 3's change run twice, the second under load, then the rebased `P` ticks, the `R`, `U` and `T`
+   lines, the number of steps and the end position are equal: measured with a test sender before other work, again at the end.
+2. Given `limits-setter-router`, the settings of `limits-home.toml` plus `$341=3`, unhomed, then `T2 M6` is `error:46`, nothing moves.
+3. Given the same after `$H`, `T2 M6` from `machsim-ctl run --gcode`, then `?` says `Tool` with Z at its home and X, Y unchanged;
+   the sender sends 0xA3 then `~`; the moves are Z to home (at the `M6`), XY to the setter, Z down to the G59.3 Z, probe, pull-off,
+   second probe, return (positions from the dump's steps; Z at the retract height before XY moves); `states` has `tool` from the
+   `M6` through the return, then `idle`; `T 2` comes after the return and none before; `$#` shows `[PRB:..:1]` with the setter's
+   X, Y, `[TLR:` the probe Z and `TLO` 0.
+4. Given then `T1 M6` with T1 40 mm longer than T2 (`gauge_length`), then `$#` `TLO` is the difference of the two probe heights
+   within one step.
+5. Given `T2 M6` with the gauge lengths of `probe-tools`, then `U 2` stands at the first probe's start before its first `P`, the
+   second probe stops at T2's height, and the core's probe transitions equal the tap's `P` (n030 criterion 13 holds with `U`).
+   A run of the old tap showing the gauge error is review evidence in `plan.md`, not a test.
+6. Given `$341` 2 or 3 and a setter with `touch_off_z`, then `G10 L2 P9 X<x> Y<y> Z<touch_off_z>` is sent after the settings,
+   answered `ok`, and `$#` shows `[G59.3:` with those numbers (moved by a scenario's setter override); with `$341` 0, 1 or 4 no
+   such line. Given `$341` 2 or 3 and no `touch_off_z` (or no setter), loading fails naming the `$341` setting's file, line and
+   column and the missing key; a `touch_off_z` at or below `top_z` or above the Z `travel_max` fails with file, line and column.
+7. Given `$341=3`, the built-in senders send 0xA3 then `~` at `Tool`; with any other `$341` only `~`, byte for byte as today
+   (adrs guards); `machsim-ctl run --gcode` and a live Start with `$341` 1 or 2 are refused in one line and start nothing.
+8. Given a magazine machine without `macro` and a `$341` of 1 to 3, loading fails with the setting's file, line and column.
+9. Given `$341` 0 or 4 and every recorded run of today, then the recordings replay to the same dumps byte for byte and a new
+   run of the same program writes the same event file (no `U`, `W` or new `R`); `$341=0` with only `~` behaves as before (yq50, hzak).
+10. (Characterisation) Given criterion 3 up to `Tool` and a `~` without 0xA3, the firmware ends the change at once: `T 2`, `?`
+    `Idle`, no step toward the setter, `$#` `TLO` and `TLR` unchanged (fact 4).
+11. (Characterisation) Given `$341=0`, `T2 M6` and a `$J=G91 X5` in `Tool`, then it gets no reply and does not move; after 0xA3
+    a `$J=G91 Y5` gets `ok` and moves; `~` gives `T 2` and the X jog runs after it (fact 2).
 
-Part B
-10. Given `atc-router` (macro, `change_time_s = 0`), `$I` has `ATC=1`; `$341=0` would be `error:53` and the harness sends none; a scenario that sets `$341` fails at load.
-11. Given `T2 M6` with T1 in the spindle, then the event stream shows the macro's moves in order: to slot 1's X, Y, Z (within 0.02 mm of the file's rack), up,
-   to slot 2, down, up, to the setter, probe; `T 2` after the pick; the dump's `tool` is 2, `states` has no `tool`; no `Tool` is ever in `?`.
-12. Given the `ToolChange` and `Tool` messages of the stream for criterion 11, then the 3D scene shows the tool at slot 1 and 2 positions (ed3f criterion 25/26 unchanged, the
-   rack drawn from the same file).
-13. Given the dump after criterion 11: `changer` is `{ in_spindle: 2, slots: [{slot 1, tool 1, present true}, {slot 2, tool 2, present false}, ...], source: "model" }`.
-14. Given `probe` `on` / `off` before `T2 M6` in macro mode, then `ALARM:4` / `ALARM:5`; for `off` also `[MSG:Warning: error 9 in macro P99.macro]` and `error:9` in `messages` and on the wire, and the machine
-   stands at the setter's search end; two runs.
-15. Given a hand-edited macro with a `(msg, drop T1)` line, then `messages` has `drop T1` at the time of the line, between the moves around it.
-16. Given a macro folder without `tc.macro`, or `macro` on a manual machine: loading fails with file and line.
+Part A-ii
+12. Given `input` `probe` `on` at the line before `T2 M6` (mode 3), then `alarms` `[{ code: 4 }]`, `faults[0].fired`, `effect`
+    `firmware`, state `Alarm`, no `T`, `?` shows `Pn:P`; given `off` with the setter in reach, `alarms` `[{ code: 5 }]` after the
+    whole probe travel (`$342`) and `$#` `[PRB:..:0]`. Two runs.
+13. Given either failure of criterion 12 with T1 before, then the event file has `U 2` (probe start), the `A` line and `U 1`
+    (the hook's end call with the firmware's current tool; order verify), no `T`; `tool` and `?` `T:` stay 1; a `G38.2` to the
+    setter after 0x18 and `$X` stops at T1's height: the model uses the firmware's tool, physically T2 may be in (known limit, guide).
+14. Given `probe` `on`, a second fault `probe` `auto`, a soft reset (0x18) and `$X`, the next `T2 M6` succeeds as criterion 3.
+    (Characterisation) Given `$X` without the soft reset, the next `T2 M6` with 0xA3 and `~` ends with `T 2` and no touch-off,
+    and the next `G0 Z-10` also moves X, Y back to those of the `M6` (fact 7).
+15. Given `pin = "probe"` with `duration` or on another controller, loading fails with file, line and column. Given `probe`
+    `off` triggered by a position box around the setter's X, Y above the G59.3 Z, criterion 3's change ends in `ALARM:5` at the search end.
 
-Docs, both parts
-17. `docs/config-formats.md` documents `touch_off_z`, `macro`, pin `probe`, `messages`, `changer`; a docs-only check (`scripts/check_docs.py`) passes; the testing guide lists the order 0xA3 then `~`.
+Part A-iii
+16. Given criterion 3's first change, then `messages` holds `Reference tool length offset established` (verify: the whole list),
+    each `W` line is one `[MSG:` line of the wire in wire order, an empty `[MSG:]` an empty text; two runs; a `$341=0` run has none.
+17. Given `$341=1` and `2` and a test sender: `~` after 0xA3 without `$TPW` adds `Warning: Perform a probe with $TPW first!` and
+    the state stays `Tool`; after `$TPW` `Press cycle start to continue.` (mode 2) or `Remove any touch plate and press cycle
+    start to continue.` (mode 1), then `~`, the machine returns, `T 2` follows. Mode 2 stands at the G59.3 position from the `M6` on.
+
+Part B (under Frage wap6 default D)
+18. Given `atc-router` (macro, `change_time_s = 0`), then `$I` has `ATC=1`, the harness sends no `$341` line, and a scenario
+    that sets `$341` fails at load with file, line and column.
+19. Given `atc-router`, then `#<_tc_rack_x>=150`, `#<_tc_rack_y>=380`, `#<_tc_rack_z>=0`, `#<_tc_pitch>=50` and `#1001=1` to
+    `#1006=6` are sent after the settings, each `ok`; given `rack_x = 200` in a copy of the file, the slot moves of criterion 20
+    shift by 50 mm in X with the macro unchanged.
+20. Given `T2 M6` with T1 in the spindle, then the steps go in order to slot 1's X, Y, Z (within 0.02 mm of the file's rack),
+    up, to slot 2, down, up, to the setter, probe; `T 2` comes after the macro's last move; the dump's `tool` is 2, `states` has
+    no `tool`, `?` never says `Tool`.
+21. Given the stream of criterion 20, then from the macro's first move until the `T 2` event the 3D scene shows T1 in the
+    spindle, slot 1 empty and T2 in slot 2; with the `T 2` event, at once, T2 in the spindle, T1 in slot 1, slot 2 empty. The
+    scene follows the firmware's `T` (ed3f criteria 25, 26 unchanged): drop and pick are not drawn as they happen (known limit).
+22. Given the dump after criterion 20, then `changer` is `{ in_spindle: 2, slots: [{slot 1, tool 1, present true}, {slot 2, tool 2,
+    present false}, ...], source: "model" }`.
+23. Given `probe` `on` / `off` before `T2 M6` in macro mode, then `ALARM:4` / `ALARM:5`; for `off` also `Warning: error 9 in macro
+    P99.macro` in `messages`, `error:9` on the wire, and the machine stands at the setter's search end; two runs.
+24. Given the shipped `atc-router` macro and `T2 M6`, then `messages` is `drop`, `pick`, `measure`, `return` in this order.
+25. Given a macro folder without `tc.macro`, or `macro` on a manual machine, loading fails with file, line and column.
+
+Docs, every part
+26. Each part documents its keys in `docs/config-formats.md` (`touch_off_z`; pin `probe`; `messages`; `macro`, the `#<_tc_...>`
+    lines, `changer`) and its rules in the testing guide section; `python3 -I scripts/check_docs.py` passes.
 
 ## Fragen
 
-**Frage wap6 (MACRO)**: Who writes the automatic sequence (fact 8)? A: a hand-written `tc.macro` per machine in
-`config/macros/<name>/`, named by `[changer] macro`; the maker can read and change it, as on a real grblHAL machine; slot positions
-stand in the macro and in the machine file (recommended: the file is what the firmware really runs, and no code of ours decides
-what a changer does). B: generate `tc.macro` from `[changer]` (one place for slot positions, but our code then writes the changer's
-sequence). C: no macro: Part B is dropped, only Part A is built, the issue's drop and pick are not done. Default: A.
+**Frage wap6 (MACRO)**: Who writes the automatic sequence, and where do the slot positions come from (facts 8, 11)? A: a
+hand-written `tc.macro` per machine with its own numbers; positions stand in the macro and in the machine file. B: our code
+generates `tc.macro` from `[changer]` (one place, but our code then writes the changer's sequence). C: no macro: Part B is
+dropped. D: a hand-written `tc.macro` that reads its positions from NGC parameters the harness sets with setup lines from
+`[changer]` (`#<_tc_rack_x>`, `_y`, `_z`, `#<_tc_pitch>`, `#<1000+tool>` = its slot; ran, fact 11): one source for positions,
+the sequence stays the macro the firmware runs; on a real machine the same lines must come from its sender or the macro's head.
+Recommended: D (one source, no sequence of ours; a missing line is the firmware's own `error:2`). Default: D.
 
-**Frage kbxs (SENSORS)**: The firmware cannot know an empty slot or a tool that did not release (fact 9). A: do not build it; the
-connector tests those two with an injected `error` at the `M6` line or not at all (recommended: nothing a real sensorless machine does
-is hidden; build when a real ATC with sensors is the target). B: Part C: aux inputs in the simulator driver (a patch of `src/driver.c`
-through `ioports_add`), `input` pins `aux<n>`, and a macro that reads them with `M66`; the firmware then raises what the macro says
-(its message or error), the machine stands. Default: A.
+**Frage kbxs (SENSORS)**: The firmware cannot know an empty slot or a tool that did not release (fact 9). A: do not build it;
+the connector tests those two with an injected `error` at the `M6` line or not at all; this tests only the connector's handling
+of an error reply, not a changer failure: no firmware state, move or alarm of a failed drop or pick exists in such a test
+(recommended: nothing a real sensorless machine does is hidden; build when a real ATC with sensors is the target). B: Part C:
+aux inputs in the simulator driver (a patch of `src/driver.c` through `ioports_add`), `input` pins `aux<n>`, and a macro that
+reads them with `M66`; the firmware then raises what the macro says (its message or error), the machine stands. Default: A.
 
 ## Links
 
