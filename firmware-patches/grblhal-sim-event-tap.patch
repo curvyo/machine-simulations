@@ -2263,3 +2263,38 @@ index 57a1c68..b0066f7 100644
  } st_block_t;
  
  typedef struct st_segment {
+diff --git a/protocol.c b/protocol.c
+index 87a6c29..ef25273 100644
+--- a/protocol.c
++++ b/protocol.c
+@@ -1040,9 +1040,12 @@ ISR_CODE bool ISR_FUNC(protocol_enqueue_realtime_command)(uint8_t c)
+             grbl.on_control_signals_changed(signals);
+ 
+         if(signals.cycle_start) {
+-            system_set_exec_state_flag(EXEC_CYCLE_START);
+-            // Cancel any pending tool change
++            // Cancel any pending tool change. The simulator's grbl thread does not stop while this runs on the simulator thread: the
++            // flag is cleared before the cycle start is set, or the state machine could take the cycle start of a tool change
++            // with the flag still set, skip the restore of the input stream and the end of the change, and wait for ever.
+             gc_state.flags.tool_change = false;
++            __sync_synchronize();
++            system_set_exec_state_flag(EXEC_CYCLE_START);
+             drop = true;
+             if(grbl.on_cycle_start)
+                 grbl.on_cycle_start();
+diff --git a/system.c b/system.c
+index 030a704..2cc5abe 100644
+--- a/system.c
++++ b/system.c
+@@ -169,9 +169,10 @@ ISR_CODE void ISR_FUNC(control_interrupt_handler)(control_signals_t signals)
+                     grbl.on_control_signals_changed(signals);
+ 
+                 if(event_signals.cycle_start) {
++                    gc_state.flags.tool_change = false; // before the cycle start is set: the grbl thread of the simulator runs meanwhile
++                    __sync_synchronize();
+                     system_set_exec_state_flag(EXEC_CYCLE_START);
+                     report_add_realtime(Report_CycleStart);
+-                    gc_state.flags.tool_change = false;
+                     if(grbl.on_cycle_start)
+                         grbl.on_cycle_start();
+                 }
