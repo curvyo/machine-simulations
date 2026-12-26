@@ -19,7 +19,8 @@ the G54 offset, `M61 Q<n>` the tool; G90 and G91 are understood; `G38.2` moves a
 `A 5` at the tick of the last step, `Alarm` in the status until the end).
 Spec hzak part C: `T<n> M6` to the tool it already has holds nothing and writes no event (like the real firmware); `M0` is
 answered only after `~` and the status says `Hold:0` meanwhile (real grblHAL, 2026-12-14); every `~` is logged as a line of
-`<event file>.realtime`.
+`<event file>.realtime`. Spec zr2q: the byte 0xA3 (tool change acknowledgement) is logged there as the line `0xA3` and does nothing
+else; the stand-in does not run the core's automatic touch-off (`$341=3`), it ends a tool change with `~` as in mode 0.
 Spec 2vw2: with the environment variable STAND_IN_STRICT_FEED set, `G1` before any feed rate was given is `error:22`
 (like grblHAL; older tests send `G1` without one); `!` puts the status in `Hold:0` (a feed hold,
 no reply is owed), `~` ends it.
@@ -1018,6 +1019,11 @@ def feed(data):
         elif byte == ord("!"):
             if state == "Idle":
                 state = "Hold:0"
+        elif byte == 0xA3:
+            # Spec zr2q: the tool change acknowledgement (CMD_TOOL_ACK). The stand-in has no automatic touch-off; it takes the
+            # byte as a realtime command, as the firmware does, and writes it to the realtime log in front of the `~`.
+            realtime.write("0xA3\n")
+            realtime.flush()
         elif byte == ord("~"):
             realtime.write("~\n")
             realtime.flush()
