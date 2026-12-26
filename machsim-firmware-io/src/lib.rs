@@ -38,7 +38,7 @@ pub use process::{Config, Simulator, StopOutcome, locate};
 pub use query::{Prober, Replies};
 pub use rebase::{RebaseError, rebase_idle, rebase_idle_marked};
 pub use sender::{
-    MAX_LINE_BYTES, MAX_LINES, number_lines, program_block, send_program, send_program_held,
-    send_program_without_hold,
+    MAX_LINE_BYTES, MAX_LINES, TOOL_ACK, ToolEnd, number_lines, program_block, send_program,
+    send_program_held, send_program_held_with, send_program_with, send_program_without_hold,
 };
 pub use watch::{Event, HoldChange, HoldDetector, Watch};
