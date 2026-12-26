@@ -249,4 +249,5 @@ deterministically; RRF did not get that far. See [ADR vy7t](vy7t-mcu-emulation-f
 **Note 2026-12-26 (architect, spec [zr2q](../../specs/zr2q-grblhal-tool-change-sequences/adrs.md), issue #55; Proposal):** a file the
 real firmware executes as part of a machine's configuration, as grblHAL runs `tc.macro` from its SD card on `M6`, is configuration
 like its `$` settings, not an emulation: the harness may ship one per machine and mount it with the simulator's `-d`. What such a
-file does is written by hand in G-code; our code does not generate the sequence (Frage wap6, default A).
+file does is written by hand in G-code; our code does not generate the sequence. Positions the macro reads from
+parameters the harness sets with setup lines from the machine file are configuration too (Frage wap6, default D).
