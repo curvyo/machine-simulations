@@ -226,3 +226,17 @@ Dated notes (2026-12-25, lead-proposal, part B built; each reversible in one PR)
   `c17_whole_run_is_the_same_at_real_speed` passed 10 of 10 runs under four busy loops. The note of the spec's "Criteria 17, 20 and 21: what is the same in every
   run" (the first steps after a cycle start may differ by a fraction of a millisecond) stays true for a sender's own `!` and `~` at other moments; it is no longer
   needed for the built simulator's door resume at the tested speeds, and the built-simulator tests keep comparing the way they do.
+
+## Note 2026-12-26: lead's check at the end of part B
+
+Found under load after the last fix round and fixed at the cause (commits `cc22505`, `16b82f5`, `94f2241`):
+
+- A `?` in the same read as a line that waits for an input press was kept back with the line; realtime bytes now pass at once.
+- A start press that came in the pass that ended a hold's deceleration was ignored by the firmware; a press now waits for
+  the end of the hold and for the `R` line of the state it finds.
+- An input at a line could overtake a realtime byte the sender had sent before that line and that still waited in the
+  connection; the tap applies the input only when the firmware has taken every earlier byte. The stand-in does the same.
+
+Not explained, recorded in issue #118: one run of the stand-in test of criterion 21 that hit the 90 s limit and one
+stand-in run of spec 95sn's c17 with no first reply, each once inside a full parallel run and never alone. The CPU
+criteria (24 here, 35 of kthx) are measured on a quiet host; beside other tests they vary by more than their bound.
