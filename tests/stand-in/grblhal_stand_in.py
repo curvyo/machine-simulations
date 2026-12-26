@@ -755,13 +755,13 @@ def wait_held():
         if resume_flag and not pins & PIN_BITS["door"]:
             break
         ready, _, _ = select.select([client, 0] if pipe else [client], [], [], 0.05)
-        if pipe and 0 in ready:
-            pump(False)
         if client in ready:
             data = client.recv(4096)
             if not data:
                 break
             feed(data)
+        elif pipe and 0 in ready:  # the sender's bytes first: an input at a line must not overtake a cycle start sent before it
+            pump(False)
     resume_flag = False
     held = None
     moving = was_moving
@@ -1062,7 +1062,9 @@ while True:
     ready, _, _ = select.select(readable, [], [], 0 if pending else 0.005)
     if not ready and not pending:
         continue
-    if pipe and 0 in ready:
+    # The broker writes the sender's bytes before the command that follows them (an `input` at a line): bytes that wait on the
+    # connection are read first, so that an input is never applied before a cycle start the sender sent ahead of it.
+    if pipe and 0 in ready and client not in ready:
         pump(False)
         if ready == [0]:
             continue
