@@ -137,8 +137,7 @@ fn c06_c08_a_mode_the_machine_file_cannot_serve_fails_at_load_naming_the_setting
         let line = 4;
         let column = "settings = [\"$22=9\", ".len() + 1;
         assert!(
-            stderr.contains(&format!("{scenario}:{line}:{column}"))
-                || stderr.contains(&format!("{scenario}:{line}:{}", column + 1)),
+            stderr.contains(&format!("{scenario}:{line}:{column}")),
             "{machine} ({key}): {stderr}"
         );
         assert!(stderr.contains("$341=3"), "{stderr}");
