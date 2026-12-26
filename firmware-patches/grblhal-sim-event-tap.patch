@@ -2,7 +2,7 @@ diff --git a/src/driver.c b/src/driver.c
 index 246471e..c644346 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,1314 @@
+@@ -32,6 +32,1324 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -363,28 +363,38 @@ index 246471e..c644346 100644
 +    }
 +}
 +
-+// Called by the sim thread for every line it writes to the sender: a reply (ok or error) is counted, and the clock stops
-+// after the one a fault point waits for.
-+void sim_tap_line_sent (const char *line, size_t length)
-+{
-+    unsigned hits[FAULT_ARMS_MAX], hit_count = 0;
++// Called by the sim thread for every line it writes to the sender, BEFORE it is written: a reply (ok or error) is counted, and
++// the fault points that wait for it are taken. Issue 118: the count came after the write, and a sender that has read the reply
++// can send the `sync` of the broker before the sim thread counts it, so that the reply fell on the far side of the reset (a delay
++// armed for reply 6 met a tap that had counted 7: the delay never came, 1 run of 30 beside eight busy loops).
++static unsigned pending_hits[FAULT_ARMS_MAX], pending_hit_count;
 +
++void sim_tap_line_count (const char *line, size_t length)
++{
 +    if(!sim_tap_pipe || length < 2 || (strncmp(line, "ok", 2) != 0 && strncmp(line, "error", 5) != 0))
 +        return;
 +    pthread_mutex_lock(&fault_lock);
 +    reply_seq++;
 +    for(unsigned i = 0; i < fault_arm_count;) { // every fault point that waits for this reply, in the order they were armed
 +        if(fault_arms[i].at == reply_seq) {
-+            hits[hit_count++] = fault_arms[i].n;
++            pending_hits[pending_hit_count++] = fault_arms[i].n;
 +            memmove(&fault_arms[i], &fault_arms[i + 1], (--fault_arm_count - i) * sizeof(fault_arms[0]));
 +        } else
 +            i++;
 +    }
 +    pthread_mutex_unlock(&fault_lock);
-+    if(hit_count) {
++}
++
++// Called after the line has been written: the clock stops after the reply a fault point waited for.
++void sim_tap_line_sent (const char *line, size_t length)
++{
++    (void)line;
++    (void)length;
++    if(pending_hit_count) {
 +        pthread_mutex_lock(&event_lock);
-+        for(unsigned i = 0; i < hit_count; i++)
-+            fault_reached(hits[i]);
++        for(unsigned i = 0; i < pending_hit_count; i++)
++            fault_reached(pending_hits[i]);
++        pending_hit_count = 0;
 +        pthread_mutex_unlock(&event_lock);
 +    }
 +}
@@ -2000,7 +2010,7 @@ index 922ad1e..f457afc 100644
  void mcu_skip_ticks (uint32_t ticks);
  void mcu_timer_enable (uint_fast8_t timer_id, bool on);
 diff --git a/src/simulator.c b/src/simulator.c
-index 1a2bd3a..0ce3fbc 100644
+index 1a2bd3a..708b07d 100644
 --- a/src/simulator.c
 +++ b/src/simulator.c
 @@ -60,6 +60,41 @@ void shutdown_simulator (void)
@@ -2084,7 +2094,15 @@ index 1a2bd3a..0ce3fbc 100644
          if (ns_busy == 0)
              ns_busy = 1;
          uint64_t ticks_done = sim.masterclock - frame_start_ticks;
-@@ -260,6 +313,9 @@ void sim_socket_out (uint8_t data)
+@@ -249,6 +302,7 @@ void sim_socket_out (uint8_t data)
+     if(data == '\n' || len >= 127) {
+ //        if (args.comment_char && !continuation)
+ //            fprintf(args.serial_out_file, "%c ", args.comment_char);
++        sim_tap_line_count((char *)buf, len); // issue 118: counted before the sender can read it
+ #ifdef WIN32
+         if(sim.socket_fd != INVALID_SOCKET) {
+             if(send(sim.socket_fd, buf, len, 0) == SOCKET_ERROR)
+@@ -260,6 +314,9 @@ void sim_socket_out (uint8_t data)
                  exit(-10);
          }
  #endif
@@ -2095,7 +2113,7 @@ index 1a2bd3a..0ce3fbc 100644
          continuation = (len >= 128); 
          len = 0;
 diff --git a/src/simulator.h b/src/simulator.h
-index 6f9f3e6..60a9ff3 100644
+index 6f9f3e6..c1d45f8 100644
 --- a/src/simulator.h
 +++ b/src/simulator.h
 @@ -31,6 +31,9 @@
@@ -2126,7 +2144,7 @@ index 6f9f3e6..60a9ff3 100644
      float speedup;          // desired factor how much faster/slower sim time is compared to real time. 0 means "a fast at possible"
      double step_time;       // Minimum time step for printing stepper values, in sim time. Given by user via command line
      uint8_t comment_char;   // Char to prefix comments; default  '#' 
-@@ -82,6 +89,21 @@ void shutdown_simulator (void);
+@@ -82,6 +89,22 @@ void shutdown_simulator (void);
  // Simulates the hardware until sim.exit is set.
  void sim_loop (void);
  
@@ -2138,6 +2156,7 @@ index 6f9f3e6..60a9ff3 100644
 +extern uint32_t sim_tap_frozen_ns;
 +void sim_tap_attend (void);
 +uint64_t sim_tap_timer_left (void);
++void sim_tap_line_count (const char *line, size_t length);
 +void sim_tap_line_sent (const char *line, size_t length);
 +void sim_tap_control_irq (void);
 +
