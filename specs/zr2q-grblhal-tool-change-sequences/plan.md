@@ -40,7 +40,7 @@ No new crate, no new dependency, stream `format_version` stays 18 (`U` is an eve
 - [x] T8 (criterion 9) Guards of `adrs.md` run, not rewritten; recordings and event files of mode 0 unchanged.
 - [x] T9 (criterion 26, A-i part) README, testing guide section "Tool changes (spec zr2q)", `docs/config-formats.md`,
   fixtures README.
-- [ ] T10 Gate, gate without `firmware/`, ignored suite, screenshots.
+- [x] T10 Gate, gate without `firmware/`, ignored suite, screenshots.
 
 ## Criteria
 
@@ -70,7 +70,7 @@ first rounds (the tool of the probe model was still tool 0), at Z -90 with the `
    1 520 895 854, `T 2` 2 015 230 382. Steps 233 312 and the end position (-12 500, -10 000, 7 500 steps from the start) equal,
    the ticks differ: **the runs differ.**
 2. **Fallback of the spec** (`Tool` in modes 1 to 3 treated like homing: busy while stepping or a delay is pending, the idle
-   mark at the steppers' stop): equal in 9 of 10 pairs; the tenth differed by one idle gap (15 660 553 ticks) in `T 2`
+   mark at the steppers' stop): equal in 14 of 15 pairs (12 busy loops); the fifteenth differed by one idle gap (15 660 553 ticks) in `T 2`
    (2 046 572 637 against 2 031 013 002). The state machine passes idle and run between two batches of the handler's moves
    (`state_await_toolchanged` ends with `state_set(IDLE)` on every cycle start, `R tool`, `R idle` pairs in the file), and a
    `SysTick` that fell into such a moment wrote a host-dependent `I 1`.
@@ -79,8 +79,8 @@ first rounds (the tool of the probe model was still tool 0), at Z -90 with the `
    three values, differing by one idle gap (15.66 M ticks): a probe's stop leaves its block planned, which an idle mark
    conditioned on an empty planner skipped. Without that condition (a mark at every stop of the steppers inside the span):
    see below.
-4. **Final tap**: the same two runs, one beside eight (the committed test) busy loops, repeated 25 times in a row: the result
-   is under "Result" at the end of this file.
+4. **Final tap**: the same two runs, one beside eight busy loops (the committed test): 24 of 24 runs in a row equal (and the
+   quiet run is the same tick for tick as the recording in `tests/fixtures`, recorded twice).
 
 The fallback of the spec holds in the form of item 4; it is not a stop for the lead. The tap's other properties are
 untouched (whole-line flushes, the 20 ms step flush in a paced run, the CPU bounds, the stepper pace, the held-line rule, the
@@ -94,4 +94,15 @@ the app (scratchpad `screens55a1/`).
 
 ## Result
 
-(filled in at the end of the branch)
+- Gate of CLAUDE.md §6: fmt, clippy, doc, `check_docs.py` clean; nextest 2536 passed, also with `firmware/` renamed away.
+- Ignored suite (`xvfb-run -a cargo nextest run --workspace --profile screenshots --run-ignored only --no-fail-fast`): 380 of 381
+  passed. The one failure, `c24_a_door_that_never_fires_costs_no_more_than_5_percent_cpu` (a 60 s read of the sender timed out), is
+  not from this branch: the c24 tests of anjs part B hang in about 1 run of 10 on `main`'s tap too (2 of 20 runs of
+  `c24_a_door_input_that_never_fires_costs...` with `main`'s patch rebuilt, 2 of 12 with this branch's); alone they pass. A
+  separate issue.
+- Screenshots and the demo as text: scratchpad of the session, `screens55a1/` (the terminal output of the demo with the event
+  lines of a quiet run and of a run beside eight busy loops, identical; the app at the first contact of the probe).
+- Deviations (Proposals): no `ux-notes.md` exists for zr2q, so the picture was checked against the design system and the n030
+  pictures; the server's refusal for `touch_off_z` and the magazine names the setting and the file but has no line and column
+  (a request carries the scenario's settings as text only); the demo program is `tests/fixtures/tool-change-mode3.nc`, not in
+  `config/programs/` (the folder is listed by tests).
