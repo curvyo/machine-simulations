@@ -34,6 +34,7 @@ pub mod stream;
 pub mod switch;
 pub mod table;
 pub mod table_run;
+pub mod tool_change;
 mod units;
 
 pub use event::FirmwareEvent;

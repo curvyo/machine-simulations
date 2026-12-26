@@ -51,6 +51,7 @@ fn c1_every_shipped_file_parses_and_validates() {
             "diode-laser-curve",
             "hobby-router",
             "limits-router",
+            "limits-setter-router",
             "probe-router",
             "volksfraese-vf1"
         ]

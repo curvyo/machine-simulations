@@ -33,6 +33,9 @@ pub struct MachineConfig {
     pub changer: Changer,
     /// The fixed tool setter, if the file has `[tool_setter]`.
     pub setter: Option<ToolSetter>,
+    /// Where the core's own tool change (`$341` 2 and 3, spec zr2q) stands over the setter before it probes: machine Z of the
+    /// spindle's gauge line, from `[tool_setter] touch_off_z`.
+    pub touch_off_z: Option<Mm>,
     /// The touch plate, if the file has `[touch_plate]`; its top is known once the stock is.
     pub plate: Option<PlateSpec>,
 }
@@ -86,6 +89,7 @@ struct RawSetter {
     y: Spanned<f64>,
     diameter: Spanned<f64>,
     top_z: Spanned<f64>,
+    touch_off_z: Option<Spanned<f64>>,
 }
 
 #[derive(Deserialize)]
@@ -194,6 +198,10 @@ pub fn parse_machine(file: &str, text: &str) -> Result<MachineConfig, ConfigErro
         .as_ref()
         .map(|setter| setter_of(&source, setter.get_ref(), &axes))
         .transpose()?;
+    let touch_off_z = match (&raw.tool_setter, setter) {
+        (Some(raw), Some(setter)) => touch_off_z_of(&source, raw.get_ref(), setter, &axes)?,
+        _ => None,
+    };
     let plate = raw
         .touch_plate
         .as_ref()
@@ -203,6 +211,7 @@ pub fn parse_machine(file: &str, text: &str) -> Result<MachineConfig, ConfigErro
         machine,
         changer,
         setter,
+        touch_off_z,
         plate,
     })
 }
@@ -273,6 +282,30 @@ fn setter_of(
         diameter: Mm(diameter),
         top_z: Mm(source.within(&raw.top_z, "top_z", COORDINATE, " mm")?),
     })
+}
+
+/// `touch_off_z` (spec zr2q): above the pad's top and at most the Z axis's `travel_max`, machine mm.
+fn touch_off_z_of(
+    source: &Source<'_>,
+    raw: &RawSetter,
+    setter: ToolSetter,
+    axes: &[AxisConfig],
+) -> Result<Option<Mm>, ConfigError> {
+    let Some(value) = &raw.touch_off_z else {
+        return Ok(None);
+    };
+    let z = source.within(value, "touch_off_z", COORDINATE, " mm")?;
+    let travel_max = axes.get(2).map_or(f64::INFINITY, |axis| axis.travel_max.0);
+    if z <= setter.top_z.0 || z > travel_max {
+        return Err(source.error(
+            &value.span(),
+            format!(
+                "`touch_off_z` is {z} mm; allowed: above `top_z` ({} mm) and at most the Z axis's `travel_max` ({travel_max} mm)",
+                setter.top_z.0
+            ),
+        ));
+    }
+    Ok(Some(Mm(z)))
 }
 
 fn plate_of(source: &Source<'_>, raw: &RawPlate) -> Result<PlateSpec, ConfigError> {

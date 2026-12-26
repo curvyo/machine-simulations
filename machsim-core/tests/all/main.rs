@@ -90,6 +90,7 @@ mod tester_kthx_a;
 mod tester_qrdr_cd;
 mod tester_qrdr_parse;
 mod tool_change_hzak;
+mod tool_change_zr2q;
 mod tool_length_n030;
 mod tools_a9j7;
 mod units;
