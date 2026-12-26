@@ -245,3 +245,8 @@ block whose line number differs from the last one written. The number is a field
 Renode instead of QEMU: SmoothieV2's release image boots in Renode, reads its SD config, answers G-code and steps
 deterministically; RRF did not get that far. See [ADR vy7t](vy7t-mcu-emulation-for-firmware-without-a-pc-build.md). The
 "QEMU dropped" note above stands; the Spike 2 verdicts "Not feasible" for these two are superseded by vy7t if it is accepted.
+
+**Note 2026-12-26 (architect, spec [zr2q](../../specs/zr2q-grblhal-tool-change-sequences/adrs.md), issue #55; Proposal):** a file the
+real firmware executes as part of a machine's configuration, as grblHAL runs `tc.macro` from its SD card on `M6`, is configuration
+like its `$` settings, not an emulation: the harness may ship one per machine and mount it with the simulator's `-d`. What such a
+file does is written by hand in G-code; our code does not generate the sequence (Frage wap6, default A).

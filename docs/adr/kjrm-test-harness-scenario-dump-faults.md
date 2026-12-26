@@ -110,3 +110,7 @@ The dump:
   the broker applies at a fault point (the pipe command `input <pin> <on|off>`, then `timer <n> <ticks>` for a `duration`, answered at the timer's own fault point
   by the opposite level) and at a line (`input <pin> <on|off> <n> [<ticks>]`, answered `pressed`, with the sender's line held until then; a `duration` is the optional ticks, timed by the tap at the press). The inputs file for a run with such a
   fault has the header `machsim-inputs 4`. Details: ADR f8dh's note of the same day.
+
+- 2026-12-26 (architect, spec [zr2q](../../specs/zr2q-grblhal-tool-change-sequences/adrs.md), issue #55; Proposal): the fault kind
+  `input` gains the pin `probe` with levels `on`, `off`, `auto` (no new kind); event tags `<tick> U <tool>` and `<tick> G <text>` (every
+  `[MSG:...]` line); dump keys `messages` (left out when empty) and `changer` (magazine machines, `"source": "model"`) keep `format_version` 1.
