@@ -97,6 +97,7 @@ fn change_times(messages: &[ServerMessage]) -> Changes {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // the list of the shipped machine files grew by one (spec zr2q)
 fn c15_the_atc_example_names_its_files_and_delays_every_change_by_8_s() {
     let mut server = start("ed3f-c15", &strs(&atc_args(&config_dir())));
     let mut client = server.connect();
