@@ -139,7 +139,12 @@ impl Session {
 /// it resets (a reset input, an e-stop) is thrown away with the rest of its input and never answered.
 fn ask_status(sender: &mut Sender) -> String {
     use std::io::BufRead;
+    let asked = Instant::now();
     loop {
+        assert!(
+            asked.elapsed() < Duration::from_secs(60),
+            "no status report to a bare `?` asked again every 3 s for 60 s"
+        );
         sender.raw(b"?");
         sender
             .reader
@@ -167,6 +172,17 @@ fn ask_status(sender: &mut Sender) -> String {
             .unwrap();
         if let Some(status) = answer {
             return status;
+        }
+    }
+}
+
+/// The next line that is not a status report: a bare `?` that `ask_status` asked again may be answered twice (the first answer
+/// came late), and the second report then stands in the stream where a reply is read.
+fn next_reply(sender: &mut Sender) -> String {
+    loop {
+        let line = sender.line();
+        if !line.starts_with('<') {
+            return line;
         }
     }
 }
@@ -680,7 +696,7 @@ fn lines_run(name: &str, real: bool) -> Ended {
     session.poll("the door closed", |status| status.starts_with("<Door:0"));
     session.sender.send("~");
     for _ in 0..3 {
-        assert_eq!(session.sender.line(), "ok");
+        assert_eq!(next_reply(&mut session.sender), "ok");
     }
     session.wait_at(100);
     session.finish()
@@ -971,12 +987,13 @@ fn cpu_of_a_run(name: &str, with_door: bool) -> Duration {
 #[test]
 #[ignore = "anjs criterion 24: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
 fn c24_a_door_input_that_never_fires_costs_the_built_simulator_at_most_5_percent_of_cpu() {
-    // The least of three runs each: the host's noise only adds time. Run it alone (`--profile nightly`).
-    let without = (0..3)
+    // The least of five runs each: the host's noise only adds time (on a busy host the CPU time of one run varies by several
+    // percent, with and without the fault alike). Run it alone (`--profile nightly`).
+    let without = (0..5)
         .map(|n| cpu_of_a_run(&format!("c24-no-{n}"), false))
         .min()
         .unwrap();
-    let with = (0..3)
+    let with = (0..5)
         .map(|n| cpu_of_a_run(&format!("c24-door-{n}"), true))
         .min()
         .unwrap();
