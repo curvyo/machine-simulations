@@ -21,6 +21,8 @@ pub(crate) struct Laid {
     pub(crate) overlaid: Overlaid,
     /// The scenario path as given, for the messages about its values.
     pub(crate) file: Option<String>,
+    /// The scenario's `settings` with the position of each string, for the messages about a setting.
+    pub(crate) settings: Vec<(String, machsim_core::config::At)>,
 }
 
 /// Reads `scenario` and lays the flags of `given` over it.
@@ -61,7 +63,60 @@ pub(crate) fn lay(given: &Given, scenario: Option<&Path>) -> Result<Laid, String
     Ok(Laid {
         overlaid,
         file: scenario.map(|path| path.display().to_string()),
+        settings: file
+            .as_ref()
+            .map_or_else(Vec::new, |(_, scenario)| scenario.settings.clone()),
     })
+}
+
+/// Spec zr2q criteria 6 and 8: a run of grblHAL whose `$341` needs more than its machine file has is refused when the setup
+/// loads, naming the setting that chose the mode (`<scenario>:<line>:<column>`, or `--setup <line>`) and the machine.
+///
+/// # Errors
+/// `<where>: <what is missing>`.
+pub(crate) fn check_tool_change(
+    laid: &Laid,
+    given_setup: &[String],
+    request: &crate::setup::Request,
+) -> Result<(), String> {
+    use machsim_core::tool_change::{mode_of, setup_line};
+    let live = request
+        .run
+        .as_ref()
+        .is_some_and(|run| matches!(run.source, machsim_core::stream::Source::Live));
+    if !live || laid.overlaid.setup.controller != machsim_core::stream::ControllerId::Grblhal {
+        return Ok(());
+    }
+    // A setup that does not load is reported where it is started.
+    let Ok(setup) = crate::setup::Setup::load(request) else {
+        return Ok(());
+    };
+    let mut lines: Vec<&str> = setup
+        .db
+        .as_ref()
+        .map_or_else(Vec::new, |db| db.lines.iter().map(String::as_str).collect());
+    lines.extend(request.setup.iter().map(String::as_str));
+    let mode = mode_of(lines.iter().copied()).map_or(0, |(mode, _)| mode);
+    let Err(refusal) = setup_line(setup.file_config.as_ref(), mode) else {
+        return Ok(());
+    };
+    let origin = if let Some((_, index)) = mode_of(given_setup.iter().map(String::as_str)) {
+        format!("--setup {}", given_setup[index])
+    } else if let (Some(file), Some((_, index))) = (
+        &laid.file,
+        mode_of(laid.settings.iter().map(|(line, _)| line.as_str())),
+    ) {
+        let (row, column) = laid.settings[index].1;
+        format!("{file}:{row}:{column}")
+    } else {
+        "the setup".to_owned()
+    };
+    let machine = request
+        .names
+        .machine
+        .as_deref()
+        .map_or_else(String::new, |name| format!(" (machine `{name}`)"));
+    Err(format!("{origin}: {refusal}{machine}"))
 }
 
 /// The flag combinations that cannot go together, whatever the file says.
