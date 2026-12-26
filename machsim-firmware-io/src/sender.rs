@@ -15,6 +15,20 @@ pub const MAX_LINE_BYTES: usize = 240;
 /// The most lines of a program.
 pub const MAX_LINES: usize = 100_000;
 
+/// The firmware's own tool-change acknowledgement (`CMD_TOOL_ACK`, `grbl.h:157`): with it before the `~` the core's tool change
+/// of `$341` 1 to 3 runs its handler (spec zr2q); without it `~` only ends the change.
+pub const TOOL_ACK: u8 = 0xA3;
+
+/// What the sender sends to end the tool change the firmware waits in (`Tool`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToolEnd {
+    /// The `~` alone: the manual change of `$341=0` (and the mode that ignores M6).
+    #[default]
+    Tilde,
+    /// [`TOOL_ACK`], then `~`: the automatic touch-off of `$341=3`.
+    AckThenTilde,
+}
+
 const TOOL_WAIT: Duration = Duration::from_secs(60);
 /// A firmware that has been idle this long after an `M6` line holds no tool change for it: grblHAL does not hold for
 /// `T1 M6` while T1 is the tool it already has (seen 2026-12-14 with `M61 Q1` before the program, spec hzak).
@@ -88,7 +102,20 @@ fn without_line_number(text: &str) -> &str {
 /// The limits of [`number_lines`] (nothing is sent then), a connection that fails or closes, a line the firmware
 /// rejects, a tool change the firmware does not wait for, or `cancel`.
 pub fn send_program(address: SocketAddr, program: &str, cancel: &AtomicBool) -> Result<(), Error> {
-    send(address, program, cancel, Some(None))
+    send_program_with(address, program, cancel, ToolEnd::Tilde)
+}
+
+/// [`send_program`] that ends a tool change the way `end` says (spec zr2q: 0xA3 before `~` for `$341=3`).
+///
+/// # Errors
+/// As [`send_program`].
+pub fn send_program_with(
+    address: SocketAddr,
+    program: &str,
+    cancel: &AtomicBool,
+    end: ToolEnd,
+) -> Result<(), Error> {
+    send(address, program, cancel, Some(None), end)
 }
 
 /// [`send_program`] that waits at a program pause (`M0`) and, if the gate says so, at a tool change, until the gate is
@@ -102,7 +129,21 @@ pub fn send_program_held(
     cancel: &AtomicBool,
     gate: &HoldGate,
 ) -> Result<(), Error> {
-    send(address, program, cancel, Some(Some(gate)))
+    send_program_held_with(address, program, cancel, gate, ToolEnd::Tilde)
+}
+
+/// [`send_program_held`] that ends a tool change the way `end` says.
+///
+/// # Errors
+/// As [`send_program`].
+pub fn send_program_held_with(
+    address: SocketAddr,
+    program: &str,
+    cancel: &AtomicBool,
+    gate: &HoldGate,
+    end: ToolEnd,
+) -> Result<(), Error> {
+    send(address, program, cancel, Some(Some(gate)), end)
 }
 
 /// [`send_program`] for a firmware that does not hold for a tool change (FluidNC without a changer): `M6` gets no `~`.
@@ -114,7 +155,7 @@ pub fn send_program_without_hold(
     program: &str,
     cancel: &AtomicBool,
 ) -> Result<(), Error> {
-    send(address, program, cancel, None)
+    send(address, program, cancel, None, ToolEnd::Tilde)
 }
 
 /// `None`: no `~` for a tool change; `Some(None)`: the sender sends it itself; `Some(Some(gate))`: after the gate lets go.
@@ -125,6 +166,7 @@ fn send(
     program: &str,
     cancel: &AtomicBool,
     hold_for_tool: ToolHold<'_>,
+    end: ToolEnd,
 ) -> Result<(), Error> {
     let numbered = number_lines(program)?;
     let stream = TcpStream::connect(address).map_err(Error::io("connect to the firmware"))?;
@@ -170,7 +212,7 @@ fn send(
                     },
                 )
             });
-            wait_for_tool_change(&mut reader, &mut writer, cancel, hold)?;
+            wait_for_tool_change(&mut reader, &mut writer, cancel, hold, end)?;
         }
     }
     Ok(())
@@ -219,6 +261,7 @@ fn wait_for_tool_change(
     writer: &mut impl Write,
     cancel: &AtomicBool,
     hold: Option<(&HoldGate, HoldInfo)>,
+    tool_end: ToolEnd,
 ) -> Result<(), Error> {
     let end = Instant::now() + TOOL_WAIT;
     let mut idle_since: Option<Instant> = None;
@@ -245,9 +288,14 @@ fn wait_for_tool_change(
     if let Some((gate, info)) = hold {
         gate.wait(info, cancel)?;
     }
+    if tool_end == ToolEnd::AckThenTilde {
+        writer
+            .write_all(&[TOOL_ACK])
+            .map_err(Error::io("send the tool change acknowledgement"))?;
+    }
     writer
         .write_all(b"~")
-        .map_err(Error::io("send the tool change acknowledgement"))
+        .map_err(Error::io("send the cycle start"))
 }
 
 /// How grblHAL reports an alarm on the line protocol (`ALARM:9`).
@@ -478,7 +526,7 @@ mod tests {
         let mut reader = io::Cursor::new("<Idle|MPos:0.000,0.000,0.000>\r\n".repeat(200));
         let mut written = Vec::new();
         let cancel = AtomicBool::new(false);
-        wait_for_tool_change(&mut reader, &mut written, &cancel, None).unwrap();
+        wait_for_tool_change(&mut reader, &mut written, &cancel, None, ToolEnd::Tilde).unwrap();
         assert!(!written.contains(&b'~'));
         assert!(written.starts_with(b"?"));
     }
@@ -487,7 +535,30 @@ mod tests {
     fn a_firmware_that_holds_gets_its_tilde() {
         let mut reader = io::Cursor::new("<Run|MPos:0,0,0>\r\n<Tool|MPos:0,0,0>\r\n");
         let mut written = Vec::new();
-        wait_for_tool_change(&mut reader, &mut written, &AtomicBool::new(false), None).unwrap();
+        wait_for_tool_change(
+            &mut reader,
+            &mut written,
+            &AtomicBool::new(false),
+            None,
+            ToolEnd::Tilde,
+        )
+        .unwrap();
         assert!(written.ends_with(b"~"));
+    }
+
+    /// Spec zr2q criterion 7: `$341=3` gets 0xA3 and then `~`, once the status says `Tool`.
+    #[test]
+    fn a_touch_off_gets_0xa3_before_the_tilde() {
+        let mut reader = io::Cursor::new("<Run|MPos:0,0,0>\r\n<Tool|MPos:0,0,0>\r\n");
+        let mut written = Vec::new();
+        wait_for_tool_change(
+            &mut reader,
+            &mut written,
+            &AtomicBool::new(false),
+            None,
+            ToolEnd::AckThenTilde,
+        )
+        .unwrap();
+        assert_eq!(written, [b'?', b'?', 0xA3, b'~']);
     }
 }
