@@ -15,7 +15,7 @@ pub(crate) fn rejecting_firmware(dir: &Path) -> PathBuf {
 import os, socket, subprocess, sys, time
 args = sys.argv[1:]
 port = int(args[args.index("-p") + 1])
-probe = socket.socket(); probe.bind(("127.0.0.1", 0)); inner = probe.getsockname()[1]; probe.close()
+probe = socket.socket(); probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); probe.bind(("127.0.0.1", 0)); inner = probe.getsockname()[1]  # held (never listening) until the stand-in has been reached: nobody else can take the port
 inner_args = list(args)
 inner_args[inner_args.index("-p") + 1] = str(inner)
 import ctypes, signal
@@ -33,6 +33,7 @@ while True:
         if time.time() > end:
             child.kill(); sys.exit(4)
         time.sleep(0.05)
+probe.close()
 def fw_to_client():
     try:
         while True:

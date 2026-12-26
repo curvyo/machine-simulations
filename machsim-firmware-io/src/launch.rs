@@ -7,7 +7,7 @@ use std::process::{ChildStdin, Command, Stdio};
 use std::time::Duration;
 
 use crate::Error;
-use crate::process::{Config, Process, free_port, fresh_dir};
+use crate::process::{Config, Process, fresh_dir, reserve_port};
 use crate::sender::program_block;
 
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -40,7 +40,8 @@ pub(crate) fn launch(config: &Config) -> Result<(Process, TcpStream, Option<Chil
         .map_or_else(String::new, program_block);
     std::fs::write(&config.events, &block).map_err(Error::io("start the event file"))?;
     let workdir = fresh_dir()?;
-    let port = free_port()?;
+    let reserved = reserve_port(0)?;
+    let port = reserved.port();
     let mut command = Command::new(&config.executable);
     command.args([
         "-n",
@@ -86,6 +87,8 @@ pub(crate) fn launch(config: &Config) -> Result<(Process, TcpStream, Option<Chil
         own_group: false,
     };
     let mut upstream = process.connect(port)?;
+    // The firmware listens now, and the connection is its: nobody can have taken the port meanwhile.
+    drop(reserved);
     // The firmware opens the event file before it listens: by now it has either appended or truncated.
     if block_overwritten(&config.events, &block) {
         return Err(Error::StaleFirmware(config.executable.clone()));

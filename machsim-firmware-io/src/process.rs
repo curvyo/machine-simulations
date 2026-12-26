@@ -1,12 +1,14 @@
 //! Spawns the firmware simulator in a fresh directory, waits until it listens, and stops it cleanly.
 
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use machsim_core::fault::{Fault, Schedule};
+use rustix::net;
 
 use crate::Error;
 use crate::broker::Broker;
@@ -353,13 +355,46 @@ impl Drop for Process {
     }
 }
 
-pub(crate) fn free_port() -> Result<u16, Error> {
-    let listener =
-        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(Error::io("find a free port"))?;
-    Ok(listener
-        .local_addr()
-        .map_err(Error::io("find a free port"))?
-        .port())
+/// A loopback TCP port that is ours until this value is dropped, for a child that has been told to listen on it.
+///
+/// The socket is bound and never listens, with `SO_REUSEADDR`: nobody else can bind the port, no other `bind(0)` is given
+/// it and no outgoing connection picks it as its own port, while the child, which sets `SO_REUSEADDR` too as every server
+/// library does, can bind and listen on it. Choosing a port by binding and closing leaves a gap between the closing and
+/// the child's bind in which another process can take it, and the first connection then goes to the wrong listener.
+pub(crate) struct Reserved {
+    port: u16,
+    _held: OwnedFd,
+}
+
+impl Reserved {
+    pub(crate) fn port(&self) -> u16 {
+        self.port
+    }
+}
+
+/// Reserves `wanted` (0 picks a free port); [`Error::PortTaken`] when a given port is not free.
+pub(crate) fn reserve_port(wanted: u16) -> Result<Reserved, Error> {
+    let what = "reserve a port";
+    let fail = |errno: rustix::io::Errno| Error::io(what)(errno.into());
+    let socket =
+        net::socket(net::AddressFamily::INET, net::SocketType::STREAM, None).map_err(fail)?;
+    net::sockopt::set_socket_reuseaddr(&socket, true).map_err(fail)?;
+    net::bind(&socket, &SocketAddrV4::new(Ipv4Addr::LOCALHOST, wanted)).map_err(|errno| {
+        if wanted != 0 && errno == rustix::io::Errno::ADDRINUSE {
+            Error::PortTaken(wanted)
+        } else {
+            fail(errno)
+        }
+    })?;
+    let bound = net::getsockname(&socket).map_err(fail)?;
+    let port = match SocketAddrV4::try_from(bound) {
+        Ok(address) => address.port(),
+        Err(_) => return Err(fail(rustix::io::Errno::AFNOSUPPORT)),
+    };
+    Ok(Reserved {
+        port,
+        _held: socket,
+    })
 }
 
 pub(crate) fn fresh_dir() -> Result<PathBuf, Error> {

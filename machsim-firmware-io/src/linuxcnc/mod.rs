@@ -7,7 +7,6 @@ mod rsh;
 mod workdir;
 
 use std::fs::File;
-use std::net::{Ipv4Addr, TcpListener};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -20,6 +19,7 @@ use self::convert::convert_in_background;
 use self::process::{log_tail, run_halcmd, shell, signal, stop_group, wait_for_port};
 use self::workdir::{copy_config, fresh_dir};
 use crate::Error;
+use crate::process::reserve_port;
 
 /// Where `scripts/build_linuxcnc.sh` writes the environment file, relative to the repository root.
 const BUILT: &str = "firmware/linuxcnc-env.sh";
@@ -88,7 +88,8 @@ impl LinuxCnc {
     /// # Errors
     /// The port is taken, LinuxCNC exits early or never listens, or the sampler cannot be attached.
     pub fn start(config: &LinuxCncConfig) -> Result<LinuxCnc, Error> {
-        let port = pick_port(config.port)?;
+        let reserved = reserve_port(config.port)?;
+        let port = reserved.port();
         let workdir = fresh_dir()?;
         let mut result = Self::start_in(config, port, &workdir);
         if matches!(&result, Err(Error::LinuxCnc(why)) if why.starts_with("exited early")) {
@@ -96,6 +97,8 @@ impl LinuxCnc {
             thread::sleep(Duration::from_secs(3));
             result = Self::start_in(config, port, &workdir);
         }
+        // linuxcncrsh listens (or LinuxCNC failed): the reservation has done its work.
+        drop(reserved);
         if result.is_err() {
             drop(std::fs::remove_dir_all(&workdir));
         }
@@ -216,14 +219,4 @@ impl Drop for LinuxCnc {
         stop_group(&mut self.linuxcnc, &self.env_script, &self.workdir);
         drop(std::fs::remove_dir_all(&self.workdir));
     }
-}
-
-fn pick_port(port: u16) -> Result<u16, Error> {
-    // The patched linuxcncrsh binds 127.0.0.1 only (firmware-patches/linuxcnc-rsh-loopback.patch).
-    let listener =
-        TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|_| Error::PortTaken(port))?;
-    Ok(listener
-        .local_addr()
-        .map_err(Error::io("find a free port"))?
-        .port())
 }

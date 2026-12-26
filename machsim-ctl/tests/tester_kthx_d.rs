@@ -19,13 +19,17 @@ mod kbc_support;
 
 use std::fs;
 use std::io::{BufRead, BufReader};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use kbc_support::*;
 use serde_json::Value;
+
+#[path = "../../tests/support/port.rs"]
+mod port;
+use port::free_port;
 
 /// The firmware's tick (16 MHz).
 const HZ: u64 = 16_000_000;
@@ -301,14 +305,6 @@ fn cpu_of_run(name: &str, body: &str) -> f64 {
         .unwrap();
     ctl.stop();
     nanoseconds / 1e9
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

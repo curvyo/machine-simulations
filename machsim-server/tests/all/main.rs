@@ -39,6 +39,8 @@ mod live;
 mod live_hzak;
 mod machine_tools_a9j7bc;
 mod open_review_s9ke;
+#[path = "../../../tests/support/port.rs"]
+mod port;
 mod probe_n030;
 mod process;
 #[path = "../../../tests/support/reap.rs"]
