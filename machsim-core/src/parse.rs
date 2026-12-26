@@ -1,7 +1,7 @@
 //! Parser of the firmware tap's event file, one event per line.
 //!
 //! Lines: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <S>`, `<tick> Q <S> <duty> <period>` (power change, spec qrdr; S with up to three decimals), `<tick> C <flood> <mist>`,
-//! `<tick> T <tool>`, `<tick> I <0|1>` (idle marker, spec yq50), `<tick> P <0|1>` (probe input, spec n030),
+//! `<tick> T <tool>`, `<tick> U <tool>` (the tool the probe model measures with, spec zr2q part A-i), `<tick> I <0|1>` (idle marker, spec yq50), `<tick> P <0|1>` (probe input, spec n030),
 //! `<tick> L <line>` (program line, spec 8s5x), `<tick> A <code>` (alarm raised), `<tick> F <n>` (fault point,
 //! spec kthx), `<tick> N <letters>` (the inputs that are active, as `Pn:` prints them: `X`, `Y`, `Z` for limits, then
 //! `R`, `H`, `S`, `D`, `E` for reset, hold, start, door and e-stop (spec anjs part B), or `-`),
@@ -32,7 +32,7 @@ pub struct ParseError {
 /// What is wrong with an event line.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParseErrorKind {
-    /// The tag is not `S`, `M`, `Q`, `C`, `T`, `I`, `P`, `L`, `A`, `F`, `N`, `R`, `H`, `O` or `G`.
+    /// The tag is not `S`, `M`, `Q`, `C`, `T`, `U`, `I`, `P`, `L`, `A`, `F`, `N`, `R`, `H`, `O` or `G`.
     #[error("unknown event tag `{0}`")]
     UnknownTag(String),
     /// The line ends before this field.
@@ -281,6 +281,10 @@ fn parse_line(line: &str, clock: ClockRate) -> Result<(u64, FirmwareEvent), Pars
             mist: flag(&mut fields, "mist")?,
         },
         "T" => FirmwareEvent::ToolChanged {
+            at,
+            tool: ToolNumber(number(&mut fields, "tool")?),
+        },
+        "U" => FirmwareEvent::Mounted {
             at,
             tool: ToolNumber(number(&mut fields, "tool")?),
         },

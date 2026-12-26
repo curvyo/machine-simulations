@@ -1,0 +1,41 @@
+format_version = 1
+name = "Limits setter router"
+
+# A router with limit switches (spec anjs): a switch is pressed while its axis stands at or beyond it. The machine powers
+# on in the middle of its travel; `$H` (with the settings of tests/fixtures/scenarios/limits-home.toml) homes Z up, then X and
+# Y toward their low ends, and the firmware's own homing cycle stops on each switch. 250 steps/mm on every axis (grblHAL's
+# $100..$102 must say the same).
+[axis.x]
+steps_per_mm = 250
+travel_min = -2
+travel_max = 300
+start = 150
+limit_min = -1
+limit_contact = "no"
+
+[axis.y]
+steps_per_mm = 250
+travel_min = -2
+travel_max = 200
+start = 100
+limit_min = -1
+
+[axis.z]
+steps_per_mm = 250
+travel_min = -100
+travel_max = 2
+start = -50
+limit_max = 1
+
+[changer]
+kind = "manual"
+change_time_s = 0
+
+# A fixed tool setter at the back right of the table: a round pad of 10 mm, its top at machine Z -90 (a tool with a gauge length
+# of 40 mm touches it with its gauge line at Z -50). Spec zr2q.
+[tool_setter]
+x = 250
+y = 150
+diameter = 10
+top_z = -90
+touch_off_z = -40

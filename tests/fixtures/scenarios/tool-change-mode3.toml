@@ -1,0 +1,8 @@
+format_version = 1
+
+# Spec zr2q part A-i: the limits setter router with the homing settings of limits-home.toml and grblHAL's automatic touch-off
+# (`$341=3`, the core's own handler); `$342` is the longest probe travel of the touch-off.
+config = "../../../config"
+machine = "limits-setter-router"
+tools = "probe-tools"
+settings = ["$22=9", "$23=3", "$24=100", "$25=1000", "$26=25", "$27=1", "$130=300", "$131=200", "$132=100", "$341=3"]

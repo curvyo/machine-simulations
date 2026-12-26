@@ -57,6 +57,15 @@ pub enum FirmwareEvent {
         /// The new tool.
         tool: ToolNumber,
     },
+    /// The tool the probe model measures with changed before the firmware made it current (spec zr2q part A-i, the tap's `U`
+    /// event): the core's tool change touches off with the tool it changes to. It moves nothing and is not the tool in the
+    /// spindle: [`FirmwareEvent::ToolChanged`] is.
+    Mounted {
+        /// When.
+        at: Ns,
+        /// The tool the probe model uses from now on.
+        tool: ToolNumber,
+    },
     /// The probe input changed (spec n030): a pad touched or left.
     Probe {
         /// When it changed.
@@ -144,6 +153,7 @@ impl FirmwareEvent {
             | FirmwareEvent::Power { at, .. }
             | FirmwareEvent::Coolant { at, .. }
             | FirmwareEvent::ToolChanged { at, .. }
+            | FirmwareEvent::Mounted { at, .. }
             | FirmwareEvent::Probe { at, .. }
             | FirmwareEvent::Line { at, .. }
             | FirmwareEvent::Alarm { at, .. }
@@ -166,6 +176,7 @@ impl FirmwareEvent {
             | FirmwareEvent::Power { at, .. }
             | FirmwareEvent::Coolant { at, .. }
             | FirmwareEvent::ToolChanged { at, .. }
+            | FirmwareEvent::Mounted { at, .. }
             | FirmwareEvent::Probe { at, .. }
             | FirmwareEvent::Line { at, .. }
             | FirmwareEvent::Alarm { at, .. }

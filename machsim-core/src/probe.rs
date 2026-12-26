@@ -444,7 +444,8 @@ pub struct Transition {
     pub triggered: bool,
 }
 
-/// The level changes of `events` on `machine` under `rules`: evaluated after every step and every tool change, from
+/// The level changes of `events` on `machine` under `rules`: evaluated after every step, every tool change and every
+/// `Mounted` event (the tool the probe model measures with; the latest of it and the tool changes counts, spec zr2q), from
 /// the open level at the start. `Probe` events in the list are ignored.
 ///
 /// # Errors
@@ -458,24 +459,25 @@ pub fn transitions(
         return Err(ProbeError::FewerThanThreeAxes(machine.axis_count()));
     }
     let mut state = MachineState::new(machine);
+    let mut tool = None;
     let mut level = false;
     let mut out = Vec::new();
     for (index, event) in events.iter().enumerate() {
         if state.apply(event).is_err() {
             continue;
         }
-        if !matches!(
-            event,
-            FirmwareEvent::Step { .. } | FirmwareEvent::ToolChanged { .. }
-        ) {
-            continue;
+        match event {
+            FirmwareEvent::ToolChanged { tool: number, .. }
+            | FirmwareEvent::Mounted { tool: number, .. } => tool = Some(*number),
+            FirmwareEvent::Step { .. } => {}
+            _ => continue,
         }
         let steps = state.steps();
         // invariant: the machine has at least three axes (checked above), so the state has three step counts.
         let [x, y, z, ..] = steps[..] else {
             return Err(ProbeError::FewerThanThreeAxes(steps.len()));
         };
-        let now = rules.level(state.tool(), [x, y, z]);
+        let now = rules.level(tool, [x, y, z]);
         if now != level {
             level = now;
             out.push(Transition {
