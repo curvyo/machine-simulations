@@ -382,17 +382,23 @@ fn e_parse_a_w_tag_that_is_a_prefix_of_another_word_is_refused() {
     assert!(parse_events("100 Wx y\n", ClockRate::GRBLHAL_SIM).is_err());
 }
 
+// Corrected 2026-12-27 (lead decision, issue 55a3): this test first expected a W line without its end, cut inside its
+// text, to be left out by the parser. A text cut at any byte is a valid text (`a pr` is as good a message as the whole
+// one), so the parser cannot tell, and criterion 16's "(or, for the cut one, none)" is about what the simulator's tap
+// writes (a message cut off by a soft reset gives no `W` line, covered by tests/support/tap_wire_check.py), not about
+// what a reader makes of a file that stops in the middle of a line. The reader's contract is the one of
+// `a_cut_short_file_may_end_with_a_message` in machsim-core: an unterminated last W line is a message.
 #[test]
-fn e_parse_an_event_file_cut_in_the_middle_of_a_w_line_leaves_it_out() {
+fn e_parse_an_event_file_ending_in_a_w_line_without_its_end_reads_it_as_a_message() {
     let text = "100 S 1 0\n200 W Warning: Perform a pr";
     let file = parse_event_file_cut_short(text, ClockRate::GRBLHAL_SIM).unwrap();
-    assert!(file.cut.is_some(), "the cut line is not named");
+    assert_eq!(file.cut, None);
     assert!(
-        !file
-            .events
-            .iter()
-            .any(|e| matches!(e, machsim_core::FirmwareEvent::Message { .. })),
-        "a message of a cut line was read"
+        file.events.iter().any(|e| matches!(
+            e,
+            machsim_core::FirmwareEvent::Message { text, .. } if text == "Warning: Perform a pr"
+        )),
+        "the last W line is not read"
     );
 }
 

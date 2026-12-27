@@ -176,6 +176,10 @@ controllers (the new keys and pin are refused there in one line).
   probe. Both are firmware behaviour, reported, not corrected.
 - The spec sentences of criteria 16 and 17 are corrected to what this build prints (the whole list of criterion 16; the final empty
   `[MSG:]` of criterion 17); no sentence of the spec disagreed otherwise.
+- Lead proposal 2026-12-27 (part A-iii, criterion 16): "(or, for the cut one, none)" is a statement about the tap, not the
+  reader. The simulator writes a whole `W` line or none (a message cut by a soft reset is dropped, `tests/support/tap_wire_check.py`).
+  A reader of a file that ends inside a `W` line cannot tell a cut text from a whole one, so `parse_event_file_cut_short` reads
+  an unterminated last `W` line as a message; the spec sentence applies to the simulator's output only. Not changed in code.
 
 ## Fragen
 
