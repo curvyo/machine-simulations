@@ -101,10 +101,14 @@ impl State {
                 self.mark((index, fired), line, json!({}));
                 return self.reset_at_line(rest, fed);
             }
-            FaultKind::Input { pin, on, duration } => {
-                let detail = super::press::input_detail(pin, on, duration);
+            FaultKind::Input {
+                pin,
+                level,
+                duration,
+            } => {
+                let detail = super::press::input_detail(pin, level, duration);
                 self.mark((index, fired), line, detail);
-                return self.press_at_line(rest, Press::new(index, pin, on, duration));
+                return self.press_at_line(rest, Press::new(index, pin, level, duration));
             }
         }
         Begin::On

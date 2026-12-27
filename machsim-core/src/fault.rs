@@ -124,11 +124,43 @@ pub enum FaultKind {
     Input {
         /// Which input.
         pin: Pin,
-        /// Active (`level = "on"`) or not.
-        on: bool,
+        /// The level the input is set to (`auto` only for the pin `probe`).
+        level: Level,
         /// The time the input keeps the level, in ticks of the 16 MHz clock (above 0), or none.
         duration: Option<u64>,
     },
+}
+
+/// The level an `input` fault sets (spec anjs part B; spec zr2q part A-ii adds `auto` for the pin `probe`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    /// Active (closed, for the probe).
+    On,
+    /// Not active (open, for the probe).
+    Off,
+    /// Only for the pin `probe`: the machine model's contact rules decide again.
+    Auto,
+}
+
+impl Level {
+    /// The word of the level as the scenario and the tap's `input` command write it.
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Level::On => "on",
+            Level::Off => "off",
+            Level::Auto => "auto",
+        }
+    }
+
+    /// The level that undoes this one after a `duration` (`auto` has none: the probe takes no `duration`).
+    #[must_use]
+    pub fn opposite(self) -> Level {
+        match self {
+            Level::On => Level::Off,
+            Level::Off | Level::Auto => Level::On,
+        }
+    }
 }
 
 /// Whether the firmware ever sees the fault.
@@ -295,12 +327,16 @@ pub fn faults_toml(faults: &[Fault]) -> String {
             FaultKind::Delay { ticks } => {
                 let _ = writeln!(out, "delay = {}", float(seconds_of(ticks)));
             }
-            FaultKind::Input { pin, on, duration } => {
+            FaultKind::Input {
+                pin,
+                level,
+                duration,
+            } => {
                 let _ = writeln!(
                     out,
                     "pin = \"{}\"\nlevel = \"{}\"",
                     pin.name(),
-                    if on { "on" } else { "off" }
+                    level.word()
                 );
                 if let Some(ticks) = duration {
                     let _ = writeln!(out, "duration = {}", float(seconds_of(ticks)));

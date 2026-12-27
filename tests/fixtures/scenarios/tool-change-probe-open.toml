@@ -1,0 +1,16 @@
+format_version = 1
+
+# Spec zr2q part A-ii: the setter fails during the second tool change of tests/fixtures/tool-change-fail.nc. The pin `probe` is
+# forced open (the firmware's ALARM:5: the setter is never hit) from the
+# line before `T2 M6` on (line 6 of tests/fixtures/tool-change-fail.nc: two comment lines, `$H`, the move, `T1 M6`, `T2 M6`).
+config = "../../../config"
+machine = "limits-setter-router"
+tools = "probe-tools"
+settings = ["$22=9", "$23=3", "$24=100", "$25=1000", "$26=25", "$27=1", "$130=300", "$131=200", "$132=100", "$341=3"]
+
+[[fault]]
+id = "setter-open"
+kind = "input"
+pin = "probe"
+level = "off"
+line = 6

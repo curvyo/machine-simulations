@@ -13,24 +13,36 @@ pub enum Pin {
     Hold,
     /// The cycle start input (`S`).
     Start,
+    /// The probe input (`P`; spec zr2q part A-ii): a fault sets its level whatever the machine model's contact rules say. It is
+    /// no control input: it has no place in a [`PinMask`] and no `N` event.
+    Probe,
 }
 
 impl Pin {
-    /// The words a scenario may use, and the order messages list them in.
+    /// The words of the control inputs, in the order of [`Pin::ALL`].
     pub const NAMES: [&'static str; 5] = ["door", "estop", "reset", "hold", "start"];
 
-    /// The pins in the order of [`Pin::NAMES`].
+    /// The words a scenario may use, and the order messages list them in: the control inputs, then the probe.
+    pub const WORDS: [&'static str; 6] = ["door", "estop", "reset", "hold", "start", "probe"];
+
+    /// The control inputs in the order of [`Pin::NAMES`] (the pins of a [`PinMask`]; the probe is not one of them).
     pub const ALL: [Pin; 5] = [Pin::Door, Pin::Estop, Pin::Reset, Pin::Hold, Pin::Start];
 
     /// The word of the pin, as the scenario and the tap's `input` command write it.
     #[must_use]
     pub fn name(self) -> &'static str {
-        Pin::NAMES[Pin::ALL.iter().position(|pin| *pin == self).unwrap_or(0)]
+        match self {
+            Pin::Probe => "probe",
+            _ => Pin::NAMES[Pin::ALL.iter().position(|pin| *pin == self).unwrap_or(0)],
+        }
     }
 
     /// The pin of a word.
     #[must_use]
     pub fn parse(name: &str) -> Option<Pin> {
+        if name == "probe" {
+            return Some(Pin::Probe);
+        }
         Pin::ALL.into_iter().find(|pin| pin.name() == name)
     }
 
@@ -43,6 +55,7 @@ impl Pin {
             Pin::Reset => 'R',
             Pin::Hold => 'H',
             Pin::Start => 'S',
+            Pin::Probe => 'P',
         }
     }
 
@@ -53,15 +66,17 @@ impl Pin {
     }
 
     /// The bit of the pin in a [`PinMask`]: the order of grblHAL's control signals, which is the order of `Pn:` (R H S D E).
+    /// The probe has none (`None`).
     #[must_use]
-    pub fn bit(self) -> u8 {
-        match self {
+    pub fn bit(self) -> Option<u8> {
+        Some(match self {
+            Pin::Probe => return None,
             Pin::Reset => 0,
             Pin::Hold => 1,
             Pin::Start => 2,
             Pin::Door => 3,
             Pin::Estop => 4,
-        }
+        })
     }
 }
 
@@ -92,7 +107,7 @@ impl PinMask {
         const PRINTED: [Pin; 5] = [Pin::Reset, Pin::Hold, Pin::Start, Pin::Door, Pin::Estop];
         PRINTED
             .into_iter()
-            .filter(move |pin| self.0 >> pin.bit() & 1 == 1)
+            .filter(move |pin| pin.bit().is_some_and(|bit| self.0 >> bit & 1 == 1))
     }
 }
 

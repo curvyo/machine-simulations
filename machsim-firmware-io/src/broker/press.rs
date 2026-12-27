@@ -7,12 +7,12 @@
 use serde_json::json;
 
 use super::Shared;
-use machsim_core::fault::seconds_of;
+use machsim_core::fault::{Level, seconds_of};
 use machsim_core::pin::Pin;
 
 /// The dump's `detail` of an `input` fault.
-pub(super) fn input_detail(pin: Pin, on: bool, duration: Option<u64>) -> serde_json::Value {
-    let mut detail = json!({ "pin": pin.name(), "level": if on { "on" } else { "off" } });
+pub(super) fn input_detail(pin: Pin, level: Level, duration: Option<u64>) -> serde_json::Value {
+    let mut detail = json!({ "pin": pin.name(), "level": level.word() });
     if let Some(ticks) = duration {
         detail["duration"] = json!(seconds_of(ticks));
     }
@@ -25,18 +25,18 @@ pub(super) fn input_detail(pin: Pin, on: bool, duration: Option<u64>) -> serde_j
 pub(super) struct Press {
     pub(super) index: usize,
     pub(super) pin: Pin,
-    pub(super) on: bool,
+    pub(super) level: Level,
     pub(super) duration: Option<u64>,
     /// The command is with the tap.
     sent: bool,
 }
 
 impl Press {
-    pub(super) fn new(index: usize, pin: Pin, on: bool, duration: Option<u64>) -> Press {
+    pub(super) fn new(index: usize, pin: Pin, level: Level, duration: Option<u64>) -> Press {
         Press {
             index,
             pin,
-            on,
+            level,
             duration,
             sent: false,
         }
@@ -56,7 +56,7 @@ impl Press {
         format!(
             "input {} {} {}{ticks}",
             self.pin.name(),
-            if self.on { "on" } else { "off" },
+            self.level.word(),
             self.index
         )
     }
@@ -79,7 +79,7 @@ impl Shared {
             state
                 .points
                 .switch_back
-                .push((press.index, press.pin, !press.on));
+                .push((press.index, press.pin, press.level != Level::On));
         }
         if let Some(sent) = state.points.press.as_mut() {
             sent.sent = true;
@@ -93,7 +93,7 @@ impl Shared {
         let Some(press) = state.points.pressed.take() else {
             return;
         };
-        state.points.input_set(press.pin, press.on);
+        state.points.input_set(press.pin, press.level == Level::On);
     }
 }
 
@@ -103,7 +103,7 @@ mod tests {
     use super::super::state::State;
     use super::super::wire::Wait;
     use super::*;
-    use machsim_core::fault::{Fault, FaultKind, Schedule, Trigger};
+    use machsim_core::fault::{Fault, FaultKind, Level, Schedule, Trigger};
 
     fn state_with_faults(kinds: Vec<FaultKind>) -> State {
         let faults = kinds
@@ -125,10 +125,10 @@ mod tests {
     fn press_state() -> State {
         let mut state = state_with_faults(vec![FaultKind::Input {
             pin: Pin::Door,
-            on: true,
+            level: Level::On,
             duration: None,
         }]);
-        let mut press = Press::new(0, Pin::Door, true, None);
+        let mut press = Press::new(0, Pin::Door, Level::On, None);
         press.sent = true;
         state.points.press = Some(press);
         state.wire.welcome_wait = Some(Wait::for_input());
@@ -168,14 +168,41 @@ mod tests {
     #[test]
     fn the_press_command_carries_its_duration_for_the_tap_to_time_at_the_press() {
         assert_eq!(
-            Press::new(3, Pin::Door, true, Some(160_000)).command(),
+            Press::new(3, Pin::Door, Level::On, Some(160_000)).command(),
             "input door on 3 160000"
         );
         assert_eq!(
-            Press::new(3, Pin::Estop, false, None).command(),
+            Press::new(3, Pin::Estop, Level::Off, None).command(),
             "input estop off 3"
         );
         assert_eq!(marker_of("\x01machsim-tap pressed"), Some(Marker::Pressed));
+    }
+
+    /// Spec zr2q part A-ii: the probe is forced with the same command as a control input, with its third level.
+    #[test]
+    fn the_probe_is_forced_with_the_pipe_command_of_a_control_input() {
+        for (level, word) in [
+            (Level::On, "on"),
+            (Level::Off, "off"),
+            (Level::Auto, "auto"),
+        ] {
+            assert_eq!(
+                Press::new(5, Pin::Probe, level, None).command(),
+                format!("input probe {word} 5")
+            );
+        }
+        let detail = input_detail(Pin::Probe, Level::Auto, None);
+        assert_eq!(detail, json!({ "pin": "probe", "level": "auto" }));
+    }
+
+    /// A forced probe is no door: it does not start the wait behind a door, and a press of it sets nothing a `duration` would
+    /// have to undo.
+    #[test]
+    fn a_forced_probe_does_not_touch_the_door_wait() {
+        let mut state = state_with_faults(Vec::new());
+        state.points.input_set(Pin::Probe, true);
+        assert!(!state.points.door_open && !state.points.door_blocks);
+        assert!(state.points.switch_back.is_empty());
     }
 
     #[test]

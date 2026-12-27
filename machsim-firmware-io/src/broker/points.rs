@@ -20,7 +20,7 @@ use super::fed::Arm;
 use super::press::{Press, input_detail};
 use super::state::State;
 use super::wire::Wait;
-use machsim_core::fault::{FaultKind, seconds_of};
+use machsim_core::fault::{FaultKind, Level, seconds_of};
 use machsim_core::pin::Pin;
 
 /// What starts a line of the tap's own in the firmware's output: a control byte no line of the firmware starts with, and
@@ -424,17 +424,19 @@ impl Shared {
                 state.wire.welcome_wait = Some(Wait::for_welcome());
                 commands.push("reset".to_owned());
             }
-            FaultKind::Input { pin, on, duration } => {
-                state.points.input_set(pin, on);
-                state.faults.fire(n, line, input_detail(pin, on, duration));
-                commands.push(format!(
-                    "input {} {}",
-                    pin.name(),
-                    if on { "on" } else { "off" }
-                ));
+            FaultKind::Input {
+                pin,
+                level,
+                duration,
+            } => {
+                state.points.input_set(pin, level == Level::On);
+                state
+                    .faults
+                    .fire(n, line, input_detail(pin, level, duration));
+                commands.push(format!("input {} {}", pin.name(), level.word()));
                 if let Some(ticks) = duration {
                     // The tap stops again `ticks` after this point, on its own clock: the input goes back there.
-                    state.points.switch_back.push((n, pin, !on));
+                    state.points.switch_back.push((n, pin, level != Level::On));
                     commands.push(format!("timer {n} {ticks}"));
                 }
             }

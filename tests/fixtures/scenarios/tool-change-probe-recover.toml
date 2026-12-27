@@ -1,0 +1,24 @@
+format_version = 1
+
+# Spec zr2q part A-ii: the setter is closed before the first `T2 M6` of a sender that sends `$H`, a move and `T2 M6` (lines 1 to 3)
+# and goes back to the machine model's rules before its fifth line. A `line` trigger counts again from a soft reset, but a fault
+# fires only once, so its number must lie above the lines sent before the reset. The firmware's recovery is 0x18, its unlock
+# message and `$X` (lines 1 to 4: `$X` and the modal state `G90`, `G21`, `G94`), then `T2 M6` again as line 5.
+config = "../../../config"
+machine = "limits-setter-router"
+tools = "probe-tools"
+settings = ["$22=9", "$23=3", "$24=100", "$25=1000", "$26=25", "$27=1", "$130=300", "$131=200", "$132=100", "$341=3"]
+
+[[fault]]
+id = "setter-closed"
+kind = "input"
+pin = "probe"
+level = "on"
+line = 3
+
+[[fault]]
+id = "setter-back-to-the-rules"
+kind = "input"
+pin = "probe"
+level = "auto"
+line = 5

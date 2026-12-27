@@ -902,7 +902,7 @@ fn c23_a_bad_input_fault_ends_the_run_before_any_simulator_starts_with_one_line(
     for (name, message) in [
         (
             "bad-fault-input-pin.toml",
-            ":5:7: `pin` \"bell\" is not one of door, estop, reset, hold, start",
+            ":5:7: `pin` \"bell\" is not one of door, estop, reset, hold, start, probe",
         ),
         (
             "bad-fault-input-level.toml",

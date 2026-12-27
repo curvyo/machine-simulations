@@ -2,7 +2,7 @@
 //! `level`, the triggers of an `input` fault, the letters of `Pn:` as a set, and the round trip of `faults_toml`.
 
 use machsim_core::config::parse_scenario;
-use machsim_core::fault::{FaultKind, Trigger, faults_toml, ticks_of};
+use machsim_core::fault::{FaultKind, Level, Trigger, faults_toml, ticks_of};
 use machsim_core::pin::{Pin, PinMask};
 
 /// A scenario with one fault table of the given keys and no trigger unless `trigger` is given.
@@ -33,7 +33,7 @@ fn duration_at_the_bounds_of_the_spec() {
         ),
         FaultKind::Input {
             pin: Pin::Door,
-            on: true,
+            level: Level::On,
             duration: Some(ticks_of(600.0)),
         }
     );
