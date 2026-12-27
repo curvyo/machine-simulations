@@ -105,3 +105,58 @@ the app (scratchpad `screens55a1/`).
 - Deviations (Proposals): no `ux-notes.md` exists for zr2q, so the picture was checked against the design system and the n030
   pictures; the server's refusal for `touch_off_z` and the magazine names file, line and column at load (review fix); the demo program is `tests/fixtures/tool-change-mode3.nc`, not in
   `config/programs/` (the folder is listed by tests).
+
+
+---
+
+# Plan: part A-ii, the setter fails (branch `issue-55a2-setter-failures`, from `main` after PR #124)
+
+Part A-ii only: the pin `probe` of the fault kind `input` (criteria 12 to 15). A-iii (`W`, `messages`, modes 1 and 2) and part B
+(macro) are not in this branch. Criterion numbers are those of `specification.md`; `adrs.md` D3 and D4 are the source of every
+choice below. No `ux-notes.md` exists and none is needed: A-ii adds no screen; the app plays the events (`P`, `A`, `R alarm`) like
+any other run (see "Validation").
+
+## Affected crates
+
+- `firmware-patches/grblhal-sim-event-tap.patch`: the forced level of the probe input (`probe_force`), the pin `probe` in the pipe
+  command `input probe <on|off|auto> [<n>]`; the change goes through `probe_update` (a `P` line, the probe barrier), the press
+  at a line through the existing press thread (the rest rule, no input overtakes the sender's earlier bytes).
+- `machsim-core`: `pin` (`Pin::Probe`, not a control input), `fault` (`Level` replaces `on: bool` in `FaultKind::Input`),
+  `config/scenario_fault` (levels, refusals with file, line and column).
+- `machsim-firmware-io`: `broker` (`press`, `points`, `line_fault`: the level word travels as `on`, `off` or `auto`).
+- `tests/stand-in/grblhal_stand_in.py`: the pin `probe` and a `G38` that starts closed (`ALARM:4`), for the default suite.
+- Fixtures `tests/fixtures/scenarios/tool-change-probe-*.toml`, `bad-fault-probe-*.toml`, `tool-change-fail.nc` and the recorded
+  runs `tests/fixtures/tool-change-probe-{closed,open,box}.*`; `README.md`, `docs/guides/testing-a-sender.md`,
+  `docs/config-formats.md`.
+
+No new crate, no new dependency, no new fault kind, no second channel; the inputs file is unchanged (an `input` fault already
+makes header 4); stream `format_version` stays 18; dump `format_version` stays 1 (the `detail` of an `input` fault takes the
+level `auto`).
+
+## Tasks
+
+- [x] T1 (criterion 12) Tap: `probe_force`, `input probe <on|off|auto>` at a fault point and `input probe <level> <n>` at a line;
+  rebuild with `scripts/build_grblhal.sh`.
+- [x] T2 (criteria 12, 14, 15) Core: `Pin::Probe`, `Level`, scenario parsing (`auto` for the probe only, no `duration`), the printed
+  scenario, the detail of the fault in the dump; broker: the command word.
+- [x] T3 (criterion 12) Stand-in: the pin, `P` lines, `Pn:P`, `G38` with a closed probe.
+- [x] T4 (criteria 12, 13, 15) Recorded runs of the real firmware (closed, open, box) and their default-suite tests on the core.
+- [ ] T5 (criteria 12, 13, 14, 15) Real-simulator tests `machsim-ctl/tests/acceptance_zr2q_a2.rs` (`#[ignore]`d): the two failures
+  twice (one under load), the order of `U`, `A`, `U`; the recovery by soft reset and the characterisation of `$X` alone; the box.
+- [ ] T6 (criterion 15) Default-suite tests of the refusals (`bad-fault-probe-*`, controller) and of the stand-in run.
+- [ ] T7 (criterion 26, A-ii part) README, testing guide ("when the setter fails"), `docs/config-formats.md`, fixtures README.
+- [ ] T8 Gate, gate without `firmware/`, ignored suite, screenshots.
+
+## Criteria
+
+| Criterion | Task | Where it is tested |
+|---|---|---|
+| 12 | T1, T2, T4, T5 | `tool_change_zr2q_a2::criterion_12_*` (recorded), `acceptance_zr2q_a2::c12_*` (ignored, two runs) |
+| 13 | T4, T5 | `tool_change_zr2q_a2::criterion_13_*` (recorded), `acceptance_zr2q_a2::c13_*` (ignored) |
+| 14 | T5 | `acceptance_zr2q_a2::c14_*` (ignored; the characterisation is marked) |
+| 15 | T2, T4, T6 | `scenario_zr2q_a2::criterion_15_*`, `tool_change_zr2q_a2::criterion_15_*`, `acceptance_zr2q_a2::c15_*` |
+
+## Validation
+
+Gate of CLAUDE.md §6 into a file, once more with `firmware/` renamed away inside the repository; the `#[ignore]` suite once with
+`--no-fail-fast` under `xvfb-run`; the demo as text files and a picture of the app in the alarm state (scratchpad `screens55a2/`).
