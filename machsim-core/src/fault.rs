@@ -152,15 +152,6 @@ impl Level {
             Level::Auto => "auto",
         }
     }
-
-    /// The level that undoes this one after a `duration` (`auto` has none: the probe takes no `duration`).
-    #[must_use]
-    pub fn opposite(self) -> Level {
-        match self {
-            Level::On => Level::Off,
-            Level::Off | Level::Auto => Level::On,
-        }
-    }
 }
 
 /// Whether the firmware ever sees the fault.

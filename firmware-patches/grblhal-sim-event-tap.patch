@@ -1526,7 +1526,7 @@ index 246471e..1fdc50f 100644
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
-+    if(probe_rule_count)
++    if(probe_rule_count || probe_force)
 +        state.triggered = probe_level;
  
      state.triggered ^= probe_invert;

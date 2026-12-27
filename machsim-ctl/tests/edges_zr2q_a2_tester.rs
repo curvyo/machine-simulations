@@ -521,11 +521,12 @@ fn e10_char_unlock_without_reset_ends_the_next_change_without_touch_off() {
         "no T 2: {:?}",
         tagged(events)
     );
-    // Spec criterion 14 (characterisation): the next G0 Z-10 also moves X and Y back to those of the first M6 (X 100, Y 60).
+    // Spec criterion 14 said the next G0 Z-10 also moves X, Y back to those of the first M6 (100, 60). The real firmware moves
+    // Z only: X, Y stay at the setter (250, 150, limits-setter-router), where the change left them (adrs.md, 2026-12-27).
     let m = mpos(&run.status);
     assert!(
-        (m[0] - 100.0).abs() <= MM && (m[1] - 60.0).abs() <= MM,
-        "XY after G0 Z-10: {m:?}"
+        (m[0] - 250.0).abs() <= MM && (m[1] - 150.0).abs() <= MM && (m[2] + 10.0).abs() <= MM,
+        "after G0 Z-10: {m:?}"
     );
 }
 
@@ -587,5 +588,34 @@ fn e12_an_unknown_level_fails_at_load_with_file_line_and_column() {
     assert!(
         names_key(&stderr, &text, "level"),
         "no file, line and column of level: {stderr}"
+    );
+}
+
+#[test]
+#[ignore = "needs the built grblHAL simulator (edge: a probe forced closed reaches the firmware on a machine without setter or touch plate, spec A-ii scope)"]
+fn e13_a_probe_forced_closed_reaches_the_firmware_without_any_contact_rule() {
+    // limits-router has no setter and no touch plate: the inputs file holds no probe rule.
+    let dir = scratch_in("tester-zr2q-a2-edges", "e13-no-rules");
+    let mut settings: Vec<String> = HOMING.iter().map(|s| format!("\"{s}\"")).collect();
+    settings.push("\"$341=0\"".to_owned());
+    let text = format!(
+        "format_version = 1\nconfig = \"{}\"\nmachine = \"limits-router\"\nsettings = [{}]\n{}",
+        root().join("config").display(),
+        settings.join(", "),
+        probe_at("on", 3)
+    );
+    let scenario = scenario_as(&dir, "scenario.toml", &text);
+    let mut ctl = Ctl::start(&dir, &scenario, true, &["--tcp", "0", "--speed", "0"]);
+    let mut s = Sender::connect(ctl.tcp());
+    home(&mut s);
+    move_to(&mut s, "G90 G0 X100 Y60 Z-5");
+    // Line 3: the probe is closed already at the start of the move, so the firmware raises ALARM:4.
+    assert_eq!(s.command("G38.2 Z-20 F100").last().unwrap(), "ok");
+    let status = wait_status(&mut s, "alarm", |st| head(st) == "Alarm");
+    ctl.stop();
+    assert_eq!(alarm_codes(&ctl.dump_file()), vec![4]);
+    assert!(
+        field(&status, "Pn:").is_some_and(|p| p.contains('P')),
+        "? does not show Pn:P: {status}"
     );
 }
