@@ -323,3 +323,34 @@ machsim-ctl run --scenario tests/fixtures/scenarios/tool-change-mode3.toml --tcp
   firmware's own passes through idle and run between the moves of the touch-off are not written, but a state the firmware
   really enters is: a probe alarm (`ALARM:4`, `ALARM:5`) or an e-stop inside the touch-off writes `R alarm`, and `$X` then
   `R idle`); mode 0 and runs without a touch-off write none of these.
+
+### When the setter fails (spec zr2q part A-ii)
+
+A connector test needs the setter's two failures at a moment it can name, the same in every run. The pin `probe` of the fault kind
+`input` (`docs/config-formats.md`, "The probe input") forces the probe input closed or open; everything the sender sees is the
+firmware's own:
+
+```text
+machsim-ctl run --scenario tests/fixtures/scenarios/tool-change-probe-closed.toml --gcode tests/fixtures/tool-change-fail.nc --dump end.json
+machsim-ctl run --scenario tests/fixtures/scenarios/tool-change-probe-open.toml   --gcode tests/fixtures/tool-change-fail.nc --dump end.json
+```
+
+- **Closed before the probe move: `ALARM:4`.** The change reaches the setter (`Tool` through the retract and the move), the first
+  probe cycle finds the probe closed and the firmware raises `ALARM:4`; `?` says `Alarm` with `Pn:P`, the machine stands at the setter
+  at the G59.3 Z, there is no `T` event, `T:` and the dump's `tool` stay the old tool. A sender that waits for `Idle` after `~` must
+  also end its wait at `Alarm`.
+- **Never hit: `ALARM:5`.** The machine probes down the whole `$342` (default 30 mm below the G59.3 Z), then `ALARM:5`; `$#` says
+  `[PRB:<x>,<y>,<z>:0]` with the search end; `?` has no `Pn:P`.
+- **Recovery (the firmware's sequence; send it, do not shorten it).** Send 0x18, wait for the unlock message
+  `[MSG:'$H'|'$X' to unlock]`, then `$X`; send the modal state again (`G90`, `G21`, `G94`: a reset forgets it); the next `T2 M6` with
+  0xA3 and `~` runs the whole sequence again. If the probe is still forced closed or open it fails again: a scenario gives it back
+  to the machine model's rules with a fault `level = "auto"` (the pin stays forced through a reset).
+- **Characterised firmware behaviour** (ran 2026-12-27; a firmware bump may change it, `acceptance_zr2q_a2` c14 names it): `$X`
+  **without** the soft reset is not a recovery. The next `T2 M6` with 0xA3 and `~` ends at once with `T 2`: no touch-off, no
+  `P`, no `U`, the machine stands at the retract height over the setter, `$#` has no `[TLR:` (no touch-off ever succeeded) and a
+  following `G0 Z-10` moves Z only. A soft reset first (0x18, unlock message, `$X`) gives the full sequence.
+- **The probe model after a failure.** The tap writes `U <new tool>` at the probe start and, after the alarm, `U <old tool>`: the
+  hook's end call gives the model the firmware's tool again. A `G38.2` to the setter after the recovery therefore stops at the old
+  tool's height, though the spindle may physically hold the new tool (a known limit: the firmware does not know either).
+- **A fault at a line waits for the whole change.** `line = N` before a `T<n> M6` is applied once the machine rests, and a tool change
+  counts as running from the sender's cycle start until the handler ends, so a fault at the next line never falls into the touch-off.
