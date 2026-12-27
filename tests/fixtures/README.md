@@ -254,3 +254,15 @@ and `~`). Events are rebased (gap 1 s). Replaced by hand with this README update
 | `tool-change-mode3.events.txt.gz` | `tool-change-mode3.nc` | `$H`, a move to X 100 Y 60 Z -20, `T2 M6` (Z to its home, `R tool`), the touch-off at the setter (X 250 Y 150, G59.3 Z -40; `U 2` at the first probe's start, `P 1`, `P 0`, `P 1`, `P 0`), the return, `T 2` at X 100 Y 60 Z -20, `R idle`, then `G0 X120`; 237 099 lines |
 | `tool-change-mode3.dump.json` | the same run | `states` `home`, `idle`, `tool`, `idle`; `$#` G59.3 250, 150, -40; PRB 250, 150, -57.5 (the setter's top -90 plus T2's gauge length 32.5); TLR -57.5; TLO 0 |
 
+## The setter fails during a tool change (spec zr2q part A-ii), recorded 2026-12-27
+
+Same firmware and tap as above plus the forced probe level (`input probe <on|off|auto>`), `$341=3`, run with `machsim-ctl run
+--scenario tests/fixtures/scenarios/<scenario>.toml --gcode tests/fixtures/<program> --speed 0 --events <raw> --rebased <file> --dump <file>`
+(the built-in sender sends 0xA3 and `~`; it stops at the alarm). Events are rebased (gap 1 s). Replaced by hand with this README
+updated, never by a test.
+
+| Fixture | Input | Expected |
+|---|---|---|
+| `tool-change-probe-closed.events.txt.gz`, `.dump.json` | `tool-change-probe-closed.toml`, `tool-change-fail.nc` | `T1 M6` touches off (`U 1`, two probes, `T 1`); the fault `F 0` (`P 1`) before `T2 M6`; `U 2`, `R alarm`, `A 4`, `U 1`; no `T 2`; the dump has `alarms` `[4]`, `tool` 1, `Pn:P` in the status |
+| `tool-change-probe-open.events.txt.gz`, `.dump.json` | `tool-change-probe-open.toml`, `tool-change-fail.nc` | the same up to `F 0` (no `P 1`), then `U 2`, `R alarm`, `A 5` at Z -70 (G59.3 Z -40, `$342` 30), `U 1`; `$#` `[PRB:250.000,150.000,-70.000:0]` |
+| `tool-change-probe-box.events.txt.gz`, `.dump.json` | `tool-change-probe-box.toml`, `tool-change-mode3.nc` | the fault fires in the box at the setter above the G59.3 Z, then `U 2`, `A 5`, `U 0` (no tool before); `tool` null |

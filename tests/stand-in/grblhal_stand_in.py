@@ -58,7 +58,9 @@ fault point and its line in the byte stream, so that a test can stop the broker 
 simulator waiting for a `continue` that does not come (criterion 35, SIGKILL).
 Spec anjs part B: an inputs file with the header `machsim-inputs 4` is kthx's header 3 and the pipe command `input <pin> <on|off>`
 (pins door, estop, reset, hold, start; at a fault point, the clock stands) or `input <pin> <on|off> <n>` (a fault at a line: the
-machine must be at rest first; it writes `F <n>`, then answers `pressed`). The input is written as `N <letters>` (limit axes X Y Z, then
+machine must be at rest first; it writes `F <n>`, then answers `pressed`). Spec zr2q part A-ii: the pin `probe` takes `on`, `off` or
+`auto` and forces the level of the probe input (the stand-in has no contact rules: `auto` is open); a change is written as `P <0|1>`,
+`Pn:` shows `P` while it is closed, and a `G38` that starts with it closed is `ALARM:4` (`A 4`) without moving, as the firmware's. The input is written as `N <letters>` (limit axes X Y Z, then
 R H S D E, as `Pn:` prints them) and shows in `Pn:`. A door or a hold pressed in a move stops it after DECEL_STEPS more steps
 (`R door`, `R hold`; `Door:1` while the door is open and `Door:0` once it is closed, `Hold:0`); the machine waits for `~` or a start
 input (with the door closed) and goes on to the end of the move; a motion line that arrives meanwhile waits (behind a door, where the firmware answers no motion line and no `$` line, it is answered when the machine goes on; in a hold it is answered `ok` at once). A reset
@@ -139,6 +141,7 @@ timers = []  # (n, ticks): a delay's timer, run out at once after the first stop
 fault_tick = 0
 PIN_BITS = {"reset": 1, "hold": 2, "start": 4, "door": 8, "estop": 16}  # the order of `Pn:`: R H S D E
 PIN_LETTERS = "RHSDE"
+probe_forced = None  # spec zr2q part A-ii: None (auto), True (closed) or False (open), set by `input probe <on|off|auto>`
 DECEL_STEPS = 50  # steps a move takes to stop after a door or a hold (the firmware's depend on its planner)
 pins = 0  # the control inputs that are active
 held = None  # "door" or "hold": the machine waits for the input that ends it and a cycle start
@@ -468,7 +471,7 @@ def handle(command):
         return True
     if words[0] == "input":
         last_input = True
-        press(words[1], words[2] == "on", int(words[3]) if len(words) > 3 else None, int(words[4]) if len(words) > 4 else None)
+        press(words[1], words[2] if words[1] == "probe" else words[2] == "on", int(words[3]) if len(words) > 3 else None, int(words[4]) if len(words) > 4 else None)
         return False
     if words[0] == "reset":
         soft_reset_asked = True
@@ -505,7 +508,13 @@ def press(pin, on, n, ticks=None):
 
 def apply_input(pin, on):
     """The pin changes: `N`, and a rising edge makes the firmware react."""
-    global pins
+    global pins, probe_forced
+    if pin == "probe":
+        before = probe_forced is True
+        probe_forced = {"on": True, "off": False}.get(on)
+        if (probe_forced is True) != before:
+            emit(f"P {int(probe_forced is True)}")
+        return
     bit = PIN_BITS[pin]
     if bool(pins & bit) == on:
         return
@@ -824,6 +833,9 @@ def run_line(line, log=True, quiet=False):
         for i, axis in enumerate("XYZ"):
             if axis in words:
                 target[i] = (target[i] if relative else 0.0) + words[axis][0]
+        if 38 in gs and probe_forced:
+            alarm(4)  # the probe is closed at the start: the firmware's alarm, no move
+            return "ALARM:4\r\nok\r\n"
         early = pipe and 38 not in gs
         if early and not quiet:  # the firmware answers a move when it has planned it, before the first step (a fault point may fall inside it)
             reply("ok\r\n")
@@ -940,7 +952,8 @@ def status(full=False):
         shown = "Hold:0"
     # The real one adds Ln:, Ov:, WCO: and more now and then, and all of it, ending in the firmware's name, for 0x87.
     more = "|WCO:0.000,0.000,0.000|WCS:G54|Ov:100,100,100|FW:stand-in" if full else ""
-    letters = "".join("XYZ"[a] for a in range(3) if seen_axes() >> a & 1)
+    letters = "P" if probe_forced else ""
+    letters += "".join("XYZ"[a] for a in range(3) if seen_axes() >> a & 1)
     letters += "".join(PIN_LETTERS[bit] for bit in range(5) if pins >> bit & 1)
     shown_pins = f"|Pn:{letters}" if letters else ""
     return f"<{shown}|MPos:{mpos}|Bf:100,1023|FS:0,0{shown_pins}{more}>\r\n"
