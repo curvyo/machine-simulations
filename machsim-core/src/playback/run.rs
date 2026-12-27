@@ -61,7 +61,7 @@ impl Playback {
     }
 
     fn apply_until(&mut self, stop: Ns, out_of_travel: bool, out: &mut Vec<ServerMessage>) {
-        while let Some(&event) = self.events.get(self.next)
+        while let Some(event) = self.events.get(self.next).cloned()
             && event.at() <= stop
             && !self.blocked(self.next)
         {
@@ -75,7 +75,7 @@ impl Playback {
                 let _ = run.apply(&event);
                 self.stock_next = self.next;
             }
-            self.announce_event(index, event, out);
+            self.announce_event(index, &event, out);
             self.feed_laser(&event, out);
             self.feed_table(out);
             self.feed_homing(&event, out);
@@ -98,8 +98,13 @@ impl Playback {
     }
 
     /// The message of one firmware event, and the laser warnings it raises.
-    fn announce_event(&mut self, index: usize, event: FirmwareEvent, out: &mut Vec<ServerMessage>) {
-        match event {
+    fn announce_event(
+        &mut self,
+        index: usize,
+        event: &FirmwareEvent,
+        out: &mut Vec<ServerMessage>,
+    ) {
+        match *event {
             FirmwareEvent::Spindle { at, on, ccw, s } => out.push(ServerMessage::Spindle {
                 at_ns: at,
                 on,
@@ -152,6 +157,7 @@ impl Playback {
             | FirmwareEvent::Homed { .. }
             | FirmwareEvent::PowerCut { .. }
             | FirmwareEvent::FaultPoint { .. }
+            | FirmwareEvent::Message { .. }
             | FirmwareEvent::Idle { .. } => {}
         }
     }

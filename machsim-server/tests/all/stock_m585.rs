@@ -150,8 +150,8 @@ fn c15_seek_sends_reset_the_whole_grid_and_a_replay_repeats_the_bytes() {
     core.feed(
         &events
             .iter()
-            .copied()
             .filter(|e| e.at().0 <= t)
+            .cloned()
             .collect::<Vec<FirmwareEvent>>(),
     )
     .unwrap();

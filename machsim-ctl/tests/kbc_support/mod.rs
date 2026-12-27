@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+pub mod dialog;
 #[path = "../../../tests/support/reap.rs"]
 pub mod reap;
 

@@ -127,6 +127,7 @@ impl MachineState {
             | FirmwareEvent::Homed { .. }
             | FirmwareEvent::PowerCut { .. }
             | FirmwareEvent::FaultPoint { .. }
+            | FirmwareEvent::Message { .. }
             | FirmwareEvent::Idle { .. } => {}
         }
         Ok(reports)

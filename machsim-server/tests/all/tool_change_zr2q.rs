@@ -144,3 +144,44 @@ fn c06_c08_a_mode_the_machine_file_cannot_serve_fails_at_load_naming_the_setting
         assert!(stderr.contains(machine), "{stderr}");
     }
 }
+
+// ----------------------------------------------------------------------------------------------- spec zr2q part A-iii
+
+#[test]
+fn c16_a_live_run_in_mode_3_reads_the_w_lines_of_the_stand_in_and_ends_as_before() {
+    let mut server = live("zr2q-a3-live", &[]);
+    let mut client = server.connect();
+    assert!(matches!(client.read(), ServerMessage::Hello { .. }));
+    client.send(&ClientMessage::Start);
+    loop {
+        match client.read() {
+            ServerMessage::Ended { .. } => break,
+            ServerMessage::Error { text, .. } => panic!("the live run failed: {text}"),
+            _ => {}
+        }
+    }
+    // The stand-in wrote the `[MSG:]` of `$H` as a `W` line (mode 3), and the server's follower of the file went past it.
+    assert!(logged(&server, "").iter().any(|line| line.ends_with(" W ")));
+}
+
+#[test]
+fn c16_a_recording_with_w_lines_plays_to_its_end_and_the_stream_stays_at_format_18() {
+    let mut server = Server::recorded(
+        &scratch("zr2q-a3-recorded"),
+        "tool-change-mode3.events.txt.gz",
+    );
+    let mut client = server.connect();
+    let ServerMessage::Hello { format_version, .. } = client.read() else {
+        panic!("the first message is not Hello");
+    };
+    // The stream does not carry messages (nothing in the app shows them): its version is the one of part A-ii.
+    assert_eq!(format_version, 18);
+    client.max_and_play();
+    let messages = client.until_ended();
+    assert!(
+        messages
+            .iter()
+            .any(|message| matches!(message, ServerMessage::Tool { tool, .. } if tool.0 == 2)),
+        "the change to T2 is in the stream"
+    );
+}

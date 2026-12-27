@@ -4,13 +4,14 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use machsim_core::{ClockRate, FirmwareEvent, parse_events};
+use machsim_core::{ClockRate, FirmwareEvent, decode_event_bytes, parse_events};
 
 /// Reads what the simulator appended to its event file since the last call.
 pub(crate) struct Tail {
     path: PathBuf,
     offset: u64,
-    partial: String,
+    /// Bytes read, up to the end of the last line that is not whole yet; a read may stop inside a character of a message's text.
+    partial: Vec<u8>,
 }
 
 impl Tail {
@@ -18,7 +19,7 @@ impl Tail {
         Tail {
             path: path.to_path_buf(),
             offset,
-            partial: String::new(),
+            partial: Vec::new(),
         }
     }
 
@@ -31,13 +32,12 @@ impl Tail {
         self.offset += file
             .read_to_end(&mut bytes)
             .context("read the event file")? as u64;
-        self.partial
-            .push_str(&String::from_utf8(bytes).context("the event file is not text")?);
-        let Some(end) = self.partial.rfind('\n') else {
+        self.partial.extend_from_slice(&bytes);
+        let Some(end) = self.partial.iter().rposition(|byte| *byte == b'\n') else {
             return Ok(Vec::new());
         };
-        let complete: String = self.partial.drain(..=end).collect();
-        parse_events(&complete, ClockRate::GRBLHAL_SIM)
+        let complete: Vec<u8> = self.partial.drain(..=end).collect();
+        parse_events(&decode_event_bytes(&complete), ClockRate::GRBLHAL_SIM)
             .context("the firmware wrote an event line that cannot be read")
     }
 }

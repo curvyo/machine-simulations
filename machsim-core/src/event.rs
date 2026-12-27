@@ -6,7 +6,7 @@ use crate::switch::End;
 use crate::{Axis, AxisMask, Ns, SpindleS, ToolNumber};
 
 /// One thing the firmware did at a simulated instant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FirmwareEvent {
     /// One step pulse on every axis in `axes`, all at the same instant (one stepper interrupt).
     /// `negative` holds the direction of those axes only; other axes are never in it.
@@ -132,6 +132,16 @@ pub enum FirmwareEvent {
         /// The fault point's number.
         n: u32,
     },
+    /// A `[MSG:...]` line the firmware wrote to the sender (spec zr2q part A-iii, the tap's `W` event): its text between `[MSG:`
+    /// and `]`, an empty `[MSG:]` as an empty text. It changes nothing in the machine. The tap writes it only while the firmware's
+    /// tool change is `$341` 1 to 3 or an ATC (a macro), in the order of the wire; its tick is that of the event before it and
+    /// only keeps the file in order.
+    Message {
+        /// The tick of the event before it.
+        at: Ns,
+        /// The text; at most [`crate::MESSAGE_MAX_BYTES`] bytes, no control character.
+        text: String,
+    },
     /// The core starts (`idle`) or stops waiting for the sender or a tool-change acknowledgement.
     /// Simulated time spent between the two depends on the host, not on the machine; callers that
     /// need a reproducible stream rebase it (spec yq50 part B). It does not change the machine.
@@ -162,6 +172,7 @@ impl FirmwareEvent {
             | FirmwareEvent::Homed { at, .. }
             | FirmwareEvent::PowerCut { at, .. }
             | FirmwareEvent::FaultPoint { at, .. }
+            | FirmwareEvent::Message { at, .. }
             | FirmwareEvent::Idle { at, .. } => at,
         }
     }
@@ -169,7 +180,7 @@ impl FirmwareEvent {
     /// The same event at another instant.
     #[must_use]
     pub(crate) fn at_time(&self, t: Ns) -> FirmwareEvent {
-        let mut event = *self;
+        let mut event = self.clone();
         match &mut event {
             FirmwareEvent::Step { at, .. }
             | FirmwareEvent::Spindle { at, .. }
@@ -185,6 +196,7 @@ impl FirmwareEvent {
             | FirmwareEvent::Homed { at, .. }
             | FirmwareEvent::PowerCut { at, .. }
             | FirmwareEvent::FaultPoint { at, .. }
+            | FirmwareEvent::Message { at, .. }
             | FirmwareEvent::Idle { at, .. } => *at = t,
         }
         event
