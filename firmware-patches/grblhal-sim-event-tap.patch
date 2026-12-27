@@ -1,8 +1,8 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..1fdc50f 100644
+index 246471e..0ed80cf 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,1440 @@
+@@ -32,6 +32,1577 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -898,6 +898,143 @@ index 246471e..1fdc50f 100644
 +    return settings.tool_change.mode >= ToolChange_Manual && settings.tool_change.mode <= ToolChange_SemiAutomatic;
 +}
 +
++// Spec zr2q part A-iii (ADR zr2q D5, D6): the firmware's `[MSG:...]` lines as "<tick> W <text>", one per line of the wire, in the
++// order of the wire, only while the firmware's tool change is `$341` 1 to 3 or it reports an ATC (a macro): so no recording of
++// any other run changes. The wire is seen byte by byte where the simulator writes it (sim_socket_out), so a message that the
++// simulator writes in several pieces (it cuts a line at 127 bytes), two messages written in a row, and one that a soft reset cuts
++// off each give one whole line or none: a line is a message only when it starts with "[MSG:", ends with "]" and ends at its
++// "\n". The text is the firmware's and a program's `(msg, ...)` comment: untrusted. It is cut at MSG_TEXT_MAX bytes of output
++// (never inside a character), every byte that is not text (a control byte, a byte that is not UTF-8, a C1 control, U+2028,
++// U+2029) is written as U+FFFD, so that no line of the file can be forged or broken by it and the line is always valid UTF-8.
++// The line carries the tick of the line before it (the file's ticks never go back and no other line's tick may depend on this
++// one: the wire is written when the host's UART thread gets to it), is written whole and flushed as every line but a step.
++#define MSG_TEXT_MAX 200      // bytes of text in a W line
++#define MSG_WIRE_MAX 320      // bytes of a wire line kept (a longer line keeps its start; its end is only looked at)
++
++static uint8_t wire_line[MSG_WIRE_MAX];
++static size_t wire_length;
++static bool wire_cr;          // a "\r" is waiting: it ends the line when "\n" follows, else it is part of the text
++static uint8_t wire_last;     // the last byte of the line that is not its end
++static bool wire_over;        // the line is longer than MSG_WIRE_MAX
++
++static bool tap_message_mode (void)
++{
++    return tool_touch_off_mode() || (hal.tool.atc_get_state && hal.tool.atc_get_state() != ATC_None);
++}
++
++// The length of the valid, accepted UTF-8 character at `in` (`left` bytes remain), or 0.
++static size_t message_char (const uint8_t *in, size_t left)
++{
++    uint8_t first = in[0];
++    uint32_t code;
++    size_t length;
++
++    if(first >= 0xC2 && first <= 0xDF) {
++        length = 2;
++        code = first & 0x1Fu;
++    } else if(first >= 0xE0 && first <= 0xEF) {
++        length = 3;
++        code = first & 0x0Fu;
++    } else if(first >= 0xF0 && first <= 0xF4) {
++        length = 4;
++        code = first & 0x07u;
++    } else
++        return 0;
++    if(left < length)
++        return 0;
++    for(size_t i = 1; i < length; i++) {
++        if((in[i] & 0xC0) != 0x80)
++            return 0;
++        code = (code << 6) | (in[i] & 0x3Fu);
++    }
++    if((length == 3 && code < 0x800) || (length == 4 && (code < 0x10000 || code > 0x10FFFF)) || (code >= 0xD800 && code <= 0xDFFF))
++        return 0;
++    if((code >= 0x80 && code <= 0x9F) || code == 0x2028 || code == 0x2029)
++        return 0;
++    return length;
++}
++
++// With event_lock held: the W line of a wire line that is a message.
++static void message_write (const uint8_t *text, size_t length)
++{
++    char line[24 + 3 * MSG_TEXT_MAX + 2], digits[24];
++    char *out = line;
++    size_t used = 0, at = 0, count = 0;
++    uint64_t tick = event_last_tick;
++
++    do {
++        digits[count++] = (char)('0' + tick % 10);
++        tick /= 10;
++    } while(tick);
++    while(count)
++        *out++ = digits[--count];
++    *out++ = ' ';
++    *out++ = 'W';
++    *out++ = ' ';
++    while(at < length) {
++        uint8_t byte = text[at];
++        size_t width = byte >= 0x20 && byte < 0x7F ? 1 : (byte >= 0x80 ? message_char(&text[at], length - at) : 0);
++        size_t need = width ? width : 3;
++
++        if(used + need > MSG_TEXT_MAX)
++            break;
++        if(width) {
++            memcpy(out, &text[at], width);
++            out += width;
++            at += width;
++        } else {
++            *out++ = (char)0xEF;
++            *out++ = (char)0xBF;
++            *out++ = (char)0xBD;
++            at++;
++        }
++        used += need;
++    }
++    *out++ = '\n';
++    event_put(line, (size_t)(out - line));
++    event_flushed_tick = event_last_tick;
++    fflush(args.event_out_file);
++}
++
++// Called by the simulator thread for every byte it writes to the sender, before it is written.
++void sim_tap_wire_byte (uint8_t data)
++{
++    if(!args.event_out_file)
++        return;
++    if(data == '\n') {
++        bool message = wire_length >= 5 && memcmp(wire_line, "[MSG:", 5) == 0 && wire_last == ']';
++
++        if(message && tap_message_mode()) {
++            size_t end = wire_over ? wire_length : wire_length - 1; // a cut line lost its "]" with the rest of its end
++
++            pthread_mutex_lock(&event_lock);
++            message_write(&wire_line[5], end - 5);
++            pthread_mutex_unlock(&event_lock);
++        }
++        wire_length = 0;
++        wire_cr = false;
++        wire_over = false;
++        wire_last = 0;
++        return;
++    }
++    if(wire_cr) { // a "\r" that no "\n" followed
++        wire_cr = false;
++        if(wire_length < MSG_WIRE_MAX)
++            wire_line[wire_length++] = '\r';
++        else
++            wire_over = true;
++    }
++    if(data == '\r') {
++        wire_cr = true;
++        return;
++    }
++    wire_last = data;
++    if(wire_length < MSG_WIRE_MAX)
++        wire_line[wire_length++] = data;
++    else
++        wire_over = true;
++}
++
 +static on_state_change_ptr on_state_change;
 +static sys_state_t tap_state;
 +
@@ -1443,7 +1580,7 @@ index 246471e..1fdc50f 100644
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -62,6 +1496,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
+@@ -62,6 +1633,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
  
  static void driver_delay_ms (uint32_t ms, void (*callback)(void))
  {
@@ -1451,7 +1588,7 @@ index 246471e..1fdc50f 100644
      if((delay.ms = ms) > 0) {
          systick_timer.enable = 1;
          if(!(delay.callback = callback))
-@@ -131,6 +1566,11 @@ static void stepperWakeUp (void)
+@@ -131,6 +1703,11 @@ static void stepperWakeUp (void)
  // Disables stepper driver interrupts
  static void stepperGoIdle (bool clear_signals)
  {
@@ -1463,7 +1600,7 @@ index 246471e..1fdc50f 100644
      timer[STEPPER_TIMER].value = 0;
      timer[STEPPER_TIMER].load = 0;
      mcu_timer_enable(STEPPER_TIMER, false);  // disable + keep timer_enabled_mask in sync
-@@ -159,6 +1599,22 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +1736,22 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
@@ -1486,7 +1623,7 @@ index 246471e..1fdc50f 100644
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -227,9 +1683,21 @@ static limit_signals_t limitsGetHomeState()
+@@ -227,9 +1820,21 @@ static limit_signals_t limitsGetHomeState()
  
  #endif
  
@@ -1509,7 +1646,7 @@ index 246471e..1fdc50f 100644
      gpio[LIMITS_PORT0].irq_state.mask = 0;
  
    #if SQUARING_ENABLED
-@@ -244,7 +1712,11 @@ static control_signals_t systemGetState (void)
+@@ -244,7 +1849,11 @@ static control_signals_t systemGetState (void)
  {
      control_signals_t signals;
  
@@ -1522,7 +1659,7 @@ index 246471e..1fdc50f 100644
  	signals.limits_override = settings.control_invert.limits_override;
  
      if(settings.control_invert.mask)
-@@ -267,34 +1739,57 @@ probe_state_t probeGetState (void)
+@@ -267,34 +1876,57 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -1582,15 +1719,15 @@ index 246471e..1fdc50f 100644
  }
  
  // Returns spindle state in a spindle_state_t variable
-@@ -312,17 +1807,18 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -312,17 +1944,18 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
      if(spindle == NULL)
          return false;
  
 -	static spindle_pwm_t spindle_pwm;
--
--	spindle_precompute_pwm_values(spindle, &spindle_pwm, &settings.pwm_spindle, 1000000);
 +	spindle_precompute_pwm_values(spindle, &sim_spindle_pwm, &settings.pwm_spindle, 1000000);
  
+-	spindle_precompute_pwm_values(spindle, &spindle_pwm, &settings.pwm_spindle, 1000000);
+-
 -//    spindle_update_caps(spindle, spindle->cap.variable ? &spindle_pwm : NULL);
 +    // Spec qrdr part A: $30, $31 and $32 take effect without a restart (ADR aafb open problem 3).
 +    spindle_update_caps(spindle, spindle->cap.variable ? &sim_spindle_pwm : NULL);
@@ -1605,7 +1742,7 @@ index 246471e..1fdc50f 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -354,6 +1850,8 @@ static uint_fast16_t valueSetAtomic (volatile uint_fast16_t *ptr, uint_fast16_t
+@@ -354,6 +1987,8 @@ static uint_fast16_t valueSetAtomic (volatile uint_fast16_t *ptr, uint_fast16_t
  
  void settings_changed (settings_t *settings, settings_changed_flags_t changed)
  {
@@ -1614,7 +1751,7 @@ index 246471e..1fdc50f 100644
      if(changed.spindle) {
          spindleConfig(spindle_get_hal(spindle_id, SpindleHAL_Configured));
          if(spindle_id == spindle_get_default())
-@@ -423,7 +1921,12 @@ void sim_process_realtime (uint_fast16_t state)
+@@ -423,7 +2058,12 @@ void sim_process_realtime (uint_fast16_t state)
  
      grbl_print_recent_block(); // on this (grbl) thread, which owns the planner
  
@@ -1628,7 +1765,7 @@ index 246471e..1fdc50f 100644
      on_execute_realtime(state);
  }
  
-@@ -444,7 +1947,26 @@ __attribute__((weak)) void board_init (void)
+@@ -444,7 +2084,26 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
@@ -1655,7 +1792,7 @@ index 246471e..1fdc50f 100644
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
  
-@@ -460,6 +1982,25 @@ bool driver_init ()
+@@ -460,6 +2119,25 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -1681,7 +1818,7 @@ index 246471e..1fdc50f 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -520,6 +2061,7 @@ bool driver_init ()
+@@ -520,6 +2198,7 @@ bool driver_init ()
      hal.driver_cap.step_pulse_delay = On;
  
      hal.signals_cap.safety_door_ajar = On;
@@ -1689,7 +1826,7 @@ index 246471e..1fdc50f 100644
      hal.driver_cap.control_pull_up = On;
      hal.driver_cap.limits_pull_up = On;
      hal.driver_cap.probe_pull_up = On;
-@@ -540,6 +2082,7 @@ void Control_IRQHandler (void)
+@@ -540,6 +2219,7 @@ void Control_IRQHandler (void)
  {
      gpio[CONTROL_PORT].irq_state.value = ~CONTROL_MASK;
      hal.control.interrupt_callback(hal.control.get_state());
@@ -1697,7 +1834,7 @@ index 246471e..1fdc50f 100644
  }
  
  void Limits0_IRQHandler (void)
-@@ -561,6 +2104,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +2241,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
@@ -2185,7 +2322,7 @@ index fa4cee7..560a839 100644
      }
  
 diff --git a/src/simulator.c b/src/simulator.c
-index 1a2bd3a..708b07d 100644
+index 1a2bd3a..15addee 100644
 --- a/src/simulator.c
 +++ b/src/simulator.c
 @@ -60,6 +60,41 @@ void shutdown_simulator (void)
@@ -2269,7 +2406,15 @@ index 1a2bd3a..708b07d 100644
          if (ns_busy == 0)
              ns_busy = 1;
          uint64_t ticks_done = sim.masterclock - frame_start_ticks;
-@@ -249,6 +302,7 @@ void sim_socket_out (uint8_t data)
+@@ -240,6 +293,7 @@ void sim_socket_out (uint8_t data)
+     static uint8_t len = 0;
+     static bool continuation = 0;
+ 
++    sim_tap_wire_byte(data); // spec zr2q part A-iii: the firmware's [MSG:...] lines
+     buf[len++] = data;
+     // Send only on '\n' (grblHAL lines end "\r\n") or when the buffer is full,
+     // so a whole line goes out as ONE send(). Flushing on '\r' too used to
+@@ -249,6 +303,7 @@ void sim_socket_out (uint8_t data)
      if(data == '\n' || len >= 127) {
  //        if (args.comment_char && !continuation)
  //            fprintf(args.serial_out_file, "%c ", args.comment_char);
@@ -2277,7 +2422,7 @@ index 1a2bd3a..708b07d 100644
  #ifdef WIN32
          if(sim.socket_fd != INVALID_SOCKET) {
              if(send(sim.socket_fd, buf, len, 0) == SOCKET_ERROR)
-@@ -260,6 +314,9 @@ void sim_socket_out (uint8_t data)
+@@ -260,6 +315,9 @@ void sim_socket_out (uint8_t data)
                  exit(-10);
          }
  #endif
@@ -2288,7 +2433,7 @@ index 1a2bd3a..708b07d 100644
          continuation = (len >= 128); 
          len = 0;
 diff --git a/src/simulator.h b/src/simulator.h
-index 6f9f3e6..c1d45f8 100644
+index 6f9f3e6..6f56b22 100644
 --- a/src/simulator.h
 +++ b/src/simulator.h
 @@ -31,6 +31,9 @@
@@ -2319,7 +2464,7 @@ index 6f9f3e6..c1d45f8 100644
      float speedup;          // desired factor how much faster/slower sim time is compared to real time. 0 means "a fast at possible"
      double step_time;       // Minimum time step for printing stepper values, in sim time. Given by user via command line
      uint8_t comment_char;   // Char to prefix comments; default  '#' 
-@@ -82,6 +89,22 @@ void shutdown_simulator (void);
+@@ -82,6 +89,23 @@ void shutdown_simulator (void);
  // Simulates the hardware until sim.exit is set.
  void sim_loop (void);
  
@@ -2334,6 +2479,7 @@ index 6f9f3e6..c1d45f8 100644
 +void sim_tap_line_count (const char *line, size_t length);
 +void sim_tap_line_sent (const char *line, size_t length);
 +void sim_tap_control_irq (void);
++void sim_tap_wire_byte (uint8_t data);
 +
 +// The event tap (driver.c, issue 112): flush the buffered lines from a signal handler; flush and hold the lock at the orderly end.
 +void sim_tap_signal_flush (void);
