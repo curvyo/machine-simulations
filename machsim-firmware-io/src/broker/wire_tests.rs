@@ -357,7 +357,7 @@ fn the_text_of_a_line_that_waits_for_an_input_is_logged_once() {
     let mut state = state_with(vec![(
         FaultKind::Input {
             pin: Pin::Door,
-            on: true,
+            level: machsim_core::fault::Level::On,
             duration: None,
         },
         1,
@@ -386,7 +386,7 @@ fn a_realtime_byte_behind_the_line_that_waits_for_an_input_goes_on_at_once() {
     let mut state = state_with(vec![(
         FaultKind::Input {
             pin: Pin::Door,
-            on: true,
+            level: machsim_core::fault::Level::On,
             duration: None,
         },
         1,

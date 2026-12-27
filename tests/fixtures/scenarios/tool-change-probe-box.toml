@@ -1,0 +1,17 @@
+format_version = 1
+
+# Spec zr2q part A-ii: the setter is never hit, scripted by position. The pin `probe` is forced open when the machine first stands
+# inside a box around the setter's X and Y above the G59.3 Z (machine mm: the setter stands at X 250, Y 150, `touch_off_z` -40),
+# i.e. at the end of the retracted move to the setter: the probe move that follows ends in the firmware's ALARM:5 at the search
+# end. Run it with tests/fixtures/tool-change-mode3.nc.
+config = "../../../config"
+machine = "limits-setter-router"
+tools = "probe-tools"
+settings = ["$22=9", "$23=3", "$24=100", "$25=1000", "$26=25", "$27=1", "$130=300", "$131=200", "$132=100", "$341=3"]
+
+[[fault]]
+id = "setter-open-at-the-setter"
+kind = "input"
+pin = "probe"
+level = "off"
+position = { x = [248.0, 252.0], y = [148.0, 152.0], z = [-40.0, 0.0] }

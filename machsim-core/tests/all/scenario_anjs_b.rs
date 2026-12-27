@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use machsim_core::config::{ConfigError, Scenario, parse_scenario};
-use machsim_core::fault::{FaultKind, Trigger, faults_toml, ticks_of};
+use machsim_core::fault::{FaultKind, Level, Trigger, faults_toml, ticks_of};
 use machsim_core::pin::{Pin, PinMask};
 use machsim_core::{AxisMask, Mm};
 use machsim_core::{ClockRate, FirmwareEvent, ParseError, parse_events};
@@ -36,7 +36,7 @@ fn c16_the_door_scenario_reads_as_a_door_that_opens_at_x_50_for_two_seconds() {
         fault.kind,
         FaultKind::Input {
             pin: Pin::Door,
-            on: true,
+            level: Level::On,
             duration: Some(ticks_of(2.0)),
         }
     );
@@ -61,12 +61,12 @@ fn c20_c21_every_part_b_scenario_reads_with_its_triggers() {
         [
             FaultKind::Input {
                 pin: Pin::Door,
-                on: true,
+                level: Level::On,
                 duration: None
             },
             FaultKind::Input {
                 pin: Pin::Door,
-                on: false,
+                level: Level::Off,
                 duration: None
             },
         ]
@@ -80,7 +80,7 @@ fn c20_c21_every_part_b_scenario_reads_with_its_triggers() {
 fn c23_an_unknown_pin_a_bad_level_and_a_duration_of_zero_fail_loading_at_the_key() {
     assert_eq!(
         error_of("bad-fault-input-pin.toml"),
-        "bad-fault-input-pin.toml:5:7: `pin` \"bell\" is not one of door, estop, reset, hold, start"
+        "bad-fault-input-pin.toml:5:7: `pin` \"bell\" is not one of door, estop, reset, hold, start, probe"
     );
     assert_eq!(
         error_of("bad-fault-input-level.toml"),

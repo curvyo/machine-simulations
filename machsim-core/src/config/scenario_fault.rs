@@ -8,7 +8,7 @@ use super::{ConfigError, Source};
 use crate::Mm;
 use crate::fault::{
     DELAY_MAX_S, DURATION_MAX_S, Fault, FaultKind, GARBLE_BYTE_MAX, Garble, ID_MAX, LINE_MAX,
-    POINTS_MAX, Region, TIME_MAX_S, Trigger, ticks_of, valid_id,
+    Level, POINTS_MAX, Region, TIME_MAX_S, Trigger, ticks_of, valid_id,
 };
 use crate::pin::Pin;
 
@@ -363,7 +363,7 @@ fn input_of<'a>(
         })
     };
     let pin_value = need(raw.pin.as_ref(), "pin")?;
-    let pins = Pin::NAMES.join(", ");
+    let pins = Pin::WORDS.join(", ");
     let Some(pin) = pin_value.get_ref().as_str().and_then(Pin::parse) else {
         let shown = pin_value.get_ref().as_str().map_or_else(
             || format!("`pin` must be a string, one of {pins}"),
@@ -372,20 +372,39 @@ fn input_of<'a>(
         return Err(source.error(&pin_value.span(), shown));
     };
     let level_value = need(raw.level.as_ref(), "level")?;
-    let on = match level_value.get_ref().as_str() {
-        Some("on") => true,
-        Some("off") => false,
+    let level = match (level_value.get_ref().as_str(), pin) {
+        (Some("on"), _) => Level::On,
+        (Some("off"), _) => Level::Off,
+        (Some("auto"), Pin::Probe) => Level::Auto,
+        (_, Pin::Probe) => {
+            return Err(source.error(
+                &level_value.span(),
+                "`level` must be \"on\", \"off\" or \"auto\" for the pin \"probe\"",
+            ));
+        }
         _ => {
             return Err(source.error(&level_value.span(), "`level` must be \"on\" or \"off\""));
         }
     };
+    if pin == Pin::Probe
+        && let Some(duration) = &raw.duration
+    {
+        return Err(source.error(
+            &duration.span(),
+            "`duration` is not a key of the pin \"probe\": a probe forced stays until a fault sets it \"auto\"",
+        ));
+    }
     let duration = raw
         .duration
         .as_ref()
         .map(|value| number(source, "duration", value, (0.0, DURATION_MAX_S), true))
         .transpose()?
         .map(|seconds| ticks_of(seconds).max(1));
-    Ok(FaultKind::Input { pin, on, duration })
+    Ok(FaultKind::Input {
+        pin,
+        level,
+        duration,
+    })
 }
 
 fn garble_of(source: &Source<'_>, table: &Spanned<RawFault>) -> Result<Garble, ConfigError> {

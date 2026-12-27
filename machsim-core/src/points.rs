@@ -253,7 +253,7 @@ mod tests {
         fault(
             FaultKind::Input {
                 pin,
-                on: true,
+                level: crate::fault::Level::On,
                 duration: Some(32_000_000),
             },
             trigger,
