@@ -270,3 +270,42 @@ The spec's sentences of criteria 16 and 17 were right except that criterion 16 a
   rule, idle marks, the rest rule with `CYCLE_START_PASSES`) and the two race fixes of PR #123 are untouched: the patch adds one
   function and one call; the `~` handling and the transmit interrupt code are not reordered. All 128 zr2q tests (parts A-i and A-ii,
   the determinism ones among them) passed with the new tap before any A-iii test was written.
+
+## Result (part A-iii)
+
+- Criteria 16 and 17 done, and the A-iii part of 26: tests `messages_zr2q_a3` (24, default, on the recorded runs of the real firmware),
+  `acceptance_zr2q_a3` (7 ignored on the built simulator, 2 default on the stand-in), `acceptance_zr2q_a3_modes` (5 ignored), two
+  default server tests; every real-simulator claim of two runs passed 3 of 3 times in a row. Part A-iii is not Done (the spec's status
+  line says `In progress (part A-iii)`).
+- Gate of CLAUDE.md §6: fmt, clippy, doc, `check_docs.py` clean; nextest 2602 passed, also with `firmware/` renamed away inside the
+  repository and moved back.
+- Ignored suite (`xvfb-run -a cargo nextest run --workspace --profile screenshots --run-ignored only --no-fail-fast`): 439 of 442
+  passed. Three failures, none from this branch (each passes alone, and the first two failed the same way before):
+  1. `acceptance_zr2q_a1::c01_two_runs_of_a_mode_3_touch_off_one_under_load_have_the_same_ticks` (part A-i, criterion 1): the loaded
+     run's first release `P 0` came 1 687 616 ticks later and 98 steps further (232 160 steps against 232 062). **A defect of the tap
+     on `main` too, about 1 run in 30, not introduced here**: `main`'s patch rebuilt and the same test run 30 times alone failed once
+     (run 7, the very same numbers, `P 0` at 1 418 984 488), this branch's patch failed 1 in 12 and 0 in 30 (the earlier 24 of 24 of
+     part A-i was a lucky streak). It is the first probe's stop in the touch-off: one of two discrete outcomes, the second a late stop
+     of the probe cycle under load. Not fixed here (the probe barrier and the `~` handling are not to be touched in this part); a
+     separate issue.
+  2. `machsim-app::acceptance_s9ke::c01_serve_starts_one_child_whose_hello_matches_a_hand_started_server` (`another client is
+     connected` at the first test of the run: a server of another test still held its port); passes alone.
+  3. `machsim-firmware-io::repeated_error::the_patched_firmware_alone_repeats_the_error_too` (`error:7` as the first reply; the
+     sibling that runs the unpatched build failed so in part A-ii); passes alone.
+- Deviations (Proposals):
+  1. `FirmwareEvent` is no longer `Copy` (the text is a `String`): `playback/run.rs` clones, three existing tests changed `.copied()` to
+     `.filter(..).cloned()` or `.clone()` and one `match` got its `W` arm; nothing else of them changed.
+  2. D5 caught `W` "where `sim_socket_out` already counts reply lines"; the tap reads the wire byte by byte there instead, because the
+     simulator cuts a line at 127 bytes (dated note in `adrs.md`).
+  3. The text limit (200 bytes) and the replacement of every byte that is not text by U+FFFD are ours; the spec asked only for "bounded"
+     and "must not break the parser". A cut text has no marker. The reader refuses a longer text rather than cutting it.
+  4. The stand-in writes the `W` line in modes 1 to 3 as the tap does (its `$H` ends with `[MSG:]` like the firmware); it does not run
+     the manual modes, so the criterion 17 tests are on the recorded runs and on the real simulator.
+  5. The recordings of modes 1 and 2 come with a transcript and a recorder script (`tests/support/record_manual_tool_change.py`)
+     instead of a built-in sender run (the built-in senders refuse these modes); `tap_wire_check.py` checks the tap's own reader for
+     the cases the firmware does not produce on demand (a message cut by a reset: 60 of 60 tries on the real firmware cut none).
+  6. `machsim-server`'s follower of the event file keeps the bytes of a half line (it cut a UTF-8 text in the middle before and refused
+     the file); `machsim-ctl` and `--events` decode lossy.
+  7. `machsim-core/src/parse.rs` is 504 lines (443 before): one parser of one file format, the `W` part is about 60 lines; not split.
+  8. The first `(msg,)` of a program prints nothing (the firmware), so the tests take the empty text from `$H` and from the manual
+     change; the spec's "an empty `[MSG:]` an empty text" holds there.
