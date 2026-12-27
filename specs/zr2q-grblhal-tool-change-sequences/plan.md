@@ -141,11 +141,11 @@ level `auto`).
   scenario, the detail of the fault in the dump; broker: the command word.
 - [x] T3 (criterion 12) Stand-in: the pin, `P` lines, `Pn:P`, `G38` with a closed probe.
 - [x] T4 (criteria 12, 13, 15) Recorded runs of the real firmware (closed, open, box) and their default-suite tests on the core.
-- [ ] T5 (criteria 12, 13, 14, 15) Real-simulator tests `machsim-ctl/tests/acceptance_zr2q_a2.rs` (`#[ignore]`d): the two failures
+- [x] T5 (criteria 12, 13, 14, 15) Real-simulator tests `machsim-ctl/tests/acceptance_zr2q_a2.rs` (`#[ignore]`d): the two failures
   twice (one under load), the order of `U`, `A`, `U`; the recovery by soft reset and the characterisation of `$X` alone; the box.
-- [ ] T6 (criterion 15) Default-suite tests of the refusals (`bad-fault-probe-*`, controller) and of the stand-in run.
-- [ ] T7 (criterion 26, A-ii part) README, testing guide ("when the setter fails"), `docs/config-formats.md`, fixtures README.
-- [ ] T8 Gate, gate without `firmware/`, ignored suite, screenshots.
+- [x] T6 (criterion 15) Default-suite tests of the refusals (`bad-fault-probe-*`, controller) and of the stand-in run.
+- [x] T7 (criterion 26, A-ii part) README, testing guide ("when the setter fails"), `docs/config-formats.md`, fixtures README.
+- [x] T8 Gate, gate without `firmware/`, ignored suite, screenshots.
 
 ## Criteria
 
@@ -160,3 +160,25 @@ level `auto`).
 
 Gate of CLAUDE.md §6 into a file, once more with `firmware/` renamed away inside the repository; the `#[ignore]` suite once with
 `--no-fail-fast` under `xvfb-run`; the demo as text files and a picture of the app in the alarm state (scratchpad `screens55a2/`).
+
+## Result (part A-ii)
+
+- Criteria 12, 13, 14, 15 done: tests `acceptance_zr2q_a2` (7 ignored on the built simulator, 5 default on the stand-in), the recorded runs
+  `tool-change-probe-{closed,open,box}` on the core. The four real determinism claims (closed, open, box; two runs, one beside eight
+  busy loops) passed 5 of 5 runs in a row.
+- Gate of CLAUDE.md §6: fmt, clippy, doc, `check_docs.py` clean; nextest 2568 passed, also with `firmware/` renamed away.
+  Ignored suite (`--no-fail-fast`): 407 of 408 passed; the one failure, `repeated_error::the_unpatched_firmware_repeats_the_error_too`,
+  runs the separate *unpatched* simulator build and fails on its first reply (`error:7` before the expected list); it does not
+  touch the tap and is not from this branch.
+- Deviations (Proposals):
+  1. `Level` replaces the `on: bool` of `FaultKind::Input` (needed for `auto`); the struct literals in four existing test files and
+     the pin message assertion in two (it lists `probe` now) were adapted, nothing else in those tests changed.
+  2. The tap's rest rule now treats the core's tool change as running from the sender's cycle start until the hook's end call
+     (found by criterion 12: under load a `line` fault behind `T1 M6` fell into the pending touch-off).
+  3. Two-run comparisons compare the `R` lines and `states` before the first `tool` by name only: the `run` line of a move that
+     the next program line (`T2 M6`, with its `M 0`/`C 0` events) follows is stamped by the grbl thread and differs by about
+     9 ms of machine time between runs; it does so on `main` too (a never-firing `door` fault, 5 of 6 runs). The change itself is
+     compared tick for tick. Not fixed here: it is how the tap stamps the grbl thread's own events during idle.
+  4. Criterion 14's last clause (`G0 Z-10` moves X, Y back to those of the `M6`) is not what the firmware does here: after `$X`
+     alone the next change ends with `T 2` at the retract height and a `G0 Z-10` moves Z only. The test pins that.
+  5. Line triggers count from a soft reset again but fire once, so the "auto" fault of the recovery example is at line 5.
