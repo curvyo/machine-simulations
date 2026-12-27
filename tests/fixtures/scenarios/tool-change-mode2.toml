@@ -1,0 +1,9 @@
+format_version = 1
+
+# Spec zr2q part A-iii: the limits setter router with the homing settings of limits-home.toml and grblHAL's manual touch-off
+# (`$341=2`, at G59.3: the harness sends G10 L2 P9 from touch_off_z, the core's own handler, driven by a test sender over TCP:
+# the built-in senders refuse it); `$342` is the longest probe travel of $TPW.
+config = "../../../config"
+machine = "limits-setter-router"
+tools = "probe-tools"
+settings = ["$22=9", "$23=3", "$24=100", "$25=1000", "$26=25", "$27=1", "$130=300", "$131=200", "$132=100", "$341=2"]

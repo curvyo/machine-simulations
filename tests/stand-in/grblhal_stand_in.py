@@ -21,6 +21,8 @@ Spec hzak part C: `T<n> M6` to the tool it already has holds nothing and writes 
 answered only after `~` and the status says `Hold:0` meanwhile (real grblHAL, 2026-12-14); every `~` is logged as a line of
 `<event file>.realtime`. Spec zr2q: the byte 0xA3 (tool change acknowledgement) is logged there as the line `0xA3` and does nothing
 else; the stand-in does not run the core's automatic touch-off (`$341=3`), it ends a tool change with `~` as in mode 0.
+Spec zr2q part A-iii: while `$341` is 1 to 3 every `[MSG:...]` line it sends is also written as `<tick> W <text>` (the real tap's line, for the
+messages the stand-in has: `[MSG:]` after `$H` and the alarm texts).
 Spec 2vw2: with the environment variable STAND_IN_STRICT_FEED set, `G1` before any feed rate was given is `error:22`
 (like grblHAL; older tests send `G1` without one); `!` puts the status in `Hold:0` (a feed hold,
 no reply is owed), `~` ends it.
@@ -457,6 +459,10 @@ soft_reset_asked = False
 def say(text):
     """A line to the sender: the tap's own lines go in the byte stream, like the firmware's replies."""
     if client is not None:
+        # Spec zr2q part A-iii: like the tap, a `[MSG:...]` line is also written as `W <text>`, only while `$341` is 1 to 3.
+        for line in text.splitlines():
+            if line.startswith("[MSG:") and line.endswith("]") and 1 <= setting(341) <= 3:
+                emit("W " + line[5:-1])
         client.sendall(text.encode())
 
 
@@ -1014,7 +1020,7 @@ def feed(data):
             if critical or unlock_message:
                 # As the firmware after a reset out of a critical alarm (protocol.c: the lock message once the input is flushed):
                 # a sender waits for this line before it sends anything, as bytes sent earlier are thrown away (issue 91).
-                client.sendall(b"[MSG:'$H'|'$X' to unlock]\r\n")
+                say("[MSG:'$H'|'$X' to unlock]\r\n")
             critical = False
             received.write("0x18\n")
             received.flush()

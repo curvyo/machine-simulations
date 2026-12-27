@@ -233,6 +233,7 @@
     }
   ],
   "homed": ["x", "y", "z"],
+  "messages": ["", "Reference tool length offset established"],
   "faults": [],
   "lines": {
     "started": 6,
@@ -240,7 +241,7 @@
     "answered": 6
   },
   "transport": {
-    "tcp": "127.0.0.1:33357",
+    "tcp": "127.0.0.1:46477",
     "pty": null
   }
 }

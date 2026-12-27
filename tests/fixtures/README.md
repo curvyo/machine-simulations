@@ -6,7 +6,7 @@ Recorded once by the spike of issue #2 (branch `spike/firmware-tap`, `spike/READ
 - Simulator: [grblHAL Simulator](https://github.com/grblHAL/Simulator) `63fd410`, core `ed377fe`, with
   `firmware-patches/grblhal-sim-event-tap.patch` (the spike's `-E` tap, unchanged).
 - Event line: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <S>` (S with up to three decimals since spec qrdr: `12000.000`; the recorded files below keep their whole numbers and parse the same), `<tick> Q <S> <duty> <period>` (the power the stepper applies from the start of a segment, spec qrdr; none of the recorded files below has it), `<tick> C <flood> <mist>`,
-  `<tick> T <tool>`, `<tick> U <tool>` (the tool the probe model measures with, spec zr2q part A-i; only `tool-change-mode3` has it), `<tick> I <0|1>` (idle marker, spec yq50; none of the fixtures below has it), `<tick> P <0|1>` (probe input, spec n030; only the tool-length fixtures have it), `<tick> L <line>` (program line, spec 8s5x; only `3axis-lines` has it), `<tick> A <code>` (the firmware raised an alarm, spec kthx part A; none of the recorded files has it), `<tick> F <n>` (the simulated clock stopped at fault point `n`, spec kthx part D; none of the recorded files has it) and `0 G <n> <text>` (line `n` of the program, tick 0 before every other event; only `3axis-lines` has it); 16 MHz tick; bit 0 = X, 1 = Y, 2 = Z; direction bit set = negative.
+  `<tick> T <tool>`, `<tick> U <tool>` (the tool the probe model measures with, spec zr2q part A-i; only `tool-change-mode3` has it), `<tick> I <0|1>` (idle marker, spec yq50; none of the fixtures below has it), `<tick> P <0|1>` (probe input, spec n030; only the tool-length fixtures have it), `<tick> L <line>` (program line, spec 8s5x; only `3axis-lines` has it), `<tick> A <code>` (the firmware raised an alarm, spec kthx part A; none of the recorded files has it), `<tick> F <n>` (the simulated clock stopped at fault point `n`, spec kthx part D; none of the recorded files has it), `<tick> W <text>` (a `[MSG:...]` line of the firmware, spec zr2q part A-iii; only the `tool-change-mode*` recordings have it) and `0 G <n> <text>` (line `n` of the program, tick 0 before every other event; only `3axis-lines` has it); 16 MHz tick; bit 0 = X, 1 = Y, 2 = Z; direction bit set = negative.
 - Expected values in the tests are written by hand from the spike's `summary.txt` and the `?` replies
   in the `*.transcript.txt` files here (default machine: 250 steps/mm).
 
@@ -266,3 +266,24 @@ updated, never by a test.
 | `tool-change-probe-closed.events.txt.gz`, `.dump.json` | `tool-change-probe-closed.toml`, `tool-change-fail.nc` | `T1 M6` touches off (`U 1`, two probes, `T 1`); the fault `F 0` (`P 1`) before `T2 M6`; `U 2`, `R alarm`, `A 4`, `U 1`; no `T 2`; the dump has `alarms` `[4]`, `tool` 1, `Pn:P` in the status |
 | `tool-change-probe-open.events.txt.gz`, `.dump.json` | `tool-change-probe-open.toml`, `tool-change-fail.nc` | the same up to `F 0` (no `P 1`), then `U 2`, `R alarm`, `A 5` at Z -70 (G59.3 Z -40, `$342` 30), `U 1`; `$#` `[PRB:250.000,150.000,-70.000:0]` |
 | `tool-change-probe-box.events.txt.gz`, `.dump.json` | `tool-change-probe-box.toml`, `tool-change-mode3.nc` | the fault fires in the box at the setter above the G59.3 Z, then `U 2`, `A 5`, `U 0` (no tool before); `tool` null |
+
+## Messages and the manual touch-off modes (spec zr2q part A-iii), recorded 2026-12-27
+
+Same firmware and tap as above plus the `W` line (the firmware's `[MSG:...]` lines in modes `$341` 1 to 3; adrs D5, D6).
+
+`tool-change-mode3.*` was **re-recorded** with the command of the part A-i section; against the part A-i recording the event file has
+the same lines except two new `W` lines (`W ` after `$H`, `W Reference tool length offset established` during the second probe; plan.md
+shows the comparison), and the dump the same keys plus `messages`. `tool-change-probe-{closed,open,box}.*` are **not** re-recorded:
+they are runs of mode 3 without `W` and show that an old recording still parses.
+
+`tool-change-mode1.*` and `tool-change-mode2.*` are recorded by `python3 tests/support/record_manual_tool_change.py <1|2>
+tests/fixtures/tool-change-mode<1|2>` (needs `cargo build -p machsim-ctl` and the built simulator): a test sender over TCP with the
+scenarios `tests/fixtures/scenarios/tool-change-mode{1,2}.toml`, `--speed 0`, the event file rebased (gap 1 s). Replaced by hand with
+this README updated, never by a test. The two runs of the script are equal (event file and transcript, checked twice). The transcript
+is every line the sender sent (`> text`) and every line the firmware wrote back (`< text`), the status lines left out except the ones
+a wait ended on (shortened to state and `MPos:`).
+
+| Fixture | Input | Expected |
+|---|---|---|
+| `tool-change-mode2.events.txt.gz`, `.dump.json`, `.transcript.txt` | `$H`, a move to X 100 Y 60 Z -20, `T2 M6`, 0xA3, `~` (too early), `$TPW`, `~` | `Tool` at the setter (X 250 Y 150 Z -40) from the `M6` on; `messages` `""`, `Warning: Perform a probe with $TPW first!`, `Press cycle start to continue.`, `""`; `U 2`, `P 1`, `P 0`, `P 1`, `P 0`, then `T 2`; `states` `home`, `idle`, `tool`, `idle` |
+| `tool-change-mode1.events.txt.gz`, `.dump.json`, `.transcript.txt` | the same, with a `$TPW` that touches nothing (`error:47`) and two jogs to the setter before the probe | `Tool` over X 100 Y 60 at Z 0; `messages` `""`, the warning, `Probe failed, try again.`, `Remove any touch plate and press cycle start to continue.`, `""`; no `P` before the failed probe's message; no alarm |
