@@ -87,6 +87,9 @@ def main():
               case(b"[MSG:partial text", b"\r\nGrblHAL 1.1f ['$' or '$HELP' for help]\r\n[MSG:after]\r\n"), ["after"])
         check("a cut message glued to the next is one wire line", case(b"[MSG:par", b"[MSG:whole]\r\n"), ["par[MSG:whole"])
         check("lines that are no message", case(b"<Idle|MPos:0>\r\n[PRB:1,2,3:1]\r\n[MSG:no end\r\nok\r\n"), [])
+        check("a message cut between its CR and LF, then the banner's CRLF, is the whole text",
+              case(b"[MSG:abc]\r", b"\r\nGrblHAL 1.1f ['$' or '$HELP' for help]\r\n"), ["abc"])
+        check("a message cut between its CR and LF, then an LF, is the whole text", case(b"[MSG:abc]\r", b"\n"), ["abc"])
         check("a message needs its line end", case(b"[MSG:x]"), [])
         check("mode 0 writes none", case(b"[MSG:hidden]\r\n", mode=0), [])
         check("a lone carriage return is a character, not a line end", case(b"[MSG:a\rb]\r\n"), ["a" + FFFD + "b"])
