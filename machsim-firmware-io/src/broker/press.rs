@@ -202,7 +202,7 @@ mod tests {
         let mut state = state_with_faults(Vec::new());
         state.points.input_set(Pin::Probe, true);
         assert!(!state.points.door_open && !state.points.door_blocks);
-        assert!(state.points.switch_back.is_empty());
+        assert_eq!(state.points.switch_back, []);
     }
 
     #[test]
