@@ -56,13 +56,13 @@ fn criterion_12_a_setter_closed_before_the_probe_move_is_the_firmwares_alarm_4()
         "{status}"
     );
     assert_eq!(dump["position"]["z"], -40.0);
-    let states: Vec<&str> = dump["states"]
+    let names: Vec<&str> = dump["states"]
         .as_array()
         .unwrap()
         .iter()
         .map(|s| s["state"].as_str().unwrap())
         .collect();
-    assert_eq!(states.last(), Some(&"alarm"));
+    assert_eq!(names.last(), Some(&"alarm"));
     // The change of T2 never ended: T1 stays, nothing says T 2.
     let story = story(&events);
     assert!(!story.contains(&"T 2".to_owned()), "{story:?}");
