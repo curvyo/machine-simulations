@@ -215,11 +215,12 @@ Part A-ii
     `firmware`, state `Alarm`, no `T`, `?` shows `Pn:P`; given `off` with the setter in reach, `alarms` `[{ code: 5 }]` after the
     whole probe travel (`$342`) and `$#` `[PRB:..:0]`. Two runs.
 13. Given either failure of criterion 12 with T1 before, then the event file has `U 2` (probe start), the `A` line and `U 1`
-    (the hook's end call with the firmware's current tool; order verify), no `T`; `tool` and `?` `T:` stay 1; a `G38.2` to the
-    setter after 0x18 and `$X` stops at T1's height: the model uses the firmware's tool, physically T2 may be in (known limit, guide).
+    (the hook's end call with the firmware's current tool; order verify), no `T`; the dump's `tool` stays 1 (`?` has no
+    `T:` in `Alarm`, and never says `T:2`); a `G38.2` to the setter after 0x18
+    and `$X` stops at T1's height: the model uses the firmware's tool, physically T2 may be in (known limit, guide).
 14. Given `probe` `on`, a second fault `probe` `auto`, a soft reset (0x18) and `$X`, the next `T2 M6` succeeds as criterion 3.
     (Characterisation) Given `$X` without the soft reset, the next `T2 M6` with 0xA3 and `~` ends with `T 2` and no touch-off,
-    and the next `G0 Z-10` also moves X, Y back to those of the `M6` (fact 7).
+    and the next `G0 Z-10` moves Z only: X, Y stay where the failed change left them, at the setter.
 15. Given `pin = "probe"` with `duration` or on another controller, loading fails with file, line and column. Given `probe`
     `off` triggered by a position box around the setter's X, Y above the G59.3 Z, criterion 3's change ends in `ALARM:5` at the search end.
 

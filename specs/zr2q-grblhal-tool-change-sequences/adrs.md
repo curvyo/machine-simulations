@@ -137,13 +137,14 @@ controllers (the new keys and pin are refused there in one line).
   `<scenario>:<line>:<column>` (or `--setup <line>`) and the machine; a later `Configure` is still refused at `Start` with the
   one-line text (a request carries no positions).
 
-**2026-12-27, lead-proposal (Proposal), review of part A-ii.**
-- Criterion 14, characterisation: the spec text says that after `$X` without a soft reset the next `G0 Z-10` also moves X, Y back to
+**2026-12-27, accepted by the lead (Proposal), review of part A-ii.**
+- Criterion 14, characterisation: the spec text said that after `$X` without a soft reset the next `G0 Z-10` also moves X, Y back to
   those of the `M6` (fact 7). The firmware moves Z only: X, Y stay at the setter (250, 150 on `limits-setter-router`), where the
-  failed change left them. The firmware's answer stands and `edges_zr2q_a2_tester` e10 asserts it; the spec text is superseded
-  by this note. The change itself still ends with `T 2` and no touch-off, as written.
-- Criterion 13, `?`: the firmware's `?` in `Alarm` has no `T:` field (`<Alarm|MPos:..|Pn:P|Ov:..>`), so "`?` `T:` stays 1" cannot
-  be read there. The tool is what `tool` of the dump says (1); `acceptance_zr2q_a2_tester` c13 asserts that and that `?` never says
+  failed change left them. The firmware's answer stands and `edges_zr2q_a2_tester` e10 asserts it; the spec text is corrected.
+  The change itself still ends with `T 2` and no touch-off, as written.
+- Criterion 13, `?`: the firmware's `?` in `Alarm` has no `T:` field (`<Alarm|MPos:..|Pn:P|Ov:..>`), so "`?` `T:` stays 1" could
+  not be read there; the spec text is corrected. The tool is what `tool` of the dump says (1);
+  `acceptance_zr2q_a2_tester` c13 asserts that and that `?` never says
   `T:2`. The order `U 2`, `R alarm`, `A 4`, `U 1` and no `T 2` hold as written.
 - The tap's rest rule changes for a tool change: the machine counts as not at rest from the sender's cycle start until the hook's
   end call (`CYCLE_START_PASSES` in `mcu.c`), because a `line` fault behind `T1 M6` otherwise fell into the pending touch-off. This

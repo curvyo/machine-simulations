@@ -337,7 +337,8 @@ machsim-ctl run --scenario tests/fixtures/scenarios/tool-change-probe-open.toml 
 
 - **Closed before the probe move: `ALARM:4`.** The change reaches the setter (`Tool` through the retract and the move), the first
   probe cycle finds the probe closed and the firmware raises `ALARM:4`; `?` says `Alarm` with `Pn:P`, the machine stands at the setter
-  at the G59.3 Z, there is no `T` event, `T:` and the dump's `tool` stay the old tool. A sender that waits for `Idle` after `~` must
+  at the G59.3 Z, there is no `T` event, the dump's `tool` stays the old one (`?`
+  has no `T:` field in `Alarm`). A sender that waits for `Idle` after `~` must
   also end its wait at `Alarm`.
 - **Never hit: `ALARM:5`.** The machine probes down the whole `$342` (default 30 mm below the G59.3 Z), then `ALARM:5`; `$#` says
   `[PRB:<x>,<y>,<z>:0]` with the search end; `?` has no `Pn:P`.
