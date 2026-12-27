@@ -612,7 +612,7 @@ bytes = 4
 | kind `stuck` | none | The line and every later one (blank ones too) are neither forwarded nor answered until the sender sends 0x18; `?`, `!`, `~` and the other realtime bytes still pass, and after the 0x18 the firmware's welcome line reaches the sender. Faults on later lines do not fire meanwhile. | injected |
 | kind `delay` | `delay` above 0, at most 600 (seconds, part D) | The reply to the line, and every byte the firmware writes behind it, reaches the sender `delay` of the firmware's own simulated clock late (which also runs while the firmware is idle; at `--speed 1` that is real time, at `--speed 0` the idle time is skipped and the delay costs a fraction of a second of wall time). The firmware never knows. | injected |
 | kind `reset` | none | The broker sends a soft reset (0x18) to the firmware before the line, holds the line until the firmware's welcome line has come (at most 5 s), then forwards it. A reset in motion is the firmware's own business (`ALARM:3` when it stops the steppers). | firmware |
-| kind `input` | `pin` (`"door"`, `"estop"`, `"reset"`, `"hold"`, `"start"`), `level` (`"on"`, `"off"`), optional `duration` (seconds, above 0, at most 600; spec anjs part B) | The firmware's control input is set (see "Control inputs" below). At a line the line waits until the machine is at rest. | firmware |
+| kind `input` | `pin` (`"door"`, `"estop"`, `"reset"`, `"hold"`, `"start"`, `"probe"`), `level` (`"on"`, `"off"`; `"auto"` for the probe only), optional `duration` (seconds, above 0, at most 600; spec anjs part B; not for the probe) | The firmware's control input is set, or the probe input is forced (see "Control inputs" and "The probe input" below). At a line the line waits until the machine is at rest. | firmware |
 
 At a `time` or `position` trigger (part D) the same kinds act at the fault point instead of at a line: `error` and `stuck` on the
 next line the sender starts after it, `drop` closes the connection there, `garble` and `delay` take the next `ok` or `error`
@@ -700,9 +700,51 @@ position = { x = [30, 300] }
   a reset input in motion is the firmware's `ALARM:3` as after 0x18; a feed hold is `Hold:0` once stopped and a cycle start resumes it.
   `?` words that last only as long as the input (`Door:1` for the `duration`) are seen only when the clock goes slowly (`--speed 1`) or by luck at
   `--speed 0`; read them from the dump's `states` instead.
-- Errors: an unknown `pin`, a `level` other than `"on"` and `"off"`, a `duration` of 0 or above 600, a missing `pin` or `level`, and a `pin`, `level` or
+- Errors: an unknown `pin` (the message lists them), a `level` other than `"on"` and `"off"` (`"auto"` is the probe's only), a `duration` of 0 or above 600, a missing `pin` or `level`, and a `pin`, `level` or
   `duration` on another kind. Fixtures: `tests/fixtures/scenarios/door.toml`, `estop.toml`, `estop-release.toml`, `input-*.toml` and
   `bad-fault-input-*.toml`; the inputs file of a door at a position is `tests/fixtures/inputs/inputs-door.txt`.
+
+#### The probe input (pin `probe`, spec zr2q part A-ii)
+
+`pin = "probe"` is the setter's (or the touch plate's) failure at a moment the script chooses, the same in every run: the setter
+already closed when the probe move starts (the firmware's `ALARM:4`) and the setter never hit (`ALARM:5`). It forces the level of the
+probe input that the machine model's contact rules (spec n030) otherwise drive: `level = "on"` is closed, `"off"` is open whatever
+the rules say, `"auto"` gives it back to the rules. The forced level is an input of the environment into the tap's probe model;
+the alarm, the states and every message come from the firmware (ADR aafb: no emulation). A change is written as `P <0|1>` (when the
+level changes), the probe input shows as `Pn:P` in `?` while it is closed, and a forced level stays until another fault sets it
+(it survives a soft reset). The pin takes the same triggers as the control inputs (`line`, `time`, `position`) and the pipe command
+`input probe <on|off|auto> [<n>]`; it has no interrupt, so nothing waits for the firmware after it is set, and it takes no `duration`
+(a failed setter stays failed until a fault says otherwise). It is grblHAL's only, like every scenario key.
+
+```toml
+[[fault]]                      # the setter is closed before `T2 M6` (line 6): ALARM:4 when the probe move starts
+kind = "input"
+pin = "probe"
+level = "on"
+line = 6
+
+[[fault]]                      # or: never hit, scripted by position: open when the machine stands over the setter above G59.3 Z
+kind = "input"
+pin = "probe"
+level = "off"
+position = { x = [248, 252], y = [148, 152], z = [-40, 0] }
+```
+
+- **`line` counts from the last soft reset, and a fault fires once**: a fault that gives the probe back (`"auto"`) after the recovery
+  of a failed change needs a number above the lines sent before the reset (`tests/fixtures/scenarios/tool-change-probe-recover.toml`:
+  lines 1 to 3 before the alarm, the recovery is `$X` and the modal state `G90`, `G21`, `G94`, and `T2 M6` is line 5).
+- **In a tool change with touch-off** (`$341=3`, spec zr2q) the probe is forced before the handler starts. The firmware's probe
+  cycle then finds it closed (`ALARM:4`, state `Alarm`, `Pn:P`, the machine stands at the setter at the G59.3 Z, no `T` event) or
+  never closes it (`ALARM:5` after the whole search travel `$342`, `$#`: `[PRB:..:0]`). The event file has `U <new tool>` at the
+  probe start, the `R alarm` and `A` lines, and `U <old tool>` (the hook's end call with the tool the firmware still has): the probe
+  model measures with the firmware's tool again, not with the one that failed (the known limit: the spindle may physically hold the
+  new tool). Dump: `alarms`, the fault with `fired`, `effect` `firmware`, `detail` `{ pin, level }`, `tool` the old one.
+- **Rest rule.** At a `line` the input waits until the machine rests as for the control inputs; a tool change counts as running from
+  the sender's cycle start (after 0xA3) until the handler's end call, so a fault at the line behind a `T<n> M6` waits for the whole
+  touch-off.
+- Errors: `duration` with the pin `probe`, a `level` other than `"on"`, `"off"` and `"auto"` for it, `"auto"` for another pin, each at
+  the key with file, line and column. Fixtures: `tests/fixtures/scenarios/tool-change-probe-*.toml`, `bad-fault-probe-*.toml`,
+  `bad-fault-door-auto.toml`; the recorded runs `tests/fixtures/tool-change-probe-{closed,open,box}.*`.
 
 ### Reset (spec kthx part C)
 
