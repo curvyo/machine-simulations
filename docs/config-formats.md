@@ -796,6 +796,7 @@ meaning bumps it. The keys:
 - `inputs`, `states`, `homed` (spec anjs part A1; left out when empty, so older dumps are unchanged): `inputs` is `{ time_ns, active }` per change of the inputs the firmware sees (`active`: the pressed limit axes as `"x"`, `"y"`, `"z"`, then from spec anjs part B the control inputs as `"reset"`, `"hold"`, `"start"`, `"door"`, `"estop"`), `states` is `{ time_ns, state }` per change of the firmware's state (`idle`, `run`, `hold`, `jog`, `home`, `alarm`, `door`, `check`, `tool`, `sleep`), `homed` the axes of the last successful homing cycle
 - `power_cut` (spec anjs part A2; left out of the dump, not `null`, when no shut-off switch took the power from the motors, so older dumps are unchanged): `{ time_ns, axis, end }`, the run time of the tap's `O` event, the axis (`"x"`, `"y"` or `"z"`) and the end of the switch (`"min"` or `"max"`); only the first cut is kept. A machine whose `start` lies on a shut-off switch has it at time 0 (the motors have no power at power-on)
 - `alarms`: `{ code, time_ns }` per alarm the firmware raised (the tap's `A <code>` event), in order; never an alarm the firmware did not raise
+- `messages` (spec zr2q part A-iii; left out when empty, so older dumps and every run in `$341` 0 and 4 are unchanged; `format_version` stays 1): the texts of the firmware's `[MSG:...]` lines in the order it wrote them, as strings, without `[MSG:` and `]` (an empty `[MSG:]`, which the firmware prints at the end of `$H` and of a manual tool change, is `""`). **No time**: the two moments a message could be stamped with (the grbl thread that raised it, the stepper that reaches a `(msg, ...)` block) are not the same, so only text and order are promised. Only while the firmware's tool change is `$341` 1 to 3 or it reports an ATC (a macro): see "The firmware's messages" below
 - `faults` (spec kthx part B): one entry per `[[fault]]` in file order: `id`, `kind`, `effect` (`"injected"` or `"firmware"`), `trigger` (`{ "line": N }`, `{ "time": seconds }` or `{ "position": { "x": [lo, hi], ... } }`), `fired`, and when it fired `line` (the line count then), for a fault on the simulated clock (part D) `time_ns` (the rebased run time of its first `F` event) and `position` (`{ x, y, z }`, the machine's position then, mm to three decimals), and `detail`: for `error` `{ replied: "error:3" }`, for `drop` `{ bytes }`, for `garble` `{ mode, before, after }` (the reply as it was and as the sender got it; `{}` until the reply came), for `stuck` `{ swallowed }` (the lines it swallowed so far), for `delay` `{ delay: seconds }`, for `reset` `{}`, for `input` `{ pin, level, duration }` (the seconds only when the fault has one). A fault the firmware itself caused (grblHAL repeats the last error until a `$` line) is in no entry: an injected `error` is a fault that fired, with `lines.forwarded` below `lines.started`
 - `lines`: `{ started, forwarded, answered }`: the sender's lines (blank ones left out; one a fault withheld counts as started only, a dropped one as started and, with bytes, forwarded) and the `ok` and `error` answers (an injected `error` counts), counted by the broker since the start or the last reset
 - `transport`: `{ tcp: "127.0.0.1:<port>" or null, pty: "<path>" or null }`
@@ -805,6 +806,31 @@ that) and the state is `Idle` or `Alarm`; otherwise only the status is read and 
 sender's next line waits meanwhile and none of the replies reaches it. `machsim-ctl run` writes the file form
 (indented, arrays of numbers on one line); `machsim-ctl dump` prints the same object on one line. `tests/fixtures/dump-3axis.json`
 is the end dump of `tests/fixtures/grblhal-3axis.nc` on the built grblHAL with `tests/fixtures/scenarios/settings.toml`.
+
+### The firmware's messages (event line `W`, dump key `messages`, spec zr2q part A-iii)
+
+The patched grblHAL writes one event line per `[MSG:...]` line it sends to the sender: `<tick> W <text>`, the text between `[MSG:`
+and the closing `]` (an empty `[MSG:]` is `<tick> W ` with an empty text), in the order of the wire. They are the firmware's own
+words (the core's tool change: `Reference tool length offset established`, `Warning: Perform a probe with $TPW first!`, `Probe
+failed, try again.`, `Press cycle start to continue.`, `Remove any touch plate and press cycle start to continue.`; a program's
+`(msg, ...)` comments); the harness adds none. A message that the simulator writes in several pieces, two in one write, or one cut off
+by a soft reset gives exactly one whole line or none: a wire line is a message when it starts with `[MSG:`, ends with `]` and ends at its
+line end.
+
+- **Only in the modes that have a tool change of their own.** A `W` line is written only while `$341` is 1, 2 or 3 or the firmware
+  reports an ATC (a macro changer, part B), judged per line. Every run in `$341` 0 and 4, and every recorded run of today, has none,
+  so those files, and the dumps made from them, are byte for byte as before.
+- **Untrusted text.** The text is the firmware's and a program's `(msg, ...)`. It is **cut at 200 bytes** (`MESSAGE_MAX_BYTES`; a character
+  is never split, and nothing marks the cut); every byte that is not text (a control byte, a byte that is not UTF-8, a C1
+  control, U+2028, U+2029) is written as U+FFFD, so no text can end the line, start another event line or make the file unreadable. The
+  tap's file is always valid UTF-8. A reader refuses a `W` line with a text over 200 bytes or with a control character (a file that
+  was not made by the tap) and reads bytes that are not UTF-8 as U+FFFD (`machsim_core::decode_event_bytes`).
+- **The tick** of a `W` line is the tick of the event before it: it only keeps the file's ticks from going back, and moves no other
+  line's tick. `machsim-ctl run --rebased` and the idle rebase keep the text as it is (spaces at its end too). A reader that does not
+  know `W` stops at the line with "unknown event tag", never misreads it; event files are made and read by the same build, also the
+  `--events` recordings the server plays (the server and the app ignore the line: the stream carries moves, not messages, and stays at
+  `format_version` 18).
+- **The dump** has the texts in `messages`, in file order, without a time.
 
 ## Tool length (spec n030)
 
@@ -948,4 +974,5 @@ and when not the path searched and the build script.
   LinuxCNC and FluidNC have no probe input yet (ADR neer).
 - grblHAL's core tool change (`$341` 1 to 3) is the firmware's own and has no magazine: `$341=3` (touch-off at the setter) is
   supported (spec zr2q part A-i, see "Tool changes" in the testing guide); `$341` 1 and 2 need a sender that probes with `$TPW`
-  and are refused for a program; a machine file with a magazine and no macro refuses all three.
+  (a test sender over TCP drives them, spec zr2q part A-iii, "Modes 1 and 2 step by step") and are refused for a program of
+  `machsim-ctl run --gcode` and the server's Start; a machine file with a magazine and no macro refuses all three.

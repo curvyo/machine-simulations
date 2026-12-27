@@ -1,6 +1,6 @@
 # grblHAL tool-change sequences: the core's touch-off modes, a macro changer, scripted failures
 
-Status: Part A-i Done (PR #124); Part A-ii Done (PR #125); then A-iii and B in this order; Part C only with Frage kbxs B
+Status: In progress (part A-iii); Part A-i Done (PR #124); Part A-ii Done (PR #125); then B; Part C only with Frage kbxs B
 Priority: Must (customer priority list of 2026-12-14: #55)
 Origin: Customer (issue #55, filed by the Curvyo lead session for its slices 7 to 9, SIM-T4/T5); everything below marked
 **(Proposal)** is ours and vetoable at the demo
@@ -225,11 +225,17 @@ Part A-ii
     `off` triggered by a position box around the setter's X, Y above the G59.3 Z, criterion 3's change ends in `ALARM:5` at the search end.
 
 Part A-iii
-16. Given criterion 3's first change, then `messages` holds `Reference tool length offset established` (verify: the whole list),
-    each `W` line is one `[MSG:` line of the wire in wire order, an empty `[MSG:]` an empty text; two runs; a `$341=0` run has none.
+16. Given criterion 3's first change, then `messages` is exactly `["", "Reference tool length offset established"]` (read on this
+    build 2026-12-27: the empty text is the `[MSG:]` the firmware prints at the end of `$H`; the reference comes during the second
+    probe), each `W` line is one `[MSG:` line of the wire in wire order, an empty `[MSG:]` an empty text; two runs; a `$341=0` run has none.
+    A message the simulator writes in several pieces, two in one write, one cut off by a soft reset and a fast stream of them each give
+    exactly one whole `W` line (or, for the cut one, none); a text is cut at 200 bytes and a byte that is not text is U+FFFD.
 17. Given `$341=1` and `2` and a test sender: `~` after 0xA3 without `$TPW` adds `Warning: Perform a probe with $TPW first!` and
     the state stays `Tool`; after `$TPW` `Press cycle start to continue.` (mode 2) or `Remove any touch plate and press cycle
     start to continue.` (mode 1), then `~`, the machine returns, `T 2` follows. Mode 2 stands at the G59.3 position from the `M6` on.
+    (Texts read from the firmware source, `messages.c`, and from a real run on this build, 2026-12-27. After the return the firmware
+    prints one more empty `[MSG:]` before `?` says `Idle`. A `$TPW` that touches nothing is characterised too, fact 5: `[PRB:..:0]`,
+    `Probe failed, try again.`, `error:47`, state `Tool`; a `~` after it warns again.)
 
 Part B (under Frage wap6 default D)
 18. Given `atc-router` (macro, `change_time_s = 0`), then `$I` has `ATC=1`, the harness sends no `$341` line, and a scenario
