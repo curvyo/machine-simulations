@@ -189,7 +189,7 @@ Gate of CLAUDE.md §6 into a file, once more with `firmware/` renamed away insid
 # Plan: part A-iii, the firmware's messages and the manual modes (branch `issue-55a3-messages-modes`, from `main` after PR #125)
 
 Part A-iii only: criteria 16 and 17 and the A-iii part of 26 (issue #55). Part B (macro, `-d`, `changer`) and part C are not in this
-branch; part A-iii is **not** Done (the spec's status line says `In progress (part A-iii)`). Criterion numbers are those of
+branch. Criterion numbers are those of
 `specification.md`; `adrs.md` D2, D5 and D6 and every dated note (the new one of 2026-12-27 included) are the source of every choice.
 No `ux-notes.md` exists and none is needed: A-iii adds no screen; the app plays the events like any other run and ignores `W`.
 
@@ -275,8 +275,7 @@ The spec's sentences of criteria 16 and 17 were right except that criterion 16 a
 
 - Criteria 16 and 17 done, and the A-iii part of 26: tests `messages_zr2q_a3` (24, default, on the recorded runs of the real firmware),
   `acceptance_zr2q_a3` (7 ignored on the built simulator, 2 default on the stand-in), `acceptance_zr2q_a3_modes` (5 ignored), two
-  default server tests; every real-simulator claim of two runs passed 3 of 3 times in a row. Part A-iii is not Done (the spec's status
-  line says `In progress (part A-iii)`).
+  default server tests; every real-simulator claim of two runs passed 3 of 3 times in a row. Part A-iii is Done (PR #128).
 - Gate of CLAUDE.md §6: fmt, clippy, doc, `check_docs.py` clean; nextest 2602 passed, also with `firmware/` renamed away inside the
   repository and moved back.
 - Ignored suite (`xvfb-run -a cargo nextest run --workspace --profile screenshots --run-ignored only --no-fail-fast`): 439 of 442

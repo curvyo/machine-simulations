@@ -375,6 +375,18 @@ reference of the first touch-off (a later change sets the tool length offset and
 trims the space after the comma). The text is cut at 200 bytes and every byte that is not text is U+FFFD; a message is written
 before the sender can read it, so a dump taken after the sender read a message has it.
 
+**Send ASCII only, in comments too** (ran 2026-12-27, `edges_zr2q_a3_tester` has the `µ` and the `ß`). grblHAL looks at the bytes 0x80 to 0xBF
+wherever they stand in a line, acts on them as realtime commands or drops most others; every UTF-8 character outside ASCII has one. `(msg,5 µm)`
+only loses a byte (the wire and the `W` line have `5 ` + U+FFFD + `m`), but other characters act on the machine:
+
+| In a comment | Byte | What the firmware does |
+|---|---|---|
+| `ß` | 0x9F | soft e-stop: `ALARM:10`, the message is lost (the simulator sometimes misses the alarm, issue #127) |
+| `Ä` | 0x84 | safety door: `Door`, `[MSG:Check Door]` |
+| `€` | 0x82 | feed hold: `Hold` |
+| `Ö` | 0x96 | rapid override 50 % |
+| `✓` | 0x93 | feed override + 1 % |
+
 ### Modes 1 and 2 step by step (spec zr2q part A-iii)
 
 Mode 1 (`$341=1`, manual touch-off) and mode 2 (`$341=2`, manual touch-off at G59.3) wait for the sender to probe: the built-in senders
