@@ -2,7 +2,7 @@ diff --git a/src/driver.c b/src/driver.c
 index 246471e..0ed80cf 100644
 --- a/src/driver.c
 +++ b/src/driver.c
-@@ -32,6 +32,1577 @@
+@@ -32,6 +32,1583 @@
  #include "platform.h"
  
  #include "grbl/hal.h"
@@ -1005,7 +1005,13 @@ index 246471e..0ed80cf 100644
 +        bool message = wire_length >= 5 && memcmp(wire_line, "[MSG:", 5) == 0 && wire_last == ']';
 +
 +        if(message && tap_message_mode()) {
-+            size_t end = wire_over ? wire_length : wire_length - 1; // a cut line lost its "]" with the rest of its end
++            size_t end = wire_length;
++
++            if(!wire_over) { // a "\r" that a cut left before this line's end is not text; a cut line lost its "]" with the rest of its end
++                while(end > 0 && wire_line[end - 1] == '\r')
++                    end--;
++                end--;
++            }
 +
 +            pthread_mutex_lock(&event_lock);
 +            message_write(&wire_line[5], end - 5);
