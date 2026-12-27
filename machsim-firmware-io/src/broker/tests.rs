@@ -320,10 +320,8 @@ fn peers_that_write_without_owning_the_port_are_refused_and_closed_so_a_new_send
         assert_eq!(text, BUSY, "told it is busy and closed");
     }
     wait(&|| shared.lock().closers.len() == 1);
-    assert!(
-        shared.lock().written.len() == 1,
-        "only the owner has written"
-    );
+    // Only the owner has written: a refused peer's entry goes when its reader ends, after its closer.
+    wait(&|| shared.lock().written.len() == 1);
     // The owner leaves; the next sender that writes owns the port.
     drop(owner);
     wait(&|| shared.lock().owner.is_none());
