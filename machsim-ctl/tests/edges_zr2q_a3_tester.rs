@@ -461,19 +461,39 @@ fn e_a_message_with_brackets_keeps_them() {
     );
 }
 
+// Corrected 2026-12-27: this test first sent "Größe 5 µm ✓" and expected error:93. The firmware does not refuse such a text; it
+// takes the bytes 0x80 to 0xBF as realtime commands wherever they stand, and the second byte of "ß" is 0x9F, the soft e-stop.
 #[test]
-#[ignore = "needs the built grblHAL simulator (edge, characterisation: the firmware refuses a non-ASCII (msg,) with error:93 and prints no message, so no W line)"]
-fn e_a_non_ascii_msg_is_refused_by_the_firmware_and_writes_no_w_line() {
-    let text = "Größe 5 µm ✓";
+#[ignore = "needs the built grblHAL simulator (edge, characterisation: the firmware drops the byte 0xB5 of a µ and keeps the ä; the W line is what the wire carried)"]
+fn e_a_non_ascii_msg_loses_bytes_in_the_firmware_and_w_follows_the_wire() {
     let run = session("e-utf8", Some(3), "", false, |link| {
         home(link);
-        let before = wire_messages(&link.wire).len();
-        assert_eq!(link.command(&msg_line(text)).last().unwrap(), "error:93");
-        link.drain_for(Duration::from_millis(200));
-        assert_eq!(wire_messages(&link.wire).len(), before);
+        link.raw(msg_line("5 µm ä").as_bytes());
+        assert_eq!(link.until_reply().last().unwrap(), "ok");
     });
-    assert_eq!(w_texts(&run.events), [String::new()], "only the end of $H");
+    assert_eq!(
+        w_texts(&run.events),
+        [String::new(), "5 \u{FFFD}m ä".to_owned()]
+    );
     assert_eq!(w_texts(&run.events), wire_messages(&run.wire));
+}
+
+#[test]
+#[ignore = "needs the built grblHAL simulator (edge, characterisation: the byte 0x9F of an ß in a (msg,) is the firmware's soft e-stop: the line is lost, no message, no W line)"]
+fn e_an_eszett_in_a_msg_is_a_soft_e_stop_and_writes_no_w_line() {
+    let run = session("e-eszett", Some(3), "", false, |link| {
+        home(link);
+        link.raw(msg_line("Maß").as_bytes());
+        // The simulator sometimes takes the reset without the alarm and prints its banner instead
+        // (https://github.com/curvyo/machine-simulations/issues/127), so either ends the wait.
+        while !matches!(link.line(), line if line == "ALARM:10" || line.starts_with("GrblHAL")) {}
+    });
+    assert_eq!(w_texts(&run.events), wire_messages(&run.wire));
+    assert!(
+        !w_texts(&run.events).iter().any(|t| t.contains("Ma")),
+        "the message of the stopped line was written: {:?}",
+        w_texts(&run.events)
+    );
 }
 
 #[test]
