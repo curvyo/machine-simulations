@@ -282,7 +282,9 @@ event file. See [`docs/config-formats.md`](../config-formats.md) for the keys of
 
 grblHAL's own tool change is the one a real machine does; the simulator runs it and adds no move, state or message (ADR aafb).
 `$341` has five values: 0 normal (a manual change: the machine stops in `Tool`, nothing moves), 1 manual touch-off, 2 manual
-touch-off at G59.3, 3 automatic touch-off at G59.3, 4 ignore `M6`. Part A-i of the spec is mode 3; the shipped example is
+touch-off at G59.3, 3 automatic touch-off at G59.3, 4 ignore `M6`. Part A-i of the spec is mode 3 (the built-in senders drive it);
+modes 1 and 2 need a sender that probes with `$TPW` and are driven by a test sender over TCP, see "Modes 1 and 2 step by step" below;
+the shipped example of mode 3 is
 `tests/fixtures/scenarios/tool-change-mode3.toml` (the limits setter router, the homing settings of `limits-home.toml`,
 `$341=3`):
 
@@ -355,3 +357,56 @@ machsim-ctl run --scenario tests/fixtures/scenarios/tool-change-probe-open.toml 
   tool's height, though the spindle may physically hold the new tool (a known limit: the firmware does not know either).
 - **A fault at a line waits for the whole change.** `line = N` before a `T<n> M6` is applied once the machine rests, and a tool change
   counts as running from the sender's cycle start until the handler ends, so a fault at the next line never falls into the touch-off.
+
+### The firmware's messages (spec zr2q part A-iii)
+
+A sender that compares what its connector shows with what the firmware said needs the messages in the same order the wire carried
+them. While `$341` is 1, 2 or 3 (or a macro changer runs) the tap writes every `[MSG:...]` line the firmware sends as an event line
+`<tick> W <text>`, and the dump has the texts in `messages` (no times: only text and order are promised; `docs/config-formats.md`,
+"The firmware's messages"):
+
+```text
+machsim-ctl run --scenario tests/fixtures/scenarios/tool-change-mode3.toml --gcode tests/fixtures/tool-change-mode3.nc --dump end.json
+```
+
+gives `"messages": ["", "Reference tool length offset established"]`: the empty `[MSG:]` the firmware prints at the end of `$H`, then the
+reference of the first touch-off (a later change sets the tool length offset and says nothing). A run in `$341` 0 or 4 has no
+`messages` key and no `W` line. A program's `(msg, ...)` comment is a message too (`(msg, drop T1)` is `drop T1`; the firmware
+trims the space after the comma). The text is cut at 200 bytes and every byte that is not text is U+FFFD; a message is written
+before the sender can read it, so a dump taken after the sender read a message has it.
+
+### Modes 1 and 2 step by step (spec zr2q part A-iii)
+
+Mode 1 (`$341=1`, manual touch-off) and mode 2 (`$341=2`, manual touch-off at G59.3) wait for the sender to probe: the built-in senders
+refuse them in one line (`$341` 1 and 2 need `$TPW`, which they never send), a test sender over TCP drives them. The shipped
+scenarios are `tests/fixtures/scenarios/tool-change-mode1.toml` and `tool-change-mode2.toml` (the limits setter router; mode 2 gets
+`G10 L2 P9` from the harness, mode 1 stands where the program left X, Y). The steps, as the firmware does them (the messages are
+its own words; `tests/fixtures/tool-change-mode{1,2}.transcript.txt` is the whole dialogue, recorded by
+`tests/support/record_manual_tool_change.py`):
+
+1. Home (`$H`; `T2 M6` unhomed is `error:46`), move, send `T2 M6`: answered `ok`. The firmware retracts Z to its home (`Tool`
+   follows) and in **mode 2** then goes on to G59.3 (XY at the home height, then Z down), so `?` says `Tool` at the setter from the
+   `M6` on. In **mode 1** it stands over the old X, Y with Z at its home. Poll with a bare `?`.
+2. In `Tool` the firmware reads **no line until 0xA3**. Send it first, then your lines (jogs, settings are not accepted while it is not
+   idle: `$342` is `error:8`; set it in the scenario).
+3. A `~` now, before any probe, is the firmware's warning and nothing else: `[MSG:Warning: Perform a probe with $TPW first!]`, the state
+   stays `Tool`, nothing moves (a `~` without 0xA3 would end the change as in mode 0).
+4. Bring the tool to the setter. Mode 2 is there. In mode 1 the sender does it (`$J=G90 G53 X250 Y150 F5000`, then Z; the jog is
+   read after 0xA3 and `?` says `Jog` while it runs).
+5. `$TPW` probes down at most `$342` from where the tool stands, pulls off, probes again, pulls off, and prints a prompt before its
+   `ok`: `[MSG:Press cycle start to continue.]` (mode 2) or `[MSG:Remove any touch plate and press cycle start to continue.]` (mode 1).
+   The two `[PRB:<x>,<y>,<z>:1]` lines say where it touched (the setter at the gauge length of the tool being changed to). `?` still says
+   `Tool`.
+6. `~` is now the handler's: the machine returns (Z to its home, XY back, Z to the old Z), the firmware prints an empty `[MSG:]`, `?` says
+   `Idle` with `T:2`, and the event file has `T 2` (and the dump's `tool` is 2). After this first change `$#` shows
+   `[TLO:0.000,0.000,0.000]` and the probe in `[PRB:`.
+
+`$TPW` that touches nothing (characterised firmware behaviour, ran 2026-12-27; a firmware bump may change it; `acceptance_zr2q_a3_modes`
+c17 names it): in mode 1 over no setter or in mode 2 with a `$342` that does not reach the pad, no alarm is raised: the firmware answers
+`[PRB:<x>,<y>,<z>:0]` with the search end, `[MSG:Probe failed, try again.]` and `error:47`, the machine stands at the search end and the
+state stays `Tool`. A `~` then is the same warning as before the first probe, and another `$TPW` goes down another `$342` from there. After
+such a probe the firmware has not synced its planner: a jog without a Z word takes Z from before the probe (the recorded jog to the
+setter ends at Z 0 where the probe stood at -30), so give every axis a word.
+
+A sender reading the replies must not take a stray status line for a reply (every `?` answer and the status the firmware prints during
+`$TPW` come between the lines) and must wait for `ok` or `error:<n>` of `$TPW`: it comes after the prompt.

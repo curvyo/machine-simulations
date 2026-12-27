@@ -152,6 +152,31 @@ controllers (the new keys and pin are refused there in one line).
 - The forced probe level (`probe_force`) now reaches the firmware also on a machine without contact rules (setter or touch plate):
   `probeGetState` reads the level when `probe_rule_count || probe_force`. Test: e13.
 
+**2026-12-27, lead-proposal (Proposal), build notes of part A-iii.**
+- D5 caught `W` "where `sim_socket_out` already counts reply lines". The simulator cuts a wire line into pieces of 127 bytes there, so a
+  message of more than 127 bytes would not be one whole line at that place. The tap reads the wire byte by byte instead
+  (`sim_tap_wire_byte`, called first in `sim_socket_out`, before the bytes are written) and writes the `W` line when the line end
+  arrives: still before the sender can read the message, in wire order, and independent of how the simulator cuts the line. A wire
+  line is a message when it starts with `[MSG:`, ends with `]` and ends at its line end; a message cut off by a soft reset is none
+  (the firmware did not do this in 60 of 60 tries, the case is checked with the tap's own code in `tests/support/tap_wire_check.py`).
+- Untrusted text (D5): the text is cut at 200 bytes (`MESSAGE_MAX_BYTES`, never inside a character, no marker; the longest a
+  `(msg, ...)` line can carry is about 250), and every byte that is not text (control bytes, a byte that is not UTF-8, C1 controls,
+  U+2028, U+2029) is written as U+FFFD, so the tap's file is always valid UTF-8 and no text can end or forge an event line. The core
+  refuses a `W` line over 200 bytes or with a control character and reads bytes that are not UTF-8 as U+FFFD.
+- `FirmwareEvent::Message { at, text }` carries a `String`, so `FirmwareEvent` is no longer `Copy`. The three places that copied it
+  clone it now; three existing tests (`.copied()` to `.cloned()`) and one exhaustive `match` in a test (a `W` arm) were adapted,
+  nothing else in them changed.
+- Stream and app (D6): they do not need the message. The stream's messages carry positions, tools, probe levels and warnings; no
+  criterion and no UX note asks the app to show a firmware message, and the A-iii demos are the dump and the event file. The stream
+  `format_version` stays 18; the server plays a recording with `W` lines (`--events`, tested) and follows a live file with them; the
+  rebase tool keeps the text byte for byte. Old recordings parse as before (`tool-change-probe-*` are not re-recorded for that reason).
+- Read from the firmware (this build): `(msg,)` with no text prints nothing, so the empty `[MSG:]` messages of a run are the firmware's
+  own (the end of `$H`, the end of a manual change); `(msg,  text  )` is `[MSG:text  ]` (the leading spaces go, the trailing stay).
+  After a `$TPW` that found nothing the firmware does not sync its planner: the next jog without a Z word takes Z from before the
+  probe. Both are firmware behaviour, reported, not corrected.
+- The spec sentences of criteria 16 and 17 are corrected to what this build prints (the whole list of criterion 16; the final empty
+  `[MSG:]` of criterion 17); no sentence of the spec disagreed otherwise.
+
 ## Fragen
 
 No new Frage. Frage wap6 (default D) and Frage kbxs (default A) of the specification concern Parts B and C only, so Part A

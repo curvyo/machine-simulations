@@ -182,3 +182,91 @@ Gate of CLAUDE.md §6 into a file, once more with `firmware/` renamed away insid
   4. Criterion 14's last clause (`G0 Z-10` moves X, Y back to those of the `M6`) is not what the firmware does here: after `$X`
      alone the next change ends with `T 2` at the retract height and a `G0 Z-10` moves Z only. The test pins that.
   5. Line triggers count from a soft reset again but fire once, so the "auto" fault of the recovery example is at line 5.
+
+
+---
+
+# Plan: part A-iii, the firmware's messages and the manual modes (branch `issue-55a3-messages-modes`, from `main` after PR #125)
+
+Part A-iii only: criteria 16 and 17 and the A-iii part of 26 (issue #55). Part B (macro, `-d`, `changer`) and part C are not in this
+branch; part A-iii is **not** Done (the spec's status line says `In progress (part A-iii)`). Criterion numbers are those of
+`specification.md`; `adrs.md` D2, D5 and D6 and every dated note (the new one of 2026-12-27 included) are the source of every choice.
+No `ux-notes.md` exists and none is needed: A-iii adds no screen; the app plays the events like any other run and ignores `W`.
+
+## Affected crates
+
+- `firmware-patches/grblhal-sim-event-tap.patch`: the wire reader `sim_tap_wire_byte` (called first in `sim_socket_out`), the `W`
+  line (200 bytes of text, everything that is not text written as U+FFFD, whole line, flushed, the tick of the line before it).
+- `machsim-core`: `FirmwareEvent::Message { at, text }` (no `Copy` any more), `parse` (the `W` line, `MESSAGE_MAX_BYTES`,
+  `MessageTooLong`, `MessageControl`, `decode_event_bytes`), `dump` (`messages`).
+- `machsim-firmware-io`: `rebase` (a `W` line moves like an alarm and keeps its text exactly).
+- `machsim-ctl`, `machsim-server`: the event file is read as bytes and decoded lossy (`machsim-ctl run --dump/--rebased`, `--events`
+  playback, the live follower), so a text with bytes that are not UTF-8 cannot stop a reader.
+- `tests/stand-in/grblhal_stand_in.py` (the `W` line in modes 1 to 3, as the tap), scenarios `tool-change-mode{1,2}.toml`, the
+  recordings `tool-change-mode{1,2}.*` and the re-recorded `tool-change-mode3.*`, `tests/support/record_manual_tool_change.py`
+  and `tap_wire_check.py`, `README.md`, `docs/guides/testing-a-sender.md`, `docs/config-formats.md`, fixtures README.
+
+No new crate, no new dependency, stream `format_version` stays 18 (the stream carries no message, see the dated note in `adrs.md`),
+dump `format_version` stays 1 (`messages` is a new key left out when empty), no file format of the machine, scenario or inputs changes.
+
+## Tasks
+
+- [x] T1 (criteria 16, 17, first) Read the texts from the firmware source (`tool_change.c`, `messages.c`) and from real runs of
+  modes 1, 2 and 3 on this build (the criteria record them); no text comes from our code.
+- [x] T2 (criterion 16) Tap: `sim_tap_wire_byte`, the `W` line only while `settings.tool_change.mode` is 1 to 3 or the firmware
+  reports an ATC; rebuild with `scripts/build_grblhal.sh`.
+- [x] T3 (criterion 16) Core, tests first: the `W` parser (golden and error tests), `FirmwareEvent::Message`, dump `messages`,
+  `decode_event_bytes`; the readers of the event file decode lossy.
+- [x] T4 (criterion 16) Rebase tool keeps `W` text exactly; stand-in writes `W` in modes 1 to 3.
+- [x] T5 (criterion 16) Untrusted text: bounded (200 bytes), no newline or control byte, bytes that are not UTF-8; the cases of a
+  message in several writes, two in one write, across a soft reset and in a fast stream (real simulator, `acceptance_zr2q_a3`, and the
+  tap's own code in `tap_wire_check.py`).
+- [x] T6 (criterion 17) Test sender for `$341=1` and `2` over TCP (`acceptance_zr2q_a3_modes`): early `~`, `$TPW`, the prompt, the final
+  `~`, `T 2`; `$TPW` that touches nothing (characterisation); two runs, one under load.
+- [x] T7 (criteria 16, 17) Recordings: `tool-change-mode3.*` re-recorded, `tool-change-mode{1,2}.*` recorded (events, dump, transcript);
+  default-suite tests on them (`messages_zr2q_a3`).
+- [x] T8 (criterion 26, A-iii part) README, testing guide ("The firmware's messages", "Modes 1 and 2 step by step"),
+  `docs/config-formats.md` (dump key `messages`, event tag `W`), fixtures README, spec status, dated note in `adrs.md`.
+- [x] T9 Gate, gate without `firmware/`, ignored suite, the demo as text files (scratchpad `screens55a3/`).
+
+## Criteria
+
+| Criterion | Task | Where it is tested |
+|---|---|---|
+| 16 | T2 to T5, T7 | `messages_zr2q_a3::criterion_16_*` (recorded, default), `acceptance_zr2q_a3::c16_*` (nine: seven ignored on the built simulator, two default on the stand-in) |
+| 16, text rules | T3, T5 | `messages_zr2q_a3` (parser, dump, bytes), `rebase::tests::a_message_*`, `acceptance_zr2q_a3::c16_a_message_*`, `c16_bytes_*`, `c16_a_fast_stream_*`, `c16_a_soft_reset_*`, `c16_the_taps_reader_*` |
+| 17 | T6, T7 | `messages_zr2q_a3::criterion_17_*` (recorded, default), `acceptance_zr2q_a3_modes::c17_*` (ignored; two runs) |
+| 17, fact 5 | T6 | `acceptance_zr2q_a3_modes::c17_characterisation_a_probe_that_touches_nothing_*` (ignored), `criterion_17_a_probe_that_touches_nothing_*` (recorded) |
+| 26 (A-iii part) | T8 | `python3 -I scripts/check_docs.py` |
+
+## What the firmware printed (read 2026-12-27, this build)
+
+Source: `tool_change.c:216-219, 362-370` (the early `~`), `:591-659` (`$TPW`), `messages.c:45, 47`, `report.c:250-253`. Runs: the
+built simulator, a test sender over TCP (`tests/support/record_manual_tool_change.py`, transcripts in `tests/fixtures`).
+
+| Step | Mode 1 | Mode 2 |
+|---|---|---|
+| end of `$H` | `[MSG:]` | `[MSG:]` |
+| `T2 M6`, `?` | `Tool`, X 100 Y 60, Z 0 | `Tool`, X 250 Y 150 Z -40 (G59.3) |
+| 0xA3, `~` before a probe | `[MSG:Warning: Perform a probe with $TPW first!]`, `Tool` | the same |
+| `$TPW` over nothing | `[PRB:100.000,60.000,-30.000:0]`, `[MSG:Probe failed, try again.]`, `error:47`, `Tool` | (with `$342=5`) `[PRB:250.000,150.000,-45.000:0]`, the same message and error |
+| `$TPW` at the setter | two `[PRB:250.000,150.000,-57.500:1]`, `[MSG:Remove any touch plate and press cycle start to continue.]`, `ok` | two `[PRB:...:1]`, `[MSG:Press cycle start to continue.]`, `ok` |
+| final `~` | returns; `[MSG:]`; `Idle`, `T 2` | the same |
+
+Mode 3 (`tool-change-mode3`): `""` after `$H`, `Reference tool length offset established` during the second probe, nothing else.
+The spec's sentences of criteria 16 and 17 were right except that criterion 16 asked for "the whole list" (now written) and the final empty
+`[MSG:]` of criterion 17 (now written); the firmware agrees with fact 5 and the criteria otherwise.
+
+## Evidence of what did not change
+
+- Runs in mode 0 and 4: no `W`, no `messages` (`c16_a_run_in_mode_0_or_4_*` on the real simulator, `c16_a_stand_in_run_in_mode_0_*`);
+  every guard of `adrs.md` ran in the gate and the ignored suite unchanged.
+- `tool-change-mode3.*` re-recorded with the command of part A-i (README). Against the old recording: the event file, with its two `W`
+  lines taken out (`grep -v ' W '`), is byte for byte the old file (237 099 lines), and the dump equals the old one except `messages` and
+  the run's TCP port. The command: `git show HEAD:tests/fixtures/tool-change-mode3.events.txt.gz | zcat | cmp - <(zcat
+  tests/fixtures/tool-change-mode3.events.txt.gz | grep -v ' W ')`. `tool-change-probe-{closed,open,box}.*` are not re-recorded: they are
+  runs of mode 3 without `W` lines and the proof that an old recording parses (`criterion_16_a_recorded_run_without_a_touch_off_mode_*`).
+- The tap's properties (whole-line flushes, the 20 ms step flush, the CPU bounds, the stepper pace, the held-line rule, the forgery
+  rule, idle marks, the rest rule with `CYCLE_START_PASSES`) and the two race fixes of PR #123 are untouched: the patch adds one
+  function and one call; the `~` handling and the transmit interrupt code are not reordered. All 128 zr2q tests (parts A-i and A-ii,
+  the determinism ones among them) passed with the new tap before any A-iii test was written.
