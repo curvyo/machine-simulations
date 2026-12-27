@@ -24,7 +24,7 @@ struct Group {
 /// event in the group (spindle, coolant, tool) is moved to the tick of the event before it (the step, or an event after the step), in file order; everything
 /// after the group moves with its first step. Time spent waiting for the sender or a tool change, and the host's
 /// delay before the first step, is what the gap replaces. A group still open at the end of the file ends there.
-/// A program line marker (`L`, spec 8s5x) belongs to the step it precedes: inside a group it is written at the
+/// A message (`W`, spec zr2q part A-iii) moves like a spindle line and keeps its text byte for byte. A program line marker (`L`, spec 8s5x) belongs to the step it precedes: inside a group it is written at the
 /// rebased tick of the first step after the group, so that it stays on the tick of its step. A power change (`Q`, spec
 /// qrdr) is written by the stepper on the step clock and belongs to its step in the same way; moved like a spindle line
 /// it would take the host's latency of the line before it (measured: 0.5 ms between two runs), which spec qrdr
@@ -73,6 +73,14 @@ fn rebase(text: &str, gap: u64, keep_marker: bool) -> Result<String, RebaseError
         let rest = rest.trim_start();
         let mut fields = rest.split_whitespace();
         let tag = fields.next().ok_or(error("missing tag"))?;
+        // A message's text (`W`, spec zr2q part A-iii) is kept exactly, spaces at its end included.
+        let rest = if tag == "W" {
+            raw.trim_start()
+                .split_once(char::is_whitespace)
+                .map_or(rest, |(_, after)| after.trim_start())
+        } else {
+            rest
+        };
         let new_tick = match tag {
             "I" => {
                 let opened = group.is_none();
@@ -165,6 +173,18 @@ mod tests {
         assert_eq!(
             rebase_idle(text, 16).unwrap(),
             "16 S 1 0\n16 A 3\n16 F 1\n16 M 1000\n32 S 1 0\n48 A 5\n64 F 2\n"
+        );
+    }
+
+    /// Spec zr2q part A-iii: a message `W` moves with the event before it like an alarm, and its text is kept exactly (spaces at
+    /// its end, words that look like tags, an empty text).
+    #[test]
+    fn a_message_moves_with_the_step_before_it_and_keeps_its_text() {
+        let text =
+            "16 S 1 0\n32 I 1\n40 W I 1  and 2 S 9  \n41 W \n1000 I 0\n1000 S 1 0\n1016 W after\n";
+        assert_eq!(
+            rebase_idle(text, 16).unwrap(),
+            "16 S 1 0\n16 W I 1  and 2 S 9  \n16 W \n32 S 1 0\n48 W after\n"
         );
     }
 

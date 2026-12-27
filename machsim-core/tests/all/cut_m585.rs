@@ -89,7 +89,7 @@ fn c09c_a_tool_change_changes_the_shape_from_the_next_vertex() {
     // From where the first line ended, to the second line.
     let all = polyline_events(&[DOWN_AND_ACROSS, second].concat(), 1);
     let first_len = polyline_events(&DOWN_AND_ACROSS, 1).len();
-    steps.extend(all[first_len..].iter().map(|event| match *event {
+    steps.extend(all[first_len..].iter().map(|event| match event.clone() {
         FirmwareEvent::Step { at, axes, negative } => FirmwareEvent::Step {
             at: Ns(at.0 + 1_000_000),
             axes,

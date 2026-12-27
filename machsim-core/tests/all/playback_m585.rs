@@ -230,8 +230,8 @@ fn c15_seek_sends_reset_the_whole_grid_at_t_and_then_the_path() {
         core.feed(
             &events
                 .iter()
-                .copied()
                 .filter(|e| e.at().0 <= t)
+                .cloned()
                 .collect::<Vec<_>>(),
         )
         .unwrap();

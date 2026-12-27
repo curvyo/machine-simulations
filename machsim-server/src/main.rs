@@ -45,7 +45,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use machsim_core::stream::{ErrorCode, ServerMessage, encode_server};
-use machsim_core::{ClockRate, EventFile, parse_event_file_cut_short};
+use machsim_core::{ClockRate, EventFile, decode_event_bytes, parse_event_file_cut_short};
 
 use crate::args::{Args, Input};
 use crate::conn::Conn;
@@ -238,16 +238,18 @@ fn release(host: &Host) {
 pub(crate) fn load(path: &Path) -> Result<EventFile> {
     let file = std::fs::File::open(path)
         .with_context(|| format!("cannot read the event file {}", path.display()))?;
-    let mut text = String::new();
+    let mut bytes = Vec::new();
     if path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("gz"))
     {
-        flate2::read::GzDecoder::new(file).read_to_string(&mut text)
+        flate2::read::GzDecoder::new(file).read_to_end(&mut bytes)
     } else {
-        std::io::BufReader::new(file).read_to_string(&mut text)
+        std::io::BufReader::new(file).read_to_end(&mut bytes)
     }
     .with_context(|| format!("cannot read the event file {}", path.display()))?;
+    // A message's text from the firmware may hold bytes that are not UTF-8: they read as U+FFFD, the run is not refused.
+    let text = decode_event_bytes(&bytes);
     let file = parse_event_file_cut_short(&text, ClockRate::GRBLHAL_SIM)
         .with_context(|| format!("{}", path.display()))?;
     if let Some(line) = file.cut {

@@ -7,17 +7,30 @@
 //! `R`, `H`, `S`, `D`, `E` for reset, hold, start, door and e-stop (spec anjs part B), or `-`),
 //! `<tick> R <state>` (the firmware's state), `<tick> H <axes> <0|1>` (a homing cycle ended; spec anjs part A1) and
 //! `<tick> O <x|y|z> <min|max>` (a shut-off switch took the power from the motors; part A2; files without these parse
-//! as before); a set direction bit
+//! as before), `<tick> W <text>` (a `[MSG:...]` line the firmware wrote, spec zr2q part A-iii; the text is everything after the
+//! single space behind `W`, at most [`MESSAGE_MAX_BYTES`] bytes, no control character; a file without such lines parses as before); a set direction bit
 //! means negative. `0 G <n> <text>` is line `n` of the program the run was made from: the block of such lines (1 up,
 //! no gap) stands at tick 0 before every other event. Blank lines are ignored. [`parse_event_file_cut_short`] reads the file of a run that
 //! ended and takes a last line that has no end of line and stops short as the end of a cut-short run: left out and named.
 
+use std::borrow::Cow;
 use std::str::{FromStr, SplitWhitespace};
 
 use crate::homing::FirmwareState;
 use crate::pin::PinMask;
 use crate::switch::End;
 use crate::{Axis, AxisMask, ClockRate, FirmwareEvent, Ns, Program, SpindleS, Ticks, ToolNumber};
+
+/// The most bytes of text a `W` line may hold (spec zr2q part A-iii): the tap cuts a longer message here, never inside a
+/// character, and the parser refuses a longer text.
+pub const MESSAGE_MAX_BYTES: usize = 200;
+
+/// The text of an event file's bytes: bytes that are not UTF-8 become U+FFFD, so that a firmware's text, or a file made by hand,
+/// never stops a reader. The tap writes only valid UTF-8, so a file it wrote comes back unchanged (and without a copy).
+#[must_use]
+pub fn decode_event_bytes(bytes: &[u8]) -> Cow<'_, str> {
+    String::from_utf8_lossy(bytes)
+}
 
 /// A line of the event file that could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -32,7 +45,7 @@ pub struct ParseError {
 /// What is wrong with an event line.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParseErrorKind {
-    /// The tag is not `S`, `M`, `Q`, `C`, `T`, `U`, `I`, `P`, `L`, `A`, `F`, `N`, `R`, `H`, `O` or `G`.
+    /// The tag is not `S`, `M`, `Q`, `C`, `T`, `U`, `I`, `P`, `L`, `A`, `F`, `N`, `R`, `H`, `O`, `W` or `G`.
     #[error("unknown event tag `{0}`")]
     UnknownTag(String),
     /// The line ends before this field.
@@ -80,6 +93,18 @@ pub enum ParseErrorKind {
     /// A program line after an event of another kind, or at a tick other than 0.
     #[error("program lines (`G`) belong at tick 0 before every other event")]
     ProgramPlace,
+    /// The text of a `W` line is longer than [`MESSAGE_MAX_BYTES`] bytes.
+    #[error("message text of {bytes} bytes is longer than the {MESSAGE_MAX_BYTES} the tap writes")]
+    MessageTooLong {
+        /// Its length in bytes.
+        bytes: usize,
+    },
+    /// The text of a `W` line holds a control character (a line end, a tab, an escape, a C1 control, U+2028 or U+2029).
+    #[error("message text has the control character U+{code:04X}")]
+    MessageControl {
+        /// The first control character's code point.
+        code: u32,
+    },
     /// The tick is smaller than the one of the line before.
     #[error("tick {tick} is before the previous tick {previous}")]
     TickWentBack {
@@ -244,7 +269,43 @@ fn parse_program_line(rest: &str, have: usize, misplaced: bool) -> Result<String
     Ok(text.to_owned())
 }
 
+/// The tick text and the text of a `<tick> W <text>` line; `None` for other lines. The text is what follows the tag after
+/// one space, kept exactly (spaces at its ends too); a line without the space has an empty text.
+fn message_line(raw: &str) -> Option<(&str, &str)> {
+    let (tick, rest) = raw.trim_start().split_once(char::is_whitespace)?;
+    let after = rest.trim_start().strip_prefix('W')?;
+    // `W` must be a whole word: the tag, not the start of another one.
+    if !after.is_empty() && !after.starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some((tick, after.strip_prefix(' ').unwrap_or(after)))
+}
+
+/// The event of a `W` line's text, when it is within the bounds of [`MESSAGE_MAX_BYTES`] and has no control character.
+fn message_event(at: Ns, text: &str) -> Result<FirmwareEvent, ParseErrorKind> {
+    if text.len() > MESSAGE_MAX_BYTES {
+        return Err(ParseErrorKind::MessageTooLong { bytes: text.len() });
+    }
+    if let Some(bad) = text
+        .chars()
+        .find(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    {
+        return Err(ParseErrorKind::MessageControl { code: bad as u32 });
+    }
+    Ok(FirmwareEvent::Message {
+        at,
+        text: text.to_owned(),
+    })
+}
+
 fn parse_line(line: &str, clock: ClockRate) -> Result<(u64, FirmwareEvent), ParseErrorKind> {
+    if let Some((tick_text, text)) = message_line(line) {
+        let tick: u64 = tick_text.parse().map_err(|_| ParseErrorKind::BadNumber {
+            field: "tick",
+            text: tick_text.to_owned(),
+        })?;
+        return Ok((tick, message_event(Ticks(tick).to_ns(clock), text)?));
+    }
     let mut fields = line.split_whitespace();
     let tick: u64 = number(&mut fields, "tick")?;
     let at = Ticks(tick).to_ns(clock);

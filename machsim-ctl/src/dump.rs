@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use machsim_core::cut::ToolTable;
 use machsim_core::dose::LaserSheet;
 use machsim_core::dump::{self, Dump, Input, Reads, Reason, Transport};
-use machsim_core::{ClockRate, Machine, parse_events, whole_lines};
+use machsim_core::{ClockRate, Machine, decode_event_bytes, parse_events, whole_lines};
 use machsim_firmware_io::{Prober, rebase_idle_marked};
 
 /// What a dump needs besides the firmware: the files and names of the run.
@@ -132,7 +132,8 @@ impl Dumper {
 
     /// `events_now`, and the number of the line left out when the file ends in the middle of one.
     fn events_and_cut(&self) -> Result<(Vec<machsim_core::FirmwareEvent>, Option<usize>)> {
-        let text = std::fs::read_to_string(&self.events).context("read the event file")?;
+        let bytes = std::fs::read(&self.events).context("read the event file")?;
+        let text = decode_event_bytes(&bytes);
         let (whole, cut) = whole_lines(&text);
         let rebased = rebase_idle_marked(whole, self.gap).context("rebase the event file")?;
         let events =

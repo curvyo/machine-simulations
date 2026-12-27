@@ -443,6 +443,7 @@ fn c09_stdin_min_fixture_has_5000_x_steps_and_ends_at_zero() {
             FirmwareEvent::State { .. } => 'R',
             FirmwareEvent::Homed { .. } => 'H',
             FirmwareEvent::PowerCut { .. } => 'O',
+            FirmwareEvent::Message { .. } => 'W',
         })
         .collect();
     assert_eq!(

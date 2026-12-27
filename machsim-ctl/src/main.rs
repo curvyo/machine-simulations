@@ -509,7 +509,8 @@ fn execute_linuxcnc(run: &Run, events: &std::path::Path, signalled: &AtomicBool)
 
 fn rebase(run: &Run, events: &std::path::Path) -> Result<()> {
     if let Some(rebased) = &run.rebased {
-        let text = std::fs::read_to_string(events).context("read the event file")?;
+        let bytes = std::fs::read(events).context("read the event file")?;
+        let text = machsim_core::decode_event_bytes(&bytes);
         // A last line the firmware did not finish is left out, as the dump leaves it out.
         let (whole, _) = machsim_core::whole_lines(&text);
         std::fs::write(rebased, rebase_idle(whole, points::idle_gap_ticks(run))?)

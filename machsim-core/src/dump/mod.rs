@@ -243,6 +243,17 @@ pub fn power_cut_text(machine: &Machine, events: &[FirmwareEvent]) -> Option<Str
     None
 }
 
+/// The texts of the firmware's `[MSG:...]` lines in the order it wrote them (spec zr2q part A-iii).
+fn messages_of(events: &[FirmwareEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            FirmwareEvent::Message { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The inputs, the states, the axes of the last successful homing cycle and the power cut.
 fn homing_of(
     events: &[FirmwareEvent],
@@ -320,6 +331,9 @@ pub struct Dump {
     /// The shut-off switch that cut the motors' power; left out when none did (spec anjs part A2).
     #[serde(skip_serializing_if = "Option::is_none")]
     power_cut: Option<PowerCutOut>,
+    /// The firmware's `[MSG:...]` texts in the order it wrote them, no time (spec zr2q part A-iii); left out when there is none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    messages: Vec<String>,
     /// The fault script in file order, what fired and when (spec kthx part B).
     faults: Vec<crate::fault::FaultReport>,
     lines: LineCounts,
@@ -516,6 +530,7 @@ pub fn build(input: &Input<'_>) -> Dump {
         states,
         homed,
         power_cut,
+        messages: messages_of(input.events),
         faults: Vec::new(),
         lines: input.lines,
         transport: input.transport.clone(),
