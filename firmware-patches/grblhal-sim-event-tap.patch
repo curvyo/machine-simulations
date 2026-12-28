@@ -1,5 +1,5 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..50265f0 100644
+index 246471e..bdcb214 100644
 --- a/src/driver.c
 +++ b/src/driver.c
 @@ -32,6 +32,1583 @@
@@ -1730,10 +1730,10 @@ index 246471e..50265f0 100644
          return false;
  
 -	static spindle_pwm_t spindle_pwm;
+-
+-	spindle_precompute_pwm_values(spindle, &spindle_pwm, &settings.pwm_spindle, 1000000);
 +	spindle_precompute_pwm_values(spindle, &sim_spindle_pwm, &settings.pwm_spindle, 1000000);
  
--	spindle_precompute_pwm_values(spindle, &spindle_pwm, &settings.pwm_spindle, 1000000);
--
 -//    spindle_update_caps(spindle, spindle->cap.variable ? &spindle_pwm : NULL);
 +    // Spec qrdr part A: $30, $31 and $32 take effect without a restart (ADR aafb open problem 3).
 +    spindle_update_caps(spindle, spindle->cap.variable ? &sim_spindle_pwm : NULL);
@@ -1833,7 +1833,7 @@ index 246471e..50265f0 100644
      hal.get_elapsed_ticks = millis;
  
      hal.coolant_cap.flood = On;
-@@ -520,6 +2206,7 @@ bool driver_init ()
+@@ -520,12 +2206,19 @@ bool driver_init ()
      hal.driver_cap.step_pulse_delay = On;
  
      hal.signals_cap.safety_door_ajar = On;
@@ -1841,7 +1841,19 @@ index 246471e..50265f0 100644
      hal.driver_cap.control_pull_up = On;
      hal.driver_cap.limits_pull_up = On;
      hal.driver_cap.probe_pull_up = On;
-@@ -540,6 +2227,7 @@ void Control_IRQHandler (void)
+ 	
+ 	board_init();
+ 
++    // Issue 130: the first SysTick opens a busy stretch (delay.ms is 1 until it has run) and only the second one closes it. The
++    // grbl thread waits for that one: otherwise the first coolant or spindle call of the start-up, which writes the idle mark
++    // itself when nothing is busy (sim_tap_rest), ended the stretch at the byte slot the clock happened to stand at.
++    while(ticks < 2)
++        sim_yield();
++
+     // no need to move version check before init - compiler will fail any signature mismatch for existing entries
+     return hal.version == 10;
+ }
+@@ -540,6 +2233,7 @@ void Control_IRQHandler (void)
  {
      gpio[CONTROL_PORT].irq_state.value = ~CONTROL_MASK;
      hal.control.interrupt_callback(hal.control.get_state());
@@ -1849,7 +1861,25 @@ index 246471e..50265f0 100644
  }
  
  void Limits0_IRQHandler (void)
-@@ -561,6 +2249,7 @@ void Limits1_IRQHandler (void)
+@@ -558,9 +2252,25 @@ void Limits1_IRQHandler (void)
+ 
+ #endif
+ 
++// Test hook (issue 130): MACHSIM_TAP_BOOT_PAUSE_MS=n makes the simulator thread sleep n ms of real time at the end of the first
++// SysTick, as a host that takes it off its core right after the boot's busy stretch began. A controller's interrupt is never held
++// back like this, so without the variable (or with 0) nothing happens.
++static void sim_tap_boot_pause (void)
++{
++    static int ms = -1;
++
++    if(ms < 0) {
++        const char *value = getenv("MACHSIM_TAP_BOOT_PAUSE_MS");
++        ms = value ? atoi(value) : 0;
++    }
++    if(ms > 0 && ticks == 1)
++        usleep(ms * 1000);
++}
++
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
@@ -1857,6 +1887,13 @@ index 246471e..50265f0 100644
      ticks++;
  
      if(delay.ms && --delay.ms == 0) {
+@@ -570,4 +2280,6 @@ void SysTick_Handler (void)
+             delay.callback = NULL;
+         }
+     }
++
++    sim_tap_boot_pause();
+ }
 diff --git a/src/driver.h b/src/driver.h
 index e4478f2..ef3ec1e 100644
 --- a/src/driver.h
