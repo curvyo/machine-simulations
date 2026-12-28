@@ -484,9 +484,7 @@ fn e_an_eszett_in_a_msg_is_a_soft_e_stop_and_writes_no_w_line() {
     let run = session("e-eszett", Some(3), "", false, |link| {
         home(link);
         link.raw(msg_line("Maß").as_bytes());
-        // The simulator sometimes takes the reset without the alarm and prints its banner instead
-        // (https://github.com/curvyo/machine-simulations/issues/127), so either ends the wait.
-        while !matches!(link.line(), line if line == "ALARM:10" || line.starts_with("GrblHAL")) {}
+        while link.line() != "ALARM:10" {}
     });
     assert_eq!(w_texts(&run.events), wire_messages(&run.wire));
     assert!(

@@ -1,5 +1,5 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..ce9df29 100644
+index 246471e..50265f0 100644
 --- a/src/driver.c
 +++ b/src/driver.c
 @@ -32,6 +32,1583 @@
@@ -901,7 +901,7 @@ index 246471e..ce9df29 100644
 +// Spec zr2q part A-iii (ADR zr2q D5, D6): the firmware's `[MSG:...]` lines as "<tick> W <text>", one per line of the wire, in the
 +// order of the wire, only while the firmware's tool change is `$341` 1 to 3 or it reports an ATC (a macro): so no recording of
 +// any other run changes. The wire is seen byte by byte where the simulator writes it (sim_socket_out), so a message that the
-+// simulator writes in several pieces (it cuts a line at 127 bytes), two messages written in a row, and one that a soft reset cuts
++// simulator writes in several pieces (it writes a line whole up to 1023 bytes; the test hook MACHSIM_TAP_WIRE_CUT cuts earlier), two messages written in a row, and one that a soft reset cuts
 +// off each give one whole line or none: a line is a message only when it starts with "[MSG:", ends with "]" and ends at its
 +// "\n". The text is the firmware's and a program's `(msg, ...)` comment: untrusted. It is cut at MSG_TEXT_MAX bytes of output
 +// (never inside a character), every byte that is not text (a control byte, a byte that is not UTF-8, a C1 control, U+2028,
@@ -1824,7 +1824,16 @@ index 246471e..ce9df29 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -520,6 +2204,7 @@ bool driver_init ()
+@@ -511,6 +2195,8 @@ bool driver_init ()
+     hal.set_bits_atomic = bitsSetAtomic;
+     hal.clear_bits_atomic = bitsClearAtomic;
+     hal.set_value_atomic = valueSetAtomic;
++    hal.irq_disable = mcu_handler_lock;   // issue 127: a critical section of the core excludes the handlers
++    hal.irq_enable = mcu_handler_unlock;
+     hal.get_elapsed_ticks = millis;
+ 
+     hal.coolant_cap.flood = On;
+@@ -520,6 +2206,7 @@ bool driver_init ()
      hal.driver_cap.step_pulse_delay = On;
  
      hal.signals_cap.safety_door_ajar = On;
@@ -1832,7 +1841,7 @@ index 246471e..ce9df29 100644
      hal.driver_cap.control_pull_up = On;
      hal.driver_cap.limits_pull_up = On;
      hal.driver_cap.probe_pull_up = On;
-@@ -540,6 +2225,7 @@ void Control_IRQHandler (void)
+@@ -540,6 +2227,7 @@ void Control_IRQHandler (void)
  {
      gpio[CONTROL_PORT].irq_state.value = ~CONTROL_MASK;
      hal.control.interrupt_callback(hal.control.get_state());
@@ -1840,7 +1849,7 @@ index 246471e..ce9df29 100644
  }
  
  void Limits0_IRQHandler (void)
-@@ -561,6 +2247,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +2249,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
@@ -1968,13 +1977,14 @@ index a992e7d..90a6468 100644
  		fclose(args.step_out_file);
  	if (args.serial_out_file != stdout && args.serial_out_file != args.block_out_file)
 diff --git a/src/mcu.c b/src/mcu.c
-index f45a809..10978df 100644
+index f45a809..fe61d17 100644
 --- a/src/mcu.c
 +++ b/src/mcu.c
-@@ -24,11 +24,14 @@
+@@ -24,11 +24,15 @@
  #include <string.h>
  #include <stdatomic.h>
  #include <sched.h>
++#include <pthread.h>
 +#include <time.h>
 +#include <sys/ioctl.h>
  
@@ -1986,7 +1996,50 @@ index f45a809..10978df 100644
  
  static volatile bool irq_enable = false;
  static volatile bool booted = false;
-@@ -129,7 +132,145 @@ void mcu_enable_interrupts (void)
+@@ -37,6 +41,42 @@ static atomic_bool irq_on = false;
+ static atomic_int in_isr = 0;
+ static _Thread_local bool on_isr_thread = false;
+ 
++// Issue 127: on a microcontroller an interrupt handler is atomic for the main loop; here it runs on the simulator thread while the
++// grbl thread goes on. The simulator thread holds this lock for as long as a handler runs, and the grbl thread holds it where the
++// core disables interrupts (hal.irq_disable), so neither sees the other's work half done. Unlike mcu_disable_interrupts() nothing
++// is masked: a due interrupt waits in its tick (the simulated clock stands), it is not lost. Recursive: a handler may disable
++// interrupts itself. Never wait for the other thread, and never hold event_lock, while taking it.
++static pthread_mutex_t handler_lock;
++static pthread_once_t handler_lock_once = PTHREAD_ONCE_INIT;
++
++static void handler_lock_init (void)
++{
++    pthread_mutexattr_t attr;
++
++    pthread_mutexattr_init(&attr);
++    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
++    pthread_mutex_init(&handler_lock, &attr);
++    pthread_mutexattr_destroy(&attr);
++}
++
++void mcu_handler_lock (void)
++{
++    pthread_once(&handler_lock_once, handler_lock_init);
++    pthread_mutex_lock(&handler_lock);
++}
++
++void mcu_handler_unlock (void)
++{
++    pthread_mutex_unlock(&handler_lock);
++}
++
++static inline void isr_run (uint_fast8_t irq)
++{
++    mcu_handler_lock();
++    isr[irq]();
++    mcu_handler_unlock();
++}
++
+ static inline bool isr_enter (void)
+ {
+     on_isr_thread = true;
+@@ -129,7 +169,145 @@ void mcu_enable_interrupts (void)
  // The stepper interrupt fires only while the grbl thread has run within the last STEPPER_PACE_TICKS of simulated
  // time; otherwise it is held - the timer stays due and the frame ends so the host can run grbl (st_prep_buffer).
  // Only the stepper waits: serial, SysTick and dwell keep their simulated time.
@@ -2133,7 +2186,7 @@ index f45a809..10978df 100644
  
  static bool stepper_may_fire (void)
  {
-@@ -138,6 +279,9 @@ static bool stepper_may_fire (void)
+@@ -138,6 +316,9 @@ static bool stepper_may_fire (void)
  
      uint32_t pulse = sim.grbl_pulse;
  
@@ -2143,7 +2196,7 @@ index f45a809..10978df 100644
      if(pulse != pulse_seen) {
          pulse_seen = pulse;
          pulse_clock = sim.masterclock;
-@@ -156,6 +300,19 @@ void mcu_disable_interrupts (void)
+@@ -156,6 +337,19 @@ void mcu_disable_interrupts (void)
      }
  }
  
@@ -2155,7 +2208,7 @@ index f45a809..10978df 100644
 +        gpio_irq_pending = false;
 +        for(uint_fast8_t i = 0; i < MCU_N_GPIO; i++) {
 +            if(gpio[i].irq_state.value & gpio[i].irq_mask.value)
-+                isr[GPIO0_IRQ + i]();
++                isr_run(GPIO0_IRQ + i);
 +        }
 +    }
 +}
@@ -2163,7 +2216,7 @@ index f45a809..10978df 100644
  void mcu_master_clock (void)
  {
      uint_fast8_t i;
-@@ -187,7 +344,13 @@ void mcu_master_clock (void)
+@@ -187,11 +381,17 @@ void mcu_master_clock (void)
                  else if(--timer[i].value == 0) {
                      if(i == STEPPER_TIMER && timer[i].irq_enable && atomic_load(&irq_on) && !stepper_may_fire()) {
                          timer[i].value = 1;      // still due, fires once grbl has run
@@ -2178,7 +2231,12 @@ index f45a809..10978df 100644
                          continue;
                      }
                      if(timer[i].irq_enable && isr_enter()) {
-@@ -203,13 +366,7 @@ void mcu_master_clock (void)
+-                        isr[Timer0_IRQ + i]();
++                        isr_run(Timer0_IRQ + i);
+                         isr_exit();
+                     }
+                     timer[i].value = timer[i].load;
+@@ -203,20 +403,14 @@ void mcu_master_clock (void)
      // GPIO pin-change IRQs - skipped unless mcu_gpio_in flagged a pending change.
      // Cleared before servicing so a change raised while servicing is kept for the
      // next tick. Handlers clear their own irq_state, so each change fires once.
@@ -2193,7 +2251,15 @@ index f45a809..10978df 100644
  
      if(systick_timer.enable) {
          if(systick_timer.value == 0)
-@@ -229,6 +386,8 @@ void mcu_master_clock (void)
+             systick_timer.value = systick_timer.load;
+         else if(--systick_timer.value == 0) {
+             if(systick_timer.irq_enable && isr_enter()) {
+-                isr[Systick_IRQ]();
++                isr_run(Systick_IRQ);
+                 isr_exit();
+             }
+             systick_timer.value = systick_timer.load;
+@@ -229,6 +423,8 @@ void mcu_master_clock (void)
  // mcu_skip_ticks() leaves every peripheral in the exact state `n` calls to
  // mcu_master_clock() would have produced, so the following tick-by-tick step
  // fires ISRs at exactly the same masterclock value as an unskipped simulation.
@@ -2202,7 +2268,7 @@ index f45a809..10978df 100644
  uint32_t mcu_ticks_to_event (uint32_t max)
  {
      uint_fast8_t i;
-@@ -242,8 +401,16 @@ uint32_t mcu_ticks_to_event (uint32_t max)
+@@ -242,8 +438,16 @@ uint32_t mcu_ticks_to_event (uint32_t max)
              return 0; // pending pin change interrupt fires every tick until serviced
      }
  
@@ -2219,7 +2285,7 @@ index f45a809..10978df 100644
              if(timer[i].prescaler)
                  t = timer[i].prescale ? timer[i].prescale - 1 : 0; // counter logic runs when the prescaler wraps
              else if(timer[i].value)
-@@ -275,6 +442,9 @@ void mcu_skip_ticks (uint32_t ticks)
+@@ -275,6 +479,9 @@ void mcu_skip_ticks (uint32_t ticks)
      if(!booted || ticks == 0)
          return;
  
@@ -2229,7 +2295,7 @@ index f45a809..10978df 100644
      for(i = 0; i < MCU_N_TIMERS; i++) {
          if(timer[i].enable) {
              if(timer[i].prescaler) {
-@@ -332,6 +502,24 @@ void mcu_gpio_in (gpio_port_t *port, uint16_t pins, uint16_t mask)
+@@ -332,6 +539,24 @@ void mcu_gpio_in (gpio_port_t *port, uint16_t pins, uint16_t mask)
      port->state.value = (port->state.value & ~mask) | pins;
  }
  
@@ -2243,7 +2309,7 @@ index f45a809..10978df 100644
 +        if(hal.stream.get_rx_buffer_free() > 0) {
 +            uart.rx_data = c;
 +            uart.rx_irq = 1;
-+            isr[UART_IRQ]();
++            isr_run(UART_IRQ);
 +            delivered = true;
 +        }
 +        isr_exit();
@@ -2254,7 +2320,16 @@ index f45a809..10978df 100644
  // TODO: move to mcu_master_clock() above
  void simulate_serial (void)
  {
-@@ -358,6 +546,8 @@ void simulate_serial (void)
+@@ -344,7 +569,7 @@ void simulate_serial (void)
+     }
+ 
+     if((uart.tx_irq = uart.tx_irq_enable) && isr_enter()) {
+-        isr[UART_IRQ]();
++        isr_run(UART_IRQ);
+         isr_exit();
+     }
+ 
+@@ -358,6 +583,8 @@ void simulate_serial (void)
          // Hold input back only while grbl's RX buffer is actually full: a held byte also holds the realtime
          // commands queued behind it. Still one byte per main-loop pass, so the buffer is never overrun.
          if(hal.stream.get_rx_buffer_free() > 0) {
@@ -2263,14 +2338,15 @@ index f45a809..10978df 100644
              uint8_t char_in = sim.getchar();
              // stdin closed (platform_poll_stdin returns 0xFF from then on): the sender is gone for good, so stop
              // once idle as ^F does, instead of feeding 0xFF to grbl at full speed forever
-@@ -367,11 +557,14 @@ void simulate_serial (void)
+@@ -367,11 +594,14 @@ void simulate_serial (void)
              }
              if(char_in) {
                  pulse_seen = sim.grbl_pulse;
 +                rx_delivered(char_in);
                  uart.rx_data = char_in;
                  uart.rx_irq = 1;
-                 isr[UART_IRQ]();
+-                isr[UART_IRQ]();
++                isr_run(UART_IRQ);
              }
 -        }
 +            rx_in_hand = false;
@@ -2280,12 +2356,15 @@ index f45a809..10978df 100644
      }
  }
 diff --git a/src/mcu.h b/src/mcu.h
-index 922ad1e..4c64db1 100644
+index 922ad1e..afdfebe 100644
 --- a/src/mcu.h
 +++ b/src/mcu.h
-@@ -125,6 +125,14 @@ void mcu_reset (void);
+@@ -124,7 +124,17 @@ typedef void (*interrupt_handler)(void);
+ void mcu_reset (void);
  void mcu_enable_interrupts (void);
  void mcu_disable_interrupts (void);
++void mcu_handler_lock (void);
++void mcu_handler_unlock (void);
  void mcu_master_clock (void);
 +void mcu_rx_expect (void);
 +void mcu_input_changed (void);
@@ -2328,7 +2407,7 @@ index fa4cee7..560a839 100644
      }
  
 diff --git a/src/simulator.c b/src/simulator.c
-index 1a2bd3a..f65d39f 100644
+index 1a2bd3a..c9be8d7 100644
 --- a/src/simulator.c
 +++ b/src/simulator.c
 @@ -60,6 +60,41 @@ void shutdown_simulator (void)
@@ -2412,23 +2491,42 @@ index 1a2bd3a..f65d39f 100644
          if (ns_busy == 0)
              ns_busy = 1;
          uint64_t ticks_done = sim.masterclock - frame_start_ticks;
-@@ -240,6 +293,7 @@ void sim_socket_out (uint8_t data)
-     static uint8_t len = 0;
+@@ -236,19 +289,30 @@ void sim_serial_out (uint8_t data)
+ // Print serial output to sim.socket_fd stream
+ void sim_socket_out (uint8_t data)
+ {
+-    static uint8_t buf[128] = {0};
+-    static uint8_t len = 0;
++    static uint8_t buf[1024] = {0};
++    static size_t len = 0;
      static bool continuation = 0;
- 
+-
++    static size_t cut = 0;
++
++    if(cut == 0) {
++        // Test hook (spec zr2q part A-iii): MACHSIM_TAP_WIRE_CUT=n writes a wire line in pieces of n bytes (1 to 1023) as the
++        // simulator once did at 127, so that a test can check the tap's rule that a message is one whole line however the
++        // simulator cuts the wire. Without the variable a line goes out whole up to 1023 bytes.
++        const char *value = getenv("MACHSIM_TAP_WIRE_CUT");
++        long n = value ? atol(value) : 0;
++        cut = n > 0 && n < 1023 ? (size_t)n : 1023;
++    }
 +    sim_tap_wire_byte(data); // spec zr2q part A-iii: the firmware's [MSG:...] lines
      buf[len++] = data;
      // Send only on '\n' (grblHAL lines end "\r\n") or when the buffer is full,
      // so a whole line goes out as ONE send(). Flushing on '\r' too used to
-@@ -249,6 +303,7 @@ void sim_socket_out (uint8_t data)
-     if(data == '\n' || len >= 127) {
+     // split every line into body+"\r" and a lone "\n" segment; with Nagle the
+     // trailing byte could stall behind the peer's delayed ACK (~200 ms on
+     // Windows), making senders' status updates lag by a poll period.
+-    if(data == '\n' || len >= 127) {
++    if(data == '\n' || len >= cut) {
  //        if (args.comment_char && !continuation)
  //            fprintf(args.serial_out_file, "%c ", args.comment_char);
 +        sim_tap_line_count((char *)buf, len); // issue 118: counted before the sender can read it
  #ifdef WIN32
          if(sim.socket_fd != INVALID_SOCKET) {
              if(send(sim.socket_fd, buf, len, 0) == SOCKET_ERROR)
-@@ -260,9 +315,27 @@ void sim_socket_out (uint8_t data)
+@@ -260,9 +324,55 @@ void sim_socket_out (uint8_t data)
                  exit(-10);
          }
  #endif
@@ -2436,7 +2534,8 @@ index 1a2bd3a..f65d39f 100644
 +            sim.await_input = true; // see sim_wait_for_input
 +        sim_tap_line_sent((char *)buf, len); // spec kthx part D: replies are counted, a fault point may wait for this one
          // don't print comment on next line if we are just printing to avoid buffer overflow
-         continuation = (len >= 128); 
+-        continuation = (len >= 128); 
++        continuation = (len >= 1024); 
          len = 0;
      }
  }
@@ -2456,8 +2555,36 @@ index 1a2bd3a..f65d39f 100644
 +    if(pause_us > 0 && sys.probing_state == Probing_Active)
 +        usleep(pause_us);
 +}
++
++// Test hooks of issue 127: MACHSIM_TAP_HANDLER_GAP_US=n pauses a handler that sets several flags for n us between two of them, and
++// MACHSIM_TAP_READER_GAP_US=n pauses the grbl thread for n us between its look at the alarm and its look at the other flags. On a
++// microcontroller neither pause exists (a handler is atomic for the main loop); here they widen the windows of the simulator's two
++// threads so that the order of events a fault needs becomes regular. Without the variables nothing happens.
++static void gap (const char *name, int *us)
++{
++    if(*us < 0) {
++        const char *value = getenv(name);
++        *us = value ? atoi(value) : 0;
++    }
++    if(*us > 0)
++        usleep(*us);
++}
++
++void sim_tap_handler_gap (void)
++{
++    static int us = -1;
++
++    gap("MACHSIM_TAP_HANDLER_GAP_US", &us);
++}
++
++void sim_tap_reader_gap (void)
++{
++    static int us = -1;
++
++    gap("MACHSIM_TAP_READER_GAP_US", &us);
++}
 diff --git a/src/simulator.h b/src/simulator.h
-index 6f9f3e6..03ff82c 100644
+index 6f9f3e6..70cf258 100644
 --- a/src/simulator.h
 +++ b/src/simulator.h
 @@ -31,6 +31,9 @@
@@ -2488,7 +2615,7 @@ index 6f9f3e6..03ff82c 100644
      float speedup;          // desired factor how much faster/slower sim time is compared to real time. 0 means "a fast at possible"
      double step_time;       // Minimum time step for printing stepper values, in sim time. Given by user via command line
      uint8_t comment_char;   // Char to prefix comments; default  '#' 
-@@ -82,6 +89,24 @@ void shutdown_simulator (void);
+@@ -82,6 +89,26 @@ void shutdown_simulator (void);
  // Simulates the hardware until sim.exit is set.
  void sim_loop (void);
  
@@ -2505,6 +2632,8 @@ index 6f9f3e6..03ff82c 100644
 +void sim_tap_control_irq (void);
 +void sim_tap_wire_byte (uint8_t data);
 +void sim_tap_grbl_pause (void);
++void sim_tap_handler_gap (void);
++void sim_tap_reader_gap (void);
 +
 +// The event tap (driver.c, issue 112): flush the buffered lines from a signal handler; flush and hold the lock at the orderly end.
 +void sim_tap_signal_flush (void);
@@ -2514,7 +2643,7 @@ index 6f9f3e6..03ff82c 100644
  // (defined in serial.c)
  void simulate_serial (void);
 diff --git a/machine_limits.c b/machine_limits.c
-index 1e6bb14..2755907 100644
+index 1e6bb14..df9994e 100644
 --- a/machine_limits.c
 +++ b/machine_limits.c
 @@ -101,12 +101,19 @@ ISR_CODE void ISR_FUNC(limit_interrupt_handler)(limit_signals_t state) // DEFAUL
@@ -2539,11 +2668,49 @@ index 1e6bb14..2755907 100644
        #endif
      }
  }
+@@ -222,7 +229,9 @@ FLASHMEM static bool limits_pull_off (axes_signals_t axis, coord_data_t *distanc
+         // Exit routines: No time to run protocol_execute_realtime() in this loop.
+         if (sys.rt_exec_state & (EXEC_SAFETY_DOOR | EXEC_RESET | EXEC_CYCLE_COMPLETE)) {
+ 
++            hal.irq_disable(); // let the handler that set the flag finish (issue 127)
+             uint_fast16_t rt_exec = sys.rt_exec_state;
++            hal.irq_enable();
+ 
+             // Homing failure condition: Reset issued during cycle.
+             if (rt_exec & EXEC_RESET)
+@@ -440,7 +449,11 @@ FLASHMEM static bool homing_cycle (axes_signals_t cycle, axes_signals_t auto_squ
+             st_prep_buffer(); // Check and prep segment buffer.
+ 
+             // Exit routines: No time to run protocol_execute_realtime() in this loop.
+-            if((rt_exec = (sys.rt_exec_state & rt_exec_states))) {
++            if(sys.rt_exec_state & rt_exec_states) {
++
++                hal.irq_disable(); // let the handler that set the flag finish (issue 127)
++                rt_exec = sys.rt_exec_state & rt_exec_states;
++                hal.irq_enable();
+ 
+                 if(rt_exec == EXEC_STATUS_REPORT) {
+                     system_clear_exec_state_flag(EXEC_STATUS_REPORT);
 diff --git a/motion_control.c b/motion_control.c
-index c06ab47..bfc3f8a 100644
+index c06ab47..dfcefa5 100644
 --- a/motion_control.c
 +++ b/motion_control.c
-@@ -1175,8 +1175,10 @@ ISR_CODE void ISR_FUNC(mc_reset)(void)
+@@ -1156,12 +1156,14 @@ FLASHMEM void mc_override_ctrl_update (gc_override_flags_t override_state)
+ // is in a motion state. If so, kills the steppers and sets the system alarm to flag position
+ // lost, since there was an abrupt uncontrolled deceleration. Called at an interrupt level by
+ // realtime abort command and hard limits. So, keep to a minimum.
++extern void sim_tap_handler_gap (void);
+ ISR_CODE void ISR_FUNC(mc_reset)(void)
+ {
+     // Only this function can set the system reset. Helps prevent multiple kill calls.
+     if(bit_isfalse(sys.rt_exec_state, EXEC_RESET)) {
+ 
+         system_set_exec_state_flag(EXEC_RESET);
++        sim_tap_handler_gap(); // test hook of the simulator (issue 127)
+ 
+         if(sys.reset_pending || sys.blocking_event)
+             return;
+@@ -1175,14 +1177,17 @@ ISR_CODE void ISR_FUNC(mc_reset)(void)
          // violated, by which, all bets are off.
          if((sys.position_lost = (state_get() & (STATE_CYCLE|STATE_HOMING|STATE_JOG)) || sys.step_control.execute_hold || sys.step_control.execute_sys_motion)) {
  
@@ -2556,27 +2723,70 @@ index c06ab47..bfc3f8a 100644
              else if(!sys.rt_exec_alarm)
                  system_set_exec_alarm(Alarm_HomingFailReset);
  
+             st_go_idle(); // Force kill steppers. Position has likely been lost.
+         }
+ 
++        sim_tap_handler_gap(); // test hook of the simulator (issue 127)
+         control_signals_t signals = hal.control.get_state();
+ 
+         if(signals.e_stop || sys.flags.soft_estop)
 diff --git a/protocol.c b/protocol.c
-index 87a6c29..11aef54 100644
+index 87a6c29..fcf012c 100644
 --- a/protocol.c
 +++ b/protocol.c
-@@ -442,11 +442,15 @@ FLASHMEM static void protocol_poll_cmd (void)
+@@ -439,6 +439,11 @@ FLASHMEM static void protocol_poll_cmd (void)
+     }
+ }
+ 
++// Test hooks of the simulator (issues 126, 127); the validator, which links this file without the simulator, gets the no-op.
++__attribute__((weak)) void sim_tap_grbl_pause (void) {}
++__attribute__((weak)) void sim_tap_handler_gap (void) {}
++__attribute__((weak)) void sim_tap_reader_gap (void) {}
++
  // Executes run-time commands, when required. This function primarily operates as grblHAL's state
  // machine and controls the various real-time features grblHAL has to offer.
  // NOTE: Do not alter this unless you know exactly what you are doing!
-+// Test hook of the simulator (issues 126, 127); the validator, which links this file without the simulator, gets the no-op.
-+__attribute__((weak)) void sim_tap_grbl_pause (void) {}
- bool protocol_exec_rt_system (void)
- {
+@@ -447,9 +452,17 @@ bool protocol_exec_rt_system (void)
      rt_exec_t rt_exec;
      bool killed = false;
  
+-    if(sys.rt_exec_alarm && (rt_exec = system_clear_exec_alarm())) { // Enter only if any bit flag is true
 +    sim_tap_grbl_pause(); // test hook of the simulator (issue 126)
 +
-     if(sys.rt_exec_alarm && (rt_exec = system_clear_exec_alarm())) { // Enter only if any bit flag is true
++    // The alarm and the reset flag are taken together (issue 127): a handler sets both.
++    hal.irq_disable();
++    if((rt_exec = sys.rt_exec_alarm ? system_clear_exec_alarm() : 0))
++        sys.reset_pending = bit_istrue(sys.rt_exec_state, EXEC_RESET);
++    hal.irq_enable();
  
-         if((sys.reset_pending = bit_istrue(sys.rt_exec_state, EXEC_RESET))) {
-@@ -1040,9 +1044,12 @@ ISR_CODE bool ISR_FUNC(protocol_enqueue_realtime_command)(uint8_t c)
+-        if((sys.reset_pending = bit_istrue(sys.rt_exec_state, EXEC_RESET))) {
++    if(rt_exec) { // Enter only if any bit flag is true
++
++        if(sys.reset_pending) {
+             // Kill spindle and coolant.
+             killed = true;
+             modbus_reset(sys.abort);
+@@ -516,7 +529,18 @@ bool protocol_exec_rt_system (void)
+         }
+     }
+ 
+-    if(sys.rt_exec_state && (rt_exec = system_clear_exec_states())) { // Get and clear volatile sys.rt_exec_state atomically.
++    sim_tap_reader_gap(); // test hook of the simulator (issue 127)
++
++    // A handler that ran since the look above may have set an alarm with its flags: the alarm goes first (issue 127).
++    hal.irq_disable();
++    if(sys.rt_exec_alarm) {
++        hal.irq_enable();
++        return protocol_exec_rt_system();
++    }
++    rt_exec = sys.rt_exec_state ? system_clear_exec_states() : 0;
++    hal.irq_enable();
++
++    if(rt_exec) { // Get and clear volatile sys.rt_exec_state atomically.
+ 
+         // Execute system abort.
+         if((sys.reset_pending = bit_istrue(rt_exec, EXEC_RESET))) {
+@@ -1040,9 +1064,12 @@ ISR_CODE bool ISR_FUNC(protocol_enqueue_realtime_command)(uint8_t c)
              grbl.on_control_signals_changed(signals);
  
          if(signals.cycle_start) {
@@ -2607,9 +2817,18 @@ index 8ce50d4..6b93ecf 100644
          sys.suspend = true;
          sys.step_control.execute_hold = On; // Initiate suspend state with active flag.
 diff --git a/stepper.c b/stepper.c
-index 95b807d..ee6b29a 100644
+index 95b807d..262d7be 100644
 --- a/stepper.c
 +++ b/stepper.c
+@@ -603,7 +603,7 @@ ISR_CODE void ISR_FUNC(stepper_driver_interrupt_handler)(void)
+ #ifdef MINIMIZE_PROBE_OVERSHOOT
+         bit_true(sys.rt_exec_state, EXEC_MOTION_CANCEL_FAST);
+ #else
+-        bit_true(sys.rt_exec_state, EXEC_MOTION_CANCEL);
++        system_set_exec_state_flag(EXEC_MOTION_CANCEL); // atomic: the grbl thread changes other flags (issue 127)
+ #endif
+     }
+ 
 @@ -952,6 +952,7 @@ void st_prep_buffer (void)
                  st_prep_block->output_commands = pl_block->output_commands;
                  st_prep_block->overrides = pl_block->overrides;

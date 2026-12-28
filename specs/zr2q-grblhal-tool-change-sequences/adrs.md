@@ -153,8 +153,10 @@ controllers (the new keys and pin are refused there in one line).
   `probeGetState` reads the level when `probe_rule_count || probe_force`. Test: e13.
 
 **2026-12-27, lead-proposal (Proposal), build notes of part A-iii.**
-- D5 caught `W` "where `sim_socket_out` already counts reply lines". The simulator cuts a wire line into pieces of 127 bytes there, so a
-  message of more than 127 bytes would not be one whole line at that place. The tap reads the wire byte by byte instead
+- D5 caught `W` "where `sim_socket_out` already counts reply lines". The simulator then cut a wire line into pieces of 127 bytes there,
+  so a message of more than 127 bytes was not one whole line at that place. Since the fix of issue 127 it writes a line whole up to
+  1023 bytes (a message is at most about 250); the test hook `MACHSIM_TAP_WIRE_CUT=127` brings the old cut back and `c16` sets it, so
+  the rule below stays checked. The tap reads the wire byte by byte instead
   (`sim_tap_wire_byte`, called first in `sim_socket_out`, before the bytes are written) and writes the `W` line when the line end
   arrives: still before the sender can read the message, in wire order, and independent of how the simulator cuts the line. A wire
   line is a message when it starts with `[MSG:`, ends with `]` and ends at its line end; a message cut off by a soft reset is none

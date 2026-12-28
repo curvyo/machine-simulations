@@ -193,6 +193,17 @@ pub struct Finished {
 
 impl Run {
     pub fn start(prefix: &str, name: &str, scenario: &Path, speed: &str) -> Run {
+        Run::start_with_env(prefix, name, scenario, speed, &[])
+    }
+
+    /// As `start`, with environment variables for the simulator (the test hooks of the tap).
+    pub fn start_with_env(
+        prefix: &str,
+        name: &str,
+        scenario: &Path,
+        speed: &str,
+        env: &[(&str, &str)],
+    ) -> Run {
         let dir = scratch_in(prefix, name);
         let rebased = dir.join("rebased.txt");
         let args = [
@@ -203,7 +214,7 @@ impl Run {
             "--rebased",
             rebased.to_str().unwrap(),
         ];
-        let ctl = Ctl::start(&dir, scenario, true, &args);
+        let ctl = Ctl::start_with_env(&dir, scenario, true, &args, env);
         let dialog = Dialog::new(Sender::connect(ctl.tcp()));
         Run {
             ctl,
