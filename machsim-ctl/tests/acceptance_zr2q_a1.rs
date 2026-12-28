@@ -121,6 +121,16 @@ struct Session {
 
 impl Session {
     fn start(name: &str, scenario: &Path, speed: &str, extra: &[&str]) -> Session {
+        Session::start_with_env(name, scenario, speed, extra, &[])
+    }
+
+    fn start_with_env(
+        name: &str,
+        scenario: &Path,
+        speed: &str,
+        extra: &[&str],
+        env: &[(&str, &str)],
+    ) -> Session {
         let dir = scratch_in("zr2q-a1", name);
         let rebased = dir.join("rebased.txt");
         let mut args = vec![
@@ -132,7 +142,7 @@ impl Session {
             rebased.to_str().unwrap(),
         ];
         args.extend(extra);
-        let ctl = Ctl::start(&dir, scenario, true, &args);
+        let ctl = Ctl::start_with_env(&dir, scenario, true, &args, env);
         let sender = Sender::connect(ctl.tcp());
         Session {
             ctl,
@@ -265,7 +275,11 @@ fn comparable(events: &[String]) -> (Vec<String>, usize, [i64; 3]) {
 }
 
 fn change_run(name: &str, speed: &str) -> Finished {
-    let mut session = Session::start(name, &scenario(), speed, &[]);
+    change_run_with_env(name, speed, &[])
+}
+
+fn change_run_with_env(name: &str, speed: &str, env: &[(&str, &str)]) -> Finished {
+    let mut session = Session::start_with_env(name, &scenario(), speed, &[], env);
     session.homed_and_placed();
     session.until_tool("T2 M6");
     session.touch_off();
@@ -285,6 +299,24 @@ fn c01_two_runs_of_a_mode_3_touch_off_one_under_load_have_the_same_ticks() {
     assert!(a.0.iter().any(|line| tag(line) == "U"), "{:?}", a.0);
     assert_eq!(a.0.iter().filter(|line| tag(line) == "P").count(), 4);
     assert_eq!(a, b);
+}
+
+/// Issue 126: the probe contact is taken by the firmware's main loop. On a controller it has refilled the segment buffer by then;
+/// the simulator's grbl thread, held back for a moment (`MACHSIM_TAP_GRBL_PAUSE_US`, a test hook that makes the rare order regular),
+/// took the cancel first, so the full-speed segments already prepared ran on and the tool stopped 98 steps late.
+#[test]
+#[ignore = "issue 126: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn c01b_a_grbl_thread_held_back_at_the_contact_does_not_change_the_touch_off() {
+    let quiet = comparable(&change_run("c01b-quiet", "0").rebased);
+    assert_eq!(quiet.0.iter().filter(|line| tag(line) == "P").count(), 4);
+    for round in 0..3 {
+        let held = change_run_with_env(
+            &format!("c01b-held-{round}"),
+            "0",
+            &[("MACHSIM_TAP_GRBL_PAUSE_US", "400")],
+        );
+        assert_eq!(comparable(&held.rebased), quiet, "round {round}");
+    }
 }
 
 // ------------------------------------------------------------------------------------------------------------------
