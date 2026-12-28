@@ -137,14 +137,20 @@ fn c16_a_run_in_mode_0_or_4_has_no_w_line_and_no_messages() {
 
 /// A run in mode 1 that only sends program comments (`(msg, ...)` prints its text as `[MSG:...]` and needs no homing).
 fn message_run(name: &str) -> Run {
-    Run::start(PREFIX, name, &scenario("tool-change-mode1"), "0")
+    message_run_with_env(name, &[])
+}
+
+fn message_run_with_env(name: &str, env: &[(&str, &str)]) -> Run {
+    Run::start_with_env(PREFIX, name, &scenario("tool-change-mode1"), "0", env)
 }
 
 #[test]
 #[ignore = "criterion 16: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
 fn c16_a_message_in_several_writes_two_in_one_write_and_an_overlong_one_are_whole_lines() {
-    let mut run = message_run("c16-shapes");
-    let long = "x".repeat(150); // the simulator writes a wire line in pieces of 127 bytes
+    // The simulator writes a wire line whole up to 1023 bytes; `MACHSIM_TAP_WIRE_CUT` makes it write pieces of 127 bytes as it once
+    // did, so that the 150, 240 and 201-byte messages below are cut on the wire and must still be one whole `W` line each.
+    let mut run = message_run_with_env("c16-shapes", &[("MACHSIM_TAP_WIRE_CUT", "127")]);
+    let long = "x".repeat(150);
     let near_the_line_limit = "y".repeat(240);
     let at_the_limit = "z".repeat(200);
     let one_over = "u".repeat(201);

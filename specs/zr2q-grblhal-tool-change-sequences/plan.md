@@ -295,7 +295,8 @@ The spec's sentences of criteria 16 and 17 were right except that criterion 16 a
   1. `FirmwareEvent` is no longer `Copy` (the text is a `String`): `playback/run.rs` clones, three existing tests changed `.copied()` to
      `.filter(..).cloned()` or `.clone()` and one `match` got its `W` arm; nothing else of them changed.
   2. D5 caught `W` "where `sim_socket_out` already counts reply lines"; the tap reads the wire byte by byte there instead, because the
-     simulator cuts a line at 127 bytes (dated note in `adrs.md`).
+     simulator cut a line at 127 bytes then (now 1023; the test hook `MACHSIM_TAP_WIRE_CUT` restores the cut for `c16`; dated note in
+     `adrs.md`).
   3. The text limit (200 bytes) and the replacement of every byte that is not text by U+FFFD are ours; the spec asked only for "bounded"
      and "must not break the parser". A cut text has no marker. The reader refuses a longer text rather than cutting it.
   4. The stand-in writes the `W` line in modes 1 to 3 as the tap does (its `$H` ends with `[MSG:]` like the firmware); it does not run

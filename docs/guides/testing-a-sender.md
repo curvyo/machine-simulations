@@ -381,7 +381,7 @@ only loses a byte (the wire and the `W` line have `5 ` + U+FFFD + `m`), but othe
 
 | In a comment | Byte | What the firmware does |
 |---|---|---|
-| `ß` | 0x9F | soft e-stop: `ALARM:10`, the message is lost (the simulator sometimes misses the alarm, issue #127) |
+| `ß` | 0x9F | soft e-stop: `ALARM:10`, the message is lost |
 | `Ä` | 0x84 | safety door: `Door`, `[MSG:Check Door]` |
 | `€` | 0x82 | feed hold: `Hold` |
 | `Ö` | 0x96 | rapid override 50 % |
