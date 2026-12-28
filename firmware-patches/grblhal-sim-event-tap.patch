@@ -1,5 +1,5 @@
 diff --git a/src/driver.c b/src/driver.c
-index 246471e..0ed80cf 100644
+index 246471e..ce9df29 100644
 --- a/src/driver.c
 +++ b/src/driver.c
 @@ -32,6 +32,1583 @@
@@ -1586,7 +1586,7 @@ index 246471e..0ed80cf 100644
  
  #ifndef SQUARING_ENABLED
  #define SQUARING_ENABLED 0
-@@ -62,6 +1633,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
+@@ -62,6 +1639,7 @@ status_code_t mc_rigid_tapping (plan_line_data_t *pl_data, coord_data_t *target,
  
  static void driver_delay_ms (uint32_t ms, void (*callback)(void))
  {
@@ -1594,7 +1594,7 @@ index 246471e..0ed80cf 100644
      if((delay.ms = ms) > 0) {
          systick_timer.enable = 1;
          if(!(delay.callback = callback))
-@@ -131,6 +1703,11 @@ static void stepperWakeUp (void)
+@@ -131,6 +1709,11 @@ static void stepperWakeUp (void)
  // Disables stepper driver interrupts
  static void stepperGoIdle (bool clear_signals)
  {
@@ -1606,7 +1606,7 @@ index 246471e..0ed80cf 100644
      timer[STEPPER_TIMER].value = 0;
      timer[STEPPER_TIMER].load = 0;
      mcu_timer_enable(STEPPER_TIMER, false);  // disable + keep timer_enabled_mask in sync
-@@ -159,6 +1736,22 @@ static void stepperPulseStart (stepper_t *stepper)
+@@ -159,6 +1742,22 @@ static void stepperPulseStart (stepper_t *stepper)
      }
  
      if(stepper->step_out.bits) {
@@ -1629,7 +1629,7 @@ index 246471e..0ed80cf 100644
          set_step_outputs(stepper->step_out);
      }
  }
-@@ -227,9 +1820,21 @@ static limit_signals_t limitsGetHomeState()
+@@ -227,9 +1826,21 @@ static limit_signals_t limitsGetHomeState()
  
  #endif
  
@@ -1652,7 +1652,7 @@ index 246471e..0ed80cf 100644
      gpio[LIMITS_PORT0].irq_state.mask = 0;
  
    #if SQUARING_ENABLED
-@@ -244,7 +1849,11 @@ static control_signals_t systemGetState (void)
+@@ -244,7 +1855,11 @@ static control_signals_t systemGetState (void)
  {
      control_signals_t signals;
  
@@ -1665,7 +1665,7 @@ index 246471e..0ed80cf 100644
  	signals.limits_override = settings.control_invert.limits_override;
  
      if(settings.control_invert.mask)
-@@ -267,34 +1876,57 @@ probe_state_t probeGetState (void)
+@@ -267,34 +1882,57 @@ probe_state_t probeGetState (void)
      probe_state_t state = {0};
  
      state.value = mcu_gpio_get(&gpio[PROBE_PORT], PROBE_MASK);
@@ -1725,7 +1725,7 @@ index 246471e..0ed80cf 100644
  }
  
  // Returns spindle state in a spindle_state_t variable
-@@ -312,17 +1944,18 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
+@@ -312,17 +1950,18 @@ static bool spindleConfig (spindle_ptrs_t *spindle)
      if(spindle == NULL)
          return false;
  
@@ -1748,7 +1748,7 @@ index 246471e..0ed80cf 100644
      mcu_gpio_set(&gpio[COOLANT_PORT], mode.value ^ settings.coolant.invert.mask, COOLANT_MASK);
  }
  
-@@ -354,6 +1987,8 @@ static uint_fast16_t valueSetAtomic (volatile uint_fast16_t *ptr, uint_fast16_t
+@@ -354,6 +1993,8 @@ static uint_fast16_t valueSetAtomic (volatile uint_fast16_t *ptr, uint_fast16_t
  
  void settings_changed (settings_t *settings, settings_changed_flags_t changed)
  {
@@ -1757,7 +1757,7 @@ index 246471e..0ed80cf 100644
      if(changed.spindle) {
          spindleConfig(spindle_get_hal(spindle_id, SpindleHAL_Configured));
          if(spindle_id == spindle_get_default())
-@@ -423,7 +2058,12 @@ void sim_process_realtime (uint_fast16_t state)
+@@ -423,7 +2064,12 @@ void sim_process_realtime (uint_fast16_t state)
  
      grbl_print_recent_block(); // on this (grbl) thread, which owns the planner
  
@@ -1771,7 +1771,7 @@ index 246471e..0ed80cf 100644
      on_execute_realtime(state);
  }
  
-@@ -444,7 +2084,26 @@ __attribute__((weak)) void board_init (void)
+@@ -444,7 +2090,26 @@ __attribute__((weak)) void board_init (void)
  
  bool driver_init ()
  {
@@ -1798,7 +1798,7 @@ index 246471e..0ed80cf 100644
  
      mcu_register_irq_handler(SysTick_Handler, Systick_IRQ);
  
-@@ -460,6 +2119,25 @@ bool driver_init ()
+@@ -460,6 +2125,25 @@ bool driver_init ()
      hal.delay_ms = driver_delay_ms;
      grbl.on_settings_changed = settings_changed;
  
@@ -1824,7 +1824,7 @@ index 246471e..0ed80cf 100644
      on_execute_realtime = grbl.on_execute_realtime;
      grbl.on_execute_realtime = sim_process_realtime;
  
-@@ -520,6 +2198,7 @@ bool driver_init ()
+@@ -520,6 +2204,7 @@ bool driver_init ()
      hal.driver_cap.step_pulse_delay = On;
  
      hal.signals_cap.safety_door_ajar = On;
@@ -1832,7 +1832,7 @@ index 246471e..0ed80cf 100644
      hal.driver_cap.control_pull_up = On;
      hal.driver_cap.limits_pull_up = On;
      hal.driver_cap.probe_pull_up = On;
-@@ -540,6 +2219,7 @@ void Control_IRQHandler (void)
+@@ -540,6 +2225,7 @@ void Control_IRQHandler (void)
  {
      gpio[CONTROL_PORT].irq_state.value = ~CONTROL_MASK;
      hal.control.interrupt_callback(hal.control.get_state());
@@ -1840,7 +1840,7 @@ index 246471e..0ed80cf 100644
  }
  
  void Limits0_IRQHandler (void)
-@@ -561,6 +2241,7 @@ void Limits1_IRQHandler (void)
+@@ -561,6 +2247,7 @@ void Limits1_IRQHandler (void)
  // Interrupt handler for 1 ms interval timer
  void SysTick_Handler (void)
  {
@@ -2328,7 +2328,7 @@ index fa4cee7..560a839 100644
      }
  
 diff --git a/src/simulator.c b/src/simulator.c
-index 1a2bd3a..15addee 100644
+index 1a2bd3a..f65d39f 100644
 --- a/src/simulator.c
 +++ b/src/simulator.c
 @@ -60,6 +60,41 @@ void shutdown_simulator (void)
@@ -2428,7 +2428,7 @@ index 1a2bd3a..15addee 100644
  #ifdef WIN32
          if(sim.socket_fd != INVALID_SOCKET) {
              if(send(sim.socket_fd, buf, len, 0) == SOCKET_ERROR)
-@@ -260,6 +315,9 @@ void sim_socket_out (uint8_t data)
+@@ -260,9 +315,27 @@ void sim_socket_out (uint8_t data)
                  exit(-10);
          }
  #endif
@@ -2438,8 +2438,26 @@ index 1a2bd3a..15addee 100644
          // don't print comment on next line if we are just printing to avoid buffer overflow
          continuation = (len >= 128); 
          len = 0;
+     }
+ }
+ 
++// Test hook (issues 126, 127): MACHSIM_TAP_GRBL_PAUSE_US=n makes the grbl thread sleep n us at the start of every pass of
++// protocol_exec_rt_system while a probe is active, as a host that takes the thread off its core for a moment does. A controller's
++// main loop is never held back like this, so without the variable (or with 0) nothing happens. The tests set it to make a rare
++// order of events regular.
++void sim_tap_grbl_pause (void)
++{
++    static int pause_us = -1;
++
++    if(pause_us < 0) {
++        const char *value = getenv("MACHSIM_TAP_GRBL_PAUSE_US");
++        pause_us = value ? atoi(value) : 0;
++    }
++    if(pause_us > 0 && sys.probing_state == Probing_Active)
++        usleep(pause_us);
++}
 diff --git a/src/simulator.h b/src/simulator.h
-index 6f9f3e6..6f56b22 100644
+index 6f9f3e6..03ff82c 100644
 --- a/src/simulator.h
 +++ b/src/simulator.h
 @@ -31,6 +31,9 @@
@@ -2470,7 +2488,7 @@ index 6f9f3e6..6f56b22 100644
      float speedup;          // desired factor how much faster/slower sim time is compared to real time. 0 means "a fast at possible"
      double step_time;       // Minimum time step for printing stepper values, in sim time. Given by user via command line
      uint8_t comment_char;   // Char to prefix comments; default  '#' 
-@@ -82,6 +89,23 @@ void shutdown_simulator (void);
+@@ -82,6 +89,24 @@ void shutdown_simulator (void);
  // Simulates the hardware until sim.exit is set.
  void sim_loop (void);
  
@@ -2486,6 +2504,7 @@ index 6f9f3e6..6f56b22 100644
 +void sim_tap_line_sent (const char *line, size_t length);
 +void sim_tap_control_irq (void);
 +void sim_tap_wire_byte (uint8_t data);
++void sim_tap_grbl_pause (void);
 +
 +// The event tap (driver.c, issue 112): flush the buffered lines from a signal handler; flush and hold the lock at the orderly end.
 +void sim_tap_signal_flush (void);
@@ -2538,10 +2557,26 @@ index c06ab47..bfc3f8a 100644
                  system_set_exec_alarm(Alarm_HomingFailReset);
  
 diff --git a/protocol.c b/protocol.c
-index 87a6c29..ef25273 100644
+index 87a6c29..11aef54 100644
 --- a/protocol.c
 +++ b/protocol.c
-@@ -1040,9 +1040,12 @@ ISR_CODE bool ISR_FUNC(protocol_enqueue_realtime_command)(uint8_t c)
+@@ -442,11 +442,15 @@ FLASHMEM static void protocol_poll_cmd (void)
+ // Executes run-time commands, when required. This function primarily operates as grblHAL's state
+ // machine and controls the various real-time features grblHAL has to offer.
+ // NOTE: Do not alter this unless you know exactly what you are doing!
++// Test hook of the simulator (issues 126, 127); the validator, which links this file without the simulator, gets the no-op.
++__attribute__((weak)) void sim_tap_grbl_pause (void) {}
+ bool protocol_exec_rt_system (void)
+ {
+     rt_exec_t rt_exec;
+     bool killed = false;
+ 
++    sim_tap_grbl_pause(); // test hook of the simulator (issue 126)
++
+     if(sys.rt_exec_alarm && (rt_exec = system_clear_exec_alarm())) { // Enter only if any bit flag is true
+ 
+         if((sys.reset_pending = bit_istrue(sys.rt_exec_state, EXEC_RESET))) {
+@@ -1040,9 +1044,12 @@ ISR_CODE bool ISR_FUNC(protocol_enqueue_realtime_command)(uint8_t c)
              grbl.on_control_signals_changed(signals);
  
          if(signals.cycle_start) {
@@ -2556,6 +2591,21 @@ index 87a6c29..ef25273 100644
              drop = true;
              if(grbl.on_cycle_start)
                  grbl.on_cycle_start();
+diff --git a/state_machine.c b/state_machine.c
+index 8ce50d4..6b93ecf 100644
+--- a/state_machine.c
++++ b/state_machine.c
+@@ -453,6 +453,10 @@ static void state_cycle (uint_fast16_t rt_exec)
+         state_set(gc_state.flags.tool_change ? STATE_TOOL_CHANGE : STATE_IDLE);
+ 
+     if (rt_exec & (EXEC_MOTION_CANCEL|EXEC_MOTION_CANCEL_FAST)) {
++        // The simulator's grbl thread runs beside the stepper interrupt and may take a cancel (a probe contact) with a segment it has
++        // not refilled yet. The fast cancel drops the prepared segments only when the buffer is full, so it is filled first (issue 126);
++        // on a controller the main loop has done that long before.
++        st_prep_buffer();
+         st_update_plan_block_parameters(!!(rt_exec & EXEC_MOTION_CANCEL_FAST));  // Notify stepper module to recompute for hold deceleration.
+         sys.suspend = true;
+         sys.step_control.execute_hold = On; // Initiate suspend state with active flag.
 diff --git a/stepper.c b/stepper.c
 index 95b807d..ee6b29a 100644
 --- a/stepper.c
