@@ -605,7 +605,14 @@ fn mode2_change(name: &str, load: bool) -> Out {
             "Tool",
             "the early ~ ended the change: {status}"
         );
-        assert!(wire_messages(&link.wire).contains(&WARNING.to_owned()));
+        // The firmware answers a `?` that comes with the `~` in one pass before the state machine prints its warning (a controller's
+        // main loop does the same), so the warning may follow the status: ask again until it is on the wire.
+        let end = std::time::Instant::now() + WITHIN;
+        while !wire_messages(&link.wire).contains(&WARNING.to_owned()) {
+            assert!(std::time::Instant::now() < end, "no warning on the wire");
+            std::thread::sleep(Duration::from_millis(10));
+            link.status();
+        }
         let lines = link.command("$TPW");
         assert_eq!(lines.last().map(String::as_str), Some("ok"), "{lines:?}");
         let probes = prbs(&lines);
@@ -692,6 +699,14 @@ fn mode1_change(name: &str, load: bool) -> Out {
             Some("ok")
         );
         link.wait_at([SETTER[0], SETTER[1], -40.0]);
+        // The jog ends in the state Jog until the core has seen its cycle end; a `$TPW` sent while the status still says Jog (with
+        // the machine at the target) starts the probe beside the end of the jog, and the firmware ends the probe with it (`Probe
+        // failed`). A sender waits for the state the change stands in again.
+        let status = link.wait_head("Tool");
+        assert!(
+            near(mpos(&status), [SETTER[0], SETTER[1], -40.0]),
+            "{status}"
+        );
         let lines = link.command("$TPW");
         assert_eq!(lines.last().map(String::as_str), Some("ok"), "{lines:?}");
         assert_eq!(prbs(&lines).last().unwrap().1, "1", "{lines:?}");
