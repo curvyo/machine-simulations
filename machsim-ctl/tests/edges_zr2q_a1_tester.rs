@@ -333,7 +333,9 @@ fn e05_a_feed_hold_in_the_touch_off_is_final_until_a_soft_reset() {
     wait_status(&mut s, "tool", |st| head(st) == "Tool");
     s.raw(&[0xA3]);
     s.raw(b"~");
-    std::thread::sleep(Duration::from_millis(300));
+    // Well before the first contact (at about 0.29 s of the host's time on a quiet machine): while the firmware decelerates
+    // after a contact (about 2 ms) it takes no feed hold, so a hold sent into that window is lost.
+    std::thread::sleep(Duration::from_millis(150));
     s.raw(b"!");
     let held = wait_status(&mut s, "hold", |st| head(st).starts_with("Hold"));
     let at = mpos(&held);
