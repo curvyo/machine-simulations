@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use kbc_support::dialog::Load;
 use kbc_support::*;
 use machsim_core::config::{parse_machine, parse_tools, probes_of};
 use machsim_core::probe::{ContactModel, transitions};
@@ -64,21 +65,10 @@ fn tag(line: &str) -> &str {
     fields(line).get(1).copied().unwrap_or("")
 }
 
-/// Runs `body` while `threads` busy loops share the host, then stops them and reaps them.
+/// Runs `body` while `threads` busy loops share the host; the loops are stopped when `body` returns or panics.
 fn under_load(threads: usize, body: impl FnOnce()) {
-    let mut loops: Vec<std::process::Child> = (0..threads)
-        .map(|_| {
-            Command::new("sh")
-                .args(["-c", "while :; do :; done"])
-                .spawn()
-                .unwrap()
-        })
-        .collect();
+    let _load = Load::start(threads);
     body();
-    for child in &mut loops {
-        child.kill().unwrap();
-        child.wait().unwrap();
-    }
 }
 
 /// Polls `?` until the state word is `state` (`Tool`, `Idle`) and returns that status.
