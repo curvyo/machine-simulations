@@ -690,8 +690,8 @@ position = { x = [30, 300] }
   `time_ns` and `position` of that moment), the firmware has taken it, and then the line goes on. The change lands in an idle
   stretch of the event stream, so it is at the same place in the rebased stream in every run.
 - **Event file.** `N <letters>` after every change of an input the firmware sees: the limit axes `X Y Z`, then `R H S D E`, or `-` for none;
-  in a run with this header every state change of the firmware is an `R` line (`run`, `hold`, `door`, `alarm`, `idle`), and a machine
-  that waits in a hold, behind its door or in an alarm is idle (`I 1`), so the pause is not part of the rebased time. The dump's
+  in a run with this header every state change of the firmware is an `R` line (`run`, `hold`, `door`, `alarm`, `idle`). In every run, with or without
+  this header (issue 135), a machine that waits in a hold, behind its door, in an alarm or in a program stop (`M0`) is idle (`I 1`), so the pause is not part of the rebased time. The dump's
   `inputs` lists the active inputs after each change (`["x"]`, `["door"]`, `[]`) and `states` the firmware's states.
 - **The firmware's behaviour** (grblHAL `ed377fe`, built simulator): the door in motion stops the machine with the firmware's own deceleration (`$120`: 4 mm at F600 and the default settings)
   (`Door:2` while it decelerates, `Door:1` while it stands with the door open, `Door:0` once the door is closed), then waits for `~`; the e-stop is
