@@ -489,6 +489,52 @@ fn c14_characterisation_unlock_alone_makes_the_next_change_skip_its_touch_off() 
     near(mpos(&after_move), [250.0, 150.0, -10.0]);
 }
 
+/// Issue 132: an `input` fault at a line waits for the machine to rest. A change that waits in `Tool` for the sender's `0xA3` and
+/// `~` is not at rest, however long the sender takes: the line behind it was sent first, the `~` a host moment later (the
+/// broker and the firmware read them on different threads, so a loaded host orders the two both ways). The press must come
+/// after the change (`T 1`), never inside it.
+#[test]
+#[ignore = "issue 132: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn a_press_at_the_line_behind_a_tool_change_waits_for_the_change_to_end_however_late_its_tilde_comes()
+ {
+    let dir = scratch_in("zr2q-a2", "i132-press-in-tool-files");
+    let text = fs::read_to_string(scenario_file("tool-change-probe-open.toml"))
+        .unwrap()
+        .replace("line = 6", "line = 4");
+    let own = scenario_as(
+        &dir,
+        "scenario.toml",
+        &text.replace(
+            "\"../../../config\"",
+            &format!("\"{}\"", root().join("config").display()),
+        ),
+    );
+    let mut session = Session::start("i132-press-in-tool", &own);
+    session.homed_and_placed();
+    session.until_tool("T1 M6");
+    // The next line goes before the end of the change, and the change ends half a second of host time later.
+    session.sender.raw(b"T2 M6\n");
+    std::thread::sleep(Duration::from_millis(500));
+    session.release();
+    let events = session.ctl.events.clone();
+    let end = Instant::now() + WITHIN;
+    let seen = loop {
+        let lines = read_lines(&events);
+        if lines.iter().any(|line| line.ends_with(" F 0")) {
+            break lines;
+        }
+        assert!(Instant::now() < end, "no F 0: {lines:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let tag_at = |tag: &str| seen.iter().position(|line| line.ends_with(tag));
+    let (change, press) = (tag_at(" T 1"), tag_at(" F 0").unwrap());
+    assert!(
+        change.is_some_and(|change| change < press),
+        "the press came inside the change: {seen:?}"
+    );
+    session.ctl.stop();
+}
+
 #[test]
 #[ignore = "criterion 13: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
 fn c13_a_probe_after_the_alarm_stops_at_the_height_of_the_tool_the_firmware_has() {
