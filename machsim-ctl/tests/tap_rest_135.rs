@@ -179,6 +179,36 @@ fn a_probe_then_a_program_stop_gives_the_same_file_whatever_the_wait() {
     assert_eq!(short, long);
 }
 
+/// `M49` (a planner synchronisation like G92, not a motion) between two moves: the rest after the synchronisation is the mark. The
+/// command before it is a plain move (a probe would write the mark itself at its end and hide a missing mark here).
+#[test]
+#[ignore = "issue 135: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn a_m49_between_two_moves_has_the_idle_gap_when_no_poll_falls_between() {
+    let rebased = run("m49", HOLD, |d, n| {
+        batch(d, &["G1 X249 F600", "M49", "G1 X10 F600"]);
+        await_replies(d, n + 3);
+    });
+    assert_two_gaps("m49", &rebased);
+}
+
+/// A dwell with an on-delay after a held probe: the delay's wait loop runs no real-time pass, so the hold must end by itself (n ms)
+/// instead of keeping the handlers away from the `SysTick` that counts the delay down.
+#[test]
+#[ignore = "issue 135: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn a_delay_after_a_held_probe_does_not_hang_the_simulator() {
+    let rebased = run("probe-dwell", HOLD, |d, n| {
+        batch(d, &["G38.2 Z-100 F100", "G4 P0.1", "G1 X249 F600"]);
+        await_replies(d, n + 3);
+    });
+    // The dwell's 100 SysTicks are machine time in front of the move's idle gap.
+    let gaps = long_gaps(&rebased);
+    assert_eq!(
+        gaps[gaps.len() - 2..],
+        [GAP, GAP + 100 * 15_999],
+        "probe-dwell: {gaps:?}"
+    );
+}
+
 /// A probe alarm waits for `$X` in host time: the move after it is the idle gap away whatever the wait was.
 fn alarm_run(name: &str, wait_ms: u64) -> String {
     run(name, &[], |d, n| {
@@ -196,10 +226,8 @@ fn a_probe_alarm_gives_the_same_file_whatever_the_wait() {
     let short = alarm_run("alarm-short", 300);
     let long = alarm_run("alarm-long", 900);
     assert_eq!(short, long);
-    // The firmware's own delay after `$X` (an `I 0` / `I 1` pair of 100 SysTicks in the raw file) is machine time, the same in every run.
+    // The firmware's own delay when the alarm is raised (hal.delay_ms(100) in report_alarm_message: an `I 0` / `I 1` pair of 100
+    // SysTicks in the raw file) is machine time, the same in every run: the gap is the idle gap plus exactly those 100 SysTicks.
     let last = *long_gaps(&short).last().unwrap();
-    assert!(
-        last >= GAP && (last - GAP).is_multiple_of(15_999),
-        "alarm: {last}"
-    );
+    assert_eq!(last, GAP + 100 * 15_999, "alarm: {last}");
 }
