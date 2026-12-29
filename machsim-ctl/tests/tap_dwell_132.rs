@@ -49,7 +49,10 @@ fn spans(events: &Path) -> Vec<u64> {
 }
 
 /// Runs `program` on the built simulator with the hook at `pause_us`, waits until the firmware is idle, and returns the raw spans.
-fn run(name: &str, speed: &str, pause_us: &str, program: &[&str]) -> Vec<u64> {
+/// Each line is sent after the `ok` of the one before; `batch` (if any) follows as one write, so that its lines wait in the
+/// receive buffer and the firmware takes the next one the moment the one before it is done, not when the simulator thread has
+/// written an `ok` (which the hook has put to sleep).
+fn run(name: &str, speed: &str, pause_us: &str, program: &[&str], batch: &[&str]) -> Vec<u64> {
     let dir = scratch_in("tap-132", name);
     let scenario: PathBuf = root().join("tests/fixtures/scenarios/tool-change-mode3.toml");
     let mut ctl = Ctl::start_with_env(
@@ -62,6 +65,12 @@ fn run(name: &str, speed: &str, pause_us: &str, program: &[&str]) -> Vec<u64> {
     let mut sender = Sender::connect(ctl.tcp());
     for line in program {
         assert_eq!(sender.reply(line), "ok", "{line}");
+    }
+    if !batch.is_empty() {
+        sender.send(&format!("{}\n", batch.join("\n")));
+        for line in batch {
+            assert_eq!(sender.until_reply().pop().unwrap(), "ok", "{line}");
+        }
     }
     let start = Instant::now();
     let mut quiet = 0;
@@ -91,7 +100,7 @@ fn assert_slices(name: &str, spans: &[u64], n: usize) {
 fn a_dwell_followed_by_a_coolant_command_is_three_whole_slices() {
     for (round, speed) in ["0", "1"].into_iter().enumerate() {
         let name = format!("g4-m8-{round}");
-        let spans = run(&name, speed, "400", &["G4 P0.15", "M8"]);
+        let spans = run(&name, speed, "400", &["G4 P0.15", "M8"], &[]);
         assert_slices(&name, &spans, 3);
     }
 }
@@ -106,6 +115,7 @@ fn a_dwell_followed_by_a_move_is_three_whole_slices() {
             speed,
             "400",
             &["G21 G91 F600", "G4 P0.15", "G1 X0.5"],
+            &[],
         );
         assert_slices(&name, &spans, 3);
     }
@@ -116,7 +126,7 @@ fn a_dwell_followed_by_a_move_is_three_whole_slices() {
 fn two_dwells_in_a_row_are_six_whole_slices() {
     for (round, speed) in ["0", "1"].into_iter().enumerate() {
         let name = format!("g4-g4-{round}");
-        let spans = run(&name, speed, "400", &["G4 P0.15", "G4 P0.15"]);
+        let spans = run(&name, speed, "400", &["G4 P0.15", "G4 P0.15"], &[]);
         assert_slices(&name, &spans, 6);
     }
 }
@@ -131,6 +141,7 @@ fn a_dwell_after_a_move_is_three_whole_slices() {
         "0",
         "400",
         &["G21 G91 F600", "G1 X0.5", "G4 P0.15", "M8"],
+        &[],
     );
     let slices = spans.iter().filter(|s| **s == SLICE).count();
     assert_eq!(slices, 3, "{name}: {spans:?}");
@@ -141,7 +152,7 @@ fn a_dwell_after_a_move_is_three_whole_slices() {
 #[ignore = "issue 132: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
 fn a_dwell_of_two_seconds_is_forty_whole_slices() {
     let name = "g4-p2";
-    let spans = run(name, "0", "400", &["G4 P2", "M8"]);
+    let spans = run(name, "0", "400", &["G4 P2", "M8"], &[]);
     assert_slices(name, &spans, 40);
     assert_eq!(spans[..40].iter().sum::<u64>(), 40 * SLICE, "{name}");
 }
@@ -199,5 +210,19 @@ fn a_dwell_of_zero_between_moves_writes_an_idle_mark() {
                 .any(|(t, e)| e == "I 1" && *t > from && *t < to),
             "round {round}: no idle mark between the steps at {from} and {to}"
         );
+    }
+}
+
+/// Edge: a dwell shorter than one slice (20 ms) is one whole slice. The core's `delay_sec` asks for `ceil(ms / 50)` slices of 50 ms, so
+/// the firmware counts 50 `SysTick`s here, not 20 and not 21: the span is whole whatever the dwell's length.
+#[test]
+#[ignore = "issue 132: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn a_dwell_shorter_than_one_slice_is_one_whole_slice() {
+    for (round, speed) in ["0", "1"].into_iter().enumerate() {
+        let name = format!("g4-p002-{round}");
+        // "G4 P0" arms the hook (the first command at rest does), so that the SysTicks before the real dwell are widened and the
+        // dwell can start between a poll and a count; M8 waits in the buffer, so it runs the moment the slice is done.
+        let spans = run(&name, speed, "400", &["G4 P0"], &["G4 P0.02", "M8"]);
+        assert_slices(&name, &spans, 1);
     }
 }
