@@ -122,5 +122,5 @@ Motion samples them in the servo thread, so there a switch is late by up to one 
   fault at a fault point (`input <pin> <on|off>`, the clock standing, `timer <n> <ticks>` for a `duration`) and at a line of the sender (`input <pin>
   <on|off> <n>`: the tap waits for the machine to be at rest, stamps `F <n>`, presses, and answers `ack` in the byte stream). The e-stop mapping of decision 4 is
   built as written. At a fault point the clock stays stopped until the grbl thread has taken the input, and the control interrupt arms the barrier of decision 1.
-  `N` lists the limit axes then `R H S D E` (the order of `Pn:`). In a scripted run (header 4) the tap writes every state change and treats a machine that stands in
-  a hold, behind its door or in an alarm as waiting. The door's states on the built firmware (`--speed 1`): `Door:2` while the machine decelerates, `Door:1` once it stands with the door open, `Door:0` when the door is closed (waiting for `~`); `Door:3` (restoring) is the parking resume and not seen without parking.
+  `N` lists the limit axes then `R H S D E` (the order of `Pn:`). In a scripted run (header 4) the tap writes every state change; in every run (issue 135) it treats a machine that stands in
+  a hold, behind its door, in an alarm or in a program stop as waiting. The door's states on the built firmware (`--speed 1`): `Door:2` while the machine decelerates, `Door:1` once it stands with the door open, `Door:0` when the door is closed (waiting for `~`); `Door:3` (restoring) is the parking resume and not seen without parking.

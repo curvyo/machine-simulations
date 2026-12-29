@@ -181,8 +181,9 @@ Dated notes (2026-12-25, lead-proposal, part B built; each reversible in one PR)
   alarm's, the spindle's and the coolant's lines of an e-stop were stamped with whatever tick the host's grbl thread reached (a few ms of machine time apart
   in two runs); with it they stand on the tick of the stop. The control interrupt is also the barrier of ADR f8dh 1 for these inputs
   (`mcu_input_changed` from `Control_IRQHandler`): the stepper waits for the grbl thread to take a door, a hold or a cycle start before its next step.
-- **Idle marks and states in a scripted run** (header 4 only, so that every other run keeps its event file byte for byte): a machine that stands in a hold,
-  behind its door, in an alarm or an e-stop is idle for the tap, as it is in a tool change; `I 1` is also written when the steppers stop at the end of a hold's
+- **Idle marks and states in a scripted run** (the `R` lines of every state change are header 4 only, so that every other run keeps them out of its event file; since issue 135 the idle
+  mark is not: in every run a machine that waits in a hold, behind its door, in an alarm or an e-stop, in an `M0` or in a probe alarm waiting for `$X`, is idle for the tap, as it
+  is in a tool change, so that the sender's wait is never part of the rebased time); `I 1` is also written when the steppers stop at the end of a hold's
   or a door's deceleration (like in a homing cycle), so the spindle and coolant lines the core writes then lie in an idle stretch and the rebase puts them
   on the tick of the last step. Every state change is an `R` line in such a run (`run`, `hold`, `door`, `alarm`, `idle`): the firmware's own sequence, in which
   a resume after a door is `idle`, `run`, `idle`, `run` in one tick. Other runs keep the stretch from a homing cycle or an alarm to idle.
