@@ -214,7 +214,12 @@ fn c10_the_spike_program_cuts_pocket_holes_and_arc() {
             }
         }
     }
-    for other in ["3axis-fast-b.events.txt.gz", "3axis-realtime.events.txt.gz"] {
+    // The old recordings (before issue 136) differ in the ticks of `M`, `C` and `T` after a motion; the committed three are one file.
+    let mut old = default_run();
+    old.feed(&fixture_events("old-3axis-fast-a.txt.gz"))
+        .unwrap();
+    assert_eq!(old.stock(), stock, "old-3axis-fast-a");
+    for other in ["old-3axis-fast-b.txt.gz", "old-3axis-realtime.txt.gz"] {
         let mut again = default_run();
         again.feed(&fixture_events(other)).unwrap();
         assert_eq!(again.stock(), stock, "{other}");

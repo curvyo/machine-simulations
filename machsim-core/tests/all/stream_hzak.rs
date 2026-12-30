@@ -296,11 +296,11 @@ fn format_5_scenarios() -> Vec<(&'static str, Playback)> {
         step(8 * S, 0b001, 0),
     ];
     vec![
-        ("fast-a", recorded_with("3axis-fast-a.events.txt.gz")),
-        ("lines", recorded_with("3axis-lines.events.txt.gz")),
+        ("fast-a", recorded_with("stream5-input-fast-a.txt.gz")),
+        ("lines", recorded_with("stream5-input-lines.txt.gz")),
         (
             "fast-a-cut",
-            recorded_with("3axis-fast-a.events.txt.gz")
+            recorded_with("stream5-input-fast-a.txt.gz")
                 .with_cutting(Some(cutting_stock()), machsim_core::cut::ToolTable::new()),
         ),
         (
@@ -317,7 +317,9 @@ fn format_5_scenarios() -> Vec<(&'static str, Playback)> {
 
 /// Criterion 5 byte for byte: the four message types a run without a job already had are the very lines format 5 sent.
 /// The `stream5-*.txt.gz` goldens were written by the code of the commit before stream format 6 (e5168b6), from the
-/// scenarios below, with `four_types`.
+/// scenarios below, with `four_types`. The recordings they were made from are kept as `stream5-input-*.txt.gz`: the
+/// fixtures `3axis-fast-a` and `3axis-lines` were recorded again for issue 136, and a golden that follows the new file
+/// would compare the code with itself.
 #[test]
 fn c5_position_stock_delta_tool_and_tool_change_lines_equal_format_5_output() {
     for (name, playback) in format_5_scenarios() {

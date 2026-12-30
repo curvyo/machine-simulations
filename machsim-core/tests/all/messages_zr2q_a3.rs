@@ -166,7 +166,8 @@ fn valid_bytes_are_returned_as_they_are() {
 
 #[test]
 fn a_file_without_w_lines_parses_as_before() {
-    let text = fixture("tool-change-probe-closed.events.txt.gz");
+    // A run without a touch-off mode (`$341=0`) has no `W` line; the probe recordings of A-ii are `$341=3` and have the empty one.
+    let text = fixture("tool-length.events.txt.gz");
     let events = parse_event_file(&text, ClockRate::GRBLHAL_SIM)
         .unwrap()
         .events;
@@ -297,23 +298,17 @@ fn criterion_16_the_first_mode_3_change_lists_the_reference_message_in_the_dump(
 
 #[test]
 fn criterion_16_a_recorded_run_without_a_touch_off_mode_has_no_w_line_and_no_messages() {
-    // A-ii's recordings are of `$341=3` and were made before `W`: they parse, and say nothing of messages.
-    for name in [
-        "tool-change-probe-closed",
-        "tool-change-probe-open",
-        "tool-change-probe-box",
-    ] {
-        let (events, dump) = recorded(name);
+    // Recordings of runs in mode 0 (`$341=0`): the machine says no message, and the dump has no `messages` key. (The A-ii
+    // recordings are of `$341=3` and carry the firmware's empty `W` line since issue 136.)
+    for name in ["tool-length", "tool-length-fixed", "3axis-fast-a"] {
+        let events = parse_events(
+            &fixture(&format!("{name}.events.txt.gz")),
+            ClockRate::GRBLHAL_SIM,
+        )
+        .unwrap();
         assert!(texts(&events).is_empty(), "{name}");
-        assert!(dump.get("messages").is_none(), "{name}");
+        assert!(dump_of(&events).get("messages").is_none(), "{name}");
     }
-    // A run in mode 0 (the tool-length recording of n030): no message either.
-    let events = parse_events(
-        &fixture("tool-length.events.txt.gz"),
-        ClockRate::GRBLHAL_SIM,
-    )
-    .unwrap();
-    assert!(texts(&events).is_empty());
 }
 
 #[test]

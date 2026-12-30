@@ -1057,10 +1057,7 @@ fn edge_nan_and_infinite_moves_do_not_panic_and_do_not_raise() {
 // ---------------------------------------------------------------------------------------------
 
 fn fixture_stock(name: &str) -> Stock {
-    let path = format!(
-        "{}/../tests/fixtures/{name}.events.txt.gz",
-        env!("CARGO_MANIFEST_DIR")
-    );
+    let path = format!("{}/../tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
     let mut text = String::new();
     GzDecoder::new(std::fs::File::open(&path).unwrap())
         .read_to_string(&mut text)
@@ -1077,7 +1074,7 @@ fn fixture_stock(name: &str) -> Stock {
 
 #[test]
 fn c10_fixture_3axis_fast_a_on_the_default_stock() {
-    let stock = fixture_stock("3axis-fast-a");
+    let stock = fixture_stock("3axis-fast-a.events.txt.gz");
     let check = |x: f64, y: f64, want: f64, what: &str| {
         let (i, j) = (index_of(&stock, x), (y / 0.5 - 0.5).round() as u32);
         let (cx, cy) = stock.cell_centre(i, j);
@@ -1111,9 +1108,11 @@ fn c10_fixture_3axis_fast_a_on_the_default_stock() {
 
 #[test]
 fn c10_fixtures_b_and_realtime_equal_a_cell_for_cell() {
-    let a = fixture_stock("3axis-fast-a");
-    assert_eq!(a, fixture_stock("3axis-fast-b"));
-    assert_eq!(a, fixture_stock("3axis-realtime"));
+    // The three old recordings (before issue 136) differ in the ticks of `M`, `C` and `T` after a motion, which is the variation
+    // this compares over; the committed `3axis-fast-a`, `-fast-b` and `-realtime` are the same file today.
+    let a = fixture_stock("old-3axis-fast-a.txt.gz");
+    assert_eq!(a, fixture_stock("old-3axis-fast-b.txt.gz"));
+    assert_eq!(a, fixture_stock("old-3axis-realtime.txt.gz"));
 }
 
 // ---------------------------------------------------------------------------------------------

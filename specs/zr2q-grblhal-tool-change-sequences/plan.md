@@ -264,8 +264,9 @@ The spec's sentences of criteria 16 and 17 were right except that criterion 16 a
 - `tool-change-mode3.*` re-recorded with the command of part A-i (README). Against the old recording: the event file, with its two `W`
   lines taken out (`grep -v ' W '`), is byte for byte the old file (237 099 lines), and the dump equals the old one except `messages` and
   the run's TCP port. The command: `git show HEAD:tests/fixtures/tool-change-mode3.events.txt.gz | zcat | cmp - <(zcat
-  tests/fixtures/tool-change-mode3.events.txt.gz | grep -v ' W ')`. `tool-change-probe-{closed,open,box}.*` are not re-recorded: they are
-  runs of mode 3 without `W` lines and the proof that an old recording parses (`criterion_16_a_recorded_run_without_a_touch_off_mode_*`).
+  tests/fixtures/tool-change-mode3.events.txt.gz | grep -v ' W ')`. `tool-change-probe-{closed,open,box}.*` were not re-recorded then (runs of mode 3 without `W`
+  lines, the proof that an old recording parses); issue 136 recorded them again (they have the `W` lines now), and
+  `criterion_16_a_recorded_run_without_a_touch_off_mode_*` reads the mode-0 recordings `tool-length`, `tool-length-fixed` and `3axis-fast-a`.
 - The tap's properties (whole-line flushes, the 20 ms step flush, the CPU bounds, the stepper pace, the held-line rule, the forgery
   rule, idle marks, the rest rule with `CYCLE_START_PASSES`) and the two race fixes of PR #123 are untouched: the patch adds one
   function and one call; the `~` handling and the transmit interrupt code are not reordered. All 128 zr2q tests (parts A-i and A-ii,
