@@ -337,7 +337,9 @@ fn e05_a_feed_hold_in_the_touch_off_is_final_until_a_soft_reset() {
     // after a contact (about 2 ms) it takes no feed hold, so a hold sent into that window is lost.
     std::thread::sleep(Duration::from_millis(150));
     s.raw(b"!");
-    let held = wait_status(&mut s, "hold", |st| head(st).starts_with("Hold"));
+    // `Hold:1` is the deceleration, the machine still moves; only `Hold:0` is the machine at rest, so the position is read
+    // from there (on a loaded host the deceleration takes longer in host time, issue 136).
+    let held = wait_status(&mut s, "hold", |st| head(st) == "Hold:0");
     let at = mpos(&held);
     // `~`, then 0xA3 and `~`: the hold stays and the machine does not move.
     s.raw(b"~");
