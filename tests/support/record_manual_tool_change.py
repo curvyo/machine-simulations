@@ -20,6 +20,8 @@ import threading
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+# The binary under test: `MACHSIM_CTL` (the ignored test of issue 136 sets it to its own build), else the debug build.
+CTL = os.environ.get("MACHSIM_CTL") or f"{ROOT}/target/debug/machsim-ctl"
 WITHIN = 60
 
 
@@ -30,7 +32,7 @@ def main():
     os.makedirs(work, exist_ok=True)
     scenario = f"{ROOT}/tests/fixtures/scenarios/tool-change-mode{mode}.toml"
     ctl = subprocess.Popen(
-        [f"{ROOT}/target/debug/machsim-ctl", "run", "--scenario", scenario, "--tcp", "0", "--speed", "0",
+        [CTL, "run", "--scenario", scenario, "--tcp", "0", "--speed", "0",
          "--events", f"{work}/raw.txt", "--rebased", f"{work}/rebased.txt", "--dump", f"{prefix}.dump.json",
          "--control", f"{work}/c.sock"],
         stdout=subprocess.PIPE, cwd=ROOT, text=True)
