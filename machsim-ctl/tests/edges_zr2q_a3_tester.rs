@@ -417,8 +417,7 @@ fn e_bytes_that_are_not_utf8_read_as_replacement_characters() {
 fn e_an_old_event_file_without_w_lines_parses_as_before() {
     let mut text = String::new();
     flate2::read::GzDecoder::new(
-        std::fs::File::open(root().join("tests/fixtures/tool-change-probe-closed.events.txt.gz"))
-            .unwrap(),
+        std::fs::File::open(root().join("tests/fixtures/tool-length.events.txt.gz")).unwrap(),
     )
     .read_to_string(&mut text)
     .unwrap();

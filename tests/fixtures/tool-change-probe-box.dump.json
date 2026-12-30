@@ -234,7 +234,7 @@
       "state": "idle"
     },
     {
-      "time_ns": 50967221125,
+      "time_ns": 50958459000,
       "state": "run"
     },
     {
@@ -251,6 +251,7 @@
     }
   ],
   "homed": ["x", "y", "z"],
+  "messages": [""],
   "faults": [
     {
       "id": "setter-open-at-the-setter",
@@ -283,7 +284,7 @@
     "answered": 6
   },
   "transport": {
-    "tcp": "127.0.0.1:35943",
+    "tcp": "127.0.0.1:40421",
     "pty": null
   }
 }

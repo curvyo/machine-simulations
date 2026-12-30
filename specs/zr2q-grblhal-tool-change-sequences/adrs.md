@@ -171,7 +171,7 @@ controllers (the new keys and pin are refused there in one line).
 - Stream and app (D6): they do not need the message. The stream's messages carry positions, tools, probe levels and warnings; no
   criterion and no UX note asks the app to show a firmware message, and the A-iii demos are the dump and the event file. The stream
   `format_version` stays 18; the server plays a recording with `W` lines (`--events`, tested) and follows a live file with them; the
-  rebase tool keeps the text byte for byte. Old recordings parse as before (`tool-change-probe-*` are not re-recorded for that reason).
+  rebase tool keeps the text byte for byte. Old recordings parse as before (`tool-change-probe-*` were not re-recorded for that reason; issue 136 recorded them again, and the proof that an old file parses is now `tool-length`, a run without a touch-off mode).
 - Read from the firmware (this build): `(msg,)` with no text prints nothing, so the empty `[MSG:]` messages of a run are the firmware's
   own (the end of `$H`, the end of a manual change); `(msg,  text  )` is `[MSG:text  ]` (the leading spaces go, the trailing stay).
   After a `$TPW` that found nothing the firmware does not sync its planner: the next jog without a Z word takes Z from before the

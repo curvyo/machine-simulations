@@ -484,9 +484,10 @@ fn c10_3axis_fast_a_totals_final_position_and_tool_order() {
 #[test]
 fn c11_three_recordings_share_steps_directions_and_final_position() {
     let names = [
-        "3axis-fast-a.events.txt.gz",
-        "3axis-fast-b.events.txt.gz",
-        "3axis-realtime.events.txt.gz",
+        // The old recordings (before issue 136): their `M`, `C` and `T` ticks after a motion differ, the committed three are one file.
+        "old-3axis-fast-a.txt.gz",
+        "old-3axis-fast-b.txt.gz",
+        "old-3axis-realtime.txt.gz",
     ];
     let runs: Vec<Vec<FirmwareEvent>> = names
         .iter()

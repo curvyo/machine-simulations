@@ -114,7 +114,7 @@ fn c10_the_3axis_program_ends_where_the_firmware_said() {
     assert_eq!(
         last,
         &FirmwareEvent::Coolant {
-            at: Ns(54_913_344_562),
+            at: Ns(54_905_409_125),
             flood: false,
             mist: false
         }
@@ -133,9 +133,11 @@ fn c10_z_above_the_machine_zero_is_reported_not_clamped() {
 
 #[test]
 fn c11_the_three_runs_agree_except_for_idle_time() {
-    let a = run_of("3axis-fast-a.events.txt.gz");
-    let b = run_of("3axis-fast-b.events.txt.gz");
-    let realtime = run_of("3axis-realtime.events.txt.gz");
+    // The old recordings (before issue 136) differ in the ticks of `M`, `C` and `T` after a motion, which is the variation this
+    // compares over; the committed `3axis-fast-a`, `-fast-b` and `-realtime` are the same file today.
+    let a = run_of("old-3axis-fast-a.txt.gz");
+    let b = run_of("old-3axis-fast-b.txt.gz");
+    let realtime = run_of("old-3axis-realtime.txt.gz");
     for other in [&b, &realtime] {
         assert_eq!(other.events().len(), a.events().len());
         assert_eq!(
@@ -185,7 +187,7 @@ fn c13_the_same_text_gives_equal_states_and_positions_bit_for_bit() {
         18_243_633_000,
         300_000_000_000,
         900_000_000_000,
-        54_913_344_562,
+        54_905_409_125,
     ] {
         let bits = |run: &Run| {
             run.position_at(Ns(t))

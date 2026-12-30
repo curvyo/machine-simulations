@@ -246,7 +246,7 @@
       "state": "idle"
     },
     {
-      "time_ns": 50967337625,
+      "time_ns": 50958459000,
       "state": "run"
     },
     {
@@ -279,6 +279,7 @@
     }
   ],
   "homed": ["x", "y", "z"],
+  "messages": ["", "Reference tool length offset established"],
   "faults": [
     {
       "id": "setter-open",
@@ -307,7 +308,7 @@
     "answered": 6
   },
   "transport": {
-    "tcp": "127.0.0.1:42915",
+    "tcp": "127.0.0.1:38781",
     "pty": null
   }
 }

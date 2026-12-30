@@ -15,9 +15,9 @@ use machsim_core::{Mm, Ns, ToolNumber};
 
 use crate::support::{Client, Server, fixture, root, run, scratch, stand_in};
 
-/// The times of the two `T` lines of the rebased `3axis-fast-a` (issue 37: ticks 0 and 792 016 846 at 16 MHz).
+/// The times of the two `T` lines of the rebased `3axis-fast-a` (issue 37: ticks 0 and 791 883 656 at 16 MHz, since issue 136).
 const T1_NS: u64 = 0;
-const T2_NS: u64 = 49_501_052_875;
+const T2_NS: u64 = 49_492_728_500;
 const EIGHT_S: u64 = 8_000_000_000;
 
 fn config_dir() -> PathBuf {

@@ -5,8 +5,8 @@ Recorded once by the spike of issue #2 (branch `spike/firmware-tap`, `spike/READ
 
 - Simulator: [grblHAL Simulator](https://github.com/grblHAL/Simulator) `63fd410`, core `ed377fe`, with
   `firmware-patches/grblhal-sim-event-tap.patch` (the spike's `-E` tap, unchanged).
-- Event line: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <S>` (S with up to three decimals since spec qrdr: `12000.000`; the recorded files below keep their whole numbers and parse the same), `<tick> Q <S> <duty> <period>` (the power the stepper applies from the start of a segment, spec qrdr; none of the recorded files below has it), `<tick> C <flood> <mist>`,
-  `<tick> T <tool>`, `<tick> U <tool>` (the tool the probe model measures with, spec zr2q part A-i; the `tool-change-*` recordings have it), `<tick> I <0|1>` (idle marker, spec yq50; `door-open`, `estop-alarm`, `linuxcnc-3axis`, `linuxcnc-min`, `fluidnc-3axis` and `g2core-3axis` have it), `<tick> P <0|1>` (probe input, spec n030; the tool-length and `tool-change-*` (not `-box`) fixtures have it), `<tick> L <line>` (program line, spec 8s5x; `3axis-lines`, `grblhal-3axis-nog81`, the `laser-*` and the `tool-change-mode3` and `tool-change-probe-*` recordings have it), `<tick> A <code>` (the firmware raised an alarm, spec kthx part A; `estop-alarm` and `tool-change-probe-*` have it), `<tick> F <n>` (the simulated clock stopped at fault point `n`, spec kthx part D; `door-open`, `estop-alarm` and `tool-change-probe-*` have it), `<tick> W <text>` (a `[MSG:...]` line of the firmware, spec zr2q part A-iii; only the `tool-change-mode*` recordings have it) and `0 G <n> <text>` (line `n` of the program, tick 0 before every other event; `3axis-lines`, `fluidnc-3axis`, `g2core-3axis`, `grblhal-3axis-nog81`, the `laser-*`, `tool-change-mode3` and `tool-change-probe-*` recordings have it); 16 MHz tick; bit 0 = X, 1 = Y, 2 = Z; direction bit set = negative.
+- Event line: `<tick> S <step_bits> <dir_bits>`, `<tick> M <on> <ccw> <S>` (S with up to three decimals since spec qrdr: `12000.000`; the grblHAL recordings have three decimals, e.g. `M 1 0 1000.000`; `fluidnc-3axis`, `g2core-3axis`, `linuxcnc-3axis`, `table-dip` and `tool-length-t2-35.5` keep whole numbers and parse the same), `<tick> Q <S> <duty> <period>` (the power the stepper applies from the start of a segment, spec qrdr; none of the recorded files below has it), `<tick> C <flood> <mist>`,
+  `<tick> T <tool>`, `<tick> U <tool>` (the tool the probe model measures with, spec zr2q part A-i; the `tool-change-*` recordings have it), `<tick> I <0|1>` (idle marker, spec yq50; `door-open`, `estop-alarm`, `linuxcnc-3axis`, `linuxcnc-min`, `fluidnc-3axis` and `g2core-3axis` have it), `<tick> P <0|1>` (probe input, spec n030; the tool-length and `tool-change-*` (not `-box`) fixtures have it), `<tick> L <line>` (program line, spec 8s5x; `3axis-lines`, `grblhal-3axis-nog81`, the `laser-*` and the `tool-change-mode3` and `tool-change-probe-*` recordings have it), `<tick> A <code>` (the firmware raised an alarm, spec kthx part A; `estop-alarm` and `tool-change-probe-*` have it), `<tick> F <n>` (the simulated clock stopped at fault point `n`, spec kthx part D; `door-open`, `estop-alarm` and `tool-change-probe-*` have it), `<tick> W <text>` (a `[MSG:...]` line of the firmware, spec zr2q part A-iii; only the `tool-change-mode*` and `tool-change-probe-*` recordings have it) and `0 G <n> <text>` (line `n` of the program, tick 0 before every other event; `3axis-lines`, `fluidnc-3axis`, `g2core-3axis`, `grblhal-3axis-nog81`, the `laser-*`, `tool-change-mode3` and `tool-change-probe-*` recordings have it); 16 MHz tick; bit 0 = X, 1 = Y, 2 = Z; direction bit set = negative.
 - Expected values in the tests are written by hand from the spike's `summary.txt` and the `?` replies
   in the `*.transcript.txt` files here (default machine: 250 steps/mm).
 
@@ -207,7 +207,7 @@ sent first). Rebased (gap 1 s). Replaced by hand with this README updated, never
 | Fixture | G-code input | Expected |
 |---|---|---|
 | `laser-mode.nc` | the program of qrdr criterion 2 (no recording: the real-firmware tests run it) | `Q 500.000 100 200` before the first step of `G1 X1`; `M 1 0 250.000` after its last step; `Q 0.000` before `G0 X3`; `M 1 1 0.000` for `M4 S800` |
-| `laser-square.events.txt.gz` | `config/programs/laser-square.nc` | 145 000 steps (X and Y only), 58.9 s; `M4 S500` square 5.0 to 24.9 s (the power rises to 500.000 and falls at the corners), beam off 24.9 to 29.8 s, `M3 S500` diagonal 29.75 to 37.06 s, beam off to 41.09 s, `M3 S1000` line from 41.09 s; no `Q 0.000` after the last `G1` (`M5` switches the output off at 47.07 s); no warning |
+| `laser-square.events.txt.gz` | `config/programs/laser-square.nc` | 145 000 steps (X and Y only), 58.9 s; `M4 S500` square 5.0 to 24.9 s (the power rises to 500.000 and falls at the corners), beam off 24.9 to 30.74 s, `M3 S500` diagonal 30.74 to 37.06 s (its `M 1 0` line is at 29.74 s, the `Q 500.000` one second later, where the first step after the idle gap is), beam off to 42.09 s, `M3 S1000` line from 42.09 s (`M` at 41.09 s, `Q 1000.000` at 42.09 s); no `Q 0.000` after the last `G1` (`M5` switches the output off at 47.07 s); no warning |
 | `laser-cnc-program.nc`, `laser-cnc-program.events.txt.gz` | a mill program on a laser: `M3 S300`, `G1 X30`, `T2 M6`, `G0 Z5`, `G1 X50` | `T 2` at 5.83 s (`tool_change_on_laser`), the first Z step at 6.83 s (`z_without_axis`), `Q 300.000 60 200` while `G1` is lit; the dump's `warnings` list both once |
 
 ## Laser dose map and framing (spec qrdr parts C and D), recorded 2026-12-17
@@ -273,8 +273,9 @@ Same firmware and tap as above plus the `W` line (the firmware's `[MSG:...]` lin
 
 `tool-change-mode3.*` was **re-recorded** with the command of the part A-i section; against the part A-i recording the event file has
 the same lines except two new `W` lines (`W ` after `$H`, `W Reference tool length offset established` during the second probe; plan.md
-shows the comparison), and the dump the same keys plus `messages`. `tool-change-probe-{closed,open,box}.*` are **not** re-recorded:
-they are runs of mode 3 without `W` and show that an old recording still parses.
+shows the comparison), and the dump the same keys plus `messages`. `tool-change-probe-{closed,open,box}.*` were not re-recorded then;
+the recording of issue 136 (below) did, and they have the `W` lines now. A recording without `W` lines is any file of a run with `$341=0`
+(`tool-length`, `3axis-fast-a`).
 
 `tool-change-mode1.*` and `tool-change-mode2.*` are recorded by `python3 tests/support/record_manual_tool_change.py <1|2>
 tests/fixtures/tool-change-mode<1|2>` (needs `cargo build -p machsim-ctl` and the built simulator): a test sender over TCP with the
@@ -287,3 +288,40 @@ a wait ended on (shortened to state and `MPos:`).
 |---|---|---|
 | `tool-change-mode2.events.txt.gz`, `.dump.json`, `.transcript.txt` | `$H`, a move to X 100 Y 60 Z -20, `T2 M6`, 0xA3, `~` (too early), `$TPW`, `~` | `Tool` at the setter (X 250 Y 150 Z -40) from the `M6` on; `messages` `""`, `Warning: Perform a probe with $TPW first!`, `Press cycle start to continue.`, `""`; `U 2`, `P 1`, `P 0`, `P 1`, `P 0`, then `T 2`; `states` `home`, `idle`, `tool`, `idle` |
 | `tool-change-mode1.events.txt.gz`, `.dump.json`, `.transcript.txt` | the same, with a `$TPW` that touches nothing (`error:47`) and two jogs to the setter before the probe | `Tool` over X 100 Y 60 at Z 0; `messages` `""`, the warning, `Probe failed, try again.`, `Remove any touch plate and press cycle start to continue.`, `""`; no `P` before the failed probe's message; no alarm |
+
+## Recording again and the comparison with a fresh run (issue 136)
+
+`machsim-ctl/tests/fixtures_136.rs` has one row per `*.events.txt[.gz]` file: the command that records it again, or the reason it
+cannot be compared. The ignored test `a_fresh_run_of_every_reproducible_fixture_equals_the_committed_file` runs every command with the
+built simulator (`scripts/build_grblhal.sh`; about 2 minutes, `--profile nightly`) and compares the rebased file line by line with the
+committed one; every case is run once, so a host that is busy can make a case differ, which shows the hole in the tap of the open point below. The test in the normal suite
+fails for a fixture without a row. Neither writes a fixture: a file that differs is kept below `target/tmp/fixtures-136/` and replaced
+by hand, with this README updated.
+
+- **Recorded again on 2026-12-29 with the simulator of the patch of issue 135 (`38e0482acf3e757e`):** `laser-still`, `laser-outside`,
+  `laser-square`, `laser-cnc-program`, `laser-engrave-cut`, `laser-frame`, `3axis-fast-a`, `3axis-fast-b`, `3axis-realtime`,
+  `3axis-lines`, `grblhal-3axis-nog81`, `tool-length`, `tool-length-fixed` (and the copies of `3axis-fast-a` and `3axis-lines` in
+  `config/programs/`). Why they differed: the `M`, `C` and `T` lines after a motion carried host latency in their tick until the grbl
+  thread wrote the idle mark first (c397184) and checked and wrote it under the handler lock (75f58f4); `Q` after an idle gap sits on the
+  first step after the gap since the rebase of d634d97; the `M` line has three decimals since 91cf33b; `tool-length-fixed` lacks the 1 s
+  gap after a probe that the simulator writes since the idle mark of a probe. `3axis-fast-a`, `3axis-fast-b` and `3axis-realtime` are
+  now the same file, as the rebase removes the pace of the sender. Their transcripts are of the first recording and stay.
+- **`3axis-fast-a` and `3axis-lines` as of 2026-12-11** are kept as `stream5-input-fast-a.txt.gz` and `stream5-input-lines.txt.gz`: the
+  goldens `stream5-*.txt.gz` were written by the code of e5168b6 from them, and a golden made from the new files would compare the code
+  with itself.
+- **Recorded again on 2026-12-30:** `tool-change-probe-closed`, `-open` and `-box`, with the table scenarios
+  (`tool-change-probe-<name>.toml`; `tool-change-fail.nc` for closed and open, `tool-change-mode3.nc` for box) and the dump of the same
+  run. They were kept old for a while because two tests wanted files without `W` lines; those tests read the mode-0 recordings
+  (`tool-length`, `tool-length-fixed`, `3axis-fast-a`) now. The old files had the same two faults as the others (the `W` lines of 39b1dab
+  were missing, and `M`, `C` and `R run` after the last motion stood 140 000 ticks, 8.8 ms, late: host latency, as in `tool-change-mode3`
+  before it was recorded again); the new ones have the three lines of the last tick at 815335344, like `tool-change-mode3`. Two runs
+  are the same file (the dump differs in the TCP port). The new files have the empty `W` after `$H` (all three) and `W Reference tool
+  length offset established` (closed and open).
+- **`old-3axis-fast-a.txt.gz`, `old-3axis-fast-b.txt.gz` and `old-3axis-realtime.txt.gz`** are the three recordings of 2026-12-11. They
+  differ in the ticks of the `M`, `C` and `T` lines after a motion, and the tests that compare the three over what they share read
+  these, as the committed `3axis-fast-a`, `-fast-b` and `-realtime` are one file now (a comparison of a file with itself shows nothing).
+- **Cannot be compared:** `stdin-min`, `probe-and-hold`, `door-open`, `estop-alarm`, `tool-length-t2-35.5` (its config is not in the
+  repository), the other controllers and `table-dip`; the reason of each is in the table.
+- **Open:** the steps of `laser-raster`, `laser-frame`, `3axis-lines` and `3axis-realtime` shift by a few ticks on a busy host (cause
+  not found; the files here are what 6 or more runs at rest agree on), and the order of `T`, `R idle` and the empty `W` on the last tick of
+  `tool-change-mode1` and `-mode2` varies (3 and 1 of 20 runs). The comparison of the two modes ignores the order within one tick.
