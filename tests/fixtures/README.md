@@ -294,7 +294,8 @@ a wait ended on (shortened to state and `MPos:`).
 `machsim-ctl/tests/fixtures_136.rs` has one row per `*.events.txt[.gz]` file: the command that records it again, or the reason it
 cannot be compared. The ignored test `a_fresh_run_of_every_reproducible_fixture_equals_the_committed_file` runs every command with the
 built simulator (`scripts/build_grblhal.sh`; about 2 minutes, `--profile nightly`) and compares the rebased file line by line with the
-committed one; every case is run once, so a host that is busy can make a case differ, which shows the hole in the tap of the open point below. The test in the normal suite
+committed one; every case is run once. The steps of a run are the same in every run, busy host or not (issue 139, the list below), and the order of lines
+within one tick, still open, is compared sorted per tick: a case that DIFFERS is a regression, not the load of the host. The test in the normal suite
 fails for a fixture without a row. Neither writes a fixture: a file that differs is kept below `target/tmp/fixtures-136/` and replaced
 by hand, with this README updated.
 
@@ -322,6 +323,25 @@ by hand, with this README updated.
   these, as the committed `3axis-fast-a`, `-fast-b` and `-realtime` are one file now (a comparison of a file with itself shows nothing).
 - **Cannot be compared:** `stdin-min`, `probe-and-hold`, `door-open`, `estop-alarm`, `tool-length-t2-35.5` (its config is not in the
   repository), the other controllers and `table-dip`; the reason of each is in the table.
-- **Open:** the steps of `laser-raster`, `laser-frame`, `3axis-lines` and `3axis-realtime` shift by a few ticks on a busy host (cause
-  not found; the files here are what 6 or more runs at rest agree on), and the order of `T`, `R idle` and the empty `W` on the last tick of
-  `tool-change-mode1` and `-mode2` varies (3 and 1 of 20 runs). The comparison of the two modes ignores the order within one tick.
+- **Steps are the same in every run (issue 139):** `laser-raster`, `laser-frame`, `3axis-lines` and `3axis-realtime` shifted by a few ticks
+  on a busy host (`planner_recalculate` recomputes the block in execution from the segment the preparation had reached, and in the
+  simulator that depended on when the host ran the grbl thread). The simulator's stepper and clock now wait for the grbl thread where a
+  controller's main loop would have run many times (`docs/guides/testing-a-sender.md`, the section on repeatable steps, has the list and
+  the limits); no fixture had to be recorded again. The limits: a sender that answers later than 300 ms (`--speed 0`) or 50 ms (a
+  speed-up) and a `?` poll every 20 ms or faster on a host with every core busy. **Still open:** the order of `T`, `R idle` and the empty `W`
+  on the last tick of `tool-change-mode1` and `-mode2` varies (31/9 and 24/13/2/1 of 40 runs), and so does the order of `F`, `R`, `N` at tick 0
+  of a held start. The comparison of the two modes ignores the order within one tick.
+- **`tool-change-mode3` shifted by a constant from the first step on (issue 139, found by 7 of about 1600 runs):** the two delays
+  of 50 ms that the homing cycle makes before its first step are 100 ms of busy time in the first idle group.
+  When a SysTick polled between the grbl thread's call of the second delay and its start, the end of that delay was written into
+  the stretch of the first and the delay then ran as a stretch of its own, so the rebased file had 2 to 50 ms (and some ticks) too
+  much in that group: first difference at the first `S`, then a constant offset for the rest of the file (+10 790 ticks in the run
+  of the report). The log of three such runs showed the order (`delay_ms`, the closing poll with the stretch open, a second
+  stretch); the tap now learns of the delay together with its start (`driver_delay_ms`), and 800 runs beside eight busy loops gave
+  the same first group every time (about 1 run in 100 before). No fixture was recorded again.
+- **`tool-change-mode3` ended in `ALARM:8` (issue 139, 2 of 1135 runs at rest beside a host with a load of 12):** the homing cycle
+  failed in the pull-off after the locate phase of Z, with the exit routine's 2 ms delay and no pull-off step, and the file ended
+  there. The stepper interrupt had run on the segment buffer that the grbl thread had reset (the interrupt waits for the grbl thread
+  between its timer and its handler, and the grbl thread stops the steppers after the switch) and set a cycle stop that the pull-off
+  took for its own end. Shown by the hook `MACHSIM_TAP_STEPPER_LATE_US`, which gives the same trace in every run (before the fix:
+  `A 8`, `H Z 0`); a timer that was stopped while its interrupt waited does not fire now.

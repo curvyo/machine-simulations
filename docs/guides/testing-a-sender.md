@@ -70,6 +70,73 @@ machsim-ctl run --scenario tests/fixtures/scenarios/fault-all-kinds.toml --event
     --control /tmp/m.sock --tcp 49714
 ```
 
+## The steps are the same in every run, and where that ends (issue 139)
+
+The firmware's planner recalculates the block in execution from the segment its preparation has reached whenever a line is planned, so a
+line that arrives one segment earlier or later moves the last steps of that block by a few ticks. A controller's main loop runs many
+times between two segments and two serial bytes, and the simulator keeps that order: its interrupts (stepper, SysTick, UART) run on the
+simulator thread, the grbl thread is the main loop, and the stepper waits for the grbl thread at these points (`mcu.c`, `simulator.c`):
+
+- from the `ok` or `error` of a line until the sender's next line is read and planned (five passes of the grbl thread without a new
+  block; a full planner, a feed hold, a door or a jog cancel ends the wait: the machine has to move or stop);
+- after every segment, until the grbl thread has refilled the buffer (two heartbeats);
+- after a feed hold, an override, a door or a jog cancel arrived, until the grbl thread has taken it;
+- an empty line (`?` followed by a bare newline, as some senders poll) plans nothing and holds nothing;
+- the simulated clock itself waits for the sender after every `ok`: at most 300 ms of real time at `--speed 0`, at most 50 ms at any
+  other speed. Time spent so is paid back at a speed-up (the following frames sleep less), so a line-by-line sender that answers
+  within the wait does not slow the run down. A `?` without a line end inside the wait is no answer: at a speed-up the wait goes
+  on for the line behind it (a `?\n` is a line of its own that the sender waits for the reply to, and `~`, `!` and the overrides are
+  commands of the machine: both end it), at `--speed 0` the
+  clock goes on and the stepper keeps waiting for the line (up to 200 ms);
+- a line end of `\r\n` (or `\n\r`) is one line end, as in grblHAL: the second byte gets no reply and holds nothing.
+
+Two runs of the same program with a sender that answers inside the wait give the same step lines on a busy host too (the four
+recordings `laser-raster`, `laser-frame`, `3axis-lines`, `3axis-realtime` are checked that way); the lengths of the rests the sender
+causes are its own. **The limits:**
+
+- A sender that is slower than the wait (300 ms at `--speed 0`, 50 ms at a speed-up) lets the machine run on, as a real one does, and
+  the steps then depend on when its line arrives, as they would on a real controller. A `--speed 1` run with a sender that answers
+  later than 50 ms is not repeatable to the tick, a `--speed 0` run with one later than 300 ms neither.
+- A sender that polls `?` every 20 ms or faster on a host with every core busy can still shift a few steps by a tick: the replies to
+  the polls wait in front of the `ok` and the wait's real-time limit (200 ms) can run out. Poll every 100 ms or slower, or not
+  while it is sending lines. A poll that falls inside the 50 ms wait of a speed-up does not matter (the wait goes on).
+- A line that fails with an `error:` and ends with `\r\n` is followed by a second `ok` for the `\n`, as grblHAL does; the simulator
+  expects it.
+- The waits cost real time: about 10 % more CPU at rest for raster and frame programs, and on a host with every core busy 1.6 to 3 times
+  the wall time. A lone move or the last line of a program starts up to 50 ms (real time) later at a speed-up (measured at `--speed 1`, five
+  runs of `G1 X1 F600`: 34 ms of wall time beyond the machine time, the simulator before #139 needs 36 ms).
+- A sender that sends a status poll `?` behind every line of a long program at `--speed 1` pays about 4 ms of real time per poll
+  in the wait for its next line: the report is sent at the baud rate ahead of the next `ok`, and the stepper waits from the write of
+  that `ok` (100 lines at 50 ms between them: 0.4 s on 13.6 s). Without polls the pace is the old one.
+- The test hooks `MACHSIM_TAP_PLAN_LATE_PASSES=n` and `MACHSIM_TAP_REPLY_LATE_PASSES=n` make the grbl thread run `n` more passes
+  between reading a line and planning it, and between noting an `ok` and writing it, as a host does that schedules the thread late;
+  the tests of issue 139 set twelve and 24 and the steps stay the same. A host that stalls the grbl
+  thread for longer than 200 ms of real time (the limit of the wait for a line) is outside what is held.
+- The test hook `MACHSIM_TAP_DELAY_LATE_PASSES=n` makes the grbl thread run `n` passes between the call of a delay (the two delays of 50 ms of a homing
+  cycle before its first step) and its start. The tap learns of a homing delay in the same step, under the handler lock, as the delay
+  is set; before, a SysTick in between wrote the delay once into the stretch before it and once as a stretch of its own, and every
+  step after the first group of `tool-change-mode3` moved by the odd part of it (+10 790 ticks in one run of a hundred beside busy
+  loops; the test `tap_homing_delay_139`).
+- The test hook `MACHSIM_TAP_STEPPER_LATE_US=n` makes the step that presses a limit switch the last one of its segment and the
+  simulator thread sleep `n` us after the stepper interrupt's waits and before the interrupt runs. The grbl thread stops the steppers
+  meanwhile (`st_reset` after the locate phase of a homing cycle), and the handler used to run on the empty buffer, set a cycle stop and
+  fail the cycle with `ALARM:8` in the pull-off. A timer that was stopped while its interrupt waited does not fire now
+  (`timer_isr_run`, and `stepperGoIdle` under the handler lock); the test `tap_homing_delay_139`.
+- A `?` that the sender writes right behind a setting such as `$112=3001` (same packet) is answered after the line's `ok`, in every
+  run: that holds for a line that runs no realtime pass between its line end and its reply. The simulator thread delivers the byte
+  after a line end only when the grbl thread has taken the line end from its buffer and beaten once more (`rx_eol_holds`; at most 32
+  beats of a grbl thread that does not read, so `!` and `?` get through while it is at an earlier line). Before, a beat of a pass that
+  had looked at the buffer too early let the `?` follow at once and the status report came before the `ok` (6 runs of 70 of
+  `c31_at_speed_1_...` at rest; the simulator before #139 has it too and hid it behind the baud pace of the bytes at `--speed 1`).
+  The test hook `MACHSIM_TAP_READ_LATE_US=n` stalls the grbl thread `n` us after the last byte of a line and after taking the line
+  end, as a host does that takes it off its core there; the test `reply_order_139`.
+- For a line that makes realtime passes before its reply (`G0 X1`: `mc_line` checks the realtime flags before it plans the block;
+  `G4 P1`, `$H`, a move that waits for room in the planner) the order of `?` and `ok` in the same packet is not fixed: the report
+  can come first or second, as on a controller whose receive interrupt flags the `?` at once, and for a dwell it regularly comes
+  first. A sender test must accept both, or send the `?` only after it has the `ok`.
+- The order of lines of the same tick (`T`, `R idle`, the empty `W` after `$H`; `F`, `R`, `N` at tick 0 of a held start) can still
+  differ from run to run; the steps do not.
+
 ## Faults at a simulated time or position, and a late reply (spec kthx part D)
 
 A fault can also fire at an exact moment of the machine instead of at a line: the simulated clock of the real firmware stops

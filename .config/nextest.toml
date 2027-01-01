@@ -56,7 +56,8 @@ test-group = "firmware-live"
 # CPU time on a quiet 8-thread host and 0.85 to 0.92 s beside four busy loops (live_c15 of spec n030): the other processes
 # share the last-level cache and the memory bandwidth (the host is a virtual machine of 8 cores), so the same work takes a third
 # more CPU time, and it takes it unevenly while they start and stop. No bound of 5 or 10 percent on the ratio of two such measurements holds when the two sides see other loads.
-# The comparison of every fixture with a fresh run (issue 136) is one of them: a run on a busy host can shift steps by a few ticks.
+# The comparison of every fixture with a fresh run (issue 136) is one of them: the steps of a run do not depend on the load since
+# issue 139, but it runs alone so that no other test's load runs out the simulator's real-time waits (200 ms for a line).
 # Only the ignored tests of these names exist (they need the built simulator); the filter is the same in each profile.
 
 [[profile.default.overrides]]
