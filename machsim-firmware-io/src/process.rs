@@ -340,6 +340,8 @@ impl Process {
                 return Err(Error::ExitedEarly(status));
             }
             if let Ok(stream) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)) {
+                // Small writes go out at once (see the test below): a poll and the line behind it are two of them.
+                drop(stream.set_nodelay(true));
                 return Ok(stream);
             }
             thread::sleep(Duration::from_millis(20));
@@ -404,4 +406,31 @@ pub(crate) fn fresh_dir() -> Result<PathBuf, Error> {
     let dir = std::env::temp_dir().join(format!("machsim-{}-{stamp}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(Error::io("create working directory"))?;
     Ok(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    /// Issue 139: a sender's `?` and the line behind it reach the firmware as two writes. With Nagle's algorithm the second
+    /// waits for the ACK of the first, which can come 40 ms late while the simulator leaves a poll unread in its wait for a
+    /// line. The connection to the firmware has no such delay.
+    #[test]
+    fn the_connection_to_the_firmware_sends_small_writes_at_once() {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let mut process = Process {
+            child,
+            workdir: fresh_dir().unwrap(),
+            own_group: false,
+        };
+        let stream = process.connect(port).unwrap();
+        assert!(stream.nodelay().unwrap());
+    }
 }
