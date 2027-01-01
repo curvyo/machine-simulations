@@ -335,8 +335,8 @@ fn criterion_17_mode_2_a_tilde_before_the_probe_warns_and_the_prompt_follows_the
             "P 1",
             "P 0",
             "W Press cycle start to continue.",
-            "T 2",
-            "W "
+            "W ",
+            "T 2"
         ]
     );
     // The state stays `Tool` from the change to the final `~`, and `T 2` comes after the prompt.
@@ -411,8 +411,8 @@ fn criterion_17_mode_1_stands_at_the_old_xy_and_the_firmware_asks_for_the_plate_
             "P 1",
             "P 0",
             "W Remove any touch plate and press cycle start to continue.",
-            "T 2",
-            "W "
+            "W ",
+            "T 2"
         ]
     );
     assert_eq!(
