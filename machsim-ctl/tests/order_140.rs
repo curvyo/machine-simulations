@@ -226,3 +226,97 @@ fn the_last_tool_change_of_mode_1_says_the_message_before_the_tool_and_the_idle(
 fn the_last_tool_change_of_mode_2_says_the_message_before_the_tool_and_the_idle() {
     tool_change("2");
 }
+
+/// A run of `program` (no scenario) with the test hook `MACHSIM_TAP_MESSAGE_LATE_PASSES=late` (0: none); the rebased file.
+fn run_with_messages(dir: &Path, i: usize, program: &Path, late: u32) -> String {
+    let run = dir.join(i.to_string());
+    std::fs::create_dir_all(&run).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_machsim-ctl"))
+        .env("MACHSIM_TAP_MESSAGE_LATE_PASSES", late.to_string())
+        .args(["run", "--speed", "0", "--events"])
+        .arg(run.join("raw.txt"))
+        .arg("--rebased")
+        .arg(run.join("rebased.txt"))
+        .arg("--gcode")
+        .arg(program)
+        .arg("--exit-when-idle")
+        .current_dir(root())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "run {i}: {:?}", out.status);
+    std::fs::read_to_string(run.join("rebased.txt")).unwrap()
+}
+
+/// The stepper interrupt posts the message of a block as a foreground task and goes on stepping: the `W` line took the tick and the
+/// place among the `S` lines from when the host let the grbl thread run it. The test hook makes the grbl thread late by 60 passes;
+/// the file must be the one of a run without the hook.
+#[test]
+#[ignore = "issue 140: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn the_message_of_a_block_in_motion_is_written_at_the_same_place_when_the_grbl_thread_is_late() {
+    let dir = scratch("message-late");
+    let program = dir.join("program.nc");
+    std::fs::write(
+        &program,
+        "$341=1\nG21 G90\nG1 X10 F3000\nG1 X20 (msg,hi)\nG1 X0 (msg,ho)\nG1 X5\n",
+    )
+    .unwrap();
+    let plain = run_with_messages(&dir, 99, &program, 0);
+    assert_eq!(plain.lines().filter(|l| l.contains(" W ")).count(), 2);
+    let files = in_parallel(|i| run_with_messages(&dir, i, &program, 60));
+    for (i, file) in files.iter().enumerate() {
+        assert!(
+            file == &plain,
+            "run {i} with the late grbl thread differs from the run without"
+        );
+    }
+}
+
+/// A press with a `duration` at a feed hold on an idle machine: grbl sits in the hold and reads no line, so nothing the simulator
+/// waits for can come. It must not wait (the clock standing, every `?` unanswered) at the press nor at the release: the release
+/// (`N -`) is in the file within a few seconds of real time; the waits used to add 4 s or more.
+#[test]
+#[ignore = "issue 140: needs firmware/grblhal-sim/build/grblHAL_sim from scripts/build_grblhal.sh"]
+fn a_timed_hold_on_an_idle_machine_does_not_stop_the_clock_for_seconds() {
+    let dir = scratch("hold-stall");
+    let scenario = dir.join("scenario.toml");
+    std::fs::write(
+        &scenario,
+        "format_version = 1\n\n[[fault]]\nid = \"a\"\nkind = \"input\"\npin = \"hold\"\nlevel = \"on\"\nduration = 0.01\nline = 2\n",
+    )
+    .unwrap();
+    let program = dir.join("program.nc");
+    std::fs::write(&program, "G21 G90\nG1 X10 F3000\nG1 X0\nM5\n").unwrap();
+    let raw = dir.join("raw.txt");
+    // The machine stays in the hold (nothing resumes it), so the run never ends by itself: it is stopped once the release is there.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_machsim-ctl"))
+        .args(["run", "--speed", "0", "--events"])
+        .arg(&raw)
+        .arg("--scenario")
+        .arg(&scenario)
+        .arg("--gcode")
+        .arg(&program)
+        .arg("--exit-when-idle")
+        .current_dir(root())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let began = std::time::Instant::now();
+    let mut released = None;
+    while began.elapsed() < std::time::Duration::from_secs(20) {
+        if std::fs::read_to_string(&raw).is_ok_and(|text| text.contains(" N -")) {
+            released = Some(began.elapsed());
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let released = released.expect("the release is in the file within 20 s");
+    assert!(
+        released < std::time::Duration::from_secs(4),
+        "the release came after {released:?} of real time"
+    );
+}
