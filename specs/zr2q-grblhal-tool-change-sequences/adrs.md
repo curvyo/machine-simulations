@@ -182,6 +182,12 @@ controllers (the new keys and pin are refused there in one line).
   reader. The simulator writes a whole `W` line or none (a message cut by a soft reset is dropped, `tests/support/tap_wire_check.py`).
   A reader of a file that ends inside a `W` line cannot tell a cut text from a whole one, so `parse_event_file_cut_short` reads
   an unterminated last `W` line as a message; the spec sentence applies to the simulator's output only. Not changed in code.
+- **Issue 140 (2027-01-01): where the tap reads the wire.** `sim_tap_wire_byte` is called by the grbl thread in `serialPutC`, where the
+  byte goes into the send buffer, not in `sim_socket_out` (simulator thread, when the byte has left the simulated UART about 9 byte
+  slots later). The `W` line is then written in the order in which the firmware says things, relative to its own `T` and `R`
+  (`W`, `T 2`, `R idle` at the end of a manual tool change); before, the host's scheduling of the two threads decided. The rule of
+  one whole line per message holds as before; the hook `MACHSIM_TAP_WIRE_CUT` is removed (the cut of the wire cannot reach the tap
+  now) and `c16` no longer sets it.
 
 ## Fragen
 

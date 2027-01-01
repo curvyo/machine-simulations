@@ -688,7 +688,9 @@ position = { x = [30, 300] }
 - **At a `line` trigger** the broker holds the line until the firmware has answered every line before it and the machine is at rest
   (nothing planned or stepping; a machine in a hold, behind its door or in an alarm is at rest), the pin is set (the dump's fault has
   `time_ns` and `position` of that moment), the firmware has taken it, and then the line goes on. The change lands in an idle
-  stretch of the event stream, so it is at the same place in the rebased stream in every run.
+  stretch of the event stream, so it is at the same place in the rebased stream in every run. With a `duration` the clock then waits
+  for the lines that follow (until the first that moves the machine) and before the release for the grbl thread, so `F`, `N S`, `R run`,
+  `F`, `N -` come in this order in every run (limits: `docs/guides/testing-a-sender.md`).
 - **Event file.** `N <letters>` after every change of an input the firmware sees: the limit axes `X Y Z`, then `R H S D E`, or `-` for none;
   in a run with this header every state change of the firmware is an `R` line (`run`, `hold`, `door`, `alarm`, `idle`). In every run, with or without
   this header (issue 135), a machine that waits in a hold, behind its door, in an alarm or in a program stop (`M0`) is idle (`I 1`), so the pause is not part of the rebased time. The dump's
@@ -810,11 +812,11 @@ is the end dump of `tests/fixtures/grblhal-3axis.nc` on the built grblHAL with `
 ### The firmware's messages (event line `W`, dump key `messages`, spec zr2q part A-iii)
 
 The patched grblHAL writes one event line per `[MSG:...]` line it sends to the sender: `<tick> W <text>`, the text between `[MSG:`
-and the closing `]` (an empty `[MSG:]` is `<tick> W ` with an empty text), in the order of the wire. They are the firmware's own
+and the closing `]` (an empty `[MSG:]` is `<tick> W ` with an empty text), in the order in which the firmware says them, also relative to its own `T` and `R` (the line is written where the firmware puts the message in its send buffer, issue 140: `W`, `T 2`, `R idle` at the end of a manual tool change). They are the firmware's own
 words (the core's tool change: `Reference tool length offset established`, `Warning: Perform a probe with $TPW first!`, `Probe
 failed, try again.`, `Press cycle start to continue.`, `Remove any touch plate and press cycle start to continue.`; a program's
-`(msg, ...)` comments); the harness adds none. A message that the simulator writes in several pieces, two in one write, or one cut off
-by a soft reset gives exactly one whole line or none: a wire line is a message when it starts with `[MSG:`, ends with `]` and ends at its
+`(msg, ...)` comments); the harness adds none. A message that the wire cuts in several pieces, two in one write, or one cut off
+by a soft reset gives exactly one whole line or none (one already in the send buffer when the reset comes gets its line, whether or not the sender reads it): a wire line is a message when it starts with `[MSG:`, ends with `]` and ends at its
 line end.
 
 - **Only in the modes that have a tool change of their own.** A `W` line is written only while `$341` is 1, 2 or 3 or the firmware

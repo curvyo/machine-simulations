@@ -134,8 +134,29 @@ causes are its own. **The limits:**
   `G4 P1`, `$H`, a move that waits for room in the planner) the order of `?` and `ok` in the same packet is not fixed: the report
   can come first or second, as on a controller whose receive interrupt flags the `?` at once, and for a dwell it regularly comes
   first. A sender test must accept both, or send the `?` only after it has the `ok`.
-- The order of lines of the same tick (`T`, `R idle`, the empty `W` after `$H`; `F`, `R`, `N` at tick 0 of a held start) can still
-  differ from run to run; the steps do not.
+- The order of the lines of one tick is the order in which the firmware does things, in every run (issue 140). Three faults gave
+  another order in some runs of the same program, no step moved: the `W` of a message was written by the simulator thread when the
+  last byte had left the simulated UART (about 9 byte slots after the firmware had put it in its send buffer), while `T` and `R` are
+  written by the grbl thread, so the empty `W` of the last `M6` came before, between or after `T 2` and `R idle` (now always `W`,
+  `T 2`, `R idle`; `W` means "the firmware put the message in its send buffer"); the press of an input with a `duration` starts a
+  timer in simulated time while the line it lets go comes in host time (the release, `F` and `N -`, was written before, during or
+  after that line's `R run`); and the message attached to a block in motion (`G1 X20 (msg,hi)` after another move) is posted by the
+  stepper interrupt as a foreground task that the grbl thread says on a later pass, while the interrupt went on stepping (the `W` came
+  after a different `S` line and with another tick; 12 of 200 runs beside eight busy loops). Now the clock stands after such a press
+  until that line has come at the pace of the baud rate and the grbl thread has taken it, and again before a release until the grbl
+  thread has made 20 passes with nothing unread and no pending realtime state, so that `R run` falls between the press and the
+  release; and the next step waits until the grbl thread has said the message. Limits:
+  - the waits for a line are bounded in real time (2 s for the first byte of the line, 0.25 s for each later one, so a sender that
+    stops inside a line can still get another order);
+  - the two waits before a release and after the line's end are bounded by 20 000 sleeps of 100 us (2 s at least, about 3 s with the
+    sleep overhead) and by 200 beats of the grbl thread for a line it does not read: a grbl thread that is suspended (door, hold) or
+    waits for room in a full planner cannot take a line while the clock stands, so the wait ends after 200 passes (about 20 ms);
+  - a press with a `duration` at a door, a hold, an alarm or an e-stop is not waited for, a soft reset does not end the wait for the
+    line it drops, and a `?` that the sender sends behind the press is answered late by up to the bound of the wait;
+  - the wait for a message ends after 200 ms of real time when its task never runs (a soft reset dropped it); the test hook
+    `MACHSIM_TAP_MESSAGE_LATE_PASSES=n` makes the grbl thread run `n` passes before it says the message (test `order_140`);
+  - a release that falls among steps is at the same tick in every run only because the press is applied right after a byte slot (a
+    reasoned limit, not measured beyond `duration` 0.01 and 0.05: up to one byte slot of 1380 ticks for other values).
 
 ## Faults at a simulated time or position, and a late reply (spec kthx part D)
 
@@ -304,7 +325,9 @@ machsim-ctl run --scenario tests/fixtures/scenarios/door.toml --events /tmp/e.tx
   taken it, then forwards the line. The dump's fault has `time_ns` and `position` of that moment.
 - **`duration`** sets the input back after that long on the firmware's own clock (also while the machine waits behind its door). At
   `--speed 0` those seconds pass in milliseconds of host time: poll for the state that stays (`Door:0` until `~`), or run at `--speed 1`
-  to see `Door:1` for the whole duration. The dump's `states` and `inputs` list the changes whatever the speed.
+  to see `Door:1` for the whole duration. The dump's `states` and `inputs` list the changes whatever the speed. After a press with a
+  `duration` the simulated clock waits for the line that the press let go (see "Limits" of the repeatable order above), so the
+  `R run` that line brings is between the press and the release in the event file.
 - **Polling.** Send the bare `?` byte, not `?` and a line end (an empty line is answered `ok` and shifts every reply). After an `ok` a move may
   not have started: wait for the end position or for the state you test. A critical alarm (e-stop, hard limit) answers `?` about once a second
   of host time on the built simulator, so allow it.

@@ -294,8 +294,8 @@ a wait ended on (shortened to state and `MPos:`).
 `machsim-ctl/tests/fixtures_136.rs` has one row per `*.events.txt[.gz]` file: the command that records it again, or the reason it
 cannot be compared. The ignored test `a_fresh_run_of_every_reproducible_fixture_equals_the_committed_file` runs every command with the
 built simulator (`scripts/build_grblhal.sh`; about 2 minutes, `--profile nightly`) and compares the rebased file line by line with the
-committed one; every case is run once. The steps of a run are the same in every run, busy host or not (issue 139, the list below), and the order of lines
-within one tick, still open, is compared sorted per tick: a case that DIFFERS is a regression, not the load of the host. The test in the normal suite
+committed one; every case is run once. The steps of a run are the same in every run, busy host or not (issue 139, the list below), and so is the order of
+the lines within one tick (issue 140, the last entry below): nothing is sorted, a case that DIFFERS is a regression, not the load of the host. The test in the normal suite
 fails for a fixture without a row. Neither writes a fixture: a file that differs is kept below `target/tmp/fixtures-136/` and replaced
 by hand, with this README updated.
 
@@ -328,9 +328,9 @@ by hand, with this README updated.
   simulator that depended on when the host ran the grbl thread). The simulator's stepper and clock now wait for the grbl thread where a
   controller's main loop would have run many times (`docs/guides/testing-a-sender.md`, the section on repeatable steps, has the list and
   the limits); no fixture had to be recorded again. The limits: a sender that answers later than 300 ms (`--speed 0`) or 50 ms (a
-  speed-up) and a `?` poll every 20 ms or faster on a host with every core busy. **Still open:** the order of `T`, `R idle` and the empty `W`
-  on the last tick of `tool-change-mode1` and `-mode2` varies (31/9 and 24/13/2/1 of 40 runs), and so does the order of `F`, `R`, `N` at tick 0
-  of a held start. The comparison of the two modes ignores the order within one tick.
+  speed-up) and a `?` poll every 20 ms or faster on a host with every core busy. **Was open until issue 140** (next entry): the order of `T`, `R idle`
+  and the empty `W` on the last tick of `tool-change-mode1` and `-mode2` (31/9 and 24/13/2/1 of 40 runs) and of `F`, `R`, `N` at tick 0 of a held
+  start. The comparison of the two modes ignored the order within one tick.
 - **`tool-change-mode3` shifted by a constant from the first step on (issue 139, found by 7 of about 1600 runs):** the two delays
   of 50 ms that the homing cycle makes before its first step are 100 ms of busy time in the first idle group.
   When a SysTick polled between the grbl thread's call of the second delay and its start, the end of that delay was written into
@@ -345,3 +345,16 @@ by hand, with this README updated.
   between its timer and its handler, and the grbl thread stops the steppers after the switch) and set a cycle stop that the pull-off
   took for its own end. Shown by the hook `MACHSIM_TAP_STEPPER_LATE_US`, which gives the same trace in every run (before the fix:
   `A 8`, `H Z 0`); a timer that was stopped while its interrupt waited does not fire now.
+- **The order of the lines of one tick is the same in every run (issue 140):** `tool-change-mode1.events.txt.gz` and
+  `tool-change-mode2.events.txt.gz` were **recorded again** (`python3 tests/support/record_manual_tool_change.py <1|2> <prefix>`, the
+  events file only; the dumps differ only in the TCP port and the transcripts not at all). In the old files the empty `W` of the last
+  `M6` came after `T 2` (mode 1: `T 2`, `W`, `R idle`) or after `R idle` (mode 2), because the simulator thread wrote it when the last
+  byte had left the simulated UART, about 9 byte slots after the grbl thread, which writes `T` and `R`, had put the message in its send
+  buffer. The firmware's source says `W` first (`execute_restore` sends `Message_None`, then the state machine calls `gc_tool_changed`
+  and goes idle), and the new files have `W`, `T 2`, `R idle` in the last tick; nothing else differs. `hold-start.events.txt.gz` is new
+  (`tests/fixtures/hold-start.nc` with `scenarios/input-hold-start.toml`): `F`, `N S`, `R run`, `F`, `N -` at tick 0. The comparing
+  test of issue 136 now compares the two modes line by line like the other rows. 100 runs each at rest and 100 beside 8 busy loops
+  (shared host, load about 20 to 30) gave one file each, equal to the committed one (`hold-start`, `tool-change-mode1`, `-mode2`), and
+  the other recordings compared equal at rest in the ignored suite. A third fault, found in review, is not in these fixtures: the message of a block in
+  motion came after a different `S` line in 12 of 200 runs (test `order_140`, hook `MACHSIM_TAP_MESSAGE_LATE_PASSES`); the stepper waits for it now.
+  The limits of the fix are in `docs/guides/testing-a-sender.md`.
