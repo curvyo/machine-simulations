@@ -19,8 +19,7 @@ enum Kind {
     Run(&'static str, &'static [&'static str]),
     /// `tests/support/send_program.py`: the program is sent from outside (`--tcp 0`), at `speed`.
     Tcp(&'static str, &'static str, &'static [&'static str]),
-    /// `tests/support/record_manual_tool_change.py <mode>`; the lines of one tick may come in any order (issue 136: the order of `T`,
-    /// `R idle` and the empty `W` on the last tick is not fixed).
+    /// `tests/support/record_manual_tool_change.py <mode>`: a test sender over TCP with the scenarios of the two manual modes.
     Script(&'static str),
     /// Cannot be compared line by line, with the reason.
     NotCompared(&'static str),
@@ -91,6 +90,18 @@ const FIXTURES: &[(&str, Kind)] = &[
     (
         "tool-length-fixed",
         Tcp("0", "tests/fixtures/tool-length-fixed.nc", PROBE),
+    ),
+    (
+        "hold-start",
+        Run(
+            "0",
+            &[
+                "--scenario",
+                "tests/fixtures/scenarios/input-hold-start.toml",
+                "--gcode",
+                "tests/fixtures/hold-start.nc",
+            ],
+        ),
     ),
     (
         "tool-length-t2-35.5",
@@ -530,24 +541,6 @@ fn record(name: &str, kind: &Kind, dir: &Path) -> Result<String, String> {
     std::fs::read_to_string(&out).map_err(|e| e.to_string())
 }
 
-/// Lines of one tick in sorted order (the `Script` rows).
-fn per_tick_sorted(text: &str) -> Vec<String> {
-    let mut lines: Vec<&str> = text.lines().collect();
-    let mut out = Vec::with_capacity(lines.len());
-    let mut i = 0;
-    while i < lines.len() {
-        let tick = lines[i].split(' ').next().unwrap_or("");
-        let mut j = i;
-        while j < lines.len() && lines[j].split(' ').next().unwrap_or("") == tick {
-            j += 1;
-        }
-        lines[i..j].sort_unstable();
-        out.extend(lines[i..j].iter().map(|l| (*l).to_owned()));
-        i = j;
-    }
-    out
-}
-
 /// The first line that differs, the number of lines that differ and the line counts.
 fn describe(old: &str, new: &str) -> String {
     let (a, b): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
@@ -587,9 +580,7 @@ fn a_fresh_run_of_every_reproducible_fixture_equals_the_committed_file() {
         drop(std::fs::remove_dir_all(&dir));
         std::fs::create_dir_all(&dir).unwrap();
         let old = committed(name);
-        let sorted = matches!(kind, Script(_));
-        let equal =
-            |new: &str| old == new || (sorted && per_tick_sorted(&old) == per_tick_sorted(new));
+        let equal = |new: &str| old == new;
         let started = Instant::now();
         // One run per fixture, never a second try: a host that is busy must not make a case pass that a run at rest does not
         // (issue 136: the steps of a few programs shifted by a few ticks under load, a hole in the tap, which a retry would hide).
