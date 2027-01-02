@@ -358,3 +358,18 @@ by hand, with this README updated.
   the other recordings compared equal at rest in the ignored suite. A third fault, found in review, is not in these fixtures: the message of a block in
   motion came after a different `S` line in 12 of 200 runs (test `order_140`, hook `MACHSIM_TAP_MESSAGE_LATE_PASSES`); the stepper waits for it now.
   The limits of the fix are in `docs/guides/testing-a-sender.md`.
+
+## A macro changer (spec zr2q part B), recorded 2027-01-02
+
+Same firmware and tap as above, `atc-router` (`[changer] macro`, `config/macros/atc-router/tc.macro`, a setter at X 420 Y 330 with its top
+at Z -90), run with `machsim-ctl run --scenario tests/fixtures/scenarios/<scenario>.toml --gcode tests/fixtures/tool-change-macro.nc
+--speed 0 --events <raw> --rebased <file> --dump <file> --exit-when-idle` (no `$341`; the harness sends the rack's parameter lines).
+Events are rebased (gap 1 s). The run takes about a minute. Replaced by hand with this README updated, never by a test
+(`machsim-ctl/tests/fixtures_136.rs` compares them with a fresh run).
+
+| Fixture | Input | Expected |
+|---|---|---|
+| `tool-change-macro.events.txt.gz` | `tool-change-macro.nc`, scenario `tool-change-macro.toml` | `M61 Q1` (`T 1`), a move to X 300 Y 300 Z -20, `T2 M6`: the macro lifts Z to 15, goes to slot 1 (X 150, Y 380), down to Z 0 and up, to slot 2 (X 200), down and up, over the setter (X 420, Y 330), probes down (`P 1` at Z -90, `P 0` on the way up), goes back to X 300 Y 300 Z -20, then `T 2`; `W drop`, `W pick`, `W measure` before the first step, `W return` after the probe; no `R tool`; 374 432 lines |
+| `tool-change-macro.dump.json` | the same run | `tool` 2, `messages` `drop`, `pick`, `measure`, `return`, `changer` `in_spindle` 2 with slot 2 `present` false, no `states`; end position X 120 Y 300 Z -20 (the program's `G0 X120`) |
+| `tool-change-macro-closed.*` | scenario `tool-change-macro-closed.toml` (pin `probe` forced closed at line 6) | `A 4` at the macro's probe start, `W Warning: error 9 in macro P99.macro`, no `T 2`; `tool` 1, machine over the setter at Z 15; `error:9` for the line |
+| `tool-change-macro-open.*` | scenario `tool-change-macro-open.toml` (pin `probe` forced open) | the probe runs its whole travel: `A 5`, the same warning, no `T 2`; `tool` 1, machine at X 420 Y 330 Z -120 |

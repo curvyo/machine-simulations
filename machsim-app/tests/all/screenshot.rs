@@ -162,6 +162,7 @@ fn shoot(
 #[test]
 #[ignore = "needs a display, a GPU or software Vulkan, and the built machsim-server"]
 fn ed3f_c29_the_atc_example_during_a_tool_change_shows_the_rack_and_the_highlighted_slot() {
+    // (The config is the ed3f copy with the 8 s change time: the shipped `atc-router` has a macro and waits no more, spec zr2q part B.)
     // T2 of `3axis-fast-a` arrives at 49.493 s (rebased, issue 37; tick 791 883 656), 57.493 s after the first 8 s wait; at 60 s the
     // machine waits for slot 2.
     let (pixels, channels, picture) = shoot(
@@ -170,7 +171,7 @@ fn ed3f_c29_the_atc_example_during_a_tool_change_shows_the_rack_and_the_highligh
             "--events",
             "tests/fixtures/3axis-fast-a.events.txt.gz",
             "--config",
-            "config",
+            "tests/fixtures/config-ed3f",
             "--machine",
             "atc-router",
             "--tools",

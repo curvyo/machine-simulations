@@ -54,6 +54,7 @@ mill) and the default stock (X 0..100, Y 0..60, 20 mm thick, cells of 0.15 mm, i
 | `changer` | table | optional (mills) | The tool changer (`[changer]`); without it: manual, no wait. |
 | `kind` (in `[changer]`) | string | `"manual"` (default), `"magazine"` | How tools are changed. |
 | `change_time_s` | number | 0 to 600 s; default 0 for manual, required for magazine | How long the machine stands still per tool change (simulated time). |
+| `macro` | string | the name of a folder under `macros/` (letters, digits, `-`, `_`, `.`), magazine only, optional | The macro changer (spec zr2q part B): `<config>/macros/<name>/tc.macro` is what grblHAL runs for an `M6`. Loading fails with file, line and column of the name when the folder or its `tc.macro` is missing, and on a manual changer. See "A macro changer" below. |
 | `rack_x` | number | -100 000 to 100 000 mm; magazine only, required | X of slot 1 in the view. |
 | `rack_y` | number | -100 000 to 100 000 mm; magazine only, required | Y of every slot. |
 | `rack_z` | number | -100 000 to 100 000 mm; magazine only, required | Z of every slot. |
@@ -102,6 +103,29 @@ pitch = 50
 slot = 1
 tool = 1
 ```
+
+### A macro changer (spec zr2q part B)
+
+`[changer] macro = "<name>"` makes the magazine real: the harness copies the files of `<config>/macros/<name>/` into the run's fresh
+directory and starts grblHAL with `-d` on that copy, so the firmware's macro plugin runs `tc.macro` for every `M6` that names another
+tool than the current one (the run never changes the config's files). The sequence is the macro's, hand-written per machine
+(`config/macros/atc-router/tc.macro`); the harness only hands it numbers. After the scenario's settings, in this order, each answered
+`ok`, it sends
+
+```text
+#<_tc_rack_x>=150    (rack_x, rack_y, rack_z and pitch of [changer], as plain numbers)
+#<_tc_rack_y>=380
+#<_tc_rack_z>=0
+#<_tc_pitch>=50
+#1001=1              (#<1000 + tool>=slot, one line per [[changer.slot]], in slot order)
+```
+
+The macro reads them: slot n is at `_tc_rack_x + (n - 1) * _tc_pitch`, and `#[1000 + tool]` is the slot of a tool. A tool with no
+such line is slot 0 (a numbered parameter never set reads 0), a `#<_tc_...>` never set is the firmware's `error:2`. With a macro the
+harness sends **no `$341` line** (the firmware answers it `error:53`, and the server's and the job's `$341=0` are left out), and a
+scenario or `--setup` that sets `$341` fails at load naming its file, line and column. `change_time_s` keeps its meaning (a stand-still
+after the `T` event); a macro machine sets it to 0. The setter the macro measures on is in the macro too (X, Y); keep it equal to
+`[tool_setter]`. A macro machine needs grblHAL (another controller refuses it at load).
 
 ### Switches and homing (spec anjs part A1)
 
@@ -799,6 +823,7 @@ meaning bumps it. The keys:
 - `power_cut` (spec anjs part A2; left out of the dump, not `null`, when no shut-off switch took the power from the motors, so older dumps are unchanged): `{ time_ns, axis, end }`, the run time of the tap's `O` event, the axis (`"x"`, `"y"` or `"z"`) and the end of the switch (`"min"` or `"max"`); only the first cut is kept. A machine whose `start` lies on a shut-off switch has it at time 0 (the motors have no power at power-on)
 - `alarms`: `{ code, time_ns }` per alarm the firmware raised (the tap's `A <code>` event), in order; never an alarm the firmware did not raise
 - `messages` (spec zr2q part A-iii; left out when empty, so older dumps and every run in `$341` 0 and 4 are unchanged; `format_version` stays 1): the texts of the firmware's `[MSG:...]` lines in the order it wrote them, as strings, without `[MSG:` and `]` (an empty `[MSG:]`, which the firmware prints at the end of `$H` and of a manual tool change, is `""`). **No time**: the two moments a message could be stamped with (the grbl thread that raised it, the stepper that reaches a `(msg, ...)` block) are not the same, so only text and order are promised. Only while the firmware's tool change is `$341` 1 to 3 or it reports an ATC (a macro): see "The firmware's messages" below
+- `changer` (spec zr2q part B; left out for a manual changer, so older dumps are unchanged; `format_version` stays 1): `{ "in_spindle": <tool or null>, "slots": [{ "slot", "tool", "present" }], "source": "model" }`, the magazine of the machine file and the run's `T` events: the tool in the spindle (the dump's `tool`) leaves its slot empty (`present` false), every other slot holds its tool. It is **a model, not firmware state**: the firmware knows no slot.
 - `faults` (spec kthx part B): one entry per `[[fault]]` in file order: `id`, `kind`, `effect` (`"injected"` or `"firmware"`), `trigger` (`{ "line": N }`, `{ "time": seconds }` or `{ "position": { "x": [lo, hi], ... } }`), `fired`, and when it fired `line` (the line count then), for a fault on the simulated clock (part D) `time_ns` (the rebased run time of its first `F` event) and `position` (`{ x, y, z }`, the machine's position then, mm to three decimals), and `detail`: for `error` `{ replied: "error:3" }`, for `drop` `{ bytes }`, for `garble` `{ mode, before, after }` (the reply as it was and as the sender got it; `{}` until the reply came), for `stuck` `{ swallowed }` (the lines it swallowed so far), for `delay` `{ delay: seconds }`, for `reset` `{}`, for `input` `{ pin, level, duration }` (the seconds only when the fault has one). A fault the firmware itself caused (grblHAL repeats the last error until a `$` line) is in no entry: an injected `error` is a fault that fired, with `lines.forwarded` below `lines.started`
 - `lines`: `{ started, forwarded, answered }`: the sender's lines (blank ones left out; one a fault withheld counts as started only, a dropped one as started and, with bytes, forwarded) and the `ok` and `error` answers (an injected `error` counts), counted by the broker since the start or the last reset
 - `transport`: `{ tcp: "127.0.0.1:<port>" or null, pty: "<path>" or null }`
@@ -974,6 +999,9 @@ and when not the path searched and the build script.
 - The probe touches at the tool axis over a flat pad (not at the edge of the tool's diameter, not the stock itself);
   there is one probe input for setter and plate together; a live run cannot change setter, plate or gauge lengths;
   LinuxCNC and FluidNC have no probe input yet (ADR neer).
+- A macro changer (spec zr2q part B) is a hand-written file the firmware runs: the drop and pick are drawn in the 3D scene only
+  as the firmware's `T` says (a slot empties with the `T` that brings its tool to the spindle), the probe model measures with the tool
+  that leaves (the macro's `M61` comes after its probe), and the `L` events of a change carry the macro's own line numbers.
 - grblHAL's core tool change (`$341` 1 to 3) is the firmware's own and has no magazine: `$341=3` (touch-off at the setter) is
   supported (spec zr2q part A-i, see "Tool changes" in the testing guide); `$341` 1 and 2 need a sender that probes with `$TPW`
   (a test sender over TCP drives them, spec zr2q part A-iii, "Modes 1 and 2 step by step") and are refused for a program of
