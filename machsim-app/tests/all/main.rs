@@ -32,6 +32,7 @@ mod laser_qrdr;
 mod live_hzak;
 mod machine_tools_a9j7bc;
 mod probe_n030;
+mod rack_zr2q_b;
 mod readout;
 #[path = "../../../tests/support/reap.rs"]
 mod reap;
