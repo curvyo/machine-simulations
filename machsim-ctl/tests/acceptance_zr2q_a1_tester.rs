@@ -1056,7 +1056,7 @@ fn c08_a_magazine_without_macro_in_mode_1_to_3_fails_at_load_naming_the_341_sett
         let dir = scratch_in("tester-zr2q-a1", &format!("c08-mode{mode}"));
         let scenario = mode_scenario(
             &dir,
-            &root().join("config"),
+            &config_with_ed3f_atc(&dir),
             "atc-router",
             "probe-tools",
             mode,
@@ -1089,7 +1089,13 @@ fn c08_a_magazine_without_macro_in_mode_1_to_3_fails_at_load_naming_the_341_sett
 #[test]
 fn c08_mode_0_on_a_magazine_loads() {
     let dir = scratch_in("tester-zr2q-a1", "c08-mode0");
-    let scenario = mode_scenario(&dir, &root().join("config"), "atc-router", "probe-tools", 0);
+    let scenario = mode_scenario(
+        &dir,
+        &config_with_ed3f_atc(&dir),
+        "atc-router",
+        "probe-tools",
+        0,
+    );
     let mut ctl = Ctl::start(&dir, &scenario, false, &["--tcp", "0"]);
     let mut s = Sender::connect(ctl.tcp());
     assert!(!s.settings().is_empty(), "no settings reply");

@@ -186,6 +186,7 @@ impl Mapped {
             setter: None,
             touch_off_z: None,
             plate: None,
+            changer_macro: None,
         };
         let facts = Facts::new(entry).rows();
         Ok(Mapped {

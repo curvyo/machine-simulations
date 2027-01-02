@@ -6,8 +6,11 @@
 mod files;
 mod tool_change;
 
+use std::path::PathBuf;
+
 use anyhow::{Result, bail};
 use machsim_core::Machine;
+use machsim_core::changer::Changer;
 use machsim_core::config::{Scenario, ToolsFrom, probes_of};
 use machsim_core::cut::ToolTable;
 use machsim_core::dose::LaserSheet;
@@ -43,6 +46,10 @@ pub struct Plan {
     pub faults: Vec<Fault>,
     /// The `$341` the setup selects (the firmware's default, 0, when no line sets it), spec zr2q.
     pub tool_mode: u8,
+    /// The machine's tool changer, for the dump's `changer` (spec zr2q part B).
+    pub changer: Changer,
+    /// The folder of the machine's macro changer, handed to the firmware (spec zr2q part B).
+    pub macros: Option<PathBuf>,
 }
 
 /// A machine from the machine database.
@@ -124,7 +131,12 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
             .map(|(name, _, lines)| (name.as_str(), lines.as_slice())),
         &setup,
     )?;
-    setup.extend(tool_change.line);
+    setup.extend(tool_change.lines);
+    let macros = macro_folder_of(run, files.config.as_ref())?;
+    let changer = files
+        .config
+        .as_ref()
+        .map_or_else(Changer::default, |(_, config)| config.changer.clone());
     let rules = files.config.as_ref().and_then(|(file, config)| {
         let (probes, _warnings) = probes_of(file, config, Some(stock.top_z));
         ContactModel::new(&config.machine, probes, &files.tools).map(|model| model.rules().text())
@@ -144,7 +156,35 @@ pub fn plan_of(run: &Run) -> Result<Plan> {
         tools: files.tools,
         faults,
         tool_mode: tool_change.mode,
+        changer,
+        macros,
     })
+}
+
+/// The folder of the machine's macro changer (spec zr2q part B), checked; a macro is grblHAL's, so another controller refuses it.
+fn macro_folder_of(
+    run: &Run,
+    config: Option<&(String, machsim_core::config::MachineConfig)>,
+) -> Result<Option<PathBuf>> {
+    let Some((file, config)) = config else {
+        return Ok(None);
+    };
+    let Some(changer_macro) = &config.changer_macro else {
+        return Ok(None);
+    };
+    if run.controller != Controller::Grblhal {
+        bail!(
+            "{file}:{}:{}: `macro` is a grblHAL tool changer, not {}'s",
+            changer_macro.line,
+            changer_macro.column,
+            run.controller.name()
+        );
+    }
+    Ok(Some(machsim_firmware_io::macro_folder(
+        &run.config,
+        file,
+        changer_macro,
+    )?))
 }
 
 /// The tool library `run` uses and where its name comes from: the flag, the job's, the machine's memory.
@@ -380,11 +420,17 @@ mod tests {
     #[test]
     fn zr2q_criterion_6_and_8_refusals_name_the_setting() {
         let text = |machine: &str, setting: &str| {
+            // `atc-router` of spec ed3f (a magazine without macro): the shipped one has a macro since spec zr2q part B.
+            let config = if machine == "atc-router" {
+                root().join("tests/fixtures/config-ed3f")
+            } else {
+                root().join("config")
+            };
             written(
                 &format!("tc-{machine}.toml"),
                 &format!(
                     "format_version = 1\nconfig = \"{}\"\nmachine = \"{machine}\"\nsettings = [\"$22=9\", \"{setting}\"]\n",
-                    root().join("config").display()
+                    config.display()
                 ),
             )
         };
@@ -398,10 +444,21 @@ mod tests {
             "{error}"
         );
         let file = text("atc-router", "$341=2");
-        let error = plan(&["--scenario", &file, "--machine", "atc-router"])
-            .err()
-            .unwrap()
+        let ed3f = root()
+            .join("tests/fixtures/config-ed3f")
+            .display()
             .to_string();
+        let error = plan(&[
+            "--scenario",
+            &file,
+            "--machine",
+            "atc-router",
+            "--config",
+            &ed3f,
+        ])
+        .err()
+        .unwrap()
+        .to_string();
         assert!(
             error.starts_with(&format!("{file}:4:22: ")) && error.contains("magazine"),
             "{error}"

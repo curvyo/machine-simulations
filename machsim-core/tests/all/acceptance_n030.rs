@@ -97,14 +97,13 @@ fn c1_every_shipped_file_of_the_earlier_stories_keeps_gauge_zero_and_stock_top_z
         let material = parse_material(&name, &read(&name)).unwrap();
         assert!(near(material.bounds.top_z.0, 0.0), "{name}: top is not 0");
     }
-    for stem in ["atc-router", "hobby-router"] {
-        let name = format!("config/machines/{stem}.toml");
-        let machine = parse_machine(&name, &read(&name)).unwrap();
-        assert!(
-            machine.setter.is_none() && machine.plate.is_none(),
-            "{name}"
-        );
-    }
+    // Spec zr2q part B gives `atc-router` a tool setter (its macro measures on it); `hobby-router` stays without pads.
+    let name = "config/machines/hobby-router.toml";
+    let machine = parse_machine(name, &read(name)).unwrap();
+    assert!(
+        machine.setter.is_none() && machine.plate.is_none(),
+        "{name}"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

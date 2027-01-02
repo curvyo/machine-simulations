@@ -48,6 +48,7 @@ pub(crate) fn start_and_work(
             setup: plan.setup,
             probe_rules: plan.probe_rules,
             program: Some(program.to_owned()),
+            macros: plan.macros,
         })?
     };
     let address = simulator.listen_tcp(0)?;

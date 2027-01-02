@@ -139,7 +139,8 @@ fn c2_the_hobby_router_and_the_atc_router() {
     let (name, text) = shipped("machines", "atc-router");
     let atc = parse_machine(&name, &text).unwrap();
     assert_eq!(atc.changer.kind(), ChangerKind::Magazine);
-    assert_eq!(atc.changer.change_time(), Ns(8_000_000_000));
+    // Spec zr2q part B: the macro's own moves are the time a change takes, so `change_time_s` is 0 (it was 8).
+    assert_eq!(atc.changer.change_time(), Ns(0));
     let slots: Vec<(u32, u32)> = atc
         .changer
         .slots()

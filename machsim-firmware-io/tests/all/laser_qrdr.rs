@@ -20,6 +20,7 @@ fn run(name: &str, setup: &[&str], lines: &[&str]) -> String {
         speed: 0.0,
         setup: setup.iter().map(|line| (*line).to_owned()).collect(),
         probe_rules: None,
+        macros: None,
         program: None,
     })
     .unwrap();

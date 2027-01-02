@@ -1,0 +1,59 @@
+format_version = 1
+name = "ATC router"
+
+# 600 x 400 x 120 mm, 250 steps/mm on every axis (grblHAL's $100..$102 must say the same).
+[axis.x]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 600
+
+[axis.y]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 400
+
+[axis.z]
+steps_per_mm = 250
+travel_min = -120
+travel_max = 0
+
+# A magazine of six slots in a row along X at the back of the table; slot n sits at rack_x + (n - 1) * pitch.
+[changer]
+kind = "magazine"
+change_time_s = 8
+rack_x = 150
+rack_y = 380
+rack_z = 0
+pitch = 50
+
+[[changer.slot]]
+slot = 1
+tool = 1
+
+[[changer.slot]]
+slot = 2
+tool = 2
+
+[[changer.slot]]
+slot = 3
+tool = 3
+
+[[changer.slot]]
+slot = 4
+tool = 4
+
+[[changer.slot]]
+slot = 5
+tool = 5
+
+[[changer.slot]]
+slot = 6
+tool = 6
+
+# A 680 x 520 mm table with the travel centred on it: it spans X -40..640 and Y -60..460, so the rack at Y 380 stands on it.
+# Its top is at the lowest Z the axis reaches (-120). `offset` is what centred means here ((680 - 600) / 2, (520 - 400) / 2);
+# leave it out and the travel is centred anyway.
+[table]
+top_z = -120
+size = [680, 520]
+offset = [40, 60]

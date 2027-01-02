@@ -1,0 +1,41 @@
+(Tool change of the ATC router, spec zr2q part B. grblHAL runs this file for every M6 that names another tool than the current one.)
+(It reads the rack from the parameters the harness sends after the settings: #<_tc_rack_x>, #<_tc_rack_y>, #<_tc_rack_z> and #<_tc_pitch>)
+(give slot n the position rack_x + [n - 1] * pitch, and #[1000 + tool] is the slot of that tool. A tool without that line is slot 0.)
+(The setter's X 420, Y 330 below are those of [tool_setter] in config/machines/atc-router.toml; Z is measured by the probe.)
+(The moves are in machine coordinates, G53, so the work offsets do not matter. Where the tool change started is the place it returns to.)
+#<_tc_ox>=#<_abs_x>
+#<_tc_oy>=#<_abs_y>
+#<_tc_oz>=#<_abs_z>
+#<_tc_oi>=#<_incremental>
+#<_tc_of>=#<_feed>
+#<_tc_up>=[#<_tc_rack_z> + 15]
+G90
+o10 if [#<_tc_oz> LT #<_tc_up>]
+G53 G0 Z#<_tc_up>
+o10 endif
+o20 if [#<_current_tool> GT 0]
+(msg, drop)
+G53 G0 X[#<_tc_rack_x> + [#[1000 + #<_current_tool>] - 1] * #<_tc_pitch>] Y#<_tc_rack_y>
+G53 G0 Z#<_tc_rack_z>
+G53 G0 Z#<_tc_up>
+o20 endif
+(msg, pick)
+G53 G0 X[#<_tc_rack_x> + [#[1000 + #<_selected_tool>] - 1] * #<_tc_pitch>] Y#<_tc_rack_y>
+G53 G0 Z#<_tc_rack_z>
+G53 G0 Z#<_tc_up>
+(msg, measure)
+G53 G0 X420 Y330
+G91 G38.2 Z-135 F1000
+G90
+G53 G0 Z#<_tc_up>
+(msg, return)
+G53 G0 X#<_tc_ox> Y#<_tc_oy>
+G53 G0 Z#<_tc_oz>
+o30 if [#<_tc_of> GT 0]
+F#<_tc_of>
+o30 endif
+o40 if [#<_tc_oi> EQ 1]
+G91
+o40 endif
+G4 P0
+M61 Q#<_selected_tool>

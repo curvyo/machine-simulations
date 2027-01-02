@@ -1,5 +1,5 @@
-//! What the core's own tool change of grblHAL (`$341` 1 to 3, spec zr2q) asks of a setup: the mode the setup lines select and
-//! the `G10 L2 P9` line that gives the firmware the setter's position.
+//! What the tool change of grblHAL asks of a setup (spec zr2q): the mode the setup lines select and the `G10 L2 P9` line that
+//! gives the core's own handler (`$341` 1 to 3) the setter's position, or the parameter lines a macro changer reads.
 
 use crate::Mm;
 use crate::changer::ChangerKind;
@@ -26,6 +26,11 @@ pub enum Refusal {
         "`$341={0}` is the firmware's tool change without a magazine, and the machine file has a magazine without a `macro`"
     )]
     Magazine(u8),
+    /// The machine changes tools with a macro; the firmware answers a `$341` line there with `error:53`.
+    #[error(
+        "`$341={0}` is the firmware's own tool change; this machine changes tools with a macro (`[changer] macro`), and the firmware refuses that setting with error:53"
+    )]
+    Macro(u8),
 }
 
 /// The mode a setup selects: the value of the last line `$341=<n>` in `lines`, and the index of that line. `None` when no
@@ -69,4 +74,40 @@ pub fn setup_line(config: Option<&MachineConfig>, mode: u8) -> Result<Option<Str
     // Adding 0.0 turns a negative zero into a plain one.
     let [x, y, z] = [setter.x.0, setter.y.0, z].map(|value| value + 0.0);
     Ok(Some(format!("G10 L2 P{G59_3} X{x:.3} Y{y:.3} Z{z:.3}")))
+}
+
+/// The setup lines of a macro changer (spec zr2q part B, Frage wap6 default D): the rack's numbers as named global parameters and,
+/// for every slot, `#<1000 + tool>` = the slot number, which the hand-written `tc.macro` reads.
+///
+/// `found` is the `$341` the setup lines select, if one does. `Ok(None)` for a machine that has no macro (the core's own modes
+/// apply, see [`setup_line`]).
+///
+/// # Errors
+/// [`Refusal::Macro`]: the machine has a macro and a line sets `$341`.
+pub fn macro_setup(
+    config: Option<&MachineConfig>,
+    found: Option<u8>,
+) -> Result<Option<Vec<String>>, Refusal> {
+    let Some(config) = config.filter(|config| config.changer_macro.is_some()) else {
+        return Ok(None);
+    };
+    if let Some(mode) = found {
+        return Err(Refusal::Macro(mode));
+    }
+    let mut lines = Vec::new();
+    if let Some(rack) = config.changer.rack() {
+        // Adding 0.0 turns a negative zero into a plain one.
+        for (name, Mm(value)) in [
+            ("_tc_rack_x", rack.x),
+            ("_tc_rack_y", rack.y),
+            ("_tc_rack_z", rack.z),
+            ("_tc_pitch", rack.pitch),
+        ] {
+            lines.push(format!("#<{name}>={}", value + 0.0));
+        }
+    }
+    for slot in config.changer.slots() {
+        lines.push(format!("#{}={}", 1000 + slot.tool.0, slot.slot));
+    }
+    Ok(Some(lines))
 }

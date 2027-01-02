@@ -63,6 +63,15 @@ pub(crate) fn launch(config: &Config) -> Result<(Process, TcpStream, Option<Chil
         }
         command.arg("-P").arg(file);
     }
+    if let Some(source) = &config.macros {
+        match crate::macros::copy_into(source, &workdir) {
+            Ok(mounted) => command.arg("-d").arg(mounted),
+            Err(error) => {
+                drop(std::fs::remove_dir_all(&workdir));
+                return Err(error);
+            }
+        };
+    }
     let piped = has_command_pipe(config);
     let child = command
         .current_dir(&workdir)

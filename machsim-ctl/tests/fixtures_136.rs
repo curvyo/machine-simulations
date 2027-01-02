@@ -124,6 +124,42 @@ const FIXTURES: &[(&str, Kind)] = &[
         ),
     ),
     (
+        "tool-change-macro",
+        Run(
+            "0",
+            &[
+                "--scenario",
+                "tests/fixtures/scenarios/tool-change-macro.toml",
+                "--gcode",
+                "tests/fixtures/tool-change-macro.nc",
+            ],
+        ),
+    ),
+    (
+        "tool-change-macro-closed",
+        Run(
+            "0",
+            &[
+                "--scenario",
+                "tests/fixtures/scenarios/tool-change-macro-closed.toml",
+                "--gcode",
+                "tests/fixtures/tool-change-macro.nc",
+            ],
+        ),
+    ),
+    (
+        "tool-change-macro-open",
+        Run(
+            "0",
+            &[
+                "--scenario",
+                "tests/fixtures/scenarios/tool-change-macro-open.toml",
+                "--gcode",
+                "tests/fixtures/tool-change-macro.nc",
+            ],
+        ),
+    ),
+    (
         "tool-change-probe-closed",
         Run(
             "0",

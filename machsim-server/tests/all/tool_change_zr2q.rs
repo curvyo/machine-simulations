@@ -185,3 +185,79 @@ fn c16_a_recording_with_w_lines_plays_to_its_end_and_the_stream_stays_at_format_
         "the change to T2 is in the stream"
     );
 }
+
+/// Spec zr2q part B (criteria 18, 19): a live Start of a macro changer sends no `$341` (not the server's own `$341=0` either), the
+/// rack's parameter lines after the settings and before the program, and a `$341` of the setup is refused at load.
+#[test]
+fn part_b_a_live_start_of_a_macro_changer_sends_the_parameter_lines_and_no_341() {
+    let dir = scratch("zr2q-b-macro");
+    let scenario = root().join("tests/fixtures/scenarios/tool-change-macro.toml");
+    let gcode = root().join("tests/fixtures/tool-change-macro.nc");
+    let firmware = stand_in();
+    let mut server = Server::start(
+        &dir,
+        &[
+            "--live",
+            "--scenario",
+            scenario.to_str().unwrap(),
+            "--gcode",
+            gcode.to_str().unwrap(),
+            "--firmware",
+            firmware.to_str().unwrap(),
+        ],
+    );
+    let mut client = server.connect();
+    assert!(matches!(client.read(), ServerMessage::Hello { .. }));
+    client.send(&ClientMessage::Start);
+    loop {
+        if matches!(client.read(), ServerMessage::Ended { .. }) {
+            break;
+        }
+    }
+    let received = logged(&server, ".received");
+    assert!(
+        received.iter().all(|line| !line.starts_with("$341")),
+        "{received:?}"
+    );
+    let first = received
+        .iter()
+        .position(|line| line == "#<_tc_rack_x>=150")
+        .unwrap();
+    assert_eq!(
+        received[first..first + 10],
+        [
+            "#<_tc_rack_x>=150",
+            "#<_tc_rack_y>=380",
+            "#<_tc_rack_z>=0",
+            "#<_tc_pitch>=50",
+            "#1001=1",
+            "#1002=2",
+            "#1003=3",
+            "#1004=4",
+            "#1005=5",
+            "#1006=6"
+        ]
+    );
+    assert!(received[first + 10].starts_with("N1 "), "{received:?}");
+}
+
+#[test]
+fn part_b_a_341_on_a_macro_changer_is_refused_at_load_and_starts_nothing() {
+    let scenario = root().join("tests/fixtures/scenarios/tool-change-macro.toml");
+    let gcode = root().join("tests/fixtures/tool-change-macro.nc");
+    let dir = scratch("zr2q-b-341");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_machsim-server"))
+        .args(["--live", "--scenario", scenario.to_str().unwrap()])
+        .args(["--gcode", gcode.to_str().unwrap(), "--setup", "$341=3"])
+        .arg("--socket")
+        .arg(dir.join("s.sock"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        text.contains("--setup $341=3") && text.contains("macro") && text.contains("atc-router"),
+        "{text}"
+    );
+    assert!(!dir.join("s.sock").exists(), "nothing was started");
+}

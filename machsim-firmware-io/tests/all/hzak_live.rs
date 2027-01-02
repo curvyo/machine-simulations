@@ -15,6 +15,7 @@ fn start(name: &str, setup: &[&str]) -> (Simulator, std::path::PathBuf) {
         speed: 0.0,
         setup: setup.iter().map(|line| (*line).to_owned()).collect(),
         probe_rules: None,
+        macros: None,
         program: None,
     })
     .unwrap();
@@ -86,6 +87,7 @@ fn probe_after_hold(name: &str, after: Option<&str>) -> (Option<f64>, u32) {
         speed: 0.0,
         setup: vec!["$341=0".to_owned(), "M61 Q2".to_owned()],
         probe_rules: Some(rules.to_owned()),
+        macros: None,
         program: Some(program.to_owned()),
     })
     .unwrap();

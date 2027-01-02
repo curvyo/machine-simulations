@@ -17,6 +17,7 @@ fn start(name: &str) -> Simulator {
         speed: 0.0,
         setup: vec!["$341=0".to_owned()],
         probe_rules: None,
+        macros: None,
         program: None,
     })
     .unwrap()

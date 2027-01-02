@@ -68,11 +68,12 @@ fn c38_a_machine_with_a_setter_is_refused_at_the_switch_on_a_controller_that_is_
     assert!(text.contains("needs --controller grblhal"), "{text}");
     assert!(text.contains("fluidnc"), "{text}");
     // The run before is the one in force: another machine that FluidNC can run is accepted.
-    client.send(&configure("atc-router"));
+    // (`atc-router` has a setter since spec zr2q part B, so it is refused here like `probe-router`.)
+    client.send(&configure("hobby-router"));
     let ServerMessage::Hello { config, .. } = answer(&mut client) else {
-        panic!("atc-router was refused")
+        panic!("hobby-router was refused")
     };
-    assert_eq!(config.machine.as_deref(), Some("atc-router"));
+    assert_eq!(config.machine.as_deref(), Some("hobby-router"));
 }
 
 #[test]

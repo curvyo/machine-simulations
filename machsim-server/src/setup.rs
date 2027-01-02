@@ -142,10 +142,18 @@ pub struct Setup {
     pub file_config: Option<MachineConfig>,
     /// The magazine as the machine file has it, before the memory's slots and the customer's edits.
     pub file_changer: Changer,
+    /// The folder of the machine's macro changer (spec zr2q part B), checked when the machine file was read.
+    pub macros: Option<PathBuf>,
     /// The memory file's key; `None` for a laser.
     pub memory_key: Option<String>,
     /// The library in force is the one the machine remembers, not one a flag, a job or a request named.
     pub from_memory: bool,
+}
+
+/// The folder of the machine file's macro changer (spec zr2q part B); its `tc.macro` was checked when the file was read.
+fn macro_folder(request: &Request, config: Option<&MachineConfig>) -> Option<PathBuf> {
+    let changer_macro = config?.changer_macro.as_ref()?;
+    Some(request.dir.join("macros").join(&changer_macro.name))
 }
 
 impl Setup {
@@ -182,9 +190,7 @@ impl Setup {
             reject_pads(&wanted, &job)?;
         }
         let mut warnings = adopted.warnings;
-        if let Some(file) = &machine_file
-            && names.tools.is_some()
-        {
+        if let (Some(file), Some(_)) = (&machine_file, &names.tools) {
             warnings.extend(slot_warnings(file, &changer, &tools));
         }
         for (number, tool) in &request.tools {
@@ -255,6 +261,7 @@ impl Setup {
             saved,
             db: db.map(|(_, machine)| machine),
             library,
+            macros: macro_folder(request, probe_config.as_ref().map(|(_, config)| config)),
             file_config: probe_config.map(|(_, config)| config),
             file_changer,
             memory_key: adopted.remembered.key.clone(),

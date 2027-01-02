@@ -317,9 +317,12 @@ impl LiveSource {
                 }
             }
             let mut job = setup_lines(&setup.values, setup.hello.job.origin_point);
-            // `$341=0` first, then the scenario's settings, then the job's start lines.
+            // `$341=0` first, then the scenario's settings, then the job's start lines. A macro changer gets no `$341` at all:
+            // the firmware answers it with `error:53` (spec zr2q part B).
             let start = job.split_off(1);
-            lines.extend(job);
+            if setup.macros.is_none() {
+                lines.extend(job);
+            }
             lines.extend(inner.current.request.setup.iter().cloned());
             lines.extend(start);
             lines
@@ -332,6 +335,7 @@ impl LiveSource {
             tool_mode,
             setup: lines,
             probe_rules: setup.rules.clone(),
+            macros: setup.macros.clone(),
             tool_changes: setup.values.confirm && setup.changer.kind() == ChangerKind::Manual,
             db: setup
                 .db
@@ -473,8 +477,16 @@ fn touch_off_line(
     lines: &mut Vec<String>,
 ) -> Result<u8, StartError> {
     if controller == Controller::Grblhal {
-        let mode = machsim_core::tool_change::mode_of(lines.iter().map(String::as_str))
-            .map_or(0, |(mode, _)| mode);
+        let found = machsim_core::tool_change::mode_of(lines.iter().map(String::as_str))
+            .map(|(mode, _)| mode);
+        if let Some(macro_lines) =
+            machsim_core::tool_change::macro_setup(setup.file_config.as_ref(), found)
+                .map_err(|refusal| StartError::Failed(refusal.to_string()))?
+        {
+            lines.extend(macro_lines);
+            return Ok(0);
+        }
+        let mode = found.unwrap_or(0);
         lines.extend(
             machsim_core::tool_change::setup_line(setup.file_config.as_ref(), mode)
                 .map_err(|refusal| StartError::Failed(refusal.to_string()))?,

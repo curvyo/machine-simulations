@@ -307,14 +307,7 @@ fn c14_no_rules_are_passed_without_a_setter_and_a_plate() {
     for extra in [
         vec![],
         vec!["--config", &config, "--machine", "hobby-router"],
-        vec![
-            "--config",
-            &config,
-            "--machine",
-            "atc-router",
-            "--tools",
-            "atc-tools",
-        ],
+        // (`atc-router` has a tool setter since spec zr2q part B.)
     ] {
         let seen = recorded_arguments("c14-none", &extra);
         assert!(!seen.contains("-P"), "{extra:?}: {seen}");

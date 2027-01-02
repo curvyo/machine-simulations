@@ -19,7 +19,7 @@ mod tool_out;
 mod tools;
 
 pub use job::{JobFile, JobKeys, job_toml, parse_job};
-pub use machine::{MachineConfig, Pad, parse_machine};
+pub use machine::{ChangerMacro, MachineConfig, Pad, parse_machine};
 pub use machine_tools::{
     BUILT_IN_KEY, MACHINE_TOOLS_DIR, MachineTools, ToolsFrom, ToolsNames, machine_of_key,
     machine_tools_toml, memory_key, memory_path, parse_machine_tools, resolve_tools,

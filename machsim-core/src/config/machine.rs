@@ -38,6 +38,19 @@ pub struct MachineConfig {
     pub touch_off_z: Option<Mm>,
     /// The touch plate, if the file has `[touch_plate]`; its top is known once the stock is.
     pub plate: Option<PlateSpec>,
+    /// The macro the firmware runs for `M6` (spec zr2q part B), from `[changer] macro`; magazine machines only.
+    pub changer_macro: Option<ChangerMacro>,
+}
+
+/// The `macro` key of `[changer]`: the folder `<config>/macros/<name>/` holds the `tc.macro` the firmware runs at an `M6`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChangerMacro {
+    /// The folder's name.
+    pub name: String,
+    /// Where the name stands in the machine file (1-based), for the errors of a folder that is not there.
+    pub line: usize,
+    /// See `line`.
+    pub column: usize,
 }
 
 /// The pad of a machine that a job moves.
@@ -139,6 +152,8 @@ struct RawChanger {
     rack_y: Option<Spanned<f64>>,
     rack_z: Option<Spanned<f64>>,
     pitch: Option<Spanned<f64>>,
+    #[serde(rename = "macro")]
+    changer_macro: Option<Spanned<String>>,
     #[serde(default)]
     slot: Vec<RawSlot>,
 }
@@ -207,12 +222,19 @@ pub fn parse_machine(file: &str, text: &str) -> Result<MachineConfig, ConfigErro
         .as_ref()
         .map(|plate| plate_of(&source, plate.get_ref()))
         .transpose()?;
+    let changer_macro = raw
+        .changer
+        .as_ref()
+        .map(|changer| macro_of(&source, changer.get_ref()))
+        .transpose()?
+        .flatten();
     Ok(MachineConfig {
         machine,
         changer,
         setter,
         touch_off_z,
         plate,
+        changer_macro,
     })
 }
 
@@ -306,6 +328,33 @@ fn touch_off_z_of(
         ));
     }
     Ok(Some(Mm(z)))
+}
+
+/// `[changer] macro` (spec zr2q part B): the name of a folder under `macros/`, one path component of plain characters.
+fn macro_of(source: &Source<'_>, raw: &RawChanger) -> Result<Option<ChangerMacro>, ConfigError> {
+    let Some(name) = &raw.changer_macro else {
+        return Ok(None);
+    };
+    let span = name.span();
+    if raw.kind.unwrap_or(ChangerKind::Manual) != ChangerKind::Magazine {
+        return Err(source.error(&span, "`macro` is only for kind = \"magazine\""));
+    }
+    let text = name.get_ref();
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+    if text.is_empty() || text.starts_with('.') || !text.chars().all(plain) {
+        return Err(source.error(
+            &span,
+            format!(
+                "`macro` is \"{text}\"; allowed: the name of a folder under `macros/` (letters, digits, `-`, `_`, `.`; not starting with a dot)"
+            ),
+        ));
+    }
+    let at = source.error(&span, "");
+    Ok(Some(ChangerMacro {
+        name: text.clone(),
+        line: at.line,
+        column: at.column,
+    }))
 }
 
 fn plate_of(source: &Source<'_>, raw: &RawPlate) -> Result<PlateSpec, ConfigError> {

@@ -1,0 +1,7 @@
+format_version = 1
+
+# Spec zr2q part B: the ATC router changes tools with the macro config/macros/atc-router/tc.macro (grblHAL's macro plugin runs it for
+# every M6). The harness sends the rack's numbers as parameter lines and no `$341`.
+config = "../../../config"
+machine = "atc-router"
+tools = "atc-tools"

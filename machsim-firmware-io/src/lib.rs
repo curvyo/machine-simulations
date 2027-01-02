@@ -15,6 +15,7 @@ mod halsampler;
 mod hold;
 mod launch;
 mod linuxcnc;
+mod macros;
 mod ports;
 mod process;
 mod progress;
@@ -33,6 +34,7 @@ pub use g2core::{
 pub use halsampler::{Converter, SamplerError, halsampler_to_events};
 pub use hold::{HoldGate, HoldInfo, HoldKind};
 pub use linuxcnc::{BASE_PERIOD_NS, LinuxCnc, LinuxCncConfig, Outcome, locate_linuxcnc};
+pub use macros::macro_folder;
 pub use ports::{OFF, Ports, PortsConfig, checked_address, listen_address, network_warning};
 pub use process::{Config, Simulator, StopOutcome, locate};
 pub use query::{Prober, Replies};
