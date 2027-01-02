@@ -41,13 +41,20 @@ fixtures and on fresh runs of the built grblHAL.
 5. **Homing and switches stay truthful to the firmware, not to the metal.** The tap closes a switch at the commanded position,
    so the event file, `MPos`, homing phases and switch states agree with each other, as today. At `H` with result 1 the offset of
    the homed axes becomes 0: after homing, machine and firmware agree, as on a real machine. What is wrong until then is the
-   travel to the switch, by the offset (64 steps, 0.256 mm by default). Rejected: shifting switches in the core (it would
+   travel to the switch, by the offset (128 steps, 0.512 mm by default). Rejected: shifting switches in the core (it would
    contradict the homing events the firmware really acted on); never repairing (a homed real machine is right again).
-   Stalls during the homing seek are reported: measured on a seek of 3000 mm/min with a limit of 2000, each axis stalls once
-   and `H` clears it; the move after it stalls again.
+   Stalls during the homing seek are reported: measured on a seek of 500 mm/min (`$25 = 1000`, capped by `$110`) with a
+   limit of 400, each axis stalls once (400.241) and `H` clears it; a move above the limit after it stalls again.
 6. **The rate counts this stretch only; the acceleration looks across a reversal.** With a plain 20 ms window the first step back
    is charged with the speed of the way out and "stalls" at 1176 mm/min before it moved. Turning round without a stop is real
    acceleration, so that window is kept. Rejected: clearing both at a reversal (hides the hardest load on the axis).
+   The rate is the difference of `P` over 20 ms, with the count **at** the stretch's first step where the window starts earlier.
+   Counting from before the first step read one step too high (3000 / spm mm/min) and gave false losses at few steps/mm.
+   Checked on 420 ideal ramps (5 to 800 steps/mm, F50 to F3000, A 10 to 2000) with `max_rate` 1 % above the feed: no false loss;
+   on grblHAL at 10, 40 and 80 steps/mm the peak is within 0.4 mm/min of the feed. Rejected: a loading error for
+   `max_rate * steps_per_mm` below 30 000; nothing is left for it to prevent.
+   The acceleration form was measured on grblHAL with 17 settings (40 to 800 steps/mm, A from 10): within 1.03 of the set value from
+   A 50 at 80 steps/mm up, 1.17 at 40 steps/mm and A 10. On ramps from a standstill; for joined moves see 13.
 7. **An idle marker is a standstill, and a standstill clears the history.** The dump reads rebased events, the live server raw
    ones whose idle gaps depend on the host, and `--idle-gap` may be below 100 ms. With this rule both give the same
    warnings (140 pairs of files, three sets of limits: 14 differ, only in the last digit of `value`). Rejected: rebasing in
@@ -63,8 +70,9 @@ fixtures and on fresh runs of the built grblHAL.
    version bump for something no criterion shows; a later spec with commanded beside actual).
 10. **Existing recordings stay unchanged, because limits are in the machine file only.** No event file carries one, no existing
     machine file or catalogue machine has the keys, and without them no estimator is made and no key is written.
-    `tests/fixtures/dump-3axis.json` byte for byte is the check. Replaying an old recording on a model machine applies the loss
-    to it, which is wanted: one recording, many limits. Rejected: limits in the scenario (two places for one machine).
+    `tests/fixtures/dump-3axis.json` byte for byte (nightly) and a golden dump of a recorded file (default suite) are the check.
+    Replaying an old recording on a model machine applies the loss to it, which is wanted: one recording, many limits. Rejected:
+    limits in the scenario (two places for one machine).
 11. **Other controllers are refused**, by `machsim-ctl` and by the server (`check_rules` does it for probe rules). Rejected: dropping
     the keys with a warning, as for a catalogue machine's assumed switches: here the maker wrote them, and a test would pass
     without testing anything. An existing recording from another controller is replayed with the rule; nothing stops it.
@@ -81,3 +89,11 @@ fixtures and on fresh runs of the built grblHAL.
     live mill run, in each of up to three states. Two cursors that only move forward keep it constant per step. The bound
     in the spec is therefore a ceiling of 500 ms per million steps. Rejected: twice the time without limits (does not hold, 2.7 to
     4 times, and is a ratio against almost nothing); a fixed grid of samples (cheaper, but it sees the end of pulses as braking).
+13. **No allowance for grblHAL's own spikes.** Joined `$J=` legs, corners and arcs make the real axis exceed `$120` by up to 1.4 and
+    2 times; the steps really come that fast. Measured with the estimator on Curvyo's 30 legs: peak 43 at 781/31, 51 at 976/38;
+    `max_accel` 40 loses steps at level 3, 53 and 55 first at level 5. Rejected: taking a start speed off the reading (real ramps
+    would read low, and a limit would mean something else than its key says). The spec says how to choose the limit, and the
+    model for Curvyo's pattern has `max_rate` alone. 10 % nearness shows one level earlier only for a limit at most the last
+    good level / 0.9, because the levels are 25 % apart.
+14. **Defaults 128 and 64**: two electrical cycles and one at 1/16 microstepping; 48 was no whole cycle. Unequal, so that a round
+    trip does not cancel (-64 steps, -0.256 mm at 250 steps/mm).
