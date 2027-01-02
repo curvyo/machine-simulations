@@ -20,6 +20,7 @@ fn killed(name: &str, signal: Signal) -> (String, std::process::ExitStatus) {
         speed: 0.0,
         setup: Vec::new(),
         probe_rules: None,
+        macros: None,
         program: None,
     })
     .unwrap();
@@ -100,6 +101,7 @@ fn the_file_of_a_firmware_stopped_at_any_moment_ends_on_a_line_boundary() {
         speed: 0.0,
         setup: Vec::new(),
         probe_rules: None,
+        macros: None,
         program: None,
     })
     .unwrap();

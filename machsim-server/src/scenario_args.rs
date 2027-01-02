@@ -79,7 +79,7 @@ pub(crate) fn check_tool_change(
     given_setup: &[String],
     request: &crate::setup::Request,
 ) -> Result<(), String> {
-    use machsim_core::tool_change::{mode_of, setup_line};
+    use machsim_core::tool_change::{macro_setup, mode_of, setup_line};
     let live = request
         .run
         .as_ref()
@@ -96,9 +96,15 @@ pub(crate) fn check_tool_change(
         .as_ref()
         .map_or_else(Vec::new, |db| db.lines.iter().map(String::as_str).collect());
     lines.extend(request.setup.iter().map(String::as_str));
-    let mode = mode_of(lines.iter().copied()).map_or(0, |(mode, _)| mode);
-    let Err(refusal) = setup_line(setup.file_config.as_ref(), mode) else {
-        return Ok(());
+    let found = mode_of(lines.iter().copied()).map(|(mode, _)| mode);
+    let mode = found.unwrap_or(0);
+    let refusal = match macro_setup(setup.file_config.as_ref(), found) {
+        Err(refusal) => refusal,
+        Ok(Some(_)) => return Ok(()),
+        Ok(None) => match setup_line(setup.file_config.as_ref(), mode) {
+            Err(refusal) => refusal,
+            Ok(_) => return Ok(()),
+        },
     };
     let origin = if let Some((_, index)) = mode_of(given_setup.iter().map(String::as_str)) {
         format!("--setup {}", given_setup[index])

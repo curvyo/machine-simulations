@@ -33,6 +33,7 @@ pub struct Parts {
     pub scenario: Option<String>,
     pub job: Option<String>,
     pub tools: ToolTable,
+    pub changer: machsim_core::changer::Changer,
 }
 
 impl Dumper {
@@ -108,7 +109,8 @@ impl Dumper {
             sheet: parts.sheet.as_ref(),
             tools: &parts.tools,
         })
-        .with_faults(faults);
+        .with_faults(faults)
+        .with_changer(&parts.changer);
         // While the run goes on a last line without its end is the firmware writing it; at the end it is where the firmware
         // was stopped.
         Ok(match cut {

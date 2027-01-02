@@ -190,6 +190,10 @@ pub(crate) fn machine_of(
         Some(name) => {
             let (file, text) = named(request, Kind::Machine, name, job, |keys| keys.machine)?;
             let config = parse_machine(&file, &text).map_err(|e| e.to_string())?;
+            if let Some(changer_macro) = &config.changer_macro {
+                machsim_firmware_io::macro_folder(&request.dir, &file, changer_macro)
+                    .map_err(|e| e.to_string())?;
+            }
             Ok((
                 config.machine.clone(),
                 config.changer.clone(),

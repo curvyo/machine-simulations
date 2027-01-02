@@ -334,3 +334,33 @@ pub fn positions(messages: &[ServerMessage]) -> Vec<(u64, [f64; 3])> {
         })
         .collect()
 }
+
+/// Lays the `atc-router` of spec ed3f (a magazine with an 8 s change time and no macro, `tests/fixtures/config-ed3f`) over the
+/// `config` folder `config`: spec zr2q part B changed the shipped one.
+pub fn overlay_ed3f_atc(config: &Path) {
+    std::fs::copy(
+        root().join("tests/fixtures/config-ed3f/machines/atc-router.toml"),
+        config.join("machines/atc-router.toml"),
+    )
+    .unwrap();
+}
+
+/// A copy of `config/` below the scratch folder `name` with the ed3f `atc-router` laid over it; returns the copy.
+pub fn config_with_ed3f_atc(name: &str) -> PathBuf {
+    fn copy_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let path = entry.unwrap().path();
+            let target = to.join(path.file_name().unwrap());
+            if path.is_dir() {
+                copy_dir(&path, &target);
+            } else {
+                std::fs::copy(&path, &target).unwrap();
+            }
+        }
+    }
+    let config = scratch(name).join("config");
+    copy_dir(&root().join("config"), &config);
+    overlay_ed3f_atc(&config);
+    config
+}

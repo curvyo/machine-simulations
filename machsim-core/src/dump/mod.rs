@@ -334,10 +334,28 @@ pub struct Dump {
     /// The firmware's `[MSG:...]` texts in the order it wrote them, no time (spec zr2q part A-iii); left out when there is none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     messages: Vec<String>,
+    /// The magazine as the machine file and the `T` events give it (spec zr2q part B); left out for a manual changer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    changer: Option<ChangerOut>,
     /// The fault script in file order, what fired and when (spec kthx part B).
     faults: Vec<crate::fault::FaultReport>,
     lines: LineCounts,
     transport: Transport,
+}
+
+/// The dump's `changer`: a model, not firmware state (ADR aafb, spec zr2q D8).
+#[derive(Serialize)]
+struct ChangerOut {
+    in_spindle: Option<u32>,
+    slots: Vec<SlotOut>,
+    source: &'static str,
+}
+
+#[derive(Serialize)]
+struct SlotOut {
+    slot: u32,
+    tool: u32,
+    present: bool,
 }
 
 impl Dump {
@@ -353,6 +371,28 @@ impl Dump {
             s: None,
             line: Some(line),
         });
+        self
+    }
+
+    /// The dump with the magazine of `changer` (spec zr2q part B): every slot holds its tool except the one whose tool is in the
+    /// spindle, which is the dump's `tool`. Nothing is added for a manual changer.
+    #[must_use]
+    pub fn with_changer(mut self, changer: &crate::changer::Changer) -> Dump {
+        if changer.kind() == crate::changer::ChangerKind::Magazine {
+            self.changer = Some(ChangerOut {
+                in_spindle: self.tool,
+                slots: changer
+                    .slots()
+                    .iter()
+                    .map(|slot| SlotOut {
+                        slot: slot.slot,
+                        tool: slot.tool.0,
+                        present: self.tool != Some(slot.tool.0),
+                    })
+                    .collect(),
+                source: "model",
+            });
+        }
         self
     }
 
@@ -531,6 +571,7 @@ pub fn build(input: &Input<'_>) -> Dump {
         homed,
         power_cut,
         messages: messages_of(input.events),
+        changer: None,
         faults: Vec::new(),
         lines: input.lines,
         transport: input.transport.clone(),

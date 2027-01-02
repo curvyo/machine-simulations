@@ -99,7 +99,8 @@ fn change_times(messages: &[ServerMessage]) -> Changes {
 #[test]
 #[allow(clippy::too_many_lines)] // the list of the shipped machine files grew by one (spec zr2q)
 fn c15_the_atc_example_names_its_files_and_delays_every_change_by_8_s() {
-    let mut server = start("ed3f-c15", &strs(&atc_args(&config_dir())));
+    let config = crate::support::config_with_ed3f_atc("ed3f-c15-config");
+    let mut server = start("ed3f-c15", &strs(&atc_args(&config)));
     let mut client = server.connect();
     let ServerMessage::Hello {
         format_version,
@@ -337,7 +338,7 @@ fn c06_c17_a_missing_name_or_a_bad_file_ends_the_server_before_it_listens() {
 
 #[test]
 fn c18_configure_restarts_the_run_with_the_new_machine_and_a_bad_name_keeps_the_old() {
-    let config = config_dir();
+    let config = crate::support::config_with_ed3f_atc("ed3f-c18-config");
     let mut server = start("ed3f-c18", &["--config", config.to_str().unwrap()]);
     let mut client = server.connect();
     until(&mut client, is_state);

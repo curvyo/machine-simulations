@@ -147,6 +147,7 @@ fn start_firmware(
             setup: plan.setup,
             probe_rules: plan.probe_rules,
             program: None,
+            macros: plan.macros,
         })?
     })
 }

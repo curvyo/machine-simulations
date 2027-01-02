@@ -64,6 +64,8 @@ pub struct Plan {
     pub db: Option<(String, usize)>,
     /// The `$341` the setup selects (0 when no line sets it), spec zr2q: the built-in sender sends 0xA3 before `~` for 3.
     pub tool_mode: u8,
+    /// The folder of a macro changer (spec zr2q part B), copied into the run's directory.
+    pub macros: Option<std::path::PathBuf>,
 }
 
 impl Plan {
@@ -430,6 +432,7 @@ mod tests {
             tool_changes: false,
             db: None,
             tool_mode: 0,
+            macros: None,
         };
         let error = Live::start(&launch, Path::new("/nonexistent.nc"), "", plan, 0)
             .err()

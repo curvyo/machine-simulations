@@ -140,6 +140,7 @@ pub(super) fn setup(name: &str) -> (PathBuf, PathBuf) {
     let dir = scratch(name);
     let config = dir.join("config");
     copy_dir(&root().join("config"), &config);
+    crate::support::overlay_ed3f_atc(&config);
     (dir, config)
 }
 

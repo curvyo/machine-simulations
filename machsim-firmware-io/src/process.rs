@@ -75,6 +75,9 @@ pub struct Config {
     /// The G-code the run is made from (spec 8s5x). The event file starts with its `0 G <n> <text>` lines and the
     /// firmware appends to it; without a program the file starts empty.
     pub program: Option<String>,
+    /// The folder of a macro changer (spec zr2q part B): its files are copied into the run's fresh directory and the firmware
+    /// mounts the copy (`-d`); without it nothing is mounted and `M6` is the firmware's own.
+    pub macros: Option<PathBuf>,
 }
 
 /// How [`Simulator::stop`] ended the process.

@@ -19,6 +19,7 @@ fn a_slow_move_at_speed_1_reaches_the_reader_in_small_reads() {
         speed: 1.0,
         setup: Vec::new(),
         probe_rules: None,
+        macros: None,
         program: None,
     })
     .unwrap();

@@ -199,6 +199,7 @@ fn parts_of(plan: &Plan) -> Parts {
         scenario: plan.scenario.clone(),
         job: plan.job.clone(),
         tools: plan.tools.clone(),
+        changer: plan.changer.clone(),
     }
 }
 
@@ -374,6 +375,7 @@ fn grblhal_config(
         setup: plan.setup.clone(),
         probe_rules: plan.rules.clone(),
         program,
+        macros: plan.macros.clone(),
     })
 }
 

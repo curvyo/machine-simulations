@@ -50,6 +50,7 @@ mod live_grblhal;
 mod live_setup_hzak;
 mod machine;
 mod machine_tools_a9j7bc;
+mod macro_zr2q_b;
 mod messages_zr2q_a3;
 mod parse;
 mod playback;

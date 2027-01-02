@@ -533,7 +533,7 @@ fn c2_hobby_router_has_its_travel_and_a_manual_changer_without_wait() {
 fn c2_atc_router_is_a_magazine_of_six_slots_with_8_s_change_time() {
     let dir = scratch("c2-atc");
     let args = argv(
-        &shipped(),
+        &crate::support::config_with_ed3f_atc("c2-atc-config"),
         "atc-router",
         "atc-tools",
         "acrylic",
@@ -1161,7 +1161,7 @@ fn c9_change_time_0_is_an_instant_change_and_the_run_is_not_longer() {
 #[test]
 fn c10_magazine_slots_follow_the_tool_and_a_tool_outside_is_not_in_magazine() {
     let dir = scratch("c10-mag");
-    let cfg = shipped();
+    let cfg = crate::support::config_with_ed3f_atc("c10-config");
     // T 2 is in slot 2; T 7 is in no slot and in no library: the swap happens with a warning.
     let events = events_file(
         &dir,
@@ -1382,7 +1382,7 @@ fn c15_atc_example_with_a_fixture_delays_every_change_by_8_s() {
         srv.connect().next()["duration_ns"].as_i64().unwrap()
     };
     let args = argv(
-        &shipped(),
+        &crate::support::config_with_ed3f_atc("c15-config"),
         "atc-router",
         "atc-tools",
         "acrylic",

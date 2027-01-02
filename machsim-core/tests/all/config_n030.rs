@@ -59,14 +59,13 @@ fn c1_the_example_files_load_with_the_values_of_the_spec() {
 
 #[test]
 fn c1_the_files_of_ed3f_keep_gauge_0_and_stock_top_0() {
-    for stem in ["atc-router", "hobby-router"] {
-        let (name, text) = shipped("machines", stem);
-        let machine = parse_machine(&name, &text).unwrap();
-        assert!(
-            machine.setter.is_none() && machine.plate.is_none(),
-            "{stem}"
-        );
-    }
+    // Spec zr2q part B gives `atc-router` a tool setter (its macro measures on it); `hobby-router` stays without pads.
+    let (name, text) = shipped("machines", "hobby-router");
+    let machine = parse_machine(&name, &text).unwrap();
+    assert!(
+        machine.setter.is_none() && machine.plate.is_none(),
+        "hobby-router"
+    );
     for stem in ["atc-tools", "hobby-tools"] {
         let (name, text) = shipped("tools", stem);
         let tools = parse_tools(&name, &text).unwrap().tools;

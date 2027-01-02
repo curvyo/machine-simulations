@@ -23,6 +23,8 @@ answered only after `~` and the status says `Hold:0` meanwhile (real grblHAL, 20
 else; the stand-in does not run the core's automatic touch-off (`$341=3`), it ends a tool change with `~` as in mode 0.
 Spec zr2q part A-iii: while `$341` is 1 to 3 every `[MSG:...]` line it sends is also written as `<tick> W <text>` (the real tap's line, for the
 messages the stand-in has: `[MSG:]` after `$H` and the alarm texts).
+Spec zr2q part B: a line that sets a parameter (`#<_tc_rack_x>=150`, `#1001=1`) is answered `ok` and forgotten; the stand-in mounts no
+macro folder (`-d` is ignored) and `M6` stays the manual change.
 Spec 2vw2: with the environment variable STAND_IN_STRICT_FEED set, `G1` before any feed rate was given is `error:22`
 (like grblHAL; older tests send `G1` without one); `!` puts the status in `Hold:0` (a feed hold,
 no reply is owed), `~` ends it.
@@ -807,6 +809,8 @@ def run_line(line, log=True, quiet=False):
     tick += 1389 * (len(line) + 1)  # the bytes of the line at 115200 baud
     if line.startswith("$"):
         return run_system_line(line)
+    if re.fullmatch(r"#(<[A-Za-z_][A-Za-z_0-9]*>|[0-9]+)\s*=\s*-?[0-9.]+", line):
+        return "ok\r\n"  # a parameter line (spec zr2q part B): answered, kept nowhere, the stand-in runs no macro
     if "#" in line:
         return "error:20\r\n"  # an unknown word: rejected before anything moves
     if state == "Alarm":

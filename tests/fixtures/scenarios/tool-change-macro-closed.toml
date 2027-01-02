@@ -1,0 +1,15 @@
+format_version = 1
+
+# Spec zr2q part B criterion 23: the setter fails during the tool change of tests/fixtures/tool-change-macro.nc. The pin `probe` is
+# forced closed (the firmware's ALARM:4: the setter is already closed when the macro's probe starts) from the
+# line of `T2 M6` on (line 6 of the program: three comment lines, `M61 Q1`, the move, `T2 M6`).
+config = "../../../config"
+machine = "atc-router"
+tools = "atc-tools"
+
+[[fault]]
+id = "setter-closed"
+kind = "input"
+pin = "probe"
+level = "on"
+line = 6

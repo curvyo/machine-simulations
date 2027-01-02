@@ -1,7 +1,7 @@
 format_version = 1
 name = "ATC router"
 
-# 600 x 400 x 120 mm, 250 steps/mm on every axis (grblHAL's $100..$102 must say the same).
+# 600 x 400 x 140 mm, 250 steps/mm on every axis (grblHAL's $100..$102 must say the same).
 [axis.x]
 steps_per_mm = 250
 travel_min = 0
@@ -12,15 +12,20 @@ steps_per_mm = 250
 travel_min = 0
 travel_max = 400
 
+# Z reaches 20 mm above the slots (`rack_z`), so the macro can lift a tool out of its slot before it moves along the rack.
 [axis.z]
 steps_per_mm = 250
 travel_min = -120
-travel_max = 0
+travel_max = 20
 
 # A magazine of six slots in a row along X at the back of the table; slot n sits at rack_x + (n - 1) * pitch.
+# The firmware changes tools by running config/macros/atc-router/tc.macro at every M6 (spec zr2q part B); the macro reads the rack and
+# the slot numbers from the lines the harness sends after the settings. `change_time_s` is 0 because the macro's own moves are the
+# time a change takes; a wait after the `T` event would be a stand-still the firmware did not make.
 [changer]
 kind = "magazine"
-change_time_s = 8
+macro = "atc-router"
+change_time_s = 0
 rack_x = 150
 rack_y = 380
 rack_z = 0
@@ -57,3 +62,11 @@ tool = 6
 top_z = -120
 size = [680, 520]
 offset = [40, 60]
+
+# The fixed tool setter the macro measures on (its X and Y are also written in tc.macro): a round pad of 10 mm at the right of the rack, in front of it on the
+# table, its top 30 mm above the table at machine Z -90. There is no `touch_off_z`: that is the core's own touch-off (`$341` 2 and 3).
+[tool_setter]
+x = 420
+y = 330
+diameter = 10
+top_z = -90

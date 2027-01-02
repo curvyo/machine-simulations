@@ -387,3 +387,29 @@ impl Sender {
         }
     }
 }
+
+/// A copy of `config/` in `dir` with the `atc-router` of spec ed3f laid over it (a magazine without macro, 8 s change time,
+/// `tests/fixtures/config-ed3f`): spec zr2q part B gave the shipped one a macro, so a test of the core's modes on a magazine
+/// without macro (criterion 8) reads this copy.
+pub fn config_with_ed3f_atc(dir: &Path) -> PathBuf {
+    fn copy_dir(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let path = entry.unwrap().path();
+            let target = to.join(path.file_name().unwrap());
+            if path.is_dir() {
+                copy_dir(&path, &target);
+            } else {
+                fs::copy(&path, &target).unwrap();
+            }
+        }
+    }
+    let config = dir.join("config");
+    copy_dir(&root().join("config"), &config);
+    fs::copy(
+        root().join("tests/fixtures/config-ed3f/machines/atc-router.toml"),
+        config.join("machines/atc-router.toml"),
+    )
+    .unwrap();
+    config
+}
