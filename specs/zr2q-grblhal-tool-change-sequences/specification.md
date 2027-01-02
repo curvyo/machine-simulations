@@ -1,6 +1,6 @@
 # grblHAL tool-change sequences: the core's touch-off modes, a macro changer, scripted failures
 
-Status: Part A-i Done (PR #124); Part A-ii Done (PR #125); Part A-iii Done (PR #128); then B; Part C only with Frage kbxs B
+Status: Part B In progress (branch `issue-55b-macro-changer`); Part A-i Done (PR #124); Part A-ii Done (PR #125); Part A-iii Done (PR #128); Part C only with Frage kbxs B
 Priority: Must (customer priority list of 2026-12-14: #55)
 Origin: Customer (issue #55, filed by the Curvyo lead session for its slices 7 to 9, SIM-T4/T5); everything below marked
 **(Proposal)** is ours and vetoable at the demo

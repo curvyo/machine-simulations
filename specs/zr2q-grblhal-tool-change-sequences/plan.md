@@ -310,3 +310,62 @@ The spec's sentences of criteria 16 and 17 were right except that criterion 16 a
   7. `machsim-core/src/parse.rs` is 504 lines (443 before): one parser of one file format, the `W` part is about 60 lines; not split.
   8. The first `(msg,)` of a program prints nothing (the firmware), so the tests take the empty text from `$H` and from the manual
      change; the spec's "an empty `[MSG:]` an empty text" holds there.
+
+
+---
+
+# Plan: part B, a macro changer against the magazine (branch `issue-55b-macro-changer`, from `main`)
+
+Part B only: criteria 18 to 25 and the part-B share of 26 (issue #55), with Frage wap6 at its default D (a hand-written `tc.macro`
+that reads its positions from NGC parameters the harness sends as setup lines from `[changer]`) and Frage kbxs at its default A
+(Part C is not built). Criterion numbers are those of `specification.md`; `adrs.md` D1, D7, D8, D9 and the dated note of part B are
+the source of every choice below. No `ux-notes.md` exists and none is needed: part B adds no screen; the only change the app shows is
+criterion 21 (a slot stands empty while its tool is in the spindle).
+
+## Affected crates
+
+- `machsim-core`: `config/machine` (`[changer] macro`, file, line and column kept), `tool_change` (the `#<_tc_...>` and `#<1000+tool>`
+  lines, the refusal of a `$341` on a macro machine), `dump` (key `changer`, `Dump::with_changer`), the stream's `Hello.changer`
+  is unchanged (stream `format_version` stays 18).
+- `machsim-firmware-io`: `process::Config.macros` (the folder to copy), `launch` (copy into the fresh directory, `-d`), a small module
+  `macros` (the folder check: `<config>/macros/<name>/tc.macro` must exist).
+- `machsim-ctl`, `machsim-server`: the setup lines after the settings, no `$341` line (the server's and the job's `$341=0` left out),
+  the refusals with file, line and column, the folder handed to the firmware, the dump key.
+- `machsim-app`: `rack` (`RackSlot.present`, the slot of the tool in the spindle is drawn empty), `visuals`.
+- `config/machines/atc-router.toml` (setter, `macro`, `change_time_s = 0`), `config/macros/atc-router/tc.macro`, scenario
+  `tests/fixtures/scenarios/tool-change-macro.toml`, program `tests/fixtures/tool-change-macro.nc`, recordings
+  `tests/fixtures/tool-change-macro*`, the stand-in (accepts the parameter lines), `README.md`, `docs/guides/testing-a-sender.md`,
+  `docs/config-formats.md`, fixtures README, `machsim-ctl/tests/fixtures_136.rs` (a row per new recording).
+
+No new crate, no new dependency. Stream `format_version` stays 18; dump `format_version` stays 1 (`changer` is a new key, left out for
+a manual changer); machine file `format_version` stays 1 (`macro` is an optional key); no other file format changes.
+
+## Tasks
+
+- [x] T1 (criteria 8, 11 of part B, first task) Run the macro idea once by hand on the built simulator and check facts 8, 9 and 11
+  of the spec; record what differs in a dated note of `adrs.md`.
+- [x] T2 (criteria 18, 25) Core and loaders: the key `macro`, the refusals (manual machine, folder without `tc.macro`, a `$341` on a
+  macro machine) with file, line and column; no `$341` line in `machsim-ctl`, the server and the job's start lines.
+- [x] T3 (criterion 19) The parameter lines (`#<_tc_rack_x>=`, `_y`, `_z`, `#<_tc_pitch>=`, `#<1000+slot tool>=slot`) after the
+  settings in `machsim-ctl` and the server; the stand-in answers them `ok`.
+- [x] T4 (criteria 18, 20, 24) `Config.macros`, copy into the fresh directory, `-d`; the shipped macro; `atc-router` with a setter.
+- [x] T5 (criterion 22) Dump key `changer`.
+- [x] T6 (criterion 21) The scene: the slot of the tool in the spindle is drawn empty.
+- [x] T7 (criteria 20, 23, 24) Recordings of the real firmware (`tool-change-macro`, `-closed`, `-open`) and their default-suite tests;
+  real-simulator tests `acceptance_zr2q_b.rs` (`#[ignore]`d, two runs, one beside eight busy loops).
+- [x] T8 (criterion 26, part B) README, testing guide, `docs/config-formats.md`, fixtures README, spec status.
+- [x] T9 Gate, gate without `firmware/`, ignored suite, screenshots.
+
+## Criteria
+
+| Criterion | Task | Where it is tested |
+|---|---|---|
+| 18 | T2, T4 | `macro_zr2q_b::criterion_18_*` (core), `acceptance_zr2q_b::c18_*` (refusal at load, default; `$I` `ATC=1` on the firmware, ignored), server `part_b_*` |
+| 19 | T3 | `macro_zr2q_b::criterion_19_*`, `acceptance_zr2q_b::c18_c19_*` (stand-in), `c18_the_firmware_*` and `c19_a_rack_moved_*` (ignored) |
+| 20 | T4, T7 | `macro_zr2q_b::criterion_20_*` (recorded run, default), `acceptance_zr2q_b::c20_*` (ignored; the second one beside eight busy loops) |
+| 21 | T6 | `rack_zr2q_b::criterion_21_*` (app, default) |
+| 22 | T5 | `macro_zr2q_b::criterion_22_*` and `criterion_22_and_24_*` (recorded dump), `acceptance_zr2q_b::c20_c22_c24_*` (ignored) |
+| 23 | T7 | `macro_zr2q_b::criterion_23_*` (recorded closed and open runs), `acceptance_zr2q_b::c23_*` (ignored, two runs each) |
+| 24 | T4, T7 | `macro_zr2q_b::criterion_22_and_24_*`, `acceptance_zr2q_b::c20_c22_c24_*` |
+| 25 | T2 | `macro_zr2q_b::criterion_25_*`, `acceptance_zr2q_b::c25_*` (default) |
+| 26 (part B) | T8 | `python3 -I scripts/check_docs.py` |
