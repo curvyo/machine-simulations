@@ -199,7 +199,7 @@ of the specification:
   `[MSG:Warning: error 9 in macro P99.macro]` and `error:9`, with the machine at the search end; a closed probe gave `ALARM:4` the same
   way. `$341=1` is `error:53`. `Tool` never appeared.
 - **Differs or was not in the spec:** (1) `T0 M6` is run now: the firmware selects tool 0 with the event `T 0`, no macro runs, and the
-  current tool is 0, so the next change has nothing to drop (`T2 M6` with the tool already current does nothing at all, no event).
+  current tool is 0, and the tool stays in the spindle. The macro cannot see a `T0`, so it keeps the tool it left in the spindle in `#1000` (tool 0 has no slot, so the number is free) and drops that one when `_current_tool` is 0: `T1 M6`, `T0 M6`, `T2 M6` drops T1 (review, round two; a tool set by `M61 Q` alone is not noted). (`T2 M6` with the tool already current does nothing at all, no event.)
   (2) A numbered parameter that was never set reads as 0, no error (`#1009` for a tool of no slot: the macro goes to
   `rack_x - pitch`); only a named one (`#<_tc_...>`) gives `error:2`. (3) A `(msg, ...)` is printed when the block is parsed, which is
   ahead of the moves that precede it in the planner: the `W` lines of one change come before its first step, in order

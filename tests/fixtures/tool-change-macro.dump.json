@@ -162,7 +162,7 @@
       ]
     },
     "parser": {
-      "raw": "[GC:G0 G54 G17 G21 G90 G94 G40 G49 G98 G50 M5 M9 T2 F1000 S0.]",
+      "raw": "[GC:G0 G54 G17 G21 G90 G94 G40 G49 G98 G50 M5 M9 T2 F0 S0.]",
       "tool": 2
     }
   },
@@ -211,7 +211,7 @@
     "answered": 7
   },
   "transport": {
-    "tcp": "127.0.0.1:46353",
+    "tcp": "127.0.0.1:44609",
     "pty": null
   }
 }

@@ -77,7 +77,7 @@ pub fn setup_line(config: Option<&MachineConfig>, mode: u8) -> Result<Option<Str
 }
 
 /// The setup lines of a macro changer (spec zr2q part B, Frage wap6 default D): the rack's numbers as named global parameters and,
-/// for every slot, `#<1000 + tool>` = the slot number, which the hand-written `tc.macro` reads.
+/// for every tool, `#<1000 + tool>` = its slot number (the first slot that holds it), which the hand-written `tc.macro` reads.
 ///
 /// `found` is the `$341` the setup lines select, if one does. `Ok(None)` for a machine that has no macro (the core's own modes
 /// apply, see [`setup_line`]).
@@ -106,8 +106,14 @@ pub fn macro_setup(
             lines.push(format!("#<{name}>={}", value + 0.0));
         }
     }
+    // A tool may stand in two slots (a spare); the first one is its slot, as `Changer::slot_of` says, so a later line would
+    // only win over it in the firmware.
+    let mut seen = Vec::new();
     for slot in config.changer.slots() {
-        lines.push(format!("#{}={}", 1000 + slot.tool.0, slot.slot));
+        if !seen.contains(&slot.tool) {
+            seen.push(slot.tool);
+            lines.push(format!("#{}={}", 1000 + slot.tool.0, slot.slot));
+        }
     }
     Ok(Some(lines))
 }

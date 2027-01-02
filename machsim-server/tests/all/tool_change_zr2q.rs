@@ -261,3 +261,79 @@ fn part_b_a_341_on_a_macro_changer_is_refused_at_load_and_starts_nothing() {
     );
     assert!(!dir.join("s.sock").exists(), "nothing was started");
 }
+
+/// The parameter lines come from the magazine in force, not the machine file's: the customer's slot edits reach the firmware,
+/// so the macro goes where the scene and the stream say a tool is.
+#[test]
+fn review_a_live_start_sends_the_slots_the_customer_assigned() {
+    let dir = scratch("zr2q-b-edited-slots");
+    let scenario = root().join("tests/fixtures/scenarios/tool-change-macro.toml");
+    let gcode = root().join("tests/fixtures/tool-change-macro.nc");
+    let firmware = stand_in();
+    let mut server = Server::start(
+        &dir,
+        &[
+            "--live",
+            "--scenario",
+            scenario.to_str().unwrap(),
+            "--gcode",
+            gcode.to_str().unwrap(),
+            "--firmware",
+            firmware.to_str().unwrap(),
+        ],
+    );
+    let mut client = server.connect();
+    assert!(matches!(client.read(), ServerMessage::Hello { .. }));
+    let slot = |slot, tool| machsim_core::changer::Slot {
+        slot,
+        tool: machsim_core::ToolNumber(tool),
+    };
+    client.send(&ClientMessage::SetSlots {
+        slots: vec![slot(2, 5), slot(5, 2)],
+    });
+    loop {
+        if matches!(client.read(), ServerMessage::Hello { .. }) {
+            break;
+        }
+    }
+    client.send(&ClientMessage::Start);
+    loop {
+        if matches!(client.read(), ServerMessage::Ended { .. }) {
+            break;
+        }
+    }
+    let received = logged(&server, ".received");
+    assert!(
+        received.iter().any(|line| line == "#1002=5"),
+        "{received:?}"
+    );
+    assert!(
+        received.iter().any(|line| line == "#1005=2"),
+        "{received:?}"
+    );
+}
+
+/// A `macro` machine on another controller is refused at load, in one line, as `machsim-ctl` does.
+#[test]
+fn review_a_macro_machine_on_another_controller_is_refused_at_load() {
+    let scenario = root().join("tests/fixtures/scenarios/tool-change-macro.toml");
+    let gcode = root().join("tests/fixtures/tool-change-macro.nc");
+    for controller in ["fluidnc", "linuxcnc", "g2core"] {
+        let dir = scratch("zr2q-b-other-controller");
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_machsim-server"))
+            .args(["--live", "--controller", controller])
+            .args(["--scenario", scenario.to_str().unwrap()])
+            .args(["--gcode", gcode.to_str().unwrap()])
+            .arg("--socket")
+            .arg(dir.join("s.sock"))
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{controller} was accepted");
+        let text = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            text.contains("`macro` is a grblHAL tool changer"),
+            "{controller}: {text}"
+        );
+        assert!(!dir.join("s.sock").exists(), "{controller}: started");
+    }
+}

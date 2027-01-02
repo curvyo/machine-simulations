@@ -117,15 +117,24 @@ tool than the current one (the run never changes the config's files). The sequen
 #<_tc_rack_y>=380
 #<_tc_rack_z>=0
 #<_tc_pitch>=50
-#1001=1              (#<1000 + tool>=slot, one line per [[changer.slot]], in slot order)
+#1001=1              (#<1000 + tool>=slot, one line per tool, in slot order; a tool in two slots is sent once, with its first slot)
 ```
 
 The macro reads them: slot n is at `_tc_rack_x + (n - 1) * _tc_pitch`, and `#[1000 + tool]` is the slot of a tool. A tool with no
-such line is slot 0 (a numbered parameter never set reads 0), a `#<_tc_...>` never set is the firmware's `error:2`. With a macro the
+such line is slot 0 (a numbered parameter never set reads 0): the shipped macro refuses that change before it moves, with the
+firmware's `error:2` for the `M6` line (it reads a parameter that is never set), and the machine keeps the tool it had; a `#<_tc_...>`
+never set is the firmware's `error:2` too. The live server sends the magazine in force (the remembered slots and the customer's edits over the
+file's slots, spec a9j7 part C), so the firmware goes where the scene and the stream say a tool is. With a macro the
 harness sends **no `$341` line** (the firmware answers it `error:53`, and the server's and the job's `$341=0` are left out), and a
 scenario or `--setup` that sets `$341` fails at load naming its file, line and column. `change_time_s` keeps its meaning (a stand-still
 after the `T` event); a macro machine sets it to 0. The setter the macro measures on is in the macro too (X, Y); keep it equal to
-`[tool_setter]`. A macro machine needs grblHAL (another controller refuses it at load).
+`[tool_setter]`. A macro machine needs grblHAL (another controller refuses it at load, in `machsim-ctl` and in the server).
+
+The firmware runs a macro in the modal state of the calling program and saves none of it, so the shipped macro does: it notes
+distance mode, units, feed and motion mode, stops spindle and coolant (`M5 M9`, as the core's own tool change does), works in
+`G21 G90` and puts back `G20`, `G91`, the feed (also an undefined one) and `G1` (`G2` and `G3` come back as `G0`: an arc needs its centre).
+A macro that stops in an alarm (the setter's pin) is aborted where it stands: the parser stays in `G21 G90` (the probe is
+an absolute move, so `$X` never leaves `G91` behind), which a sender sets again after `$X`.
 
 ### Switches and homing (spec anjs part A1)
 

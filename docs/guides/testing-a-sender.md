@@ -493,6 +493,12 @@ picks T2 at slot 2, measures on the setter (X 420, Y 330: probe down, up), goes 
 `(msg, ...)` lines) and `changer` (`in_spindle` 2, slot 2 `present` false). Two runs, one beside eight busy loops, write the same
 event file.
 
+The macro stops spindle and coolant and puts back the program's units, distance mode, feed and `G1` (it works in `G21 G90`); a tool that
+is in no slot, or a tool in the spindle that no slot holds (`M61 Q9`), is refused with `error:2` before anything moves. After `T0 M6` the
+macro still drops the tool it left in the spindle (it notes it in `#1000`; a tool set by `M61 Q` alone is not noted). When the setter's pin makes the probe fail (`ALARM:4` or `5`, then `error:9`)
+the macro is aborted where it stands: after the recovery (0x18, `$X`) send `G21 G90 G94` and the program's own modal state again,
+as after any reset.
+
 What to know, all firmware behaviour:
 
 - The state is never `Tool`: the whole change is inside the one line `T2 M6`, whose `ok` comes after the return. The built-in senders

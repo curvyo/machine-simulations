@@ -479,9 +479,8 @@ fn touch_off_line(
     if controller == Controller::Grblhal {
         let found = machsim_core::tool_change::mode_of(lines.iter().map(String::as_str))
             .map(|(mode, _)| mode);
-        if let Some(macro_lines) =
-            machsim_core::tool_change::macro_setup(setup.file_config.as_ref(), found)
-                .map_err(|refusal| StartError::Failed(refusal.to_string()))?
+        if let Some(macro_lines) = macro_lines_of(setup, found)
+            .map_err(|refusal| StartError::Failed(refusal.to_string()))?
         {
             lines.extend(macro_lines);
             return Ok(0);
@@ -495,6 +494,20 @@ fn touch_off_line(
     } else {
         Ok(0)
     }
+}
+
+/// The parameter lines of the setup's macro changer, from the magazine in force (`setup.changer`: the remembered slots and the
+/// customer's edits over the machine file's), so the firmware goes where the scene and the stream say a tool is.
+pub(crate) fn macro_lines_of(
+    setup: &Setup,
+    found: Option<u8>,
+) -> Result<Option<Vec<String>>, machsim_core::tool_change::Refusal> {
+    let config = setup.file_config.as_ref().map(|config| {
+        let mut config = config.clone();
+        config.changer = setup.changer.clone();
+        config
+    });
+    machsim_core::tool_change::macro_setup(config.as_ref(), found)
 }
 
 /// Waits until the firmware of `live` runs (its setup lines answered) or its start failed.

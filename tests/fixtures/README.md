@@ -365,7 +365,8 @@ Same firmware and tap as above, `atc-router` (`[changer] macro`, `config/macros/
 at Z -90), run with `machsim-ctl run --scenario tests/fixtures/scenarios/<scenario>.toml --gcode tests/fixtures/tool-change-macro.nc
 --speed 0 --events <raw> --rebased <file> --dump <file> --exit-when-idle` (no `$341`; the harness sends the rack's parameter lines).
 Events are rebased (gap 1 s). The run takes about a minute. Replaced by hand with this README updated, never by a test
-(`machsim-ctl/tests/fixtures_136.rs` compares them with a fresh run).
+(`machsim-ctl/tests/fixtures_136.rs` compares them with a fresh run). Re-recorded after the review of part B: the macro now saves and puts back the program's modal
+state and probes with an absolute move, so its `L` events carry other macro line numbers and the program's header names the full command; the steps are the same.
 
 | Fixture | Input | Expected |
 |---|---|---|

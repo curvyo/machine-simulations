@@ -58,6 +58,7 @@ pub struct MachineState {
     spindle: SpindleState,
     coolant: CoolantState,
     tool: Option<ToolNumber>,
+    held: Option<ToolNumber>,
     probe: bool,
     line: u32,
 }
@@ -74,6 +75,7 @@ impl MachineState {
             spindle: SpindleState::default(),
             coolant: CoolantState::default(),
             tool: None,
+            held: None,
             probe: false,
             line: 0,
         }
@@ -83,6 +85,7 @@ impl MachineState {
     #[must_use]
     pub fn with_tool(mut self, tool: Option<ToolNumber>) -> Self {
         self.tool = tool;
+        self.held = tool.filter(|tool| tool.0 != 0);
         self
     }
 
@@ -117,7 +120,13 @@ impl MachineState {
             FirmwareEvent::Coolant { flood, mist, .. } => {
                 self.coolant = CoolantState { flood, mist }
             }
-            FirmwareEvent::ToolChanged { tool, .. } => self.tool = Some(tool),
+            FirmwareEvent::ToolChanged { tool, .. } => {
+                self.tool = Some(tool);
+                // `T0` runs no change (the firmware skips the macro), so the tool that was in the spindle stays there.
+                if tool.0 != 0 {
+                    self.held = Some(tool);
+                }
+            }
             FirmwareEvent::Probe { triggered, .. } => self.probe = triggered,
             FirmwareEvent::Line { line, .. } => self.line = line,
             FirmwareEvent::Alarm { .. }
@@ -190,5 +199,11 @@ impl MachineState {
     #[must_use]
     pub fn tool(&self) -> Option<ToolNumber> {
         self.tool
+    }
+
+    /// The tool the last change put in the spindle: the current tool, except that a `T0` (no change) leaves the one before it.
+    #[must_use]
+    pub fn held(&self) -> Option<ToolNumber> {
+        self.held
     }
 }

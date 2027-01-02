@@ -70,17 +70,31 @@ pub fn sync_rack(
     }
 }
 
-/// The slot of the running change is highlighted, every other one not; the slot of the tool in the spindle is empty.
-pub fn highlight_rack(sim: Res<Sim>, mut slots: Query<&mut RackSlot>) {
+/// The slot of the running change is highlighted, every other one not; the slot the tool in the spindle came from is empty.
+///
+/// `T0` runs no change, so the tool before it stays in the spindle and its slot stays empty; a tool that stands in two slots
+/// leaves the first of them (the one `slot_of` names) and the other keeps it.
+pub fn highlight_rack(
+    sim: Res<Sim>,
+    mut held: Local<Option<u32>>,
+    mut slots: Query<&mut RackSlot>,
+) {
+    match sim.tool {
+        None => *held = None,
+        Some(0) => {}
+        tool => *held = tool,
+    }
     let wanted = sim.change.and_then(|change| change.slot);
+    let mut taken = false;
     for mut slot in &mut slots {
         let highlighted = wanted == Some(slot.slot);
         if slot.highlighted != highlighted {
             slot.highlighted = highlighted;
         }
-        let present = sim.tool != Some(slot.tool.0);
-        if slot.present != present {
-            slot.present = present;
+        let here = *held == Some(slot.tool.0) && !taken;
+        taken |= here;
+        if slot.present == here {
+            slot.present = !here;
         }
     }
 }
