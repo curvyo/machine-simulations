@@ -48,3 +48,6 @@ own tool-change event (M6) triggers the swap.
 - 2026-12-22 (implementer, spec anjs part A2; Proposal): `stop_min` and `stop_max` (shut-off switches, the same range rules as
   `limit_min` and `limit_max`) and `limit_contact = "nc"` (an axis with a limit switch) are in; a shut-off switch and a limit
   switch may not share an end of an axis. `config/machines/volksfraese-vf1.toml` is the customer's machine as a file.
+- 2027-01-02 (architect, spec [ds2m](../../specs/ds2m-lost-steps-rate-and-acceleration-limits/adrs.md), issue #59; Proposal): the
+  axis tables gain the optional keys `max_rate`, `max_accel`, `lost_plus`, `lost_minus` (part A) and `mirror` (part B), same
+  `format_version` 1. They say what the machine can do, not what the firmware is set to; the catalog never sets them.

@@ -114,3 +114,6 @@ The dump:
 - 2026-12-26 (architect, spec [zr2q](../../specs/zr2q-grblhal-tool-change-sequences/adrs.md), issue #55; Proposal): the fault kind
   `input` gains the pin `probe` with levels `on`, `off`, `auto` (no new kind); event tags `<tick> U <tool>` and `<tick> W <text>` (a
   `[MSG:...]` line, only in tool-change modes 1 to 3 or with a macro); dump keys `messages` (texts in order, no time; left out when empty) and `changer` (magazine machines, `"source": "model"`) keep `format_version` 1.
+- 2027-01-02 (architect, spec [ds2m](../../specs/ds2m-lost-steps-rate-and-acceleration-limits/adrs.md), issue #59; Proposal): dump keys
+  `commanded` and `lost_steps` and the warning kinds `lost_steps` and `near_limit`, only on a machine with a limit key or
+  `mirror`; `format_version` stays 1. `position` keeps its meaning, where the machine is; `steps` stays what the firmware sent.

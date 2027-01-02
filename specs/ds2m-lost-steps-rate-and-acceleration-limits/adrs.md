@@ -1,0 +1,83 @@
+# ADRs for "Lost steps: a machine with rate and acceleration limits"
+
+- [aafb](../../docs/adr/aafb-reuse-real-firmware-tap-at-the-step-layer.md): real firmware or nothing. Parts A and B keep it:
+  grblHAL runs unchanged and does not know about the loss; the loss is a property of the machine behind its step outputs.
+- [0nvx](../../docs/adr/0nvx-crate-layout-core-io-app.md): all of it in `machsim-core`, no new crate, no new dependency.
+- [whf1](../../docs/adr/whf1-machine-config-and-stock-model.md): five optional keys per axis, `format_version` 1. Dated note.
+- [kjrm](../../docs/adr/kjrm-test-harness-scenario-dump-faults.md): two dump keys, two warning kinds, dump `format_version` 1.
+  Dated note.
+- [f8dh](../../docs/adr/f8dh-switches-and-control-inputs-from-the-model.md) and
+  [neer](../../docs/adr/neer-feedback-from-simulation-into-firmware.md): switches, probe and fault boxes are decided in the tap
+  from the firmware's steps. Unchanged by A and B; part C (Frage vdq7 B, Frage ajp3 B) changes them and needs its own ADR.
+- No new ADR for A and B: every decision below stays inside this spec and is reversible in one PR.
+
+Dated notes (2027-01-02, architect, Proposal). Numbers come from a throwaway Rust prototype of the rule on the recorded
+fixtures and on fresh runs of the built grblHAL.
+
+1. **The estimate and the loss live in `machsim-core`, inside `MachineState`.** New module `slip`: one `AxisSlip` per axis with a
+   limit, fed by `MachineState::apply` with the axis's steps. The dump, the stock, the table check, the live server, seeking
+   and late join all go through `apply`, so each sees the same loss at the same step.
+   - Rejected: in the tap. A patch and a rebuild, and the event file would change; it is part C and only needed when switches must
+     see the true position.
+   - Rejected: a pass over the file that inserts loss events. The live server has no whole file, so the rule would
+     be needed in a streaming form anyway, which is what `apply` already is.
+   - Rejected: each consumer computes it. Three copies of the state exist in a live run; they must not differ.
+2. **`apply` keeps its signature; the slips of the last applied event are read with `slips() -> &[Slip]`.** Cleared at the
+   next `apply`, so the copies nobody asks do not grow. Rejected: a richer return value (some 30 callers that do not care) and a
+   list that must be drained (leaks in the stock and table copies).
+3. **Limits sit on `Machine`, set with `with_stall_limits`, like `with_switches`.** Rejected: fields in `AxisConfig`, which is
+   written as a literal in many files and filled by the catalogue, which never has such limits.
+4. **`position()` becomes the actual position; `commanded()` is new; `steps()` stays commanded.** A consumer that is not
+   touched then follows the real machine, which is right for nearly all of them.
+
+   | Uses actual (`position()`) | Uses commanded (`steps()`, `commanded()`) |
+   |---|---|
+   | dump `position`, `out_of_travel`, stream `Position` and the 3D view, `position_at`, `StockRun`, `TableRun` | dump `steps` and `commanded`; `probe.rs`, `HomingRun`, `dose` (own counters today, unchanged); fired fault `position` (`points.rs`); `power_cut_text` |
+
+   The last two use `position()` today and must be switched: the tap decided both from the firmware's steps, and the stream's
+   `PowerCut` already counts them. `playback/run.rs` decides "nothing moved" by comparing `steps()`; it must compare the loss
+   too, because a homed event moves the head without a step. Rejected: `position()` stays commanded and a new `actual()` is
+   added; a forgotten consumer would then silently show a machine without loss.
+5. **Homing and switches stay truthful to the firmware, not to the metal.** The tap closes a switch at the commanded position,
+   so the event file, `MPos`, homing phases and switch states agree with each other, as today. At `H` with result 1 the offset of
+   the homed axes becomes 0: after homing, machine and firmware agree, as on a real machine. What is wrong until then is the
+   travel to the switch, by the offset (64 steps, 0.256 mm by default). Rejected: shifting switches in the core (it would
+   contradict the homing events the firmware really acted on); never repairing (a homed real machine is right again).
+   Stalls during the homing seek are reported: measured on a seek of 3000 mm/min with a limit of 2000, each axis stalls once
+   and `H` clears it; the move after it stalls again.
+6. **The rate counts this stretch only; the acceleration looks across a reversal.** With a plain 20 ms window the first step back
+   is charged with the speed of the way out and "stalls" at 1176 mm/min before it moved. Turning round without a stop is real
+   acceleration, so that window is kept. Rejected: clearing both at a reversal (hides the hardest load on the axis).
+7. **An idle marker is a standstill, and a standstill clears the history.** The dump reads rebased events, the live server raw
+   ones whose idle gaps depend on the host, and `--idle-gap` may be below 100 ms. With this rule both give the same
+   warnings (140 pairs of files, three sets of limits: 14 differ, only in the last digit of `value`). Rejected: rebasing in
+   the server (it cannot know the end of a gap); time gaps only (the result would depend on `--idle-gap`).
+8. **Integers.** Time in ns as the events carry it, position in 2^-20 steps, linear between steps; `T`, both limits and both 90 %
+   marks are rounded once when the machine is made. Rejected: `f64` per step (a decision on the limit could differ between
+   native and WASM); the tap's ticks (the core never sees them, and LinuxCNC has another clock).
+   `max_accel` is at least 1 mm/s², because `T` grows as 1 / sqrt(spm * A): 70.7 ms at 250 steps/mm and A 40, 354 ms at 40 and
+   A 10. The history holds the steps of 2T (rate only: 20 ms) and nothing older.
+9. **Formats.** Machine file 1, dump 1 (keys only on a machine with a limit or `mirror`), stream 18, event file and inputs
+   file: unchanged. The server sends the actual position and no new warning. The dump code goes into a submodule, `dump/mod.rs`
+   is over the size guideline already. Rejected: a new dump version (no reader breaks); the two kinds in the stream now (a
+   version bump for something no criterion shows; a later spec with commanded beside actual).
+10. **Existing recordings stay unchanged, because limits are in the machine file only.** No event file carries one, no existing
+    machine file or catalogue machine has the keys, and without them no estimator is made and no key is written.
+    `tests/fixtures/dump-3axis.json` byte for byte is the check. Replaying an old recording on a model machine applies the loss
+    to it, which is wanted: one recording, many limits. Rejected: limits in the scenario (two places for one machine).
+11. **Other controllers are refused**, by `machsim-ctl` and by the server (`check_rules` does it for probe rules). Rejected: dropping
+    the keys with a warning, as for a catalogue machine's assumed switches: here the maker wrote them, and a test would pass
+    without testing anything. An existing recording from another controller is replayed with the rule; nothing stops it.
+12. **CPU time.** Thread CPU time, release, best of 7, limits on all three axes; `apply` alone:
+
+    | Events | none | rate | rate and accel |
+    |---|---|---|---|
+    | 1 000 000 two-axis steps | 17 ms | 45 ms | 67 ms |
+    | `3axis-fast-a` (71 999) | 1 ms | 2 ms | 3 ms |
+    | `laser-raster` (1 021 672) | 16 ms | 32 ms | 46 ms |
+    | `laser-frame` (1 461 730) | 23 ms | 47 ms | 66 ms |
+
+    So 30 to 50 ns per event more, on a base of 15; taking stock off costs about 1100 ns per event, so the rule is about 4 % of a
+    live mill run, in each of up to three states. Two cursors that only move forward keep it constant per step. The bound
+    in the spec is therefore a ceiling of 500 ms per million steps. Rejected: twice the time without limits (does not hold, 2.7 to
+    4 times, and is a ratio against almost nothing); a fixed grid of samples (cheaper, but it sees the end of pulses as braking).

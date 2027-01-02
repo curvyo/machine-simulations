@@ -1,6 +1,6 @@
 # Lost steps: a machine with rate and acceleration limits, a nearness warning, a mirrored axis
 
-Status: Draft
+Status: Ready
 Priority: Must (customer priority list of 2026-12-14: #59)
 Origin: Customer (issue #59, filed by the Curvyo lead session for its epic `3q0n-machine-setup-and-jog`, slices 1b and 4b,
 SIM-M1 to SIM-M4); the rule, the keys and the dump format below are **(Proposal)**, vetoable at the demo
@@ -45,7 +45,7 @@ In (parts A and B):
   | Key | Type | Range | Meaning |
   |---|---|---|---|
   | `max_rate` | number | above 0, at most 1 000 000 mm/min | The axis stalls above this rate; compare `$110`. |
-  | `max_accel` | number | above 0, at most 1 000 000 mm/s² | The axis stalls above this acceleration; compare `$120`. |
+  | `max_accel` | number | 1 to 1 000 000 mm/s² | The axis stalls above this acceleration; compare `$120`. |
   | `lost_plus` | integer | 0 to 100 000 steps; default 64 | Steps lost by a stall while the axis moves towards plus. |
   | `lost_minus` | integer | 0 to 100 000 steps; default 48 | Steps lost by a stall while it moves towards minus. |
   | `mirror` | boolean | default false (part B) | The head moves the other way than the firmware's steps say (direction inverted, or a moving bed: see Out). |
@@ -54,13 +54,17 @@ In (parts A and B):
   on a machine with `[tool_setter]` or `[touch_plate]` are loading errors (`<file>:<line>:<column>: <message>`, as in ed3f):
   the tap decides those contacts from the firmware's steps (table below). The catalogue (95sn) never sets these keys: its
   vendor speeds are settings, not stall limits, and a catalogue machine behaves as today.
-- **The rule** (Proposal), per axis, on the **firmware's steps** (commanded), read from the rebased event stream, in integer
-  ticks and steps (no floating point in a decision, so every platform agrees); mm, mm/min and mm/s² appear only in output.
+- **The rule** (Proposal), per axis, on the **firmware's steps** (commanded), from the same events for a dump (rebased) and
+  for the live server (raw), in integer nanoseconds and 2^-20 steps (no floating point in a decision, so every platform
+  agrees; the thresholds are rounded to integers once, when the machine is loaded); mm, mm/min and mm/s² only in output.
   - *Position in time* `P(t)`: the axis's step count, linear between two steps of the axis; constant before its first step and
-    across a gap of more than 100 ms (standstill; an idle group of the rebased file is such a gap).
-  - *Rate* at a step of time `t`: `(P(t) - P(t - 20 ms)) / 20 ms`, as an absolute value.
+    across a standstill. A *standstill* is a gap of more than 100 ms between two steps of the axis, or an idle marker
+    (`I 1`) between them, however short the gap is in the file (so raw and rebased events agree). It clears the history.
+  - *Rate* at a step of time `t`: the steps of **this stretch** within the last 20 ms, divided by 20 ms. Steps before a
+    reversal do not count (without this, the first step back would be charged with the speed of the way out).
   - *Acceleration* at that step: with `T = max(20 ms, sqrt(1 / (spm * A * 0.02)))` (`spm` steps/mm, `A` = `max_accel`),
-    `|P(t) - 2 P(t - T) + P(t - 2T)| / T²` minus one step of resolution, `1 / (spm * T²)`, never below 0. Per step or with a
+    `|P(t) - 2 P(t - T) + P(t - 2T)| / T²` minus one step of resolution, `1 / (spm * T²)`, never below 0. It looks back
+    across a reversal (turning round is acceleration) but not across a standstill. Per step or with a
     fixed short window it is unusable (measured 0.5 to 924 times the set value); this form stays within 1.03 of the set value
     for `A` of 50 mm/s² and more at 80 to 800 steps/mm, and within 1.17 at 40 steps/mm and `A` 10 (issue #59, measurements
     on grblHAL with 17 settings).
@@ -85,11 +89,11 @@ In (parts A and B):
   | Follows | Position used |
   |---|---|
   | `position` in the dump and the stream's `Position`, the 3D view, out-of-travel warnings, stock removal, tool in table | actual |
-  | `steps` in the dump, the firmware's `MPos`, the tap's probe, setter, limit, home and shut-off switches and fault `position` boxes, the core's homing and probe transitions, the laser's dose and sheet box | commanded (as today; these keep their own counters) |
+  | `steps` in the dump, the firmware's `MPos`, the tap's probe, setter, limit, home and shut-off switches and fault `position` boxes, the position of a fired fault in the dump, the position of a power cut (text line and stream), the core's homing and probe transitions, the laser's dose and sheet box | commanded (as today; these keep their own counters) |
 
   After a loss the two differ; that is a known limit until part C (Frage vdq7). Offsets stay when a sender's own 0x18 resets the
   firmware and until the axis is reported homed (`H` event, result 1, for that axis: the offset of that axis becomes 0 and the
-  position jumps back) or the run is reset (`machsim-ctl reset`: a new run, all offsets 0).
+  position jumps back; the stream sends a `Position` then although no step came) or the run is reset (`machsim-ctl reset`: a new run, all offsets 0).
 - **State dump**, `format_version` 1 (new keys keep it; `position` keeps its meaning, "where the machine is", and is equal to
   today's value on a machine without a model). Only on a machine with a limit key or `mirror`, after `position`:
   `commanded` (`{ "x", "y", "z" }` mm: `start` plus steps, as `position` was before) and `lost_steps` (`{ "x", "y", "z" }`
@@ -100,7 +104,7 @@ In (parts A and B):
   `{ "kind": "near_limit", "axis", "time_ns", "cause", "value", "limit" }`. `time_ns` is the run time of the step.
 - **Refused**: a machine file with any of these keys and `--controller` other than `grblhal` exits non-zero with one line naming
   the key and the controller (FluidNC and LinuxCNC measure like grblHAL in first runs; g2core has no set acceleration, its
-  planner is jerk limited; none is established, see Out).
+  planner is jerk limited; none is established, see Out). The server refuses it with the same line, as it does a probe rule.
 - Docs: the keys in `docs/config-formats.md` ("Machine"), the rule and the dump keys in a new section "Lost steps", fixtures in
   `tests/fixtures/`. The server and app do not stream the two new kinds (stream `format_version` stays 18; a client sees
   the actual position).
@@ -134,41 +138,49 @@ Part A
 2. Given criterion 1's stream extended by a stop of 200 ms and 2000 steps in minus at the same spacing, then a second
    `lost_steps` with `steps` +48 and `mm` 0.192 follows at step 86 of the return leg (`time_ns` 17 000 000 after the
    return leg's first step), then `lost_steps.x` is -16, `commanded.x` 100.000 and `position.x` 99.936.
-3. Given criterion 1's stream followed by 2000 steps in minus with no pause (the first 200 µs after the last plus step,
-   `time_ns` 400 000 000), then the minus stretch starts at that step and already there the rate reads 98 steps in 20 ms =
-   1176 mm/min: a `near_limit` and then a `lost_steps` (+48, cause `rate`, value 1176), both at 400 000 000. Given criterion 1's
+3. Given criterion 1's stream followed by 2000 steps in minus with no pause (first step at `time_ns` 400 000 000), then the
+   minus stretch starts at that step with a rate of 0 behind it: `near_limit` at its step 78 (415 400 000, value 936) and
+   `lost_steps` at its step 86 (417 000 000, +48, value 1032), cause `rate`. Given criterion 1's
    stream with a pause between step 1000 and the next step and 1000 more steps at the same spacing, then a pause of 99 ms gives
-   one `lost_steps` in all, a pause of 101 ms two, the second at step 86 after the pause.
+   one `lost_steps` in all, a pause of 101 ms two, the second at step 86 after the pause; an idle marker in a pause of 50 ms
+   gives two as well.
 4. Given `lost_plus = 64` and `lost_minus = 64`, then three round trips (criterion 2's legs) leave `lost_steps.x` 0 and six
    `lost_steps` warnings; with the defaults they leave -48 and `position.x` 99.808 at a commanded 100.000.
 5. Given a machine file with none of the new keys, then `tests/fixtures/dump-3axis.json` (kthx criterion 8) still matches byte
    for byte, and neither `commanded` nor `lost_steps` is in the dump.
-6. Given `model-accel.toml`, `$110` and `$120` set to each level's pair, and `G1 X50 F<rate>` then `G1 X0` per level, on the
-   built grblHAL (nightly): level 1 to 3 (500/20, 625/25, 781/31) give no warning; level 4 (976/38) gives `near_limit` on
-   X and no `lost_steps`, with `value` at most 1.04 times the set value; level 5 (1220/47) gives `lost_steps` at the out and at
-   the back leg, and the dump ends with `lost_steps.x` -16 and `position.x` 0.064 below the commanded mark. The levels' pairs are
-   those of Curvyo's golden `setup_test_run/levels.txt`. If the recording shows level 4 over the limit, the fixture's limit changes, not the rule.
+6. Given `model-accel.toml` and a program that sets `$110` and `$120` to each level's pair and runs `G1 X50 F<rate>`, `G4 P0.2`,
+   `G1 X0`, `G4 P0.2` per level, on the built grblHAL (nightly; the firmware takes a `$` line only when idle, else `error:8`, so
+   the dwell is needed): levels 1 to 3 (500/20, 625/25, 781/31) give no warning. Level 4 (976/38) gives two `near_limit` on X
+   per leg, `accel` (value 36.023) then `rate` (900.496), and no `lost_steps`. Level 5 (1220/47) gives per leg
+   `near_limit` `accel` (36.373, step 56 of the leg), `lost_steps` with cause `accel` (40.201, step 68; -64 out, +48 back) and
+   `near_limit` `rate` (900.255). Ten warnings in all; the dump ends with `lost_steps.x` -16 and `position.x` 0.064 below the
+   commanded mark. The levels' pairs are those of Curvyo's golden `setup_test_run/levels.txt`.
 7. Given the recorded event file of criterion 6 (`tests/fixtures/lost-steps-levels.events.txt.gz`, README row added, replaced by
    hand), then `machsim-core` alone reproduces the same warnings and dump values; a fresh nightly run matches the fixture's
-   warnings (kind, axis, cause, `steps`) and its `time_ns` exactly.
+   warnings with every field exactly (rebased against rebased; a raw event file gives the same warnings, with a
+   `value` that may differ by 0.001 because its ticks are rounded down to nanoseconds at other places).
 8. Given criterion 1's stream cut after step 85 (17.0 mm/s, 1020 mm/min), an `A 3` event 1 ms later and an idle marker after
    5 s, then the warnings are the `near_limit` of criterion 1 only: nothing belongs to the stop (the rule is evaluated at
    steps only); the same with `A 1` (hard limit) and with the shut-off switch's stop of the anjs fixtures.
 9. Given a homing run of `$H` on a model machine whose seek rate is above `max_rate`, then stalls are reported during it, and
    at the `H` event with result 1 the axis's `lost_steps` becomes 0, `position` equals `commanded` for that axis, and no
    warning is added at that point. A reset (`machsim-ctl reset`) gives `lost_steps` 0 on all axes; a sender's 0x18 keeps them.
-10. Given a diagonal leg `G1 X50 Y50` at `$110 = $111 = 1220`, `$120 = $121 = 47` on a machine with X and Y as in
-    `model-accel.toml`, then each axis has its own stretch and is judged by its own rate (about 0.707 of the feed): no warning
-    (nightly).
-11. Given the same scenario, its job and moves on a model machine with and without the limit keys, then the raw event files
-    are byte-identical, and so are `steps` and every tap-side result (probe and switch warnings, fault boxes).
+10. Given a diagonal leg `G1 X50 Y50 F1220` at `$110 = $111 = 1220` on a machine with X and Y as in `model-accel.toml`, then
+    each axis has its own stretch and is judged by its own rate and acceleration (nightly). With `$120 = $121 = 35`: no warning
+    (862.5 mm/min per axis, 0.707 of the feed), while `G1 X50 F1220` alone gives `lost_steps` with cause `rate` (value
+    1000.447). With `$120 = $121 = 47`: both axes lose steps, cause `accel`, because grblHAL lets each axis of a diagonal
+    accelerate at its full `$12x` (measured 46.6 to 47.1 on each).
+11. Given the same scenario, its job and moves on a model machine with and without the limit keys, then the rebased
+    event files are byte-identical (raw files differ from run to run in their idle times), and so are `steps` and every tap-side result (probe and switch warnings, fault boxes).
 12. Given a machine file with `lost_plus = 5` and no limit, `max_rate = 0`, `max_accel = "fast"`, `lost_minus = 100001` or
     `lost_plus = 1.5`, then loading fails with one line `<file>:<line>:<column>: <message>` naming the key and no process
     starts; given a model machine file with `--controller fluidnc`, one line naming the key and the controller.
 13. Determinism: given two runs of criterion 6's level 5, one under 7 busy loops on the host, then the two dump files
-    are byte-identical, and replaying the same rebased event file twice in `machsim-core` gives the same warnings (nightly).
-14. Given a 1 000 000 step event file, then applying it with the rule takes at most 2 times the thread CPU time of applying it
-    without (Proposal for the bound; measured in `machsim-core/tests/cpu_time/`).
+    are byte-identical except for the free TCP port, and replaying the same rebased event file twice in `machsim-core` gives the same warnings (nightly).
+14. Given 1 000 000 two-axis steps (`machsim-core/tests/cpu_time/`), then applying them with both limits on both axes takes at
+    most 500 ms thread CPU time (measured 67 ms, 17 ms without limits; the bound is over five times the measurement, as the
+    other CPU-time tests have it), and a machine without the keys builds no estimator at all. (A bound of twice the time without limits
+    does not hold: a step without them costs 17 ns, with them 45 to 67 ns.)
 
 Part B
 15. Given `mirror = true` on X, `start = 100`, `$3 = 0`, and `$J=G91 X5` (1250 steps), then `steps.x` is 1250, `commanded.x`
