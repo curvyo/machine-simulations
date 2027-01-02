@@ -337,6 +337,9 @@ pub struct Dump {
     /// The magazine as the machine file and the `T` events give it (spec zr2q part B); left out for a manual changer.
     #[serde(skip_serializing_if = "Option::is_none")]
     changer: Option<ChangerOut>,
+    /// The tool the last change put in the spindle (a `T0` changes nothing); what `changer` is derived from, not written out.
+    #[serde(skip)]
+    held: Option<u32>,
     /// The fault script in file order, what fired and when (spec kthx part B).
     faults: Vec<crate::fault::FaultReport>,
     lines: LineCounts,
@@ -374,20 +377,23 @@ impl Dump {
         self
     }
 
-    /// The dump with the magazine of `changer` (spec zr2q part B): every slot holds its tool except the one whose tool is in the
-    /// spindle, which is the dump's `tool`. Nothing is added for a manual changer.
+    /// The dump with the magazine of `changer` (spec zr2q part B): every slot holds its tool except the one the tool in the spindle
+    /// was taken from (the first slot that names it). A `T0` runs no change, so it puts nothing back. Nothing is added for a
+    /// manual changer.
     #[must_use]
     pub fn with_changer(mut self, changer: &crate::changer::Changer) -> Dump {
         if changer.kind() == crate::changer::ChangerKind::Magazine {
+            let held = self.held;
+            let taken_from = held.and_then(|tool| changer.slot_of(crate::ToolNumber(tool)));
             self.changer = Some(ChangerOut {
-                in_spindle: self.tool,
+                in_spindle: held,
                 slots: changer
                     .slots()
                     .iter()
                     .map(|slot| SlotOut {
                         slot: slot.slot,
                         tool: slot.tool.0,
-                        present: self.tool != Some(slot.tool.0),
+                        present: Some(slot.slot) != taken_from,
                     })
                     .collect(),
                 source: "model",
@@ -572,6 +578,7 @@ pub fn build(input: &Input<'_>) -> Dump {
         power_cut,
         messages: messages_of(input.events),
         changer: None,
+        held: state.held().map(|tool| tool.0),
         faults: Vec::new(),
         lines: input.lines,
         transport: input.transport.clone(),

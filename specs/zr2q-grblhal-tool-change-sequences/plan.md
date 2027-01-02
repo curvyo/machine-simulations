@@ -397,3 +397,22 @@ a manual changer); machine file `format_version` stays 1 (`macro` is an optional
   4. The dump's `changer` is written for every magazine machine (not only those with a macro); a manual changer has none.
   5. `machsim-core/src/dump/mod.rs` is 676 lines (635 before): one module of one file format, the new key is about 40 lines; not split.
   6. The harness refuses a `macro` machine on another controller than grblHAL at load (one line).
+
+## Review of part B (macro, server, dump)
+
+Fixed after the review, each with a test first (`review_*` tests in `machsim-ctl/tests/edges_zr2q_b_tester.rs`, `machsim-core/tests/all/review_zr2q_b.rs`,
+`machsim-server/tests/all/tool_change_zr2q.rs`); what the real firmware answered is the reason of the macro's shape:
+- The macro runs in the modal state of the calling program and the plugin saves none of it (`macros.c`, `macro_start`). `tc.macro` notes distance mode,
+  units, feed and motion mode, works in `G21 G90`, and puts back `G20`, `G91`, the feed (also an undefined one: `F0`) and `G1`. `#<_motion_mode>` is the
+  enum (G0 0, G1 10, G2 20, G3 30), not the G number; G2 and G3 are not put back (a bare arc has no centre). It stops spindle and coolant (`M5 M9`): with
+  a macro the core's `$341` handler, which does it for modes 1 to 3, is not there (fact 3).
+- The probe is `G38.2 Z[#<_z> - 135]` in G90, so an alarm in the probe never leaves G91 behind (`$X` only unlocks). `#<_z>` is the position of the machine,
+  not of the parser: the line before it is `G4 P0` (without it `_z` was the position before the lift and the probe went 35 mm too deep).
+  After an alarm at the setter G21 and G90 stay in force (the macro is aborted where it stands); the guide says to send the modal state again.
+- A tool with no slot (`#[1000 + tool]` reads 0) is refused before anything moves: the macro reads a parameter that is never set, the firmware answers
+  `error:2` to the `M6` line and keeps the tool (Proposal; it was a pick at slot 0, X 100, where no slot stands). A tool in the spindle with no slot (`M61 Q9`) is refused the same way (review, round two: it was picked over, two tools in the spindle). After `T0 M6` (firmware tool 0, the old tool still in the spindle) the macro drops the tool it last left in `#1000`; the `L` numbers of the three macro recordings were recorded again because the macro grew (no other line of them changed).
+- The server sends the parameter lines of the magazine in force (`setup.changer`), not of the machine file; a tool in two slots is sent once with its
+  first slot (`Changer::slot_of`), and the dump and the scene empty only that slot. `T0` changes nothing: the dump's `changer.in_spindle` stays the tool before it.
+- The server refuses a `macro` machine on another controller at load, as `machsim-ctl` does.
+- README and the program's header name the whole command (`--events` is required). `tool-change-mode3.nc` has the same short header; it belongs to part A
+  (merged) and its recordings were left as they are.

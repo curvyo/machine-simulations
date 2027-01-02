@@ -191,6 +191,20 @@ pub(crate) fn machine_of(
             let (file, text) = named(request, Kind::Machine, name, job, |keys| keys.machine)?;
             let config = parse_machine(&file, &text).map_err(|e| e.to_string())?;
             if let Some(changer_macro) = &config.changer_macro {
+                // A macro is grblHAL's: another controller refuses it as `machsim-ctl` does.
+                if let Some(controller) = request
+                    .run
+                    .as_ref()
+                    .and_then(|run| run.controller)
+                    .filter(|controller| *controller != machsim_core::stream::ControllerId::Grblhal)
+                {
+                    return Err(format!(
+                        "{file}:{}:{}: `macro` is a grblHAL tool changer, not {}'s",
+                        changer_macro.line,
+                        changer_macro.column,
+                        controller.label()
+                    ));
+                }
                 machsim_firmware_io::macro_folder(&request.dir, &file, changer_macro)
                     .map_err(|e| e.to_string())?;
             }

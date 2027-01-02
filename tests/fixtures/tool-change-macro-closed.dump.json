@@ -30,7 +30,7 @@
   "laser": null,
   "firmware": {
     "status": {
-      "raw": "<Alarm:4|MPos:420.000,330.000,15.000|Bf:100,1023|Ln:28|FS:0,0|Pn:P|WCO:0.000,0.000,0.000|WCS:G54|Ov:100,100,100|A:|Sc:|MPG:0|H:0|T:1|P:0|TLR:0|FW:grblHAL>",
+      "raw": "<Alarm:4|MPos:420.000,330.000,15.000|Bf:100,1023|Ln:57|FS:0,0|Pn:P|WCO:0.000,0.000,0.000|WCS:G54|Ov:100,100,100|A:|Sc:|MPG:0|H:0|T:1|P:0|TLR:0|FW:grblHAL>",
       "state": "Alarm:4",
       "mpos": [420.0, 330.0, 15.0],
       "wpos": null,
@@ -162,7 +162,7 @@
       ]
     },
     "parser": {
-      "raw": "[GC:G38.2 G54 G17 G21 G91 G94 G40 G49 G98 G50 M5 M9 T1 F1000 S0.]",
+      "raw": "[GC:G38.2 G54 G17 G21 G90 G94 G40 G49 G98 G50 M5 M9 T1 F1000 S0.]",
       "tool": 1
     }
   },
@@ -256,10 +256,10 @@
   "lines": {
     "started": 6,
     "forwarded": 6,
-    "answered": 5
+    "answered": 6
   },
   "transport": {
-    "tcp": "127.0.0.1:44873",
+    "tcp": "127.0.0.1:42347",
     "pty": null
   }
 }

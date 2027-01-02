@@ -1,21 +1,49 @@
 (Tool change of the ATC router, spec zr2q part B. grblHAL runs this file for every M6 that names another tool than the current one.)
 (It reads the rack from the parameters the harness sends after the settings: #<_tc_rack_x>, #<_tc_rack_y>, #<_tc_rack_z> and #<_tc_pitch>)
-(give slot n the position rack_x + [n - 1] * pitch, and #[1000 + tool] is the slot of that tool. A tool without that line is slot 0.)
+(give slot n the position rack_x + [n - 1] * pitch, and #[1000 + tool] is the slot of that tool. A tool without that line has no slot:)
+(the change is refused with the firmware's error:2 before anything moves, and the machine keeps its tool.)
 (The setter's X 420, Y 330 below are those of [tool_setter] in config/machines/atc-router.toml; Z is measured by the probe.)
 (The moves are in machine coordinates, G53, so the work offsets do not matter. Where the tool change started is the place it returns to.)
+(The firmware runs a macro in the modal state of the program and saves none of it. So the macro notes the program's distance mode,)
+(units, feed and motion mode first, stops spindle and coolant like the core's own tool change, works in G21 G90,)
+(and puts back G20, G91, the feed and G1 at the end. G2 and G3 cannot be put back without a centre and are G0 after a change.)
+(G4 P0 before the probe waits for the move before it, because #<_z> is where the machine is, not where the parser is.)
+(A change that stops in an alarm at the setter leaves G21 and G90 in force: the macro is aborted where it stands.)
+(The tool to put back is the firmware's current tool, or when that is 0 the one the last change left in the spindle: a T0 M6 runs no macro, so)
+(the firmware says 0 while the tool stays in the spindle. #1000 is that tool: tool 0 has no slot, so the harness never sends it as a slot number.)
+(A tool in the spindle that no slot holds, say after M61 Q9, cannot be put back: the change is refused before anything moves.)
+#<_tc_oi>=#<_incremental>
+#<_tc_ou>=#<_imperial>
+#<_tc_of>=#<_feed>
+#<_tc_om>=#<_motion_mode>
+o5 if [#[1000 + #<_selected_tool>] EQ 0]
+(msg, no slot holds this tool)
+#<_tc_none>=#<_tc_no_slot_for_this_tool>
+o5 endif
+#<_tc_drop>=#<_current_tool>
+o6 if [#<_tc_drop> EQ 0]
+#<_tc_drop>=#1000
+o6 endif
+o7 if [#<_tc_drop> GT 0]
+o8 if [#[1000 + #<_tc_drop>] EQ 0]
+(msg, no slot holds the tool in the spindle)
+#<_tc_none>=#<_tc_no_slot_for_the_tool_in_the_spindle>
+o8 endif
+o7 endif
+M5
+M9
+G21
+G90
 #<_tc_ox>=#<_abs_x>
 #<_tc_oy>=#<_abs_y>
 #<_tc_oz>=#<_abs_z>
-#<_tc_oi>=#<_incremental>
-#<_tc_of>=#<_feed>
 #<_tc_up>=[#<_tc_rack_z> + 15]
-G90
 o10 if [#<_tc_oz> LT #<_tc_up>]
 G53 G0 Z#<_tc_up>
 o10 endif
-o20 if [#<_current_tool> GT 0]
+o20 if [#<_tc_drop> GT 0]
 (msg, drop)
-G53 G0 X[#<_tc_rack_x> + [#[1000 + #<_current_tool>] - 1] * #<_tc_pitch>] Y#<_tc_rack_y>
+G53 G0 X[#<_tc_rack_x> + [#[1000 + #<_tc_drop>] - 1] * #<_tc_pitch>] Y#<_tc_rack_y>
 G53 G0 Z#<_tc_rack_z>
 G53 G0 Z#<_tc_up>
 o20 endif
@@ -25,17 +53,22 @@ G53 G0 Z#<_tc_rack_z>
 G53 G0 Z#<_tc_up>
 (msg, measure)
 G53 G0 X420 Y330
-G91 G38.2 Z-135 F1000
-G90
+G4 P0
+G38.2 Z[#<_z> - 135] F1000
 G53 G0 Z#<_tc_up>
 (msg, return)
 G53 G0 X#<_tc_ox> Y#<_tc_oy>
 G53 G0 Z#<_tc_oz>
-o30 if [#<_tc_of> GT 0]
 F#<_tc_of>
-o30 endif
-o40 if [#<_tc_oi> EQ 1]
-G91
+o40 if [#<_tc_om> EQ 10]
+G1
 o40 endif
+o50 if [#<_tc_ou> EQ 1]
+G20
+o50 endif
+o60 if [#<_tc_oi> EQ 1]
+G91
+o60 endif
 G4 P0
+#1000=#<_selected_tool>
 M61 Q#<_selected_tool>
