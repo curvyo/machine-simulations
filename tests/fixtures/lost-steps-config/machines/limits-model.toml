@@ -1,0 +1,34 @@
+format_version = 1
+name = "Limits model"
+
+# The limits router of config/machines (spec anjs) with a stall limit of 400 mm/min on every axis (spec ds2m part A): `$H` with
+# the settings of tests/fixtures/scenarios/limits-home.toml seeks at 500 mm/min (`$25 = 1000` capped by the default `$110`..`$112`)
+# and every axis stalls once. 250 steps/mm on every axis.
+[axis.x]
+steps_per_mm = 250
+travel_min = -2
+travel_max = 300
+start = 150
+limit_min = -1
+limit_contact = "no"
+max_rate = 400
+
+[axis.y]
+steps_per_mm = 250
+travel_min = -2
+travel_max = 200
+start = 100
+limit_min = -1
+max_rate = 400
+
+[axis.z]
+steps_per_mm = 250
+travel_min = -100
+travel_max = 2
+start = -50
+limit_max = 1
+max_rate = 400
+
+[changer]
+kind = "manual"
+change_time_s = 0

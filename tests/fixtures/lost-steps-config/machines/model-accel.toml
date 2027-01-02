@@ -1,0 +1,26 @@
+format_version = 1
+name = "Model machine with acceleration limit"
+
+# The same with a rate limit of 1000 mm/min and an acceleration limit of 40 mm/s^2 on X and Y (spec ds2m part A, criterion 6:
+# the five levels of the setup test). 250 steps/mm on every axis; the head starts at 100, 100.
+[axis.x]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 200
+start = 100
+max_rate = 1000
+max_accel = 40
+
+[axis.y]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 200
+start = 100
+max_rate = 1000
+max_accel = 40
+
+[axis.z]
+steps_per_mm = 250
+travel_min = -100
+travel_max = 0
+start = 0

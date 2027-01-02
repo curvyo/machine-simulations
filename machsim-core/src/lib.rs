@@ -28,6 +28,7 @@ pub mod probe;
 mod program;
 pub mod recent;
 mod run;
+pub mod slip;
 mod state;
 pub mod stock;
 pub mod stream;

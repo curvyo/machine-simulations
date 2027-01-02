@@ -1,0 +1,83 @@
+{
+  "format": "machsim-dump",
+  "format_version": 1,
+  "reason": "end",
+  "controller": "grblhal",
+  "scenario": null,
+  "job": null,
+  "time_ns": 54905409125,
+  "steps": {
+    "x": 0,
+    "y": 0,
+    "z": 1250
+  },
+  "position": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": 5.0
+  },
+  "tool": 2,
+  "spindle": {
+    "on": false,
+    "ccw": false,
+    "rpm": 0
+  },
+  "coolant": {
+    "flood": false,
+    "mist": false
+  },
+  "warnings": [
+    {
+      "kind": "out_of_travel",
+      "axis": "z",
+      "time_ns": 1000999937
+    },
+    {
+      "kind": "out_of_travel",
+      "axis": "z",
+      "time_ns": 23457847625
+    },
+    {
+      "kind": "out_of_travel",
+      "axis": "z",
+      "time_ns": 30627830125
+    },
+    {
+      "kind": "out_of_travel",
+      "axis": "z",
+      "time_ns": 36136519625
+    },
+    {
+      "kind": "out_of_travel",
+      "axis": "z",
+      "time_ns": 41645209125
+    },
+    {
+      "kind": "out_of_travel",
+      "axis": "z",
+      "time_ns": 48400931375
+    }
+  ],
+  "laser": null,
+  "firmware": {
+    "status": null,
+    "settings": {
+      "read_at_ns": null,
+      "stale": true,
+      "values": {}
+    },
+    "offsets": null,
+    "parser": null
+  },
+  "alarms": [],
+  "faults": [],
+  "lines": {
+    "started": 0,
+    "forwarded": 0,
+    "answered": 0
+  },
+  "transport": {
+    "tcp": null,
+    "pty": null
+  }
+}

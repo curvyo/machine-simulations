@@ -1,6 +1,6 @@
 # Lost steps: a machine with rate and acceleration limits, a nearness warning, a mirrored axis
 
-Status: Ready
+Status: Part A In progress
 Priority: Must (customer priority list of 2026-12-14: #59)
 Origin: Customer (issue #59, filed by the Curvyo lead session for its epic `3q0n-machine-setup-and-jog`, slices 1b and 4b,
 SIM-M1 to SIM-M4); the rule, the keys and the dump format below are **(Proposal)**, vetoable at the demo

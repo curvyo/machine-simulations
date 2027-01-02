@@ -5,6 +5,7 @@ use serde::de::IgnoredAny;
 use toml::Spanned;
 
 use super::laser::{RawLaser, kind_of, laser_of};
+use super::limits::limits_of;
 use super::switches::switches_of;
 use super::table::{RawTable, table_of};
 use super::{ConfigError, Source};
@@ -141,6 +142,15 @@ pub(super) struct RawAxis {
     pub(super) stop_min: Option<Spanned<f64>>,
     /// A shut-off switch at the high end.
     pub(super) stop_max: Option<Spanned<f64>>,
+    /// The axis stalls above this rate, mm/min (spec ds2m). The four keys are read as plain values so that a wrong type
+    /// is reported with the key's name.
+    pub(super) max_rate: Option<Spanned<toml::Value>>,
+    /// The axis stalls above this acceleration, mm/s^2.
+    pub(super) max_accel: Option<Spanned<toml::Value>>,
+    /// Steps lost by a stall towards plus.
+    pub(super) lost_plus: Option<Spanned<toml::Value>>,
+    /// Steps lost by a stall towards minus.
+    pub(super) lost_minus: Option<Spanned<toml::Value>>,
 }
 
 #[derive(Deserialize)]
@@ -184,6 +194,10 @@ pub fn parse_machine(file: &str, text: &str) -> Result<MachineConfig, ConfigErro
         &[Some(&raw.axis.x), Some(&raw.axis.y), raw.axis.z.as_ref()],
         &axes,
     )?;
+    let limits = limits_of(
+        &source,
+        &[Some(&raw.axis.x), Some(&raw.axis.y), raw.axis.z.as_ref()],
+    )?;
     let laser = raw
         .laser
         .as_ref()
@@ -196,7 +210,10 @@ pub fn parse_machine(file: &str, text: &str) -> Result<MachineConfig, ConfigErro
     // invariant: the axes were checked above with the same rules as `Machine::new`.
     let mut machine = Machine::new(raw.name, axes.clone())
         .map_err(|error| source.error(&(0..0), error.to_string()))?;
-    machine = machine.with_starts(starts).with_switches(switches);
+    machine = machine
+        .with_starts(starts)
+        .with_switches(switches)
+        .with_stall_limits(limits);
     if let Some(laser) = laser {
         machine = machine.with_laser(laser).with_phantom_z();
     }

@@ -98,7 +98,7 @@ pub struct Playback {
     playing: bool,
     speed: SpeedFactor,
     ended: bool,
-    sent: Option<Vec<Steps>>,
+    sent: Option<(Vec<Steps>, Vec<i64>)>,
     /// First and last step of a recorded run: the span in which every wall tick sends a `Position`.
     motion: Option<(Ns, Ns)>,
     tools: ToolTable,

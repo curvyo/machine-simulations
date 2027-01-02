@@ -69,6 +69,7 @@ mod scenario_kthx_d;
 mod scenario_zr2q_a2;
 mod scripts_95sn;
 mod shutoff_anjs;
+mod slip_ds2m;
 mod stock;
 mod stock_issue33;
 mod stream;

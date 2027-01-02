@@ -104,3 +104,39 @@ fn c11_the_recorded_fixture_takes_at_most_half_a_second() {
     );
     assert!(used <= Duration::from_millis(500), "{used:?}");
 }
+
+/// Spec ds2m criterion 14: the stall rule costs at most 500 ms of thread CPU time per million two-axis steps, and a machine
+/// without the keys builds no estimator.
+#[test]
+fn ds2m_c14_a_million_steps_with_both_limits_take_at_most_half_a_second() {
+    use machsim_core::MachineState;
+    use machsim_core::slip::StallLimits;
+
+    let events = zig_zag();
+    assert!(events.len() > 1_000_000, "{}", events.len());
+    let limits = StallLimits {
+        max_rate: Some(1_000_000.0),
+        max_accel: Some(1_000_000.0),
+        lost_plus: 128,
+        lost_minus: 64,
+    };
+    let with = Machine::generic_3axis().with_stall_limits(vec![Some(limits), Some(limits), None]);
+    let apply = |machine: &Machine| {
+        let mut state = MachineState::new(machine);
+        let used = measure(|| {
+            for event in &events {
+                let _ = state.apply(event);
+            }
+        });
+        (used, state)
+    };
+    let (without_time, plain) = apply(&Machine::generic_3axis());
+    let (used, state) = apply(&with);
+    println!(
+        "{} steps: {used:?} with both limits, {without_time:?} without (thread CPU time)",
+        events.len()
+    );
+    assert!(plain.lost().is_empty(), "no estimator without the keys");
+    assert_eq!(state.lost(), [0, 0, 0]);
+    assert!(used <= Duration::from_millis(500), "{used:?}");
+}

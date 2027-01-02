@@ -6,6 +6,7 @@
 
 mod job;
 mod laser;
+mod limits;
 mod machine;
 mod machine_tools;
 mod material;

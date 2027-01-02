@@ -1,5 +1,6 @@
 //! The machine definition: per axis steps per millimetre and travel limits.
 
+use crate::slip::StallLimits;
 use crate::switch::{Kind, Switch};
 use crate::table::{Table, TableSpec};
 use crate::{Axis, LaserSpec, MAX_AXES, Mm, StepsPerMm};
@@ -43,6 +44,8 @@ pub struct Machine {
     starts: Vec<Mm>,
     /// The limit and home switches, X before Y before Z, `min` before `max` (spec anjs part A1).
     switches: Vec<Switch>,
+    /// The limits at which each axis stalls (spec ds2m); empty for a machine without any.
+    stall_limits: Vec<Option<StallLimits>>,
 }
 
 impl Machine {
@@ -71,6 +74,7 @@ impl Machine {
             table: TableSpec::default(),
             starts: Vec::new(),
             switches: Vec::new(),
+            stall_limits: Vec::new(),
         })
     }
 
@@ -94,6 +98,45 @@ impl Machine {
         switches.sort_by_key(|switch| (switch.axis, switch.end, switch.kind));
         self.switches = switches;
         self
+    }
+
+    /// The same machine whose axes stall at these limits (one entry per axis, X first; spec ds2m). A list without any limit is
+    /// the same as none: the machine then builds no estimator at all.
+    #[must_use]
+    pub fn with_stall_limits(mut self, limits: Vec<Option<StallLimits>>) -> Machine {
+        let any = limits
+            .iter()
+            .flatten()
+            .any(|limits| limits.max_rate.is_some() || limits.max_accel.is_some());
+        self.stall_limits = if any { limits } else { Vec::new() };
+        self
+    }
+
+    /// The stall limits of `axis`, if it has any.
+    #[must_use]
+    pub fn stall_limits(&self, axis: Axis) -> Option<StallLimits> {
+        self.stall_limits
+            .get(usize::from(axis.0))
+            .copied()
+            .flatten()
+    }
+
+    /// The first key of the machine file that asks for the stall model (`max_rate` or `max_accel`, X before Y before Z):
+    /// only grblHAL is measured for it (spec ds2m); `None` for a machine without.
+    #[must_use]
+    pub fn first_stall_key(&self) -> Option<&'static str> {
+        self.stall_limits.iter().flatten().find_map(|limits| {
+            limits
+                .max_rate
+                .map(|_| "max_rate")
+                .or(limits.max_accel.map(|_| "max_accel"))
+        })
+    }
+
+    /// Whether any axis has a stall limit (the dump then has `commanded` and `lost_steps`).
+    #[must_use]
+    pub fn has_stall_limits(&self) -> bool {
+        !self.stall_limits.is_empty()
     }
 
     /// Where `axis` stands at power-on.
@@ -218,6 +261,7 @@ impl Machine {
             },
             starts: Vec::new(),
             switches: Vec::new(),
+            stall_limits: Vec::new(),
         }
     }
 

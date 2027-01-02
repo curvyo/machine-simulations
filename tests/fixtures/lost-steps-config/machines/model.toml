@@ -1,0 +1,25 @@
+format_version = 1
+name = "Model machine"
+
+# The model of Curvyo's step-up test (spec ds2m part A): X and Y stall above 1030 mm/min. Level 4 (976 mm/min) is within 10 %
+# of that, so it warns; level 5 (1220 mm/min) loses steps. 250 steps/mm on every axis (grblHAL's $100..$102 must say the same);
+# the head starts at 100, 100 in the middle of 0..200.
+[axis.x]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 200
+start = 100
+max_rate = 1030
+
+[axis.y]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 200
+start = 100
+max_rate = 1030
+
+[axis.z]
+steps_per_mm = 250
+travel_min = -100
+travel_max = 0
+start = 0

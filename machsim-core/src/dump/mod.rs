@@ -2,6 +2,7 @@
 //! as the JSON object `machsim-dump` 1. Pure: callers pass the events, the replies and the counters in.
 
 mod laser;
+mod lost;
 mod reply;
 
 pub use reply::{
@@ -102,10 +103,10 @@ pub struct Input<'a> {
 }
 
 #[derive(Serialize)]
-struct Axes<T> {
-    x: T,
-    y: T,
-    z: T,
+pub(super) struct Axes<T> {
+    pub(super) x: T,
+    pub(super) y: T,
+    pub(super) z: T,
 }
 
 #[derive(Serialize)]
@@ -154,6 +155,9 @@ struct WarningOut {
     /// The event file line that was cut short (`event_file_cut`).
     #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<usize>,
+    /// What a `near_limit` or `lost_steps` adds (spec ds2m).
+    #[serde(flatten)]
+    slip: Option<lost::SlipFields>,
 }
 
 #[allow(clippy::ref_option, clippy::trivially_copy_pass_by_ref)]
@@ -229,7 +233,7 @@ pub fn power_cut_text(machine: &Machine, events: &[FirmwareEvent]) -> Option<Str
         if let FirmwareEvent::PowerCut { axis, end, .. } = *event {
             let letter = crate::switch::axis_letter(axis).to_uppercase();
             let at = state
-                .position()
+                .commanded()
                 .get(usize::from(axis.0))
                 .map_or(0.0, |position| position.0);
             return Some(format!(
@@ -311,6 +315,12 @@ pub struct Dump {
     time_ns: Ns,
     steps: Axes<i64>,
     position: Axes<f64>,
+    /// Where the firmware's steps alone would put the head; only for a machine with a stall limit (spec ds2m).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commanded: Option<Axes<f64>>,
+    /// Steps each axis lost, along the firmware's direction; only for a machine with a stall limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lost_steps: Option<Axes<i64>>,
     tool: Option<u32>,
     spindle: SpindleOut,
     coolant: CoolantOut,
@@ -373,6 +383,7 @@ impl Dump {
             position: None,
             s: None,
             line: Some(line),
+            slip: None,
         });
         self
     }
@@ -478,7 +489,7 @@ pub fn run_time(events: &[FirmwareEvent]) -> Ns {
 }
 
 /// A length in mm as the dump holds it: rounded to 0.001, never a negative zero.
-fn mm3(value: Mm) -> f64 {
+pub(super) fn mm3(value: Mm) -> f64 {
     (value.0 * 1000.0).round() / 1000.0 + 0.0
 }
 
@@ -498,6 +509,7 @@ pub fn build(input: &Input<'_>) -> Dump {
             }),
             s: w.s,
             line: None,
+            slip: None,
         }));
         if let Some(sheet) = input.sheet
             && sheet.cell_coarser_than_kerf()
@@ -511,32 +523,23 @@ pub fn build(input: &Input<'_>) -> Dump {
                     position: None,
                     s: None,
                     line: None,
+                    slip: None,
                 },
             );
         }
         warnings.sort_by_key(|w| w.time_ns);
     }
-    if let Some(mut run) = crate::table_run::TableRun::new(input.machine, input.tools.clone(), None)
-    {
-        for event in input.events {
-            run.apply(event);
-        }
-        warnings.extend(run.warnings().iter().map(|w| WarningOut {
-            kind: "tool_in_table",
-            axis: None,
-            time_ns: w.at.0,
-            position: Some(Xy {
-                x: mm3(w.x),
-                y: mm3(w.y),
-            }),
-            s: None,
-            line: None,
-        }));
+    if let Some(extra) = table_warnings(input) {
+        warnings.extend(extra);
         warnings.sort_by_key(|w| w.time_ns);
     }
     let position = state.position();
     let at = |index: usize| position.get(index).copied().unwrap_or(Mm(0.0));
     let steps = |index: usize| state.steps().get(index).map_or(0, |steps| steps.0);
+    let (commanded, lost_steps) = match lost::keys(input.machine, &state) {
+        Some((commanded, lost)) => (Some(commanded), Some(lost)),
+        None => (None, None),
+    };
     let spindle = state.spindle();
     let coolant = state.coolant();
     let (inputs, states, homed, power_cut) = homing_of(input.events);
@@ -558,6 +561,8 @@ pub fn build(input: &Input<'_>) -> Dump {
             y: mm3(at(1)),
             z: mm3(at(2)),
         },
+        commanded,
+        lost_steps,
         tool: state.tool().map(|tool| tool.0),
         spindle: SpindleOut {
             on: spindle.on,
@@ -612,6 +617,7 @@ fn replay(
                 position: None,
                 s: None,
                 line: None,
+                slip: None,
             });
         }
         if matches!(event, FirmwareEvent::ToolChanged { .. })
@@ -625,12 +631,14 @@ fn replay(
                 position: None,
                 s: None,
                 line: None,
+                slip: None,
             });
         }
         // A step on an axis the machine lacks is left out: the dump shows what the machine can place.
         let Ok(reports) = state.apply(event) else {
             continue;
         };
+        warnings.extend(lost::warnings(machine, &state));
         if let FirmwareEvent::Step { axes, .. } = *event {
             for axis in axes.axes() {
                 let now = reports.iter().any(|report| report.axis == axis);
@@ -643,6 +651,7 @@ fn replay(
                         position: None,
                         s: None,
                         line: None,
+                        slip: None,
                     });
                 }
             }
@@ -651,7 +660,7 @@ fn replay(
     (state, warnings, alarms)
 }
 
-fn axis_name(axis: Axis) -> String {
+pub(super) fn axis_name(axis: Axis) -> String {
     match axis.0 {
         0 => "x".to_owned(),
         1 => "y".to_owned(),
@@ -680,4 +689,29 @@ fn firmware_of(reads: &Reads) -> FirmwareOut {
             tool: parser_tool(line),
         }),
     }
+}
+
+/// The `tool_in_table` warnings of the run (spec mr92 part B); `None` for a machine without a table.
+fn table_warnings(input: &Input<'_>) -> Option<Vec<WarningOut>> {
+    let mut run = crate::table_run::TableRun::new(input.machine, input.tools.clone(), None)?;
+    for event in input.events {
+        run.apply(event);
+    }
+    Some(
+        run.warnings()
+            .iter()
+            .map(|w| WarningOut {
+                kind: "tool_in_table",
+                axis: None,
+                time_ns: w.at.0,
+                position: Some(Xy {
+                    x: mm3(w.x),
+                    y: mm3(w.y),
+                }),
+                s: None,
+                line: None,
+                slip: None,
+            })
+            .collect(),
+    )
 }

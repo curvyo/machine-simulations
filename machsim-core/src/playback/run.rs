@@ -224,11 +224,12 @@ impl Playback {
             .stock
             .as_mut()
             .map_or(CellRect::EMPTY, StockRun::take_changes);
-        if !force && changed.is_empty() && self.sent.as_deref() == Some(self.state.steps()) {
+        let now = (self.state.steps().to_vec(), self.state.lost().to_vec());
+        if !force && changed.is_empty() && self.sent.as_ref() == Some(&now) {
             self.dose_messages(false, out);
             return;
         }
-        self.sent = Some(self.state.steps().to_vec());
+        self.sent = Some(now);
         let position = self.state.position();
         let axis = |index: usize| position.get(index).copied().unwrap_or(Mm(0.0));
         out.push(ServerMessage::Position {

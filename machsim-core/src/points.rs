@@ -130,7 +130,7 @@ pub fn reached(machine: &Machine, events: &[FirmwareEvent]) -> Vec<Option<(Ns, [
             found.resize(n + 1, None);
         }
         if found[n].is_none() {
-            let position = state.position();
+            let position = state.commanded();
             let at_axis = |index: usize| {
                 let mm = position.get(index).map_or(0.0, |mm| mm.0);
                 (mm * 1000.0).round() / 1000.0 + 0.0
