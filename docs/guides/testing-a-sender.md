@@ -213,6 +213,43 @@ error is refused with its error line and nothing changes. A reset takes the time
 on the built simulator in the demo of twenty in a row (`screens53bc/part-c-twenty-resets.txt` of the PR, which also shows
 one simulator process and one run directory after them).
 
+## A machine that loses steps (spec ds2m, part A)
+
+A machine file can say at what rate and acceleration an axis stalls ([`docs/config-formats.md`](../config-formats.md#lost-steps-spec-ds2m-part-a)):
+the head then slips by a scripted number of steps, the firmware never knows, and the dump shows it. Curvyo's step-up test (speed
+and acceleration level by level, "did the head come back to the mark?") can be tried without a machine. Three commands, one run
+per level because the firmware refuses a `$` line while a jog runs; each sends Curvyo's pattern (30 `$J=G90 G53 G21 ...` legs of
+10 mm, three rounds of X, Y and the diagonal out and back, each ending with a square) to the model machine `model`, which stalls
+above 1030 mm/min:
+
+```text
+for level in 781 976 1220; do
+  machsim-ctl run --speed 0 --exit-when-idle --config tests/fixtures/lost-steps-config --machine model \
+      --gcode tests/fixtures/lost-steps-pattern-$level.nc --events /tmp/lost-$level.txt --dump /tmp/lost-$level.json
+  jq -c '{near: [.warnings[]|select(.kind=="near_limit")]|length, lost: [.warnings[]|select(.kind=="lost_steps")]|length,
+          lost_steps, commanded: .commanded.x, position: .position.x}' /tmp/lost-$level.json
+done
+tcp 127.0.0.1:40535
+{"near":0,"lost":0,"lost_steps":{"x":0,"y":0,"z":0},"commanded":100.0,"position":100.0}
+tcp 127.0.0.1:44099
+{"near":24,"lost":0,"lost_steps":{"x":0,"y":0,"z":0},"commanded":100.0,"position":100.0}
+tcp 127.0.0.1:33929
+{"near":24,"lost":24,"lost_steps":{"x":-384,"y":-384,"z":0},"commanded":100.0,"position":98.464}
+```
+
+Level 3 (781/31) is silent, level 4 (976/38) warns one level before the loss (`near_limit`, cause `rate`, 12 on X and 12 on Y), level 5
+(1220/47) loses steps (`lost_steps`, 12 on each axis) and ends 1.536 mm off the mark. The levels are those of Curvyo's
+`setup_test_run/levels.txt`; the programs set `$110`, `$111`, `$120` and `$121` themselves. A limit that suits this pattern lies above
+the last good level and at most that level / 0.9: `model.toml` has 1030 (976 / 0.9 is 1084). Limits on acceleration are harder to
+choose, because grblHAL exceeds its own `$120` on joined jogs by 1.3 to 1.4 times: see "What the rule cannot see" in the format
+document.
+
+**A second test run in the same process.** The offset of a stall stays until the axis is homed (`$H`), the run is reset
+(`machsim-ctl reset --control <path>`: a new run with no offset) or the machine is started again; a sender's own `0x18` does not
+clear it. So a test that runs several levels one after the other against one live machine counts either the change of `position`
+(compare it before and after the level; a level that lost nothing leaves `position - commanded` as it was) or only the
+`lost_steps` warnings whose `time_ns` is later than the level's first step.
+
 ## Watching the sender in the app
 
 Spec [2vw2](../../specs/2vw2-sender-mode-and-server-file/specification.md), issue 75, part A. `machsim-server` lets a sender

@@ -819,10 +819,11 @@ meaning bumps it. The keys:
 - `scenario`, `job`: the scenario path as given and the job name, or `null`
 - `time_ns`: run time of the last step (of the last event when the machine never stepped)
 - `steps`: `{ x, y, z }`: net signed steps counted from the tapped step events
-- `position`: `{ x, y, z }`: the machine position computed from those steps by `machsim-core`, not the firmware's `MPos`
+- `position`: `{ x, y, z }`: the machine position computed from those steps by `machsim-core`, not the firmware's `MPos`; on a machine with stall limits it is where the head is, the steps plus what the axes lost
+- `commanded`, `lost_steps` (spec ds2m; only for a machine with a `max_rate` or `max_accel` key, so every other dump is unchanged; `format_version` stays 1): `commanded` is `{ x, y, z }` in mm, the position the firmware's steps alone give (what `position` was before a machine could lose steps), `lost_steps` is `{ x, y, z }` in whole steps, actual minus commanded along the commanded direction (0 on an axis without a limit). See "Lost steps" below
 - `tool`: the tool number of the last `T` event, or `null`
 - `spindle`, `coolant`: `{ on, ccw, rpm }`, `{ flood, mist }` after the last events; `rpm` is the S of the last `M` or `Q` event (a whole number, else up to three decimals)
-- `warnings`: `{ kind: "out_of_travel", axis, time_ns }`, one per excursion out of the travel, in run order; on a mill also `{ kind: "tool_in_table", time_ns, position: { x, y } }` once per episode of the tip below the table top (spec mr92 part B); on a laser also `{ kind: "z_without_axis", axis: "z", time_ns }` and `{ kind: "tool_change_on_laser", time_ns }`, each once, and (part D) `{ kind: "beam_on_still" | "beam_outside_sheet" | "cut_without_air", time_ns, position: { x, y }, s? }` (`s` for `beam_on_still`) and `{ kind: "cell_coarser_than_kerf", time_ns: 0 }`, sorted by `time_ns`; in the end dump of a run whose event file ends in the middle of a line (the firmware was killed) also `{ kind: "event_file_cut", time_ns, line }` (`line` is the 1-based number of the line that was left out; issue 112), last in the list
+- `warnings`: `{ kind: "out_of_travel", axis, time_ns }`, one per excursion out of the travel, in run order (on a machine with stall limits also `near_limit` and `lost_steps`, see "Lost steps"; at one step they come before `out_of_travel`); on a mill also `{ kind: "tool_in_table", time_ns, position: { x, y } }` once per episode of the tip below the table top (spec mr92 part B); on a laser also `{ kind: "z_without_axis", axis: "z", time_ns }` and `{ kind: "tool_change_on_laser", time_ns }`, each once, and (part D) `{ kind: "beam_on_still" | "beam_outside_sheet" | "cut_without_air", time_ns, position: { x, y }, s? }` (`s` for `beam_on_still`) and `{ kind: "cell_coarser_than_kerf", time_ns: 0 }`, sorted by `time_ns`; in the end dump of a run whose event file ends in the middle of a line (the firmware was killed) also `{ kind: "event_file_cut", time_ns, line }` (`line` is the 1-based number of the line that was left out; issue 112), last in the list
 - `laser`: `null` for a mill; for a laser the power meter (spec qrdr part C, new keys keep `format_version` 1): `power_w`, `s_max`, `curve` (the pairs or `null`), `beam_ns` (counted time with the beam on), `energy_j` (sum of W x time, 0.001), `by_s` (one `{ s, watts, time_ns, energy_j }` per S above 0 that counted time, ascending, 0.001), `travel` (the box `{ x0, y0, x1, y1 }` of all positions reached with the beam off, or `null`), `marked` (the box of the cells at or above `mark`, or `null`), `cut_area_mm2` (cut-through cells times the cell's area, 0.001)
 - `firmware.status`: the full status report (`0x87`) as `raw` and parsed: `state` (`Idle`, `Alarm`, `Door:1`, ...), `mpos`, `wpos`, `wco` (each an array or `null`), `pins` (`Pn:` letters, `""` for none), `feed`, `speed`; `null` when it was not answered
 - `firmware.settings`: `{ read_at_ns, stale, values }`: the last `$$` reply, `values` maps the number to the value as the firmware printed it (`"110": "5000.000"`); `stale` is true when the machine was not idle and the values are from an earlier read (or never read: `read_at_ns` is `null`)
@@ -999,6 +1000,111 @@ extensions); a missing folder is an empty list. `config/programs/` ships `grblha
 this folder by its name or any file by its absolute path (the socket is the user's own; a network transport would restrict
 this to names). `Hello.controllers` says for grblhal, linuxcnc, fluidnc and g2core whether the server finds the program now,
 and when not the path searched and the build script.
+
+## Lost steps (spec ds2m, part A)
+
+A machine file can say at what rate or acceleration an axis stalls. The firmware stays the real grblHAL and never learns of
+the loss: **lost steps are a property of the machine model, applied by `machsim-core` after the firmware's steps**, measured from
+the step stream and deterministic. An axis with neither key behaves byte for byte as before (dump, stream, event handling).
+`format_version` of the machine file, the dump (1) and the stream (18) stay. The catalogue machines never have these keys. A
+machine file with `max_rate` or `max_accel` and a `--controller` other than `grblhal` is refused by `machsim-ctl` and the
+server with one line naming the key and the controller (only grblHAL is measured).
+
+Four optional keys per axis (`[axis.x]`, `[axis.y]`, `[axis.z]`); an axis without `max_rate` and `max_accel` has no model:
+
+- `max_rate`: number above 0, at most 1 000 000 mm/min. The axis stalls above this rate; compare `$110`.
+- `max_accel`: number from 1 to 1 000 000 mm/s^2. The axis stalls above this acceleration; compare `$120`.
+- `lost_plus`: integer 0 to 100 000 steps, default 128. The steps the head slips back by a stall while the axis moves towards plus.
+- `lost_minus`: integer 0 to 100 000 steps, default 64. The same towards minus.
+
+`lost_plus` or `lost_minus` on an axis with neither limit is a loading error, as is any value out of range or of the wrong type
+(`<file>:<line>:<column>: <message>` naming the key).
+
+```toml
+[axis.x]
+steps_per_mm = 250
+travel_min = 0
+travel_max = 200
+start = 100
+max_rate = 1030          # mm/min; `$110` is the firmware's own cap
+max_accel = 55           # optional, mm/s^2; leave it out for a normal job (see below)
+lost_plus = 128          # optional steps, the defaults are 128 and 64
+lost_minus = 64
+```
+
+**The rule** (Proposal, per axis, on the firmware's steps; integer nanoseconds and 2^-20 steps, so every platform agrees):
+
+- `P(t)` is the axis's step count, linear between two steps; before the first step of a run of steps it is the count before that
+  step. A *standstill* is a gap of more than 100 ms between two steps of the axis, or an idle marker between them (so raw and
+  rebased events agree); it clears the history.
+- *Rate* at a step: `|P(t) - P(t - 20 ms)| / 20 ms`. Where `t - 20 ms` lies before the first step of the current *stretch*
+  (the steps of one axis from the first after a standstill or a change of direction), `P` there is the count at that step, so
+  a reversal does not charge its first step with the speed of the way out.
+- *Acceleration* at a step: with `T = max(20 ms, sqrt(1 / (steps_per_mm * max_accel * 0.02)))`,
+  `|P(t) - 2 P(t - T) + P(t - 2T)| / T^2` minus one step of resolution, `1 / (steps_per_mm * T^2)`, never below 0. It looks back
+  across a reversal (turning round is acceleration) but not across a standstill.
+- Both are evaluated **only at steps**, never on a time grid, so an abrupt stop (a reset in motion, a homing contact, a shut-off
+  switch, a hard limit) never counts as a stall: the pulses just end.
+- **Lost steps:** at the first step of a stretch at which the rate is above `max_rate` or the acceleration above `max_accel`
+  (strictly) the axis stalls once per stretch (cause `rate` when both are above). The head slips against the motion by
+  `lost_plus` or `lost_minus` steps, at once.
+- **Near limit:** at the first step of a stretch at which a reading is at or above 90 % of its limit, one `near_limit` per
+  stretch and cause, also when a stall follows in the same stretch.
+- The amounts are unequal on purpose: a round trip stalls once each way and equal amounts cancel. With the defaults a round trip
+  leaves -64 steps (-0.256 mm at 250 steps/mm). Only the onset is modelled; a real stepper slips by whole electrical cycles.
+
+**Dump** (`machsim-ctl run --dump`, `machsim-ctl dump`): the keys `commanded` and `lost_steps` after `position`, and in `warnings`,
+in run order:
+
+```json
+{ "kind": "near_limit", "axis": "x", "time_ns": 15600000, "cause": "rate", "value": 936.0, "limit": 1030.0 }
+{ "kind": "lost_steps", "axis": "x", "time_ns": 17200000, "steps": -128, "mm": -0.512, "cause": "rate",
+  "value": 1032.0, "limit": 1030.0, "position": { "x": 99.836, "y": 100.0, "z": 0.0 } }
+```
+
+`steps` is the signed change of the offset, `mm` is `steps / steps_per_mm`, `cause` is `"rate"` or `"accel"`, `value` and `limit`
+are in mm/min or mm/s^2 (0.001), `value` is the reading at the step where the threshold was first crossed (the move may go on to a
+higher one), `position` is the head after the jump.
+
+**What the loss changes and what it does not.** "Actual" is the firmware's steps plus the offset.
+
+- Follows the actual position: `position` in the dump and the stream, the 3D view, out-of-travel warnings, stock removal, tool in table.
+- Follows the firmware's steps (commanded): `steps`, `commanded`, the firmware's `MPos`, the tap's probe, setter, limit, home and
+  shut-off switches and the fault boxes, the position of a fired fault and of a power cut, the homing and probe transitions of the
+  core, a laser's dose and sheet box.
+
+After a loss the two differ; that is a known limit until part C (Frage vdq7, not built). The offset stays when a sender's own `0x18`
+resets the firmware. It ends when the axis is reported homed (the `H` event with result 1 for that axis: the offset of that axis
+becomes 0 and the position jumps back; the stream sends a `Position` then) or the run is reset (`machsim-ctl reset` is a new
+run). What is wrong until homing is the travel to the switch (by the offset), the switch time and a probe contact.
+
+**A five-level example** (`tests/fixtures/lost-steps-config/machines/model-accel.toml`, `max_rate = 1000`, `max_accel = 40`;
+program `tests/fixtures/lost-steps-levels.nc`: `$110` and `$120` per level, `G1 X50`, `G4 P0.2`, `G1 X0`, `G4 P0.2`; the dwell
+is needed because the firmware takes a `$` line only when idle):
+
+| Level (mm/min, mm/s^2) | What the dump shows, per leg |
+|---|---|
+| 500/20, 625/25, 781/31 | nothing |
+| 976/38 | `near_limit` `accel` (36.023), then `near_limit` `rate` (900.496) |
+| 1220/47 | `near_limit` `accel` (36.373), `lost_steps` `accel` (40.201; -128 out, +64 back), `near_limit` `rate` (900.255) |
+
+Ten warnings in all; the run ends with `lost_steps.x` -64 and `position.x` 0.256 mm below the commanded mark.
+
+### What the rule cannot see
+
+- Ramps shorter than 2T read too low (a 20 ms ramp at F600 A500: 0.89 of the set value). A stretch shorter than 20 ms reads too
+  low a rate. Steps more than 100 ms apart are a stretch each, so a speed below `600 / steps_per_mm` mm/min (120 at 5 steps/mm,
+  2.4 at 250) is never judged.
+- **grblHAL itself exceeds `$120`** on corners, reversals, arcs and jogs joined without a stop, up to about 2 times (spikes of the
+  firmware, not reading errors). A `max_accel` just above `$120` therefore loses steps in a normal job (`laser-power-grid` with
+  `$120 = 10`: 8 stalls at `max_accel = 12`, none at 20). For normal jobs leave `max_accel` out or set it well above twice `$120`.
+- **Curvyo's pattern** (30 `$J=` legs in one go) is such a case: 1.3 to 1.4 times the set acceleration at 31 to 47 mm/s^2. With
+  `max_accel = 40` steps are lost at 781/31 already (41.4). Choose `max_accel` from the peaks measured on the pattern (43.2 at level
+  3, 51.4 at level 4, 55.2 or more at the first loss of level 5: 55 works), or use `max_rate` alone as `model.toml` does. Its limit
+  should lie above the last good level and at most that level / 0.9, so that the level before the loss warns.
+- Position lost by an abrupt stop is not modelled, although the firmware says "Position has likely been lost": `lost_steps` 0
+  after such an alarm is no proof that the mark still fits.
+- FluidNC, g2core and LinuxCNC are not established (arcs, hold, homing, reset, steps per mm other than 250) and are refused.
 
 ## Known limits
 

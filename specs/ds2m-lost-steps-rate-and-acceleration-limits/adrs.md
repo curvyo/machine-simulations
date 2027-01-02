@@ -97,3 +97,18 @@ fixtures and on fresh runs of the built grblHAL.
     good level / 0.9, because the levels are 25 % apart.
 14. **Defaults 128 and 64**: two electrical cycles and one at 1/16 microstepping; 48 was no whole cycle. Unequal, so that a round
     trip does not cancel (-64 steps, -0.256 mm at 250 steps/mm).
+15. **Correction of reading (2027-01-02, implementer): before its first step `P` is the count before that step.** The spec says `P`
+    is "constant before its first step". A first build took that as the count *at* the first step and read the acceleration of the
+    recorded five levels as 36.097 (level 4) and 36.303 at step 54 and 40.148 at step 65 (level 5); the prototype, and the spec's
+    numbers 36.023, 36.373 at step 56 and 40.201 at step 68, read it as the count *before* the step (0 for the first step after
+    a standstill). Checked against an independent float version of the rule on the recorded file: only this reading gives all three
+    numbers. It is also the one that makes "minus one step of resolution" mean something: the first step from rest then reads
+    `|1 - 0 - 0|` steps, which is 0. The rate keeps its own clamp, the count *at* the first step of the stretch (criterion 1:
+    936 at step 79), as the spec says. No number of the spec changed; `slip.rs` keeps the count before the history's first step as
+    `origin`.
+16. **The four new keys are read as plain TOML values** (`Spanned<toml::Value>`), so that a key of the wrong type (`max_accel =
+    "fast"`, `lost_plus = 1.5`) fails with one line naming the key and not with the reader's own text ("invalid type: floating point
+    `1.5`, expected i64"). The other keys of the machine file keep the reader's messages, which other tests assert.
+17. **Refusal on another controller** is `Machine::first_stall_key()` (the first `max_rate` or `max_accel`, X before Y before Z),
+    used by `machsim-ctl run` before any process starts and by the server's `check_rules` at a live run, an opened program, a sender
+    and a machine changed while live (`Plan` carries the key for the two runs that have no `Setup`).
