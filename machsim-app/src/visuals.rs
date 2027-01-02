@@ -360,7 +360,8 @@ fn metal(materials: &mut Assets<StandardMaterial>, colour: Color) -> Handle<Stan
     })
 }
 
-/// Draws every rack slot that is new or changed: its tool on a holder block, orange while highlighted.
+/// Draws every rack slot that is new or changed: its tool on a holder block, orange while highlighted; the holder alone while its
+/// tool is in the spindle.
 fn sync_rack_slots(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -375,7 +376,7 @@ fn sync_rack_slots(
             base_color: FRAME,
             ..default()
         });
-        let children = [
+        let mut children = vec![
             commands
                 .spawn((
                     Mesh3d(meshes.add(Cuboid::new(HOLDER.x, HOLDER.y, HOLDER.z))),
@@ -383,14 +384,18 @@ fn sync_rack_slots(
                     Transform::from_xyz(0.0, 0.0, -HOLDER.z / 2.0),
                 ))
                 .id(),
-            commands
-                .spawn((
-                    Mesh3d(meshes.add(surface_mesh(tool_surface(&slot.shape, slot.detail)))),
-                    MeshMaterial3d(material),
-                    Transform::default(),
-                ))
-                .id(),
         ];
+        if slot.present {
+            children.push(
+                commands
+                    .spawn((
+                        Mesh3d(meshes.add(surface_mesh(tool_surface(&slot.shape, slot.detail)))),
+                        MeshMaterial3d(material),
+                        Transform::default(),
+                    ))
+                    .id(),
+            );
+        }
         commands.entity(entity).add_children(&children);
     }
 }

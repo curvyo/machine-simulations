@@ -1,4 +1,5 @@
-//! The tool magazine in the scene: one slot entity per magazine slot at the rack position, marked while its change runs.
+//! The tool magazine in the scene: one slot entity per magazine slot at the rack position, marked while its change runs and empty
+//! while its tool is in the spindle.
 
 use bevy::prelude::*;
 use machsim_core::ToolNumber;
@@ -20,6 +21,9 @@ pub struct RackSlot {
     pub detail: ToolDetail,
     /// The machine waits for a change to this slot's tool.
     pub highlighted: bool,
+    /// The slot holds its tool: false while that tool is the one in the spindle (spec zr2q part B, criterion 21: the scene follows
+    /// the firmware's `T`, so a tool leaves its slot with the `T` that brings it to the spindle and comes back with the next one).
+    pub present: bool,
 }
 
 // Rack positions are a few hundred mm, far inside f32's exact range.
@@ -58,6 +62,7 @@ pub fn sync_rack(
                 shape: tool_of(sim.as_ref(), slot.tool.0),
                 detail: detail_of(sim.as_ref(), slot.tool.0),
                 highlighted: false,
+                present: true,
             },
             Transform::from_translation(at(rack.slot_position(slot.slot))),
             Visibility::default(),
@@ -65,13 +70,17 @@ pub fn sync_rack(
     }
 }
 
-/// The slot of the running change is highlighted, every other one not.
+/// The slot of the running change is highlighted, every other one not; the slot of the tool in the spindle is empty.
 pub fn highlight_rack(sim: Res<Sim>, mut slots: Query<&mut RackSlot>) {
     let wanted = sim.change.and_then(|change| change.slot);
     for mut slot in &mut slots {
         let highlighted = wanted == Some(slot.slot);
         if slot.highlighted != highlighted {
             slot.highlighted = highlighted;
+        }
+        let present = sim.tool != Some(slot.tool.0);
+        if slot.present != present {
+            slot.present = present;
         }
     }
 }
