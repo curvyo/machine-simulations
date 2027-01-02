@@ -374,3 +374,19 @@ state and probes with an absolute move, so its `L` events carry other macro line
 | `tool-change-macro.dump.json` | the same run | `tool` 2, `messages` `drop`, `pick`, `measure`, `return`, `changer` `in_spindle` 2 with slot 2 `present` false, no `states`; end position X 120 Y 300 Z -20 (the program's `G0 X120`) |
 | `tool-change-macro-closed.*` | scenario `tool-change-macro-closed.toml` (pin `probe` forced closed at line 6) | `A 4` at the macro's probe start, `W Warning: error 9 in macro P99.macro`, no `T 2`; `tool` 1, machine over the setter at Z 15; `error:9` for the line |
 | `tool-change-macro-open.*` | scenario `tool-change-macro-open.toml` (pin `probe` forced open) | the probe runs its whole travel: `A 5`, the same warning, no `T 2`; `tool` 1, machine at X 420 Y 330 Z -120 |
+
+## Lost steps (spec ds2m part A), recorded 2027-01-02
+
+Same firmware and tap as above, `$341` untouched, on the machines of `tests/fixtures/lost-steps-config/machines/` (a stall limit in
+the machine file changes no event, only what the core makes of them): run with `machsim-ctl run --speed 0 --events <raw> --rebased
+<file> --gcode <program> --exit-when-idle` and `--scenario tests/fixtures/scenarios/lost-steps-levels.toml` or `--config
+tests/fixtures/lost-steps-config --machine model`. Events are rebased (gap 1 s). Each run takes about a second. Replaced by hand with
+this README updated, never by a test (`machsim-ctl/tests/fixtures_136.rs` compares them with a fresh run).
+
+| Fixture | Input | Expected |
+|---|---|---|
+| `lost-steps-levels.events.txt.gz` | `lost-steps-levels.nc` (five levels 500/20, 625/25, 781/31, 976/38, 1220/47 in mm/min and mm/s^2, each `G1 X50`, `G4 P0.2`, `G1 X0`, `G4 P0.2`), machine `model-accel` (`max_rate = 1000`, `max_accel = 40` on X and Y) | 125 000 steps on X; the core finds ten warnings on X: none at levels 1 to 3; level 4 per leg `near_limit` accel (36.023) and rate (900.496); level 5 per leg `near_limit` accel (36.373), `lost_steps` accel (40.201; -128 out, +64 back) and `near_limit` rate (900.255); ends with `lost_steps.x` -64, `position.x` 99.744 at a commanded 100.000 |
+| `lost-steps-pattern-781.events.txt.gz` | `lost-steps-pattern-781.nc` (Curvyo's pattern: 30 `$J=G90 G53 G21 ...` legs of 10 mm, `$110`/`$111` 781, `$120`/`$121` 31), machine `model` (`max_rate = 1030` on X and Y) | no warning |
+| `lost-steps-pattern-976.events.txt.gz` | the same at 976/38 | 24 `near_limit` (rate), 12 on X and 12 on Y, no `lost_steps` |
+| `lost-steps-pattern-1220.events.txt.gz` | the same at 1220/47 | 24 `near_limit` and 24 `lost_steps` (rate; 12 each on X and Y), `lost_steps` -384 on X and Y, `position` 98.464 at a commanded 100.000 (1.536 mm off the mark) |
+| `lost-steps-none.dump.json` | the dump of `3axis-fast-a.events.txt.gz` on the built-in machine, written with the code before spec ds2m | byte for byte what the core still writes without the limit keys (no `commanded`, no `lost_steps`) |

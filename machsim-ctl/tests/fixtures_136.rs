@@ -44,6 +44,31 @@ const PROBE: &[&str] = &[
     "$341=0",
 ];
 const AXES: &[&str] = &["--setup", "$341=0"];
+/// Curvyo's setup-test pattern on the stalling model machine, one program per level (spec ds2m, criterion 6a).
+const PATTERN_781: &[&str] = &[
+    "--config",
+    "tests/fixtures/lost-steps-config",
+    "--machine",
+    "model",
+    "--gcode",
+    "tests/fixtures/lost-steps-pattern-781.nc",
+];
+const PATTERN_976: &[&str] = &[
+    "--config",
+    "tests/fixtures/lost-steps-config",
+    "--machine",
+    "model",
+    "--gcode",
+    "tests/fixtures/lost-steps-pattern-976.nc",
+];
+const PATTERN_1220: &[&str] = &[
+    "--config",
+    "tests/fixtures/lost-steps-config",
+    "--machine",
+    "model",
+    "--gcode",
+    "tests/fixtures/lost-steps-pattern-1220.nc",
+];
 
 /// One row per file `tests/fixtures/<name>.events.txt[.gz]`.
 const FIXTURES: &[(&str, Kind)] = &[
@@ -339,6 +364,21 @@ const FIXTURES: &[(&str, Kind)] = &[
             ],
         ),
     ),
+    (
+        "lost-steps-levels",
+        Run(
+            "0",
+            &[
+                "--scenario",
+                "tests/fixtures/scenarios/lost-steps-levels.toml",
+                "--gcode",
+                "tests/fixtures/lost-steps-levels.nc",
+            ],
+        ),
+    ),
+    ("lost-steps-pattern-781", Run("0", PATTERN_781)),
+    ("lost-steps-pattern-976", Run("0", PATTERN_976)),
+    ("lost-steps-pattern-1220", Run("0", PATTERN_1220)),
     (
         "stdin-min",
         NotCompared(

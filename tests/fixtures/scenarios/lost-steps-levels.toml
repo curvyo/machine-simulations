@@ -1,0 +1,6 @@
+format_version = 1
+
+# The five levels of Curvyo's setup test on a machine that stalls above 1000 mm/min or 40 mm/s^2 (spec ds2m part A, criterion 6):
+# the program sets `$110` and `$120` per level and drives one leg out and back on X.
+config = "../lost-steps-config"
+machine = "model-accel"

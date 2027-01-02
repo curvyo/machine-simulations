@@ -70,6 +70,7 @@ mod scenario_zr2q_a2;
 mod scripts_95sn;
 mod shutoff_anjs;
 mod slip_ds2m;
+mod slip_ds2m_fixtures;
 mod stock;
 mod stock_issue33;
 mod stream;
