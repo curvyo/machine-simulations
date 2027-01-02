@@ -85,6 +85,19 @@ fn machines() -> Result<()> {
     Ok(())
 }
 
+/// Only grblHAL is measured for the stall rule (spec ds2m): a machine with `max_rate` or `max_accel` is refused on another controller.
+fn refuse_stall_keys(controller: Controller, machine: &machsim_core::Machine) -> Result<()> {
+    if controller != Controller::Grblhal
+        && let Some(key) = machine.first_stall_key()
+    {
+        bail!(
+            "the machine key `{key}` (lost steps) needs --controller grblhal, not {}",
+            controller.name()
+        );
+    }
+    Ok(())
+}
+
 /// Runs `run`, the flags with the scenario's values laid in; `base` is the flags as they were typed, which a `reset` lays
 /// its scenario under again (the values of the first scenario must not count as flags then).
 fn execute(run: &Run, base: &Run) -> Result<()> {
@@ -99,6 +112,7 @@ fn execute(run: &Run, base: &Run) -> Result<()> {
     if let Some(control) = &run.control {
         control::check_free(control)?;
     }
+    refuse_stall_keys(run.controller, &plan.machine)?;
     if run.controller == Controller::Linuxcnc {
         if plan.rules.is_some() {
             bail!(

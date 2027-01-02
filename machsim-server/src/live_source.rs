@@ -78,7 +78,11 @@ impl LiveSource {
         request: Request,
         setup: &Setup,
     ) -> Result<LiveSource> {
-        check_rules(launch.controller, setup.rules.as_ref())?;
+        check_rules(
+            launch.controller,
+            setup.rules.as_ref(),
+            setup.machine.first_stall_key(),
+        )?;
         let text = read_program(launch.controller, gcode)?;
         check_firmware(launch.controller, launch.firmware.as_deref())?;
         let program = Program::from_text(&text);
@@ -112,7 +116,11 @@ impl LiveSource {
         setup: &Setup,
         ports: Arc<Ports>,
     ) -> Result<LiveSource> {
-        check_rules(launch.controller, setup.rules.as_ref())?;
+        check_rules(
+            launch.controller,
+            setup.rules.as_ref(),
+            setup.machine.first_stall_key(),
+        )?;
         check_firmware(launch.controller, launch.firmware.as_deref())?;
         let playback = live_playback(&launch, setup, None);
         let mut request = request;
@@ -336,6 +344,7 @@ impl LiveSource {
             setup: lines,
             probe_rules: setup.rules.clone(),
             macros: setup.macros.clone(),
+            stall_key: setup.machine.first_stall_key(),
             tool_changes: setup.values.confirm && setup.changer.kind() == ChangerKind::Manual,
             db: setup
                 .db
@@ -436,7 +445,12 @@ impl LiveSource {
     /// touch plate or limit switches need grblHAL).
     fn rules_allow(&self, request: &crate::setup::Request) -> Result<(), String> {
         let setup = Setup::load(request)?;
-        check_rules(self.launch.controller, setup.rules.as_ref()).map_err(|error| error.to_string())
+        check_rules(
+            self.launch.controller,
+            setup.rules.as_ref(),
+            setup.machine.first_stall_key(),
+        )
+        .map_err(|error| error.to_string())
     }
 
     /// The new setup's power cycle failed (the firmware rejected a line): the old setup is back, the controller runs with it

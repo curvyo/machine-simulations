@@ -66,6 +66,8 @@ pub struct Plan {
     pub tool_mode: u8,
     /// The folder of a macro changer (spec zr2q part B), copied into the run's directory.
     pub macros: Option<std::path::PathBuf>,
+    /// The first key of the machine that asks for lost steps (spec ds2m); only grblHAL takes it.
+    pub stall_key: Option<&'static str>,
 }
 
 impl Plan {
@@ -89,10 +91,22 @@ impl Plan {
 ///
 /// # Errors
 /// The controller is not grblHAL and there are rules.
-pub fn check_rules(controller: Controller, probe_rules: Option<&String>) -> Result<()> {
+pub fn check_rules(
+    controller: Controller,
+    probe_rules: Option<&String>,
+    stall_key: Option<&str>,
+) -> Result<()> {
     if controller != Controller::Grblhal && probe_rules.is_some() {
         bail!(
             "a machine with a tool setter, a touch plate or limit switches needs --controller grblhal, not {}",
+            controller.name()
+        );
+    }
+    if controller != Controller::Grblhal
+        && let Some(key) = stall_key
+    {
+        bail!(
+            "the machine key `{key}` (lost steps) needs --controller grblhal, not {}",
             controller.name()
         );
     }
@@ -148,7 +162,7 @@ impl Live {
         plan: Plan,
         number: u64,
     ) -> Result<Live> {
-        check_rules(launch.controller, plan.probe_rules.as_ref())?;
+        check_rules(launch.controller, plan.probe_rules.as_ref(), plan.stall_key)?;
         let controller = launch.controller;
         let workdir = claim_workdir(number)?;
         let events = workdir.join("events.txt");
@@ -217,7 +231,7 @@ impl Live {
         mounts: Vec<machsim_core::job::Mount>,
         number: u64,
     ) -> Result<Live> {
-        check_rules(launch.controller, plan.probe_rules.as_ref())?;
+        check_rules(launch.controller, plan.probe_rules.as_ref(), plan.stall_key)?;
         let controller = launch.controller;
         let workdir = claim_workdir(number)?;
         let events = workdir.join("events.txt");
@@ -420,6 +434,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn check_rules_names_the_key_and_the_controller_of_a_machine_with_stall_limits() {
+        for controller in [
+            Controller::Fluidnc,
+            Controller::Linuxcnc,
+            Controller::G2core,
+        ] {
+            let error = check_rules(controller, None, Some("max_accel")).unwrap_err();
+            let text = error.to_string();
+            assert!(
+                text.contains("`max_accel`") && text.contains(controller.name()),
+                "{text}"
+            );
+        }
+        assert!(check_rules(Controller::Grblhal, None, Some("max_rate")).is_ok());
+        assert!(check_rules(Controller::Fluidnc, None, None).is_ok());
+    }
+
+    #[test]
+    fn a_live_run_refuses_a_machine_with_stall_limits_on_another_controller() {
+        let launch = Launch {
+            controller: Controller::Fluidnc,
+            firmware: None,
+            speed: 1.0,
+        };
+        let plan = || Plan {
+            setup: Vec::new(),
+            probe_rules: None,
+            tool_changes: false,
+            db: None,
+            tool_mode: 0,
+            macros: None,
+            stall_key: Some("max_rate"),
+        };
+        let error = Live::start(&launch, Path::new("/nonexistent.nc"), "", plan(), 0)
+            .err()
+            .expect("the combination is refused");
+        assert!(error.to_string().contains("`max_rate`"), "{error}");
+    }
+
+    #[test]
     fn linuxcnc_refuses_a_machine_with_probe_rules() {
         let launch = Launch {
             controller: Controller::Linuxcnc,
@@ -433,6 +487,7 @@ mod tests {
             db: None,
             tool_mode: 0,
             macros: None,
+            stall_key: None,
         };
         let error = Live::start(&launch, Path::new("/nonexistent.nc"), "", plan, 0)
             .err()

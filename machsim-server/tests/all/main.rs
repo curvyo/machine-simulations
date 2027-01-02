@@ -46,6 +46,7 @@ mod process;
 #[path = "../../../tests/support/reap.rs"]
 mod reap;
 mod recorded;
+mod refuse_ds2m;
 mod rejection_95sn;
 mod review_2vw2;
 mod review_a9j7_bc;

@@ -245,8 +245,12 @@ fn program(
         return Err(open_error(OpenField::Program, "no file"));
     };
     let launch = launch(host, id, wanted.pace);
-    check_rules(launch.controller, setup.rules.as_ref())
-        .map_err(|error| open_error(OpenField::Controller, &error.to_string()))?;
+    check_rules(
+        launch.controller,
+        setup.rules.as_ref(),
+        setup.machine.first_stall_key(),
+    )
+    .map_err(|error| open_error(OpenField::Controller, &error.to_string()))?;
     check_firmware(launch.controller, launch.firmware.as_deref())
         .map_err(|error| open_error(OpenField::Controller, &error.to_string()))?;
     read_program(launch.controller, file)
@@ -269,8 +273,12 @@ fn sender(
         return Err(open_error(OpenField::Sender, "no sender request"));
     };
     let launch = launch(host, id, wanted.pace);
-    check_rules(launch.controller, setup.rules.as_ref())
-        .map_err(|error| open_error(OpenField::Controller, &error.to_string()))?;
+    check_rules(
+        launch.controller,
+        setup.rules.as_ref(),
+        setup.machine.first_stall_key(),
+    )
+    .map_err(|error| open_error(OpenField::Controller, &error.to_string()))?;
     check_firmware(launch.controller, launch.firmware.as_deref())
         .map_err(|error| open_error(OpenField::Controller, &error.to_string()))?;
     let tcp = tcp_address(
