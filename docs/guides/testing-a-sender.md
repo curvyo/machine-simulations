@@ -477,6 +477,38 @@ only loses a byte (the wire and the `W` line have `5 ` + U+FFFD + `m`), but othe
 | `Ö` | 0x96 | rapid override 50 % |
 | `✓` | 0x93 | feed override + 1 % |
 
+### A macro changer: `T2 M6` on the ATC router (spec zr2q part B)
+
+grblHAL has no magazine of its own (fact 3 of the spec); a real machine with one runs a macro, and so does the simulator: `atc-router`
+has `[changer] macro = "atc-router"`, and the firmware's macro plugin runs `config/macros/atc-router/tc.macro` for every `M6`. One
+command shows it (the run takes about a minute of wall time, the simulator's pace):
+
+```text
+machsim-ctl run --scenario tests/fixtures/scenarios/tool-change-macro.toml --gcode tests/fixtures/tool-change-macro.nc --speed 0 --exit-when-idle --events raw.txt --rebased run.txt --dump end.json
+```
+
+The program tells the firmware T1 is in the spindle (`M61 Q1`), moves, and sends `T2 M6`. The machine lifts Z, drops T1 at slot 1,
+picks T2 at slot 2, measures on the setter (X 420, Y 330: probe down, up), goes back to where the change started and ends with `M61 Q2`;
+`T 2` is in the event file after the last move. `end.json` has `tool` 2, `messages` `["drop", "pick", "measure", "return"]` (the macro's
+`(msg, ...)` lines) and `changer` (`in_spindle` 2, slot 2 `present` false). Two runs, one beside eight busy loops, write the same
+event file.
+
+What to know, all firmware behaviour:
+
+- The state is never `Tool`: the whole change is inside the one line `T2 M6`, whose `ok` comes after the return. The built-in senders
+  need nothing special; a test sender waits for the reply of that line (a minute, so raise its read timeout).
+- No `$341`: the harness sends none (the firmware answers it `error:53`), and a scenario that sets one fails at load. `$I` has `ATC=1`.
+- `T2 M6` with T2 already in the spindle does nothing (no event); `T0 M6` makes the firmware's tool 0 (event `T 0`) without a macro.
+- A `[MSG:...]` of the macro is printed when the firmware reads the block, before the moves in front of it; the tap writes them in that
+  order and the dump keeps order only. The `L` events and `Ln:` of the status show the macro file's line numbers during a change.
+- The probe is the firmware's `G38.2`: a closed setter (pin `probe` forced on, `tool-change-macro-closed.toml`) is `ALARM:4`; one that is
+  never hit (`off`, `-open`) is `ALARM:5`, `[MSG:Warning: error 9 in macro P99.macro]` and `error:9` for the line, the machine stands at
+  the end of the search (Z -120). The tool stays the old one (`T 2` never came) and every later G-code line is `error:9` until `$X`.
+- The probe model's tool is the firmware's own: the macro measures before its `M61`, so the gauge length at the setter is the one of the
+  tool that leaves (the shipped library has 0 for every tool).
+- The dump's `changer` is a model from the machine file and the `T` events, not firmware state; the firmware knows no slot. Slot empty and
+  tool not released are not scriptable (spec fact 9, Frage kbxs default A).
+
 ### Modes 1 and 2 step by step (spec zr2q part A-iii)
 
 Mode 1 (`$341=1`, manual touch-off) and mode 2 (`$341=2`, manual touch-off at G59.3) wait for the sender to probe: the built-in senders

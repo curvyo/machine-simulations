@@ -369,3 +369,31 @@ a manual changer); machine file `format_version` stays 1 (`macro` is an optional
 | 24 | T4, T7 | `macro_zr2q_b::criterion_22_and_24_*`, `acceptance_zr2q_b::c20_c22_c24_*` |
 | 25 | T2 | `macro_zr2q_b::criterion_25_*`, `acceptance_zr2q_b::c25_*` (default) |
 | 26 (part B) | T8 | `python3 -I scripts/check_docs.py` |
+
+## Result (part B)
+
+- Criteria 18 to 25 done and the part-B share of 26 (tests in the table above). The macro, `config/macros/atc-router/tc.macro`, is run by the
+  real grblHAL's macro plugin; nothing of the sequence is ours. Frage wap6 at D, Frage kbxs at A (Part C not built).
+- The first task (the macro by hand on the built simulator) and what the firmware answered differently from the spec are in the dated note of
+  `adrs.md` (`T0 M6`, numbered parameters that read 0, the `(msg)` time, the macro's own `L` line numbers, the probe model's tool).
+- Gate of CLAUDE.md §6 (`fmt`, `clippy`, `nextest` 2641 passed, `doc`, `check_docs.py`), also with `firmware/` renamed away inside the repository
+  and moved back: 2641 passed.
+- Ignored suite (`xvfb-run -a cargo nextest run --workspace --profile nightly --run-ignored only --no-fail-fast`, 525 tests, 81 min): 522 passed and
+  three failed. `ed3f_c29_the_atc_example_during_a_tool_change_*` was mine (the run of `3axis-fast-a` is 16 s shorter with `change_time_s = 0`, the
+  picture at 60 s never came): it reads the ed3f copy of the config now and passes. `laser_qrdr::c06_the_patch_changes_no_motion` (170 ms against 120 ms
+  of a timing bound) passes alone; `repeated_error::the_unpatched_firmware_repeats_the_error_too` fails alone on its first reply as in part A-ii
+  (not from this branch).
+- Screenshots (scratchpad `shots55b/`): `machsim-app --serve ... --screenshot-at 150` and `160` of `tool-change-macro.events.txt.gz`: the readout says
+  `T1` before and `T2` after the `T 2` event; the `Line` field shows the macro's own numbers (32, then 7) during the change.
+- Deviations (Proposals):
+  1. `atc-router` Z travel is -120..20 (was -120..0) and `change_time_s` is 0 (was 8), as the spec says for the latter; no switches were added
+     (the spec's "switches and a setter"): a Z home switch above a travel that reaches 20 mm past the homed origin would be pressed during every
+     change, and `$27` is one pull-off for all axes. The setter is at X 420, Y 330, top -90 (a 30 mm pad; the demo takes about a minute of wall time).
+  2. The tests that pin the old `atc-router` (ed3f criteria 2, 10, 15, 18, a9j7 c34, the core's modes on a magazine without macro, the ed3f
+     screenshot) read `tests/fixtures/config-ed3f/`, a copy of the old file; the n030 check "atc-router has no pads" names `hobby-router` only and
+     `switch_s9ke_c` c38 accepts `hobby-router` on FluidNC. The tests' meaning is kept, their subject file is the old one.
+  3. `MachineConfig.changer_macro`, `Plan.changer`/`macros`, `Config.macros` and `dump::Dump::with_changer` are new fields and one new builder; ten
+     test literals of `Config` got `macros: None`.
+  4. The dump's `changer` is written for every magazine machine (not only those with a macro); a manual changer has none.
+  5. `machsim-core/src/dump/mod.rs` is 676 lines (635 before): one module of one file format, the new key is about 40 lines; not split.
+  6. The harness refuses a `macro` machine on another controller than grblHAL at load (one line).
