@@ -189,6 +189,37 @@ controllers (the new keys and pin are refused there in one line).
   one whole line per message holds as before; the hook `MACHSIM_TAP_WIRE_CUT` is removed (the cut of the wire cannot reach the tap
   now) and `c16` no longer sets it.
 
+**2027-01-02, lead-proposal (Proposal), the first task of part B: the macro idea run once by hand on the built simulator.**
+A `tc.macro` in a mounted folder (`-d`), the rack and slot parameters sent as setup lines, `M61 Q1`, then `T2 M6`, with a probe rule
+file for a setter at X 520, Y 340 (test sender over TCP, the driver of the session). What the firmware did, against facts 8, 9 and 11
+of the specification:
+- Facts 8 and 11 hold: `$I` has `ATC=1`; the macro ran for `T2 M6` with `_current_tool` 1 and `_selected_tool` 2; the positions came from
+  `#<_tc_rack_x>`, `#<_tc_pitch>` and `#<1000 + tool>`; `M61 Q<n>` before the macro's end with `G4 P0` in front put `T 2` after the last
+  move (tick 3 266 150 640 against the last step before it); a `G38.2` that finds nothing gave `ALARM:5`, `[PRB:..:0]`,
+  `[MSG:Warning: error 9 in macro P99.macro]` and `error:9`, with the machine at the search end; a closed probe gave `ALARM:4` the same
+  way. `$341=1` is `error:53`. `Tool` never appeared.
+- **Differs or was not in the spec:** (1) `T0 M6` is run now: the firmware selects tool 0 with the event `T 0`, no macro runs, and the
+  current tool is 0, so the next change has nothing to drop (`T2 M6` with the tool already current does nothing at all, no event).
+  (2) A numbered parameter that was never set reads as 0, no error (`#1009` for a tool of no slot: the macro goes to
+  `rack_x - pitch`); only a named one (`#<_tc_...>`) gives `error:2`. (3) A `(msg, ...)` is printed when the block is parsed, which is
+  ahead of the moves that precede it in the planner: the `W` lines of one change come before its first step, in order
+  (`drop`, `pick`, `measure`, and `return` after the probe, which synchronises), as the criteria say (order only, no time, D5).
+  (4) The `L` event and the `Ln:` of the status carry the macro file's own line numbers while it runs: a program line highlighted
+  in the app during a change is not the program's line. Firmware behaviour, not corrected, listed in the testing guide. (5) The
+  probe model's tool stays the firmware's own until the macro's `M61`: the macro measures with the tool that leaves (fact 10: a macro never calls
+  `on_probe_toolsetter`), so a library whose gauge lengths differ shows the old tool's length at the setter; the shipped library has
+  gauge length 0. (6) `$#` shows the probe in `[PRB:`; nothing sets a tool length offset unless the macro says so (the shipped one does not).
+- Geometry the shipped example needed: `rack_z = 0` is the top of the old Z travel (0), so nothing could lift a tool out of its slot;
+  `atc-router` gets `travel_max = 20` for Z (the macro lifts 15 mm above `rack_z`) and a setter at X 420, Y 330, top -90. No switches
+  **(Proposal)**: a home switch at the top of a Z that reaches 20 mm past the homed origin would be pressed during every change, and
+  `$27` is one pull-off for all axes. Criterion 20's "up" and "down" are then moves of 15 mm at the slots.
+- The shipped `atc-router` changes from `change_time_s = 8` to 0 and gains a setter and a macro, as the specification says; the
+  earlier tests of the ed3f magazine (criteria 2, 10, 15, 18 of ed3f, a9j7 c34) and of the core's modes on a magazine without macro
+  (criterion 8) read a copy of the old file, `tests/fixtures/config-ed3f/`. The n030 check that `atc-router` has no pads now names
+  `hobby-router` only, and `switch_s9ke_c` c38 accepts `hobby-router` instead of `atc-router` on FluidNC.
+- Criterion 21 needed the scene: it drew every slot's tool always; a slot now stands empty while its tool is the one in the spindle
+  (`RackSlot.present`), for every magazine machine, also one without a macro.
+
 ## Fragen
 
 No new Frage. Frage wap6 (default D) and Frage kbxs (default A) of the specification concern Parts B and C only, so Part A
