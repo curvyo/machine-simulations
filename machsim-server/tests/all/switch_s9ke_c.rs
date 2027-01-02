@@ -6,7 +6,7 @@ use machsim_core::stream::{ClientMessage, ErrorCode, ServerMessage};
 use crate::acceptance_s9ke_b::config_copy;
 use crate::support::{Client, Server, scratch, stand_in};
 
-fn configure(machine: &str) -> ClientMessage {
+pub(super) fn configure(machine: &str) -> ClientMessage {
     ClientMessage::Configure {
         machine: Some(machine.to_owned()),
         tools: None,
@@ -16,7 +16,7 @@ fn configure(machine: &str) -> ClientMessage {
 }
 
 /// The answer of the server to a request: the first `Hello` or `Error` that follows.
-fn answer(client: &mut Client) -> ServerMessage {
+pub(super) fn answer(client: &mut Client) -> ServerMessage {
     loop {
         let message = client.read();
         if matches!(
@@ -29,7 +29,7 @@ fn answer(client: &mut Client) -> ServerMessage {
 }
 
 /// A live run of `hobby-router` on FluidNC (the stand-in stands for the firmware; the CI runner has none built), waiting in Setup.
-fn fluidnc_run(name: &str) -> (Server, Client) {
+pub(super) fn fluidnc_run(name: &str) -> (Server, Client) {
     let dir = scratch(name);
     let config = config_copy(&dir);
     let program = dir.join("program.nc");
